@@ -532,51 +532,92 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
   <div id="tab-music" class="grid two hidden">
     <div class="card">
       <h2>
-        <span>🎵 Remote Music Player (Zero Copy)</span>
+        <span>🎵 Remote Music Player (HiBy / Poweramp Mode)</span>
         <span class="sub" id="rmState">Idle</span>
       </h2>
-      <div class="drop" id="rmDrop" style="padding:18px;margin-bottom:12px">
-        <div style="font-size:22px">🎧</div>
-        <div><b>Tap to Pick Music Files</b> or drag &amp; drop files/folders here</div>
-        <div class="sub">MP3, M4A/AAC, FLAC, OGG, WAV, OPUS — streams live to PS5 speakers without copying</div>
+      <div class="drop" id="rmDrop" style="padding:14px;margin-bottom:12px">
+        <div style="font-size:20px">🎧</div>
+        <div><b>Scan Music Folder</b> or pick/drop audio files (Zero Copy)</div>
+        <div class="sub">MP3, FLAC, WAV, M4A/AAC, OGG, OPUS, ALAC, AIFF — streams live to PS5</div>
         <div class="row" style="justify-content:center;gap:8px;margin-top:8px">
-          <button type="button" class="btn" style="padding:6px 12px;font-size:12px" id="rmPickFilesBtn">🎵 Select Files</button>
-          <button type="button" class="btn sec" style="padding:6px 12px;font-size:12px" id="rmPickFolderBtn">📁 Select Folder</button>
+          <button type="button" class="btn" style="padding:6px 12px;font-size:12px" id="rmPickFolderBtn">📁 Scan Folder</button>
+          <button type="button" class="btn sec" style="padding:6px 12px;font-size:12px" id="rmPickFilesBtn">🎵 Select Files</button>
         </div>
       </div>
       <input id="rmFileIn" type="file" accept="audio/*" multiple style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0">
       <input id="rmFolderIn" type="file" webkitdirectory style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0">
-      <div style="padding:12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--border);margin-bottom:12px">
-        <div style="font-weight:700;font-size:15px;margin-bottom:4px" id="rmTitle">No track selected</div>
+      <div style="padding:12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--border);margin-bottom:10px">
+        <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:4px">
+          <div style="min-width:0;flex:1">
+            <div style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="rmTitle">No track selected</div>
+            <div class="sub" id="rmMeta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Select a folder or songs to begin</div>
+          </div>
+          <button type="button" class="btn sec" id="rmFavNowBtn" title="Favorite" style="padding:4px 9px;font-size:13px">🤍</button>
+        </div>
+        <canvas id="rmViz" width="420" height="44" style="width:100%;height:44px;border-radius:8px;background:rgba(0,0,0,.22);margin:6px 0;display:block"></canvas>
         <div class="row" style="justify-content:space-between;margin-bottom:6px">
           <span class="sub" id="rmTime">0:00 / 0:00</span>
           <span class="sub" id="rmBuf">Buffer: 0.0s</span>
         </div>
         <input id="rmSeek" type="range" min="0" max="1000" value="0" style="width:100%;margin-bottom:10px">
-        <div class="row" style="justify-content:center;gap:8px;margin-bottom:10px">
+        <div class="row" style="justify-content:center;gap:6px;margin-bottom:10px;flex-wrap:wrap">
           <button class="btn sec" id="rmPrevBtn">⏮️ Prev</button>
           <button class="btn" id="rmPlayBtn">▶️ Play</button>
           <button class="btn sec" id="rmStopBtn">⏹️ Stop</button>
           <button class="btn sec" id="rmNextBtn">⏭️ Next</button>
           <button class="btn sec" id="rmLoopBtn" title="Repeat">🔁 Off</button>
           <button class="btn sec" id="rmShufBtn" title="Shuffle">🔀 Off</button>
+          <button class="btn sec" id="rmEqToggleBtn" title="Equalizer">🎛️ EQ</button>
+          <button class="btn sec" id="rmSleepBtn" title="Sleep Timer">⏲️ Off</button>
         </div>
         <div class="row" style="gap:10px">
-          <span class="sub">🔊 PS5 Volume</span>
+          <span class="sub">🔊 PS5 Vol</span>
           <input id="rmVol" type="range" min="0" max="100" value="85" style="flex:1">
           <span class="sub" id="rmVolTxt">85%</span>
+        </div>
+        <div id="rmEqPanel" class="hidden" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px;gap:8px">
+            <span style="font-weight:600;font-size:12px">🎛️ 10-Band Equalizer</span>
+            <select id="rmEqPreset" style="padding:4px 8px;font-size:12px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border)">
+              <option value="flat">Flat</option>
+              <option value="bass">Bass Boost</option>
+              <option value="rock">Rock</option>
+              <option value="pop">Pop</option>
+              <option value="jazz">Jazz</option>
+              <option value="classical">Classical</option>
+              <option value="vocal">Vocal</option>
+              <option value="hires">Hi-Res V-Shape</option>
+            </select>
+          </div>
+          <div id="rmEqSliders" style="display:grid;grid-template-columns:repeat(10,1fr);gap:4px;text-align:center;font-size:10px"></div>
         </div>
       </div>
     </div>
     <div class="card">
       <h2>
-        <span>🎼 Playlist Queue <span class="sub" id="rmCount">(0)</span></span>
-        <span class="row">
-          <button type="button" class="btn sec" style="padding:5px 10px;font-size:12px" id="rmAddBtn">+ Songs</button>
+        <span>🎼 Music Library <span class="sub" id="rmCount">(0)</span></span>
+        <span class="row" style="gap:6px">
           <button type="button" class="btn sec" style="padding:5px 10px;font-size:12px" id="rmAddDirBtn">📁 Folder</button>
+          <button type="button" class="btn sec" style="padding:5px 10px;font-size:12px" id="rmAddBtn">+ Songs</button>
           <button class="btn danger" style="padding:5px 10px;font-size:12px" id="rmClrBtn">Clear</button>
         </span>
       </h2>
+      <div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">
+        <button type="button" class="btn" style="padding:4px 10px;font-size:11px" id="rmTabAll">All</button>
+        <button type="button" class="btn sec" style="padding:4px 10px;font-size:11px" id="rmTabFolders">Folders</button>
+        <button type="button" class="btn sec" style="padding:4px 10px;font-size:11px" id="rmTabFormats">Formats</button>
+        <button type="button" class="btn sec" style="padding:4px 10px;font-size:11px" id="rmTabFavs">♥ Favs</button>
+        <select id="rmSort" style="margin-left:auto;padding:4px 8px;font-size:11px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border)">
+          <option value="name">Sort: Name</option>
+          <option value="folder">Sort: Folder</option>
+          <option value="format">Sort: Format</option>
+          <option value="size">Sort: Size</option>
+        </select>
+      </div>
+      <div class="row" style="gap:6px;margin-bottom:8px">
+        <input id="rmSearch" type="text" placeholder="🔍 Search tracks, albums, folders..." style="flex:1;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.05);color:var(--text);border:1px solid var(--border);font-size:12px">
+        <button type="button" class="btn sec hidden" style="padding:5px 9px;font-size:11px" id="rmFolderBack">⬅ All Folders</button>
+      </div>
       <div class="list" id="rmQueue" style="max-height:420px"></div>
     </div>
   </div>
@@ -2055,16 +2096,86 @@ $("shutdownStackBtn").onclick=async()=>{
   toast(d.message||"Shutting down...");
 };
 
-/* Remote Music Player (Web Audio -> 48kHz S16 PCM -> PS5 sceAudioOut) */
+/* Remote Music Player (HiBy / Poweramp Mode -> 48kHz S16 PCM -> PS5 sceAudioOut) */
 let rmQueue=[],rmIdx=-1,rmGen=0,rmPaused=false,rmLoop=0,rmShuf=false,rmCtx=null,rmPcmL=null,rmPcmR=null,rmTotal=0,rmSent=0,rmBaseFrame=0,rmPumpTmr=null,rmBusy=false;
-let rmLiveMode=false,rmAudEl=null,rmAudUrl="",rmProcNode=null,rmGainNode=null,rmSrcNode=null,rmLiveChunks=[],rmLiveSentSec=0;
+let rmLiveMode=false,rmAudEl=null,rmAudUrl="",rmProcNode=null,rmGainNode=null,rmSrcNode=null,rmAnalyser=null,rmEqNodes=[],rmLiveChunks=[];
+let rmLibTab="all",rmSelectedFolder=null,rmSelectedFmt=null,rmPageLimit=120,rmSleepTimer=null,rmSleepMin=0;
+const rmEqFreqs=[31,62,125,250,500,1000,2000,4000,8000,16000];
+const rmEqPresets={
+  flat:[0,0,0,0,0,0,0,0,0,0],
+  bass:[6,5,4,2,0,0,0,0,0,0],
+  rock:[4,3,1,-1,-1,1,3,4,4,3],
+  pop:[-1,2,4,4,2,-1,-1,1,2,3],
+  jazz:[3,2,1,2,-1,-1,0,2,3,3],
+  classical:[4,3,2,0,-1,-1,0,2,3,4],
+  vocal:[-2,-1,0,2,4,4,3,1,0,-1],
+  hires:[4,3,1,0,0,1,2,4,5,5]
+};
+let rmEqGains=(()=>{try{const s=JSON.parse(localStorage.getItem("rmEqGains")||"null");return Array.isArray(s)&&s.length===10?s:rmEqPresets.flat.slice();}catch(_){return rmEqPresets.flat.slice();}})();
+const rmFavs=(()=>{try{return new Set(JSON.parse(localStorage.getItem("rmFavs")||"[]"));}catch(_){return new Set();}})();
+function rmSaveFavs(){try{localStorage.setItem("rmFavs",JSON.stringify(Array.from(rmFavs)));}catch(_){}}
+function rmMetaOf(f){
+  if(f._meta)return f._meta;
+  const rel=f._rel||f.webkitRelativePath||f.name;
+  const parts=rel.split("/");
+  const folder=parts.length>1?parts.slice(0,-1).join("/"):"Root";
+  const dot=f.name.lastIndexOf(".");
+  const fmt=(dot>=0?f.name.slice(dot+1):"AUDIO").toUpperCase();
+  const title=dot>0?f.name.slice(0,dot):f.name;
+  f._meta={key:rel+"|"+f.size,rel,folder,fmt,title};
+  return f._meta;
+}
 function rmFmtTime(sec){sec=Math.max(0,Math.floor(sec));const m=Math.floor(sec/60),s=sec%60;return m+":"+(s<10?"0":"")+s;}
+function rmDrawViz(bars){
+  const cv=$("rmViz");if(!cv)return;
+  const ctx=cv.getContext("2d"),w=cv.width,h=cv.height;
+  ctx.clearRect(0,0,w,h);
+  const n=24,bw=(w-16)/n;
+  for(let i=0;i<n;i++){
+    const v=bars?bars[i]:0.06;
+    const bh=Math.max(3,Math.min(h-6,v*(h-6)));
+    ctx.fillStyle=i%2?"rgba(56,189,248,0.85)":"rgba(129,140,248,0.85)";
+    ctx.fillRect(8+i*bw+1,h-3-bh,Math.max(2,bw-3),bh);
+  }
+}
+rmDrawViz(null);
+function rmBuildEqChain(ctx,src){
+  rmEqNodes=rmEqFreqs.map((freq,idx)=>{
+    const bi=ctx.createBiquadFilter();
+    bi.type=idx===0?"lowshelf":(idx===rmEqFreqs.length-1?"highshelf":"peaking");
+    bi.frequency.value=freq;bi.Q.value=1.2;bi.gain.value=rmEqGains[idx]||0;
+    return bi;
+  });
+  let cur=src;
+  for(const nd of rmEqNodes){cur.connect(nd);cur=nd;}
+  return cur;
+}
+function rmInitEqUi(){
+  const box=$("rmEqSliders");if(!box)return;box.innerHTML="";
+  rmEqFreqs.forEach((f,idx)=>{
+    const col=document.createElement("div");
+    const lbl=f>=1000?(f/1000)+"k":String(f);
+    const val=document.createElement("div");val.textContent=(rmEqGains[idx]>0?"+":"")+rmEqGains[idx];val.style.cssText="color:var(--muted);margin-bottom:2px";
+    const rng=document.createElement("input");rng.type="range";rng.min="-12";rng.max="12";rng.step="1";rng.value=String(rmEqGains[idx]);
+    rng.style.cssText="writing-mode:vertical-lr;direction:rtl;height:70px;width:100%";
+    rng.oninput=()=>{
+      const g=+rng.value;rmEqGains[idx]=g;val.textContent=(g>0?"+":"")+g;
+      if(rmEqNodes[idx])rmEqNodes[idx].gain.value=g;
+      try{localStorage.setItem("rmEqGains",JSON.stringify(rmEqGains));}catch(_){}
+    };
+    const fl=document.createElement("div");fl.textContent=lbl;fl.style.cssText="color:var(--muted);margin-top:2px";
+    col.append(val,rng,fl);box.appendChild(col);
+  });
+}
+rmInitEqUi();
 function rmCleanupLive(){
   rmLiveMode=false;rmLiveChunks=[];
   if(rmAudEl){try{rmAudEl.pause();}catch(_){}rmAudEl.src="";rmAudEl=null;}
   if(rmAudUrl){try{URL.revokeObjectURL(rmAudUrl);}catch(_){}rmAudUrl="";}
   if(rmProcNode){try{rmProcNode.disconnect();}catch(_){}rmProcNode.onaudioprocess=null;rmProcNode=null;}
   if(rmSrcNode){try{rmSrcNode.disconnect();}catch(_){}rmSrcNode=null;}
+  if(rmAnalyser){try{rmAnalyser.disconnect();}catch(_){}rmAnalyser=null;}
+  rmEqNodes.forEach(n=>{try{n.disconnect();}catch(_){}});rmEqNodes=[];
   if(rmGainNode){try{rmGainNode.disconnect();}catch(_){}rmGainNode=null;}
 }
 function rmEnsureCtx(){
@@ -2072,41 +2183,119 @@ function rmEnsureCtx(){
   if(rmCtx.state==="suspended")rmCtx.resume().catch(()=>{});
   return rmCtx;
 }
+function rmUpdateFavBtn(){
+  const btn=$("rmFavNowBtn");if(!btn)return;
+  if(rmIdx<0||!rmQueue[rmIdx]){btn.textContent="🤍";return;}
+  btn.textContent=rmFavs.has(rmMetaOf(rmQueue[rmIdx]).key)?"❤️":"🤍";
+}
 function rmRenderQueue(){
   const ql=$("rmQueue");ql.innerHTML="";$("rmCount").textContent=`(${rmQueue.length})`;
-  if(!rmQueue.length){ql.innerHTML='<div class="sub" style="padding:14px;text-align:center">No songs yet — tap "+ Add Songs" to pick music from your phone or PC</div>';return;}
-  rmQueue.forEach((f,i)=>{
+  rmUpdateFavBtn();
+  ["all","folders","formats","favs"].forEach(t=>{
+    const b=$("rmTab"+t[0].toUpperCase()+t.slice(1));
+    if(b)b.className="btn"+(rmLibTab===t?"":" sec");
+  });
+  $("rmFolderBack").classList.toggle("hidden",!(rmLibTab==="folders"&&rmSelectedFolder));
+  if(!rmQueue.length){ql.innerHTML='<div class="sub" style="padding:14px;text-align:center">No songs yet — click "📁 Scan Folder" to load your music library</div>';return;}
+  const q=($("rmSearch").value||"").trim().toLowerCase();
+  const sortMode=$("rmSort").value||"name";
+  if(rmLibTab==="folders"&&!rmSelectedFolder){
+    const map=new Map();
+    for(const f of rmQueue){
+      const m=rmMetaOf(f);
+      if(q&&!m.folder.toLowerCase().includes(q)&&!m.title.toLowerCase().includes(q))continue;
+      map.set(m.folder,(map.get(m.folder)||0)+1);
+    }
+    const dirs=Array.from(map.entries()).sort((a,b)=>a[0].localeCompare(b[0]));
+    if(!dirs.length){ql.innerHTML='<div class="sub" style="padding:14px;text-align:center">No matching folders</div>';return;}
+    for(const [dir,cnt] of dirs.slice(0,200)){
+      const el=document.createElement("div");el.className="item";el.style.cursor="pointer";
+      const left=document.createElement("div");left.style.cssText="flex:1;min-width:0";
+      const nm=document.createElement("div");nm.className="name";nm.textContent="📁 "+dir;
+      const mt=document.createElement("div");mt.className="meta";mt.textContent=cnt+" track(s)";
+      left.append(nm,mt);
+      const pbtn=document.createElement("button");pbtn.className="btn";pbtn.style.cssText="padding:4px 9px;font-size:11px";pbtn.textContent="▶ Play";
+      pbtn.onclick=ev=>{ev.stopPropagation();const firstIdx=rmQueue.findIndex(x=>rmMetaOf(x).folder===dir);if(firstIdx>=0)rmPlayIdx(firstIdx);};
+      el.onclick=()=>{rmSelectedFolder=dir;rmPageLimit=120;rmRenderQueue();};
+      el.append(left,pbtn);ql.appendChild(el);
+    }
+    return;
+  }
+  if(rmLibTab==="formats"&&!rmSelectedFmt){
+    const fmap=new Map();
+    for(const f of rmQueue){const fmt=rmMetaOf(f).fmt;fmap.set(fmt,(fmap.get(fmt)||0)+1);}
+    const fmts=Array.from(fmap.entries()).sort((a,b)=>b[1]-a[1]);
+    for(const [fmt,cnt] of fmts){
+      const el=document.createElement("div");el.className="item";el.style.cursor="pointer";
+      el.innerHTML=`<div style="flex:1"><div class="name">💿 ${fmt}</div><div class="meta">${cnt} track(s)</div></div>`;
+      el.onclick=()=>{rmSelectedFmt=fmt;rmPageLimit=120;rmRenderQueue();};
+      ql.appendChild(el);
+    }
+    return;
+  }
+  let items=[];
+  for(let i=0;i<rmQueue.length;i++){
+    const f=rmQueue[i],m=rmMetaOf(f);
+    if(rmLibTab==="folders"&&rmSelectedFolder&&m.folder!==rmSelectedFolder)continue;
+    if(rmLibTab==="formats"&&rmSelectedFmt&&m.fmt!==rmSelectedFmt)continue;
+    if(rmLibTab==="favs"&&!rmFavs.has(m.key))continue;
+    if(q&&!m.title.toLowerCase().includes(q)&&!m.folder.toLowerCase().includes(q)&&!m.fmt.toLowerCase().includes(q))continue;
+    items.push({f,i,m});
+  }
+  if(sortMode==="name")items.sort((a,b)=>a.m.title.localeCompare(b.m.title));
+  else if(sortMode==="folder")items.sort((a,b)=>a.m.folder.localeCompare(b.m.folder)||a.m.title.localeCompare(b.m.title));
+  else if(sortMode==="format")items.sort((a,b)=>a.m.fmt.localeCompare(b.m.fmt)||a.m.title.localeCompare(b.m.title));
+  else if(sortMode==="size")items.sort((a,b)=>b.f.size-a.f.size);
+  if(rmLibTab==="formats"&&rmSelectedFmt){
+    const back=document.createElement("div");back.className="item";back.style.cursor="pointer";
+    back.innerHTML=`<div class="name">⬅ All Formats (viewing ${rmSelectedFmt})</div>`;
+    back.onclick=()=>{rmSelectedFmt=null;rmRenderQueue();};
+    ql.appendChild(back);
+  }
+  if(!items.length){ql.innerHTML+='<div class="sub" style="padding:14px;text-align:center">No matching tracks</div>';return;}
+  for(const {f,i,m} of items.slice(0,rmPageLimit)){
     const el=document.createElement("div");el.className="item"+(i===rmIdx?" sel":"");
     const left=document.createElement("div");left.style.cssText="flex:1;min-width:0;cursor:pointer";
-    const nm=document.createElement("div");nm.className="name";nm.textContent=(i===rmIdx?"🔊 ":"🎵 ")+f.name;
-    const mt=document.createElement("div");mt.className="meta";mt.textContent=fmtBytes(f.size);
+    const nm=document.createElement("div");nm.className="name";nm.textContent=(i===rmIdx?"🔊 ":"🎵 ")+m.title;
+    const mt=document.createElement("div");mt.className="meta";mt.textContent=`${m.fmt} · ${fmtBytes(f.size)} · ${m.folder}`;
     left.append(nm,mt);left.onclick=()=>rmPlayIdx(i);
+    const fav=document.createElement("button");fav.className="btn sec";fav.style.cssText="padding:4px 7px;font-size:11px";
+    fav.textContent=rmFavs.has(m.key)?"❤️":"🤍";
+    fav.onclick=ev=>{ev.stopPropagation();if(rmFavs.has(m.key))rmFavs.delete(m.key);else rmFavs.add(m.key);rmSaveFavs();rmRenderQueue();};
     const rm=document.createElement("button");rm.className="btn danger";rm.style.cssText="padding:4px 8px;font-size:11px";rm.textContent="✕";
     rm.onclick=ev=>{ev.stopPropagation();rmQueue.splice(i,1);if(i===rmIdx)rmStop();else if(i<rmIdx)rmIdx--;rmRenderQueue();};
-    el.append(left,rm);ql.appendChild(el);
-  });
+    el.append(left,fav,rm);ql.appendChild(el);
+  }
+  if(items.length>rmPageLimit){
+    const more=document.createElement("button");more.className="btn sec";more.style.cssText="width:100%;margin-top:6px";
+    more.textContent=`Load more (${items.length-rmPageLimit} remaining)`;
+    more.onclick=()=>{rmPageLimit+=150;rmRenderQueue();};
+    ql.appendChild(more);
+  }
 }
 function rmAddFiles(files){
   const startEmpty=rmQueue.length===0;
+  const seen=new Set(rmQueue.map(x=>rmMetaOf(x).key));
   const picked=Array.from(files).filter(f=>!/^\._/.test(f.name)&&(f.type.startsWith("audio/")||/\.(mp3|m4a|aac|flac|ogg|wav|opus|webm|mp4|aiff?|alac|wma)$/i.test(f.name)));
-  picked.sort((a,b)=>(a.webkitRelativePath||a.name).localeCompare(b.webkitRelativePath||b.name));
-  for(const f of picked)rmQueue.push(f);
+  picked.sort((a,b)=>(a._rel||a.webkitRelativePath||a.name).localeCompare(b._rel||b.webkitRelativePath||b.name));
+  let added=0;
+  for(const f of picked){const k=rmMetaOf(f).key;if(!seen.has(k)){seen.add(k);rmQueue.push(f);added++;}}
   rmRenderQueue();
-  if(picked.length)toast(`Added ${picked.length} track(s)`);
-  else toast("No supported audio files found");
+  if(added)toast(`Scanned ${added} track(s)`);
+  else toast("No new supported audio files found");
   if(startEmpty&&rmQueue.length>0)rmPlayIdx(0);
 }
 async function rmCollectDropped(items){
   const out=[];
-  async function walk(entry){
+  async function walk(entry,prefix){
     if(entry.isFile){
-      await new Promise(res=>entry.file(f=>{out.push(f);res();},()=>res()));
+      await new Promise(res=>entry.file(f=>{if(prefix)f._rel=prefix+f.name;out.push(f);res();},()=>res()));
     }else if(entry.isDirectory){
       const rd=entry.createReader();
       await new Promise(res=>{
         const readBatch=()=>rd.readEntries(async ents=>{
           if(!ents.length)return res();
-          for(const en of ents)await walk(en);
+          for(const en of ents)await walk(en,prefix+entry.name+"/");
           readBatch();
         },()=>res());
         readBatch();
@@ -2115,14 +2304,25 @@ async function rmCollectDropped(items){
   }
   for(const it of items){
     const en=it.webkitGetAsEntry?it.webkitGetAsEntry():null;
-    if(en)await walk(en);
+    if(en)await walk(en,"");
     else{const f=it.getAsFile&&it.getAsFile();if(f)out.push(f);}
   }
   return out;
 }
 function rmDecodeTo48k(ab){
   const ctx=rmEnsureCtx();
-  return ctx.decodeAudioData(ab).then(buf=>{
+  return ctx.decodeAudioData(ab).then(async buf=>{
+    const hasEq=rmEqGains.some(g=>g!==0);
+    if(hasEq&&window.OfflineAudioContext){
+      const outLen=Math.floor(buf.duration*48000);
+      const off=new OfflineAudioContext(2,outLen,48000);
+      const src=off.createBufferSource();src.buffer=buf;
+      const tail=rmBuildEqChain(off,src);tail.connect(off.destination);
+      src.start(0);
+      const ren=await off.startRendering();
+      rmEqNodes=[];
+      return {l:ren.getChannelData(0),r:ren.numberOfChannels>1?ren.getChannelData(1):ren.getChannelData(0),len:ren.length};
+    }
     const sr=buf.sampleRate,len=buf.length,c0=buf.getChannelData(0),c1=buf.numberOfChannels>1?buf.getChannelData(1):c0;
     if(sr===48000)return {l:c0,r:c1,len};
     const outLen=Math.floor(len*48000/sr),ol=new Float32Array(outLen),or=new Float32Array(outLen);
@@ -2145,8 +2345,10 @@ async function rmStartLiveFallback(f,myGen){
   if(myGen!==rmGen)return;
   const r=await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"start",gen:myGen,title:f.name})});
   const d=await r.json();if(!d.ok){$("rmState").textContent=d.error||"Audio Error";return toast(d.error||"PS5 AudioOut failed");}
-  rmLiveMode=true;rmLiveSentSec=0;rmLiveChunks=[];
+  rmLiveMode=true;rmLiveChunks=[];
   rmSrcNode=ctx.createMediaElementSource(rmAudEl);
+  const eqTail=rmBuildEqChain(ctx,rmSrcNode);
+  rmAnalyser=ctx.createAnalyser();rmAnalyser.fftSize=64;
   rmProcNode=ctx.createScriptProcessor(4096,2,2);
   rmGainNode=ctx.createGain();rmGainNode.gain.value=0;
   const sr=ctx.sampleRate;
@@ -2162,7 +2364,7 @@ async function rmStartLiveFallback(f,myGen){
     }
     rmLiveChunks.push(pcm);
   };
-  rmSrcNode.connect(rmProcNode);rmProcNode.connect(rmGainNode);rmGainNode.connect(ctx.destination);
+  eqTail.connect(rmAnalyser);rmAnalyser.connect(rmProcNode);rmProcNode.connect(rmGainNode);rmGainNode.connect(ctx.destination);
   rmAudEl.onended=()=>{if(myGen===rmGen){if(rmLoop===2)rmPlayIdx(rmIdx);else rmNext(true);}};
   await rmAudEl.play();
   $("rmPlayBtn").textContent="⏸️ Pause";$("rmState").textContent="Streaming Hi-Res";
@@ -2172,7 +2374,10 @@ async function rmPlayIdx(i){
   if(i<0||i>=rmQueue.length)return;
   rmCleanupLive();
   rmIdx=i;rmGen++;const myGen=rmGen;rmPaused=false;rmPcmL=rmPcmR=null;rmTotal=rmSent=0;rmRenderQueue();
-  const f=rmQueue[i];$("rmTitle").textContent=f.name;$("rmState").textContent="Loading...";
+  const f=rmQueue[i],m=rmMetaOf(f);
+  $("rmTitle").textContent=m.title;
+  $("rmMeta").textContent=`${m.fmt} · ${fmtBytes(f.size)} · ${m.folder}`;
+  $("rmState").textContent="Decoding...";
   try{
     const dec=await rmDecodeTo48k(await f.arrayBuffer());
     if(myGen!==rmGen)return;
@@ -2194,6 +2399,12 @@ async function rmPump(){
   rmBusy=true;
   try{
     if(rmLiveMode){
+      if(rmAnalyser){
+        const bins=new Uint8Array(rmAnalyser.frequencyBinCount);
+        rmAnalyser.getByteFrequencyData(bins);
+        const bars=[];for(let b=0;b<24;b++)bars.push((bins[b%bins.length]||0)/255);
+        rmDrawViz(bars);
+      }
       if(rmLiveChunks.length){
         const batch=rmLiveChunks.splice(0,rmLiveChunks.length);
         let tot=0;for(const b of batch)tot+=b.length;
@@ -2214,12 +2425,18 @@ async function rmPump(){
     const r=await fetch("/api/audio/status");const st=await r.json();
     if(!st.ok||!st.playing||st.gen!==rmGen){rmBusy=false;return;}
     const curSec=(rmBaseFrame/48000)+(st.played_ms/1000),totSec=rmTotal/48000;
+    const playFrame=Math.min(rmTotal-1,Math.floor(curSec*48000));
+    if(rmPcmL&&playFrame>=0&&!st.paused){
+      const bars=[];const step=Math.max(1,Math.floor(512/24));
+      for(let b=0;b<24;b++){const idx=Math.min(rmTotal-1,playFrame+b*step);bars.push(Math.min(1,Math.abs(rmPcmL[idx]||0)*2.4));}
+      rmDrawViz(bars);
+    }
     $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
     $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s";
     $("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
     $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing on PS5"+(st.port?" ["+st.port+"]":""));
     if(!st.paused&&st.buffered_ms<2500&&rmSent<rmTotal){
-      const frames=Math.min(24000,rmTotal-rmSent); // 0.5s @ 48kHz
+      const frames=Math.min(24000,rmTotal-rmSent);
       const buf=new Int16Array(frames*2);
       for(let k=0;k<frames;k++){
         const l=Math.max(-1,Math.min(1,rmPcmL[rmSent+k])),rr=Math.max(-1,Math.min(1,rmPcmR[rmSent+k]));
@@ -2243,7 +2460,7 @@ function rmNext(auto){
   else rmStop();
 }
 async function rmStop(){
-  rmGen++;rmPcmL=rmPcmR=null;rmTotal=rmSent=0;rmCleanupLive();
+  rmGen++;rmPcmL=rmPcmR=null;rmTotal=rmSent=0;rmCleanupLive();rmDrawViz(null);
   if(rmPumpTmr){clearInterval(rmPumpTmr);rmPumpTmr=null;}
   await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"stop"})}).catch(()=>{});
   $("rmState").textContent="Stopped";$("rmPlayBtn").textContent="▶️ Play";$("rmSeek").value=0;$("rmTime").textContent="0:00 / 0:00";$("rmBuf").textContent="Buffer: 0.0s";
@@ -2257,13 +2474,14 @@ async function rmPickFolder(){
         for await(const [name,h] of d.entries()){
           if(h.kind==="file"){
             const f=await h.getFile();
+            f._rel=prefix+name;
             out.push(f);
           }else if(h.kind==="directory"){
             await walkDir(h,prefix+name+"/");
           }
         }
       }
-      await walkDir(dir,"");
+      await walkDir(dir,dir.name+"/");
       rmAddFiles(out);
       return;
     }catch(e){
@@ -2272,7 +2490,7 @@ async function rmPickFolder(){
   }
   $("rmFolderIn").click();
 }
-$("rmDrop").onclick=ev=>{if(ev.target.tagName!=="BUTTON")$("rmFileIn").click();};
+$("rmDrop").onclick=ev=>{if(ev.target.tagName!=="BUTTON")rmPickFolder();};
 $("rmPickFilesBtn").onclick=ev=>{ev.stopPropagation();$("rmFileIn").click();};
 $("rmPickFolderBtn").onclick=ev=>{ev.stopPropagation();rmPickFolder();};
 $("rmAddBtn").onclick=()=>$("rmFileIn").click();
@@ -2302,7 +2520,35 @@ $("rmPrevBtn").onclick=()=>rmPlayIdx(rmIdx>0?rmIdx-1:rmQueue.length-1);
 $("rmNextBtn").onclick=()=>rmNext(false);
 $("rmLoopBtn").onclick=()=>{rmLoop=(rmLoop+1)%3;$("rmLoopBtn").textContent=rmLoop===0?"🔁 Off":(rmLoop===1?"🔁 All":"🔂 One");};
 $("rmShufBtn").onclick=()=>{rmShuf=!rmShuf;$("rmShufBtn").textContent=rmShuf?"🔀 On":"🔀 Off";};
-$("rmClrBtn").onclick=()=>{rmQueue=[];rmIdx=-1;rmStop();rmRenderQueue();};
+$("rmEqToggleBtn").onclick=()=>$("rmEqPanel").classList.toggle("hidden");
+$("rmEqPreset").onchange=()=>{
+  const p=rmEqPresets[$("rmEqPreset").value];if(!p)return;
+  rmEqGains=p.slice();
+  try{localStorage.setItem("rmEqGains",JSON.stringify(rmEqGains));}catch(_){}
+  rmInitEqUi();
+  rmEqNodes.forEach((n,idx)=>{if(n)n.gain.value=rmEqGains[idx];});
+};
+$("rmSleepBtn").onclick=()=>{
+  const opts=[0,15,30,60];
+  rmSleepMin=opts[(opts.indexOf(rmSleepMin)+1)%opts.length];
+  if(rmSleepTimer){clearTimeout(rmSleepTimer);rmSleepTimer=null;}
+  $("rmSleepBtn").textContent=rmSleepMin?`⏲️ ${rmSleepMin}m`:"⏲️ Off";
+  if(rmSleepMin){rmSleepTimer=setTimeout(()=>{rmStop();rmSleepMin=0;$("rmSleepBtn").textContent="⏲️ Off";toast("Sleep timer stopped playback");},rmSleepMin*60000);}
+};
+$("rmFavNowBtn").onclick=()=>{
+  if(rmIdx<0||!rmQueue[rmIdx])return;
+  const k=rmMetaOf(rmQueue[rmIdx]).key;
+  if(rmFavs.has(k))rmFavs.delete(k);else rmFavs.add(k);
+  rmSaveFavs();rmRenderQueue();
+};
+$("rmTabAll").onclick=()=>{rmLibTab="all";rmSelectedFolder=null;rmSelectedFmt=null;rmPageLimit=120;rmRenderQueue();};
+$("rmTabFolders").onclick=()=>{rmLibTab="folders";rmSelectedFolder=null;rmPageLimit=120;rmRenderQueue();};
+$("rmTabFormats").onclick=()=>{rmLibTab="formats";rmSelectedFmt=null;rmPageLimit=120;rmRenderQueue();};
+$("rmTabFavs").onclick=()=>{rmLibTab="favs";rmPageLimit=120;rmRenderQueue();};
+$("rmFolderBack").onclick=()=>{rmSelectedFolder=null;rmPageLimit=120;rmRenderQueue();};
+$("rmSearch").oninput=()=>{rmPageLimit=120;rmRenderQueue();};
+$("rmSort").onchange=()=>{rmPageLimit=120;rmRenderQueue();};
+$("rmClrBtn").onclick=()=>{rmQueue=[];rmIdx=-1;rmSelectedFolder=null;rmSelectedFmt=null;rmStop();rmRenderQueue();};
 $("rmVol").oninput=async()=>{
   const v=+$("rmVol").value;$("rmVolTxt").textContent=v+"%";
   await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"volume",volume:v})}).catch(()=>{});
