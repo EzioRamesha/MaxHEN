@@ -37,8 +37,8 @@ RouteResult resolve_resource(const RouteInput &in) {
   out.flags.is_plugin_progress = (in.resource == kPluginProgressXml);
   out.flags.is_remote_play = (in.resource == kRemotePlayXml);
   out.flags.is_su_menu = (in.resource == kSuperuserXml);
-  out.flags.is_quick_menu = (in.resource == "quick_menu.xml");
-  out.flags.is_music_focus = (in.resource == "music_focus.xml");
+  out.flags.is_quick_menu = (in.resource == kQuickMenuXml || in.resource == "quick_menu.xml");
+  out.flags.is_music_focus = (in.resource == kMusicFocusXml || in.resource == "music_focus.xml");
 
   if (in.quick_menu_shortcut) {
     out.flags.is_debug_settings = false;

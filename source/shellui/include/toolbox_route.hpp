@@ -133,6 +133,10 @@ inline constexpr std::string_view kFileBrowserPatchXml =
     "Sce.Vsh.ShellUI.Legacy.src.Sce.Vsh.ShellUI.Settings.Plugins.file_browser_patch.xml";
 inline constexpr std::string_view kPatchesXml =
     "Sce.Vsh.ShellUI.Legacy.src.Sce.Vsh.ShellUI.Settings.Plugins.patches.xml";
+inline constexpr std::string_view kQuickMenuXml =
+    "Sce.Vsh.ShellUI.Legacy.src.Sce.Vsh.ShellUI.Settings.Plugins.quick_menu.xml";
+inline constexpr std::string_view kMusicFocusXml =
+    "Sce.Vsh.ShellUI.Legacy.src.Sce.Vsh.ShellUI.Settings.Plugins.music_focus.xml";
 
 /** Sony Settings.Plugins module prefix shared by toolbox child resources. */
 inline constexpr std::string_view kSettingsPluginsPrefix =
