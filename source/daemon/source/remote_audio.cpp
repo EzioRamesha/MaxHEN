@@ -81,10 +81,7 @@ void apply_hw_volume(int handle, int vol_0_100) {
 }
 
 int resolve_focus_pid() {
-  int pid = get_game_pid();
-  if (pid <= 0)
-    pid = static_cast<int>(max_find_pid("SceShellUI"));
-  return pid;
+  return get_game_pid();
 }
 
 void attach_focus_pid_locked(int target_pid) {
@@ -109,21 +106,28 @@ int open_port_locked() {
   }
 
   const int target_pid = resolve_focus_pid();
-  attach_focus_pid_locked(target_pid);
+  if (target_pid > 0) {
+    attach_focus_pid_locked(target_pid);
+  } else if (g_attached_pid > 0) {
+    (void)sceAudioOutDetachFromApplicationByPid(g_attached_pid);
+    g_attached_pid = -1;
+  }
 
   int32_t fg_user = 0xff;
   const int fgrc = sceUserServiceGetForegroundUser(&fg_user);
   if (fgrc != 0 || fg_user < 0)
     fg_user = 0xff;
 
+  // Prefer BGM (type 1) so background music plays over HDMI/TV even on Home/ShellUI;
+  // fall back to MAIN (type 0) when attached to a running game or system-wide.
   const struct {
     int uid;
     int type;
   } attempts[] = {
-      {fg_user, 0}, // MAIN
-      {0xff, 0},    // MAIN (system/everyone)
-      {fg_user, 1}, // BGM
+      {fg_user, 1}, // BGM (foreground user)
       {0xff, 1},    // BGM (system/everyone)
+      {fg_user, 0}, // MAIN (foreground user)
+      {0xff, 0},    // MAIN (system/everyone)
       {fg_user, 3}, // PERSONAL
   };
 

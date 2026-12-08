@@ -278,7 +278,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
 <div class="wrap">
   <div class="top">
     <div class="brand">
-      <div class="logo">O</div>
+      <div class="logo">M</div>
       <div>
         <div class="title">MaxHEN Studio</div>
         <div class="sub" id="subInfo">PS5 Remote PKG Installer &amp; Live Customizer</div>
