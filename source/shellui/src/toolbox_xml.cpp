@@ -17,6 +17,7 @@
 #include "dynamic_ui_runtime.hpp"
 #include "external_plugin_ui.hpp"
 #include "external_sprx_ui.hpp"
+#include "music_focus_ui.hpp"
 #include "max_cjson.hpp"
 
 #include <dirent.h>
@@ -1277,16 +1278,23 @@ void generate_quick_menu_xml(std::string& new_xml) {
 }
 
 void generate_music_focus_xml(std::string& new_xml) {
+  const auto np = max::shellui::music_focus::read_now_playing();
   ps5ui::Page page("id_music_focus_page", "MaxHEN Music Focus");
   page.root_focus("id_music_focus_status");
-  page.label("id_music_focus_info",
-             "Silent Mode Active — Home & Game-Tile BGM Muted",
-             ps5ui::Style::Center)
-      .label("id_music_focus_url",
-             "Control playback from http://<PS5-IP>:9080 -> Remote Music",
-             ps5ui::Style::Center)
-      .button("id_music_focus_status", "Music Focus Active",
-              "System BGM is muted while on this screen. Press Circle to return.",
-              std::nullopt, kIconSettings);
+  page.user_custom("id_music_focus_art");
+  const std::string title =
+      np.title.empty() ? "Music Focus Active" : np.title;
+  std::string sub;
+  if (!np.artist.empty() && !np.album.empty())
+    sub = np.artist + " — " + np.album;
+  else if (!np.artist.empty())
+    sub = np.artist;
+  else if (!np.album.empty())
+    sub = np.album;
+  else
+    sub = "System BGM is muted while on this screen. Press Circle to return.";
+  const std::string row_icon =
+      np.cover_path.empty() ? std::string(kIconSettings) : np.cover_path;
+  page.button("id_music_focus_status", title, sub, std::nullopt, row_icon);
   new_xml = page.build();
 }

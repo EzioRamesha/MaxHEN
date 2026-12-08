@@ -2557,6 +2557,25 @@ function rmDecodeTo48k(ab){
     return {l:ol,r:or,len:outLen};
   });
 }
+async function rmSyncCover(f){
+  try{
+    const m=await rmReadTags(f);
+    if(m&&m.artUrl){
+      const b=await(await fetch(m.artUrl)).arrayBuffer();
+      await fetch("/api/audio/cover",{method:"POST",body:b});
+    }else{
+      await fetch("/api/audio/cover",{method:"POST",body:""});
+    }
+  }catch(_){}
+}
+async function rmStartControl(f,gen){
+  const m=await rmReadTags(f).catch(()=>null);
+  const title=(m&&m.title)?m.title:f.name;
+  const artist=(m&&m.artist)?m.artist:"";
+  const album=(m&&m.album)?m.album:"";
+  rmSyncCover(f);
+  return fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"start",gen,title,artist,album})});
+}
 async function rmStartLiveFallback(f,myGen){
   const ctx=rmEnsureCtx();
   rmAudEl=document.createElement("audio");
@@ -2570,7 +2589,7 @@ async function rmStartLiveFallback(f,myGen){
     rmAudEl.onerror=()=>rej(new Error("Audio element load error"));
   });
   if(myGen!==rmGen)return;
-  const r=await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"start",gen:myGen,title:f.name})});
+  const r=await rmStartControl(f,myGen);
   const d=await r.json();if(!d.ok){$("rmState").textContent=d.error||"Audio Error";return toast(d.error||"PS5 AudioOut failed");}
   rmLiveMode=true;rmLiveChunks=[];
   rmSrcNode=ctx.createMediaElementSource(rmAudEl);
@@ -2619,7 +2638,7 @@ async function rmPlayIdx(i){
     const dec=await rmDecodeTo48k(await f.arrayBuffer());
     if(myGen!==rmGen)return;
     rmPcmL=dec.l;rmPcmR=dec.r;rmTotal=dec.len;rmSent=0;rmBaseFrame=0;
-    const r=await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"start",gen:myGen,title:f.name})});
+    const r=await rmStartControl(f,myGen);
     const d=await r.json();if(!d.ok){$("rmState").textContent=d.error||"Audio Error";return toast(d.error||"PS5 AudioOut failed");}
     $("rmPlayBtn").textContent="⏸️ Pause";$("rmState").textContent="Streaming";
     if(!rmPumpTmr)rmPumpTmr=setInterval(rmPump,180);
@@ -2828,13 +2847,13 @@ $("rmSeek").onchange=async()=>{
   if(rmLiveMode&&rmAudEl&&rmAudEl.duration){
     rmAudEl.currentTime=(+$("rmSeek").value/1000)*rmAudEl.duration;
     rmLiveChunks=[];rmGen++;
-    await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"start",gen:rmGen,title:rmQueue[rmIdx].name})});
+    await rmStartControl(rmQueue[rmIdx],rmGen);
     return;
   }
   if(!rmTotal)return;
   rmGen++;const f=Math.floor((+$("rmSeek").value/1000)*rmTotal);
   rmSent=f;rmBaseFrame=f;
-  await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"start",gen:rmGen,title:rmQueue[rmIdx].name})});
+  await rmStartControl(rmQueue[rmIdx],rmGen);
   rmPump();
 };
 rmRenderQueue();
@@ -5676,6 +5695,72 @@ void handle_client(int fd) {
     send_json(fd, 200, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
   }
+  if (method == "POST" && path == "/api/audio/cover") {
+    constexpr size_t kMaxCoverBytes = 2u * 1024u * 1024u;
+    if (content_len > kMaxCoverBytes) {
+      send_json(fd, 413, "{\"ok\":false,\"error\":\"Cover too large\"}");
+      return;
+    }
+    std::vector<uint8_t> img(static_cast<size_t>(content_len));
+    size_t got = 0;
+    if (req.size() > body_off) {
+      got = std::min<size_t>(req.size() - body_off, img.size());
+      std::memcpy(img.data(), req.data() + body_off, got);
+    }
+    while (got < img.size()) {
+      const ssize_t n = recv(fd, img.data() + got, img.size() - got, 0);
+      if (n <= 0)
+        break;
+      got += static_cast<size_t>(n);
+    }
+    if (got != img.size()) {
+      send_json(fd, 400, "{\"ok\":false}");
+      return;
+    }
+    (void)::unlink("/data/MaxHEN/now_playing_cover.png");
+    (void)::unlink("/data/MaxHEN/now_playing_cover.jpg");
+    std::string cover_path;
+    if (img.size() >= 8) {
+      const bool is_png =
+          (img[0] == 0x89 && img[1] == 0x50 && img[2] == 0x4E && img[3] == 0x47);
+      const char *dest = is_png ? "/data/MaxHEN/now_playing_cover.png"
+                                : "/data/MaxHEN/now_playing_cover.jpg";
+      const int cfd = ::open(dest, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+      if (cfd >= 0) {
+        size_t off = 0;
+        while (off < img.size()) {
+          const ssize_t w = ::write(cfd, img.data() + off, img.size() - off);
+          if (w <= 0)
+            break;
+          off += static_cast<size_t>(w);
+        }
+        ::close(cfd);
+        if (off == img.size())
+          cover_path = dest;
+      }
+    }
+    // Preserve title/artist/album lines 1-3, update line 4 (cover_path)
+    std::string lines[3];
+    if (FILE *fp = std::fopen("/data/MaxHEN/now_playing.txt", "r")) {
+      char buf[512];
+      for (int i = 0; i < 3 && std::fgets(buf, sizeof(buf), fp); ++i) {
+        std::string s(buf);
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r'))
+          s.pop_back();
+        lines[i] = std::move(s);
+      }
+      std::fclose(fp);
+    }
+    if (FILE *fp = std::fopen("/data/MaxHEN/now_playing.txt.tmp", "w")) {
+      std::fprintf(fp, "%s\n%s\n%s\n%s\n", lines[0].c_str(), lines[1].c_str(),
+                   lines[2].c_str(), cover_path.c_str());
+      std::fclose(fp);
+      (void)::rename("/data/MaxHEN/now_playing.txt.tmp",
+                     "/data/MaxHEN/now_playing.txt");
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
   if (method == "POST" && path == "/api/fs/upload") {
     std::string dir = query_param(query, "dir");
     while (dir.size() > 1 && dir.back() == '/')
@@ -6296,17 +6381,52 @@ void handle_client(int fd) {
     std::string cmd;
     (void)extract_json_string(body, "cmd", cmd);
     if (cmd == "start") {
-      std::string title;
+      std::string title, artist, album;
       (void)extract_json_string(body, "title", title);
+      (void)extract_json_string(body, "artist", artist);
+      (void)extract_json_string(body, "album", album);
       uint64_t gen = 1;
       if (const size_t gp = body.find("\"gen\":"); gp != std::string::npos)
         gen = std::strtoull(body.c_str() + gp + 6, nullptr, 10);
+      auto clean_line = [](std::string s) {
+        for (char &c : s) {
+          if (c == '\n' || c == '\r')
+            c = ' ';
+        }
+        return s;
+      };
+      std::string existing_cover;
+      if (FILE *fp = std::fopen("/data/MaxHEN/now_playing.txt", "r")) {
+        char buf[512];
+        for (int i = 0; i < 4 && std::fgets(buf, sizeof(buf), fp); ++i) {
+          if (i == 3) {
+            existing_cover = buf;
+            while (!existing_cover.empty() &&
+                   (existing_cover.back() == '\n' ||
+                    existing_cover.back() == '\r')) {
+              existing_cover.pop_back();
+            }
+          }
+        }
+        std::fclose(fp);
+      }
+      if (FILE *fp = std::fopen("/data/MaxHEN/now_playing.txt.tmp", "w")) {
+        std::fprintf(fp, "%s\n%s\n%s\n%s\n", clean_line(title).c_str(),
+                     clean_line(artist).c_str(), clean_line(album).c_str(),
+                     existing_cover.c_str());
+        std::fclose(fp);
+        (void)::rename("/data/MaxHEN/now_playing.txt.tmp",
+                       "/data/MaxHEN/now_playing.txt");
+      }
       max::daemon::remote_audio::start(gen, title);
     } else if (cmd == "pause") {
       max::daemon::remote_audio::pause();
     } else if (cmd == "resume") {
       max::daemon::remote_audio::resume();
     } else if (cmd == "stop") {
+      (void)::unlink("/data/MaxHEN/now_playing.txt");
+      (void)::unlink("/data/MaxHEN/now_playing_cover.png");
+      (void)::unlink("/data/MaxHEN/now_playing_cover.jpg");
       max::daemon::remote_audio::stop();
     } else if (cmd == "volume") {
       int vol = 85;
