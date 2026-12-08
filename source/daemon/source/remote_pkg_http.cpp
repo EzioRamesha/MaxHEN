@@ -292,6 +292,8 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       <div class="pill">💾 <b id="freeSpace">--</b></div>
       <div class="pill">🧩 <b id="bridgeState">--</b></div>
       <a id="ps4mPill" class="pill hidden" href="#" target="_blank" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">🔗 PS4Mount :8770</a>
+      <a id="pldMgrPill" class="pill hidden" href="#" target="_blank" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">🚀 Payload Manager :8084</a>
+      <a id="cheatRunPill" class="pill hidden" href="#" target="_blank" style="text-decoration:none;border-color:var(--accent2);color:var(--accent2)">🎯 CheatRunner :9999</a>
       <button id="qrBtn" class="pill" style="cursor:pointer" title="Mobile QR Quick Connect">📱 QR</button>
       <button id="cmdBtn" class="pill" style="cursor:pointer" title="Command Palette (Ctrl+K)">⌘</button>
       <select id="quickTheme" title="Switch Theme" style="padding:5px 9px;font-size:12px;border-radius:999px;cursor:pointer">
@@ -1118,6 +1120,10 @@ async function refresh(){
     window._ps4mActive=!!d.ps4mountActive;
     $("ps4mPill").classList.toggle("hidden",!d.ps4mountActive);
     if(d.ps4mountActive)$("ps4mPill").href="http://"+location.hostname+":8770/";
+    $("pldMgrPill").classList.toggle("hidden",!d.pldMgrActive);
+    if(d.pldMgrActive)$("pldMgrPill").href="http://"+location.hostname+":8084/";
+    $("cheatRunPill").classList.toggle("hidden",!d.cheatRunnerActive);
+    if(d.cheatRunnerActive)$("cheatRunPill").href="http://"+location.hostname+":9999/";
     $("freeSpace").textContent=fmtBytes(d.diskFree);
     $("bridgeState").textContent=d.shelluiConnected?"Ready":"Offline";
     const used=Math.max(0,d.diskTotal-d.diskFree);
@@ -2503,6 +2509,9 @@ function rmAddFiles(files){
   else toast("No new supported audio files found");
   if(startEmpty&&rmQueue.length>0)rmPlayIdx(0);
 }
+)HTML";
+
+const char kIndexHtmlScript3[] = R"HTML(
 async function rmCollectDropped(items){
   const out=[];
   async function walk(entry,prefix){
@@ -4181,6 +4190,8 @@ void handle_info(int fd) {
   json += "\"cpuTemp\":" + std::to_string(cpu_t) + ",";
   json += "\"socTemp\":" + std::to_string(soc_t) + ",";
   json += "\"ps4mountActive\":" + std::string(is_port_open_local(8770) ? "true" : "false") + ",";
+  json += "\"pldMgrActive\":" + std::string(is_port_open_local(8084) ? "true" : "false") + ",";
+  json += "\"cheatRunnerActive\":" + std::string(is_port_open_local(9999) ? "true" : "false") + ",";
   json += "\"cfg\":{";
   json += "\"enable_fan_speed\":" +
           std::string(cfg.enable_fan_speed ? "true" : "false") + ",";
@@ -5261,13 +5272,14 @@ void handle_client(int fd) {
     const size_t head_len = sizeof(kIndexHtmlHead) - 1;
     const size_t script_len = sizeof(kIndexHtmlScript) - 1;
     const size_t script2_len = sizeof(kIndexHtmlScript2) - 1;
+    const size_t script3_len = sizeof(kIndexHtmlScript3) - 1;
     char hdr[512];
     const int n = std::snprintf(
         hdr, sizeof(hdr),
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
         "Content-Length: %zu\r\nConnection: close\r\n"
         "Access-Control-Allow-Origin: *\r\n\r\n",
-        head_len + script_len + script2_len);
+        head_len + script_len + script2_len + script3_len);
     if (n > 0) {
       (void)send(fd, hdr, static_cast<size_t>(n), 0);
     }
@@ -5282,8 +5294,9 @@ void handle_client(int fd) {
       return true;
     };
     if (send_chunk(kIndexHtmlHead, head_len) &&
-        send_chunk(kIndexHtmlScript, script_len)) {
-      (void)send_chunk(kIndexHtmlScript2, script2_len);
+        send_chunk(kIndexHtmlScript, script_len) &&
+        send_chunk(kIndexHtmlScript2, script2_len)) {
+      (void)send_chunk(kIndexHtmlScript3, script3_len);
     }
     return;
   }
