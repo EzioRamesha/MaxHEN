@@ -2189,7 +2189,7 @@ $("shutdownStackBtn").onclick=async()=>{
 };
 
 /* Remote Music Player (HiBy / Poweramp Mode -> 48kHz S16 PCM -> PS5 sceAudioOut) */
-let rmQueue=[],rmIdx=-1,rmGen=0,rmPaused=false,rmLoop=0,rmShuf=false,rmCtx=null,rmPcmL=null,rmPcmR=null,rmTotal=0,rmSent=0,rmBaseFrame=0,rmPumpTmr=null,rmBusy=false;
+let rmQueue=[],rmIdx=-1,rmGen=0,rmPaused=false,rmLoop=0,rmShuf=false,rmCtx=null,rmPcmL=null,rmPcmR=null,rmTotal=0,rmSent=0,rmBaseFrame=0,rmPumpTmr=null,rmBusy=false,rmRateBps=0;
 let rmLiveMode=false,rmAudEl=null,rmAudUrl="",rmProcNode=null,rmGainNode=null,rmSrcNode=null,rmAnalyser=null,rmEqNodes=[],rmLiveChunks=[];
 let rmLibTab="all",rmSelectedFolder=null,rmSelectedFmt=null,rmPageLimit=120,rmSleepTimer=null,rmSleepMin=0;
 const rmEqFreqs=[31,62,125,250,500,1000,2000,4000,8000,16000];
@@ -2502,13 +2502,16 @@ async function rmPump(){
         let tot=0;for(const b of batch)tot+=b.length;
         const merged=new Int16Array(tot);let off=0;
         for(const b of batch){merged.set(b,off);off+=b.length;}
+        const t0=performance.now();
         await fetch("/api/audio/push?gen="+rmGen,{method:"POST",body:merged.buffer});
+        const dt=Math.max(0.001,(performance.now()-t0)/1000);
+        rmRateBps=merged.byteLength/dt;
       }
       const r=await fetch("/api/audio/status");const st=await r.json();
       if(st.ok&&st.gen===rmGen&&rmAudEl){
         const curSec=rmAudEl.currentTime||0,totSec=rmAudEl.duration||0;
         $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
-        $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s";
+        $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s"+(rmRateBps>0?" • "+fmtBytes(rmRateBps)+"/s":"");
         $("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
         $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing Hi-Res on PS5"+(st.port?" ["+st.port+"]":""));
       }
@@ -2524,7 +2527,7 @@ async function rmPump(){
       rmDrawViz(bars);
     }
     $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
-    $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s";
+    $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s"+(rmRateBps>0?" • "+fmtBytes(rmRateBps)+"/s":"");
     $("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
     $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing on PS5"+(st.port?" ["+st.port+"]":""));
     if(!st.paused&&st.buffered_ms<2500&&rmSent<rmTotal){
@@ -2534,9 +2537,14 @@ async function rmPump(){
         const l=Math.max(-1,Math.min(1,rmPcmL[rmSent+k])),rr=Math.max(-1,Math.min(1,rmPcmR[rmSent+k]));
         buf[k*2]=l<0?l*32768:l*32767;buf[k*2+1]=rr<0?rr*32768:rr*32767;
       }
+      const t0=performance.now();
       const pr=await fetch("/api/audio/push?gen="+rmGen,{method:"POST",body:buf.buffer});
       const pd=await pr.json();
-      if(pd.ok)rmSent+=frames;
+      if(pd.ok){
+        rmSent+=frames;
+        const dt=Math.max(0.001,(performance.now()-t0)/1000);
+        rmRateBps=buf.byteLength/dt;
+      }
     }else if(rmSent>=rmTotal&&st.buffered_ms<=30&&!st.paused){
       rmBusy=false;
       if(rmLoop===2)rmPlayIdx(rmIdx);
@@ -2554,7 +2562,7 @@ function rmNext(auto){
   else rmStop();
 }
 async function rmStop(){
-  rmGen++;rmPcmL=rmPcmR=null;rmTotal=rmSent=0;rmCleanupLive();rmDrawViz(null);
+  rmGen++;rmPcmL=rmPcmR=null;rmTotal=rmSent=rmRateBps=0;rmCleanupLive();rmDrawViz(null);
   if(rmPumpTmr){clearInterval(rmPumpTmr);rmPumpTmr=null;}
   await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"stop"})}).catch(()=>{});
   $("rmState").textContent="Stopped";$("rmPlayBtn").textContent="▶️ Play";$("rmSeek").value=0;$("rmTime").textContent="0:00 / 0:00";$("rmBuf").textContent="Buffer: 0.0s";
