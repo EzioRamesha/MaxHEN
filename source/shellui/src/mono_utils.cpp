@@ -16,6 +16,8 @@ extern "C" int sceKernelLoadStartModule(const char *name, size_t argc, const voi
 extern "C" int sceKernelDlsym(int lib, const char *name, void **func);
 
 std::vector<unsigned char> encrypt_decrypt(const unsigned char *data, size_t size, const std::string &key) {
+  if (key.empty() || (!data && size > 0))
+    return {};
   std::vector<unsigned char> result(size);
   size_t key_len = key.size();
 

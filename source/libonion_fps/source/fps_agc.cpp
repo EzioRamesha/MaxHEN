@@ -170,11 +170,9 @@ bool AgcSources::sample_ring(pid_t pid, uint64_t *count,
   };
 
   if (ring_size > kWalkAllLimit) {
-    for (int n = 1; n <= 4; ++n) {
-      const uint32_t slot =
-          static_cast<uint32_t>((static_cast<int>(ring_size) +
-                                 static_cast<int>(write_idx) - n) %
-                                static_cast<int>(ring_size));
+    const uint32_t idx = write_idx % ring_size;
+    for (uint32_t n = 1; n <= 4; ++n) {
+      const uint32_t slot = (idx + ring_size - (n % ring_size)) % ring_size;
       /* PHU uses the first non-zero slot preceding write_idx. */
       if (read_slot(slot))
         break;

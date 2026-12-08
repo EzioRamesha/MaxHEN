@@ -12,6 +12,7 @@
 #include <onion/log.h>
 #include <onion/proc_dmap.h>
 #include <onion/rtld_inspector.hpp>
+#include <onion/x64_relocator.h>
 
 #include <ps5/kernel.h>
 
@@ -218,8 +219,7 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
   onion::rtld::SectionTailAllocator data_alloc(
       eboot ? eboot->find_data_section() : nullptr);
 
-  const size_t tramp_need =
-      static_cast<size_t>(hook_len) + kIncBytes + kJmpBytes;
+  const size_t tramp_need = 96u + kIncBytes + kJmpBytes;
   auto tramp_opt = text_alloc.allocate(tramp_need);
   auto counter_opt = data_alloc.allocate(kCounterBytes);
 
@@ -248,15 +248,25 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
   const uint64_t tramp_code = *tramp_opt;
   const uint64_t counter_va = *counter_opt;
 
-  /* trampoline = prologue | inc qword [counter] | jmp back */
-  uint8_t block[64] {};
-  uint8_t *p = block;
-  std::memcpy(p, code, hook_len);
-  p += hook_len;
+  /* trampoline = relocated prologue | inc qword [counter] | jmp back */
+  uint8_t block[128] {};
+  onion_x64_relocate_result reloc{};
+  if (!onion_x64_relocate(code, static_cast<uintptr_t>(fn), block,
+                          static_cast<uintptr_t>(tramp_code), kHookMin,
+                          sizeof(block) - (kIncBytes + kJmpBytes), &reloc) ||
+      reloc.trampoline_size + kIncBytes + kJmpBytes > tramp_need) {
+    LOG_WARN("fps-bc: prologue relocation failed @0x%llx (%s)",
+             static_cast<unsigned long long>(fn),
+             onion_x64_relocate_error_string(reloc.error));
+    reset();
+    return BcHookStatus::DisasmFailed;
+  }
+  uint8_t *p = block + reloc.trampoline_size;
   *p++ = 0xFF;
   *p++ = 0x05;
-  const int64_t disp64 = static_cast<int64_t>(counter_va) -
-                         static_cast<int64_t>(tramp_code + hook_len + kIncBytes);
+  const int64_t disp64 =
+      static_cast<int64_t>(counter_va) -
+      static_cast<int64_t>(tramp_code + reloc.trampoline_size + kIncBytes);
   if (disp64 < INT32_MIN || disp64 > INT32_MAX) {
     LOG_WARN("fps-bc: counter out of disp32 range (tramp=0x%llx "
              "counter=0x%llx)",
@@ -273,7 +283,7 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
   const uint32_t zero = 0;
   std::memcpy(p, &zero, sizeof(zero));
   p += sizeof(zero);
-  const uint64_t back = fn + hook_len;
+  const uint64_t back = fn + reloc.copied_size;
   std::memcpy(p, &back, sizeof(back));
   p += sizeof(back);
   const size_t block_bytes = static_cast<size_t>(p - block);
@@ -281,15 +291,25 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
   constexpr int kRwx = PROT_READ | PROT_WRITE | PROT_EXEC;
   constexpr int kRx = PROT_READ | PROT_EXEC;
   const intptr_t tramp_page = static_cast<intptr_t>(tramp_code) & ~0xFFFL;
+  const size_t tramp_prot_len =
+      static_cast<size_t>(((static_cast<intptr_t>(tramp_code + block_bytes - 1) &
+                            ~0xFFFL) +
+                           0x1000) -
+                          tramp_page);
   const intptr_t fn_page = static_cast<intptr_t>(fn) & ~0xFFFL;
+  const size_t fn_prot_len =
+      static_cast<size_t>(((static_cast<intptr_t>(fn + kJmpBytes - 1) &
+                            ~0xFFFL) +
+                           0x1000) -
+                          fn_page);
 
-  if (kernel_mprotect(pid, tramp_page, 0x1000, kRwx) != 0) {
+  if (kernel_mprotect(pid, tramp_page, tramp_prot_len, kRwx) != 0) {
     LOG_WARN("fps-bc: mprotect(RWX) failed @0x%llx errno=%d",
              static_cast<unsigned long long>(tramp_page), errno);
     reset();
     return BcHookStatus::MprotectFailed;
   }
-  if (kernel_mprotect(pid, fn_page, 0x1000, kRwx) != 0) {
+  if (kernel_mprotect(pid, fn_page, fn_prot_len, kRwx) != 0) {
     LOG_WARN("fps-bc: mprotect(RWX) failed @0x%llx errno=%d",
              static_cast<unsigned long long>(fn_page), errno);
     reset();
@@ -320,7 +340,7 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
     return BcHookStatus::WriteFailed;
   }
 
-  if (kernel_mprotect(pid, fn_page, 0x1000, kRx) != 0)
+  if (kernel_mprotect(pid, fn_page, fn_prot_len, kRx) != 0)
     LOG_WARN("fps-bc: mprotect(RX) restore failed @0x%llx errno=%d",
              static_cast<unsigned long long>(fn_page), errno);
 

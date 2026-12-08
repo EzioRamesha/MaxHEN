@@ -53,6 +53,7 @@ struct PendingLaunchSource {
 };
 
 struct LaunchPatchSession {
+  uint64_t session_id = 0;
   pid_t pid = -1;
   uint64_t generation = 0;
   std::string game_version;
@@ -305,6 +306,8 @@ void prepare_launch_patches(const onion::target::TargetIdentity &identity) {
   }
 
   std::lock_guard<std::mutex> lock(patch_state_mutex());
+  static uint64_t next_session_id = 1;
+  next.session_id = next_session_id++;
   launch_session() = std::move(next);
 }
 
@@ -317,8 +320,10 @@ step_launch_patches(const onion::target::TargetIdentity &identity,
   if (sess.pid != identity.pid || sess.sources.empty())
     return progress;
 
-  for (auto &src : sess.sources) {
-    for (size_t i = 0; i < src.enabled_indices.size(); ++i) {
+  const uint64_t expected_session_id = sess.session_id;
+  for (size_t s_idx = 0; s_idx < sess.sources.size(); ++s_idx) {
+    for (size_t i = 0; i < sess.sources[s_idx].enabled_indices.size(); ++i) {
+      PendingLaunchSource &src = sess.sources[s_idx];
       ++progress.total_enabled;
       if (src.finished[i]) {
         ++progress.applied;
@@ -337,8 +342,12 @@ step_launch_patches(const onion::target::TargetIdentity &identity,
       if (!mapped) {
         ++progress.pending_modules;
         state_lock.lock();
-        if (sess.pid != identity.pid)
+        if (sess.pid != identity.pid ||
+            sess.session_id != expected_session_id ||
+            s_idx >= sess.sources.size() ||
+            i >= sess.sources[s_idx].enabled_indices.size()) {
           return progress;
+        }
         continue;
       }
 
@@ -346,8 +355,13 @@ step_launch_patches(const onion::target::TargetIdentity &identity,
       (void)cred_manager().with_exclusive_target(
           identity.pid, identity.generation, [&] {
             std::lock_guard<std::mutex> inner_lock(patch_state_mutex());
-            if (sess.pid != identity.pid)
+            if (sess.pid != identity.pid ||
+                sess.session_id != expected_session_id ||
+                s_idx >= sess.sources.size() ||
+                i >= sess.sources[s_idx].enabled_indices.size()) {
               return;
+            }
+            PendingLaunchSource &inner_src = sess.sources[s_idx];
             onion::patch::TargetProcessDesc desc;
             desc.pid = identity.pid;
             desc.app_id = static_cast<int32_t>(identity.app_id);
@@ -359,38 +373,42 @@ step_launch_patches(const onion::target::TargetIdentity &identity,
                                     : identity.process_name;
 
             auto &engine = patch_engine();
-            if (!engine.has_source(desc, src.source_key, src.signature)) {
+            if (!engine.has_source(desc, inner_src.source_key, inner_src.signature)) {
               onion::patch::OwnedCheatFile copy;
               const std::string hex =
-                  onion::patch::encode_cheat_file_hex(src.parsed.file);
+                  onion::patch::encode_cheat_file_hex(inner_src.parsed.file);
               if (hex.empty() ||
                   !onion::patch::decode_cheat_file_hex(hex, copy.file) ||
-                  !engine.upsert_source(desc, src.source_key, src.signature,
-                                        std::move(copy))) {
+                  !engine.upsert_source(desc, inner_src.source_key,
+                                        inner_src.signature, std::move(copy))) {
                 return;
               }
             }
             std::string status;
             applied_ok =
-                (engine.toggle_entry(desc, src.source_key, entry_idx, true,
-                                     status) == 0);
+                (engine.toggle_entry(desc, inner_src.source_key, entry_idx,
+                                     true, status) == 0);
             if (!applied_ok) {
               LOG_WARN("[patches] auto-apply failed for '%s' on %s (pid=%d): %s",
-                       src.parsed.file.cheats[entry_idx].name,
+                       inner_src.parsed.file.cheats[entry_idx].name,
                        identity.title_id.c_str(),
                        static_cast<int>(identity.pid), status.c_str());
             } else {
               LOG_INFO("[patches] auto-applied '%s' to %s (pid=%d)",
-                       src.parsed.file.cheats[entry_idx].name,
+                       inner_src.parsed.file.cheats[entry_idx].name,
                        identity.title_id.c_str(),
                        static_cast<int>(identity.pid));
             }
           });
 
       state_lock.lock();
-      if (sess.pid != identity.pid)
+      if (sess.pid != identity.pid ||
+          sess.session_id != expected_session_id ||
+          s_idx >= sess.sources.size() ||
+          i >= sess.sources[s_idx].finished.size()) {
         return progress;
-      src.finished[i] = true;
+      }
+      sess.sources[s_idx].finished[i] = true;
       if (applied_ok)
         ++progress.applied;
       else

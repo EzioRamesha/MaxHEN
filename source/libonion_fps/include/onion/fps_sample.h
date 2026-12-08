@@ -80,19 +80,29 @@ static inline struct OnionFpsSample *onion_fps_map_ro(void) {
 }
 
 static inline int onion_fps_read(struct OnionFpsSample *out) {
-  static struct OnionFpsSample *map;
+  static struct OnionFpsSample *map = NULL;
   if (!out)
     return -1;
   memset(out, 0, sizeof(*out));
-  if (map == NULL || map == (struct OnionFpsSample *)MAP_FAILED) {
-    map = onion_fps_map_ro();
-    if (map == (struct OnionFpsSample *)MAP_FAILED) {
-      map = NULL;
+  struct OnionFpsSample *cur = __atomic_load_n(&map, __ATOMIC_ACQUIRE);
+  if (cur == NULL || cur == (struct OnionFpsSample *)MAP_FAILED) {
+    struct OnionFpsSample *mapped = onion_fps_map_ro();
+    if (mapped == (struct OnionFpsSample *)MAP_FAILED) {
       return -1;
+    }
+    struct OnionFpsSample *expected = cur;
+    if (__atomic_compare_exchange_n(&map, &expected, mapped, 0,
+                                    __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
+      cur = mapped;
+    } else {
+      munmap(mapped, ONION_FPS_SAMPLE_BYTES);
+      cur = expected;
+      if (cur == NULL || cur == (struct OnionFpsSample *)MAP_FAILED)
+        return -1;
     }
   }
   struct OnionFpsSample local;
-  if (onion_fps_seqlock_load(map, &local) != 0)
+  if (onion_fps_seqlock_load(cur, &local) != 0)
     return -1;
   if (local.magic != ONION_FPS_MAGIC || !local.valid)
     return -1;

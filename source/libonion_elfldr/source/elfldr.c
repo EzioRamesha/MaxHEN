@@ -64,6 +64,7 @@ typedef struct elfldr_ctx {
   pid_t    pid;
 
   intptr_t base_addr;
+  size_t   min_vaddr;
   size_t   base_size;
   void*    base_mirror;
 } elfldr_ctx_t;
@@ -168,8 +169,15 @@ elfldr_sanity_check(uint8_t *elf, size_t elf_size) {
 **/
 static int
 r_relative(elfldr_ctx_t *ctx, Elf64_Rela* rela) {
-  intptr_t* loc = ctx->base_mirror + rela->r_offset;
-  intptr_t val = ctx->base_addr + rela->r_addend;
+  if(rela->r_offset < ctx->min_vaddr) {
+    return -1;
+  }
+  size_t off = rela->r_offset - ctx->min_vaddr;
+  if(ctx->base_size < sizeof(intptr_t) || off > ctx->base_size - sizeof(intptr_t)) {
+    return -1;
+  }
+  intptr_t* loc = (intptr_t*)((uint8_t*)ctx->base_mirror + off);
+  intptr_t val = (ctx->base_addr - (intptr_t)ctx->min_vaddr) + rela->r_addend;
 
   *loc = val;
 
@@ -182,8 +190,6 @@ r_relative(elfldr_ctx_t *ctx, Elf64_Rela* rela) {
  **/
 static int
 data_load(elfldr_ctx_t *ctx, Elf64_Phdr *phdr) {
-  void* data = ctx->base_mirror + phdr->p_vaddr;
-
   if(!phdr->p_memsz) {
     return 0;
   }
@@ -192,6 +198,15 @@ data_load(elfldr_ctx_t *ctx, Elf64_Phdr *phdr) {
     return 0;
   }
 
+  if(phdr->p_vaddr < ctx->min_vaddr) {
+    return -1;
+  }
+  size_t off = phdr->p_vaddr - ctx->min_vaddr;
+  if(phdr->p_filesz > ctx->base_size || off > ctx->base_size - phdr->p_filesz) {
+    return -1;
+  }
+
+  void* data = (uint8_t*)ctx->base_mirror + off;
   memcpy(data, ctx->elf+phdr->p_offset, phdr->p_filesz);
 
   return 0;
@@ -210,8 +225,9 @@ elfldr_load(pid_t pid, uint8_t *elf) {
 
   elfldr_ctx_t ctx = {.elf = elf, .pid=pid};
 
-  size_t min_vaddr = -1;
+  size_t min_vaddr = (size_t)-1;
   size_t max_vaddr = 0;
+  int has_load = 0;
 
   int error = 0;
 
@@ -220,17 +236,33 @@ elfldr_load(pid_t pid, uint8_t *elf) {
     if(phdr[i].p_type != PT_LOAD) {
       continue;
     }
+    has_load = 1;
     if(phdr[i].p_vaddr < min_vaddr) {
       min_vaddr = phdr[i].p_vaddr;
     }
 
-    if(max_vaddr < phdr[i].p_vaddr + phdr[i].p_memsz) {
-      max_vaddr = phdr[i].p_vaddr + phdr[i].p_memsz;
+    size_t seg_end = 0;
+    if(size_add_overflow(phdr[i].p_vaddr, phdr[i].p_memsz, &seg_end)) {
+      LOG_PUTS("elfldr_load: PT_LOAD vaddr+memsz overflow");
+      return 0;
     }
+    if(max_vaddr < seg_end) {
+      max_vaddr = seg_end;
+    }
+  }
+
+  if(!has_load || max_vaddr <= min_vaddr) {
+    LOG_PUTS("elfldr_load: no valid PT_LOAD segments");
+    return 0;
   }
 
   min_vaddr = TRUNC_PG(min_vaddr);
   max_vaddr = ROUND_PG(max_vaddr);
+  if(max_vaddr <= min_vaddr) {
+    LOG_PUTS("elfldr_load: invalid PT_LOAD span");
+    return 0;
+  }
+  ctx.min_vaddr = min_vaddr;
   ctx.base_size = max_vaddr - min_vaddr;
 
   int flags = MAP_PRIVATE | MAP_ANONYMOUS;
@@ -245,8 +277,8 @@ elfldr_load(pid_t pid, uint8_t *elf) {
     return 0;
   }
 
-  if(!(ctx.base_mirror=malloc(ctx.base_size))) {
-    LOG_PERROR("malloc");
+  if(!(ctx.base_mirror=calloc(1, ctx.base_size))) {
+    LOG_PERROR("calloc");
     return 0;
   }
 
@@ -294,15 +326,16 @@ elfldr_load(pid_t pid, uint8_t *elf) {
       continue;
     }
 
+    intptr_t seg_addr = ctx.base_addr + (intptr_t)(phdr[i].p_vaddr - min_vaddr);
     if(phdr[i].p_flags & PF_X) {
-      if(kernel_mprotect(pid, ctx.base_addr + phdr[i].p_vaddr,
+      if(kernel_mprotect(pid, seg_addr,
                          ROUND_PG(phdr[i].p_memsz),
                          PFLAGS(phdr[i].p_flags))) {
 	LOG_PERROR("kernel_mprotect");
 	error = 1;
       }
     } else {
-      if(pt_mprotect(pid, ctx.base_addr + phdr[i].p_vaddr,
+      if(pt_mprotect(pid, seg_addr,
 		     ROUND_PG(phdr[i].p_memsz),
 		     PFLAGS(phdr[i].p_flags))) {
 	LOG_PT_PERROR(pid, "pt_mprotect");
@@ -323,7 +356,12 @@ elfldr_load(pid_t pid, uint8_t *elf) {
     return 0;
   }
 
-  return ctx.base_addr + ehdr->e_entry;
+  if(ehdr->e_entry < min_vaddr || ehdr->e_entry - min_vaddr >= ctx.base_size) {
+    pt_munmap(pid, ctx.base_addr, ctx.base_size);
+    return 0;
+  }
+
+  return ctx.base_addr + (intptr_t)(ehdr->e_entry - min_vaddr);
 }
 
 
@@ -332,11 +370,11 @@ elfldr_load(pid_t pid, uint8_t *elf) {
  **/
 intptr_t
 elfldr_payload_args(pid_t pid) {
-  int victim_sock;
-  int master_sock;
-  intptr_t buf;
-  int pipe0;
-  int pipe1;
+  int victim_sock = -1;
+  int master_sock = -1;
+  intptr_t buf = 0;
+  int pipe0 = -1;
+  int pipe1 = -1;
 
   if((buf=pt_mmap(pid, 0, PAGE_SIZE, PROT_READ | PROT_WRITE,
 		  MAP_ANONYMOUS | MAP_PRIVATE, -1, 0)) == -1) {
@@ -346,7 +384,7 @@ elfldr_payload_args(pid_t pid) {
 
   if((master_sock=pt_socket(pid, AF_INET6, SOCK_DGRAM, IPPROTO_UDP)) < 0) {
     LOG_PT_PERROR(pid, "pt_socket");
-    return 0;
+    goto err;
   }
 
   pt_setint(pid, buf+0x00, 20);
@@ -357,12 +395,12 @@ elfldr_payload_args(pid_t pid) {
   pt_setint(pid, buf+0x14, 0);
   if(pt_setsockopt(pid, master_sock, IPPROTO_IPV6, IPV6_2292PKTOPTIONS, buf, 24)) {
     LOG_PT_PERROR(pid, "pt_setsockopt");
-    return 0;
+    goto err;
   }
 
   if((victim_sock=pt_socket(pid, AF_INET6, SOCK_DGRAM, IPPROTO_UDP)) < 0) {
     LOG_PT_PERROR(pid, "pt_socket");
-    return 0;
+    goto err;
   }
 
   pt_setint(pid, buf+0x00, 0);
@@ -372,17 +410,17 @@ elfldr_payload_args(pid_t pid) {
   pt_setint(pid, buf+0x10, 0);
   if(pt_setsockopt(pid, victim_sock, IPPROTO_IPV6, IPV6_PKTINFO, buf, 20)) {
     LOG_PT_PERROR(pid, "pt_setsockopt");
-    return 0;
+    goto err;
   }
 
   if(kernel_overlap_sockets(pid, master_sock, victim_sock)) {
     LOG_PUTS("kernel_overlap_sockets failed");
-    return 0;
+    goto err;
   }
 
   if(pt_pipe(pid, buf)) {
     LOG_PT_PERROR(pid, "pt_pipe");
-    return 0;
+    goto err;
   }
   pipe0 = pt_getint(pid, buf);
   pipe1 = pt_getint(pid, buf+4);
@@ -392,7 +430,12 @@ elfldr_payload_args(pid_t pid) {
   intptr_t rwpair     = buf + 0x200;
   intptr_t kpipe_addr = kernel_get_proc_file(pid, pipe0);
   intptr_t payloadout = buf + 0x300;
-  intptr_t getpid      = pt_resolve(pid, "HoLVWNanBBc");
+  intptr_t getpid     = pt_resolve(pid, "HoLVWNanBBc");
+
+  if(!kpipe_addr || !getpid) {
+    LOG_PUTS("elfldr_payload_args: failed to resolve kpipe/getpid");
+    goto err;
+  }
 
   pt_setlong(pid, args + 0x00, getpid);
   pt_setlong(pid, args + 0x08, rwpipe);
@@ -407,6 +450,14 @@ elfldr_payload_args(pid_t pid) {
   pt_setint(pid, payloadout, 0);
 
   return args;
+
+err:
+  if(pipe0 >= 0) pt_close(pid, pipe0);
+  if(pipe1 >= 0) pt_close(pid, pipe1);
+  if(victim_sock >= 0) pt_close(pid, victim_sock);
+  if(master_sock >= 0) pt_close(pid, master_sock);
+  if(buf > 0) pt_munmap(pid, buf, PAGE_SIZE);
+  return 0;
 }
 
 
@@ -441,6 +492,7 @@ elfldr_prepare_exec(pid_t pid, uint8_t *elf) {
 
   if(pt_setregs(pid, &r)) {
     LOG_PERROR("pt_setregs");
+    pt_munmap(pid, args, PAGE_SIZE);
     return -1;
   }
 
@@ -507,17 +559,18 @@ elfldr_exec(pid_t pid, int stdio, uint8_t* elf) {
   }
 
   if(stdio > 0) {
-    stdio = pt_rdup(pid, getpid(), stdio);
+    int remote_stdio = pt_rdup(pid, getpid(), stdio);
+    if(remote_stdio >= 0) {
+      pt_close(pid, STDERR_FILENO);
+      pt_close(pid, STDOUT_FILENO);
+      pt_close(pid, STDIN_FILENO);
 
-    pt_close(pid, STDERR_FILENO);
-    pt_close(pid, STDOUT_FILENO);
-    pt_close(pid, STDIN_FILENO);
+      pt_dup2(pid, remote_stdio, STDIN_FILENO);
+      pt_dup2(pid, remote_stdio, STDOUT_FILENO);
+      pt_dup2(pid, remote_stdio, STDERR_FILENO);
 
-    pt_dup2(pid, stdio, STDIN_FILENO);
-    pt_dup2(pid, stdio, STDOUT_FILENO);
-    pt_dup2(pid, stdio, STDERR_FILENO);
-
-    pt_close(pid, stdio);
+      pt_close(pid, remote_stdio);
+    }
   }
 
   if(elfldr_prepare_exec(pid, elf)) {
@@ -807,6 +860,11 @@ elfldr_read(int fd, uint8_t** elf, size_t* elf_size) {
   }
 
   if(shend <= size) {
+    if(elfldr_sanity_check(buf, size)) {
+      free(buf);
+      errno = ENOEXEC;
+      return -1;
+    }
     *elf = buf;
     *elf_size = size;
     return 0;

@@ -5472,11 +5472,9 @@ void handle_client(int fd) {
       return;
     }
     const int out_fd = ::open(fpath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    const bool ok =
-        out_fd >= 0 && write_all_fd(out_fd, content.data(), content.size()) &&
-        (::close(out_fd) == 0);
-    if (out_fd >= 0 && !ok)
-      ::close(out_fd);
+    bool ok = out_fd >= 0 && write_all_fd(out_fd, content.data(), content.size());
+    if (out_fd >= 0 && ::close(out_fd) != 0)
+      ok = false;
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
   }
@@ -5899,9 +5897,9 @@ void handle_client(int fd) {
       return;
     }
     const int out_fd = ::open("/data/OnionHEN/config.ini", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    const bool ok = out_fd >= 0 && write_all_fd(out_fd, content.data(), content.size()) && (::close(out_fd) == 0);
-    if (out_fd >= 0 && !ok)
-      ::close(out_fd);
+    bool ok = out_fd >= 0 && write_all_fd(out_fd, content.data(), content.size());
+    if (out_fd >= 0 && ::close(out_fd) != 0)
+      ok = false;
     if (ok)
       (void)load_settings(true);
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");

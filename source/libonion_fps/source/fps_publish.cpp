@@ -70,8 +70,9 @@ void publish(const OnionFpsSample &sample) {
   __atomic_store_n(&g_map->seq, seq + 1u, __ATOMIC_RELEASE);
   OnionFpsSample tmp = sample;
   tmp.magic = ONION_FPS_MAGIC;
-  tmp.seq = seq + 2u;
+  tmp.seq = seq + 1u;
   std::memcpy(static_cast<void *>(g_map), &tmp, sizeof(tmp));
+  __atomic_thread_fence(__ATOMIC_RELEASE);
   __atomic_store_n(&g_map->seq, seq + 2u, __ATOMIC_RELEASE);
 }
 

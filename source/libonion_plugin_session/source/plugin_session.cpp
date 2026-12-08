@@ -86,17 +86,23 @@ ConnectionSession::hello(std::span<const uint8_t> payload) {
 
 plugin_ui::WireResponse
 ConnectionSession::dispatch(uint16_t command, std::span<const uint8_t> payload) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (command == kHelloCommand) return hello(payload);
-  if (!open_) return {plugin_ui::Status::InvalidState, {}};
-  if (command == kPingCommand)
-    return payload.empty() ? plugin_ui::WireResponse{plugin_ui::Status::Ok, {}}
-                           : plugin_ui::WireResponse{};
+  std::string owner_copy;
+  uint32_t caps = 0;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (command == kHelloCommand) return hello(payload);
+    if (!open_) return {plugin_ui::Status::InvalidState, {}};
+    if (command == kPingCommand)
+      return payload.empty() ? plugin_ui::WireResponse{plugin_ui::Status::Ok, {}}
+                             : plugin_ui::WireResponse{};
+    owner_copy = owner_;
+    caps = capabilities_;
+  }
   if (command == kEventCommand) {
     if (!payload.empty()) return {};
-    if ((capabilities_ & Ui) == 0)
+    if ((caps & Ui) == 0)
       return {plugin_ui::Status::PermissionDenied, {}};
-    return events_ ? events_->poll(owner_)
+    return events_ ? events_->poll(owner_copy)
                    : plugin_ui::WireResponse{plugin_ui::Status::NotSupported,
                                              {}};
   }
@@ -109,18 +115,18 @@ ConnectionSession::dispatch(uint16_t command, std::span<const uint8_t> payload) 
         payload.size() - 4);
     if (message.find('\0') != std::string_view::npos) return {};
     if (host_)
-      return plugin_ui::WireResponse{host_->log(owner_, level, message), {}};
+      return plugin_ui::WireResponse{host_->log(owner_copy, level, message), {}};
     return plugin_ui::WireResponse{plugin_ui::Status::NotSupported, {}};
   }
   if (command == kNotifyCommand) {
-    if ((capabilities_ & Notify) == 0)
+    if ((caps & Notify) == 0)
       return {plugin_ui::Status::PermissionDenied, {}};
     if (payload.empty()) return {};
     const std::string_view message(
         reinterpret_cast<const char *>(payload.data()), payload.size());
     if (message.find('\0') != std::string_view::npos) return {};
     if (host_)
-      return plugin_ui::WireResponse{host_->notify(owner_, message), {}};
+      return plugin_ui::WireResponse{host_->notify(owner_copy, message), {}};
     return plugin_ui::WireResponse{plugin_ui::Status::NotSupported, {}};
   }
   if (command == kConfigGetCommand) {
@@ -129,7 +135,7 @@ ConnectionSession::dispatch(uint16_t command, std::span<const uint8_t> payload) 
         reinterpret_cast<const char *>(payload.data()), payload.size() - 1);
     if (key.empty() || key.find('\0') != std::string_view::npos) return {};
     plugin_ui::WireResponse response{plugin_ui::Status::NotSupported, {}};
-    if (host_) response.status = host_->config_get(owner_, key, response.data);
+    if (host_) response.status = host_->config_get(owner_copy, key, response.data);
     return response;
   }
   if (command == kConfigSetCommand) {
@@ -150,25 +156,29 @@ ConnectionSession::dispatch(uint16_t command, std::span<const uint8_t> payload) 
         payload.size() - key_end - 2);
     if (value.find('\0') != std::string_view::npos) return {};
     if (host_)
-      return plugin_ui::WireResponse{host_->config_set(owner_, key, value), {}};
+      return plugin_ui::WireResponse{host_->config_set(owner_copy, key, value), {}};
     return plugin_ui::WireResponse{plugin_ui::Status::NotSupported, {}};
   }
   if (!is_ui_command(command))
     return {plugin_ui::Status::NotSupported, {}};
-  if ((capabilities_ & Ui) == 0)
+  if ((caps & Ui) == 0)
     return {plugin_ui::Status::PermissionDenied, {}};
-  return ui_broker_.dispatch(owner_, command, payload);
+  return ui_broker_.dispatch(owner_copy, command, payload);
 }
 
 void ConnectionSession::disconnect() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (!open_) return;
-  ui_broker_.disconnect(owner_);
-  if (events_) events_->disconnect(owner_);
-  directory_.release(owner_);
-  owner_.clear();
-  capabilities_ = 0;
-  open_ = false;
+  std::string owner_copy;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!open_) return;
+    owner_copy = std::move(owner_);
+    owner_.clear();
+    capabilities_ = 0;
+    open_ = false;
+  }
+  ui_broker_.disconnect(owner_copy);
+  if (events_) events_->disconnect(owner_copy);
+  directory_.release(owner_copy);
 }
 
 bool ConnectionSession::is_open() const {

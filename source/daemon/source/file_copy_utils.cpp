@@ -60,12 +60,20 @@ bool copy_file(const char *source, const char *destination) {
 
   char buffer[1024];
   size_t bytes = 0;
-  while ((bytes = fread(buffer, 1, sizeof(buffer), src)) > 0)
-    fwrite(buffer, 1, bytes, dest);
+  bool io_ok = true;
+  while ((bytes = fread(buffer, 1, sizeof(buffer), src)) > 0) {
+    if (fwrite(buffer, 1, bytes, dest) != bytes) {
+      io_ok = false;
+      break;
+    }
+  }
+  if (ferror(src))
+    io_ok = false;
 
   fclose(src);
-  fclose(dest);
-  return true;
+  if (fclose(dest) != 0)
+    io_ok = false;
+  return io_ok;
 }
 
 bool copy_recursive(const char *source, const char *destination) {
@@ -91,7 +99,10 @@ bool copy_recursive(const char *source, const char *destination) {
     if (stat(srcPath, &st) != 0)
       continue;
     if (S_ISDIR(st.st_mode)) {
-      copy_recursive(srcPath, destPath);
+      if (!copy_recursive(srcPath, destPath)) {
+        closedir(dir);
+        return false;
+      }
     } else if (S_ISREG(st.st_mode)) {
       if (!copy_file(srcPath, destPath)) {
         onion_notify(false, "notify.fs.copy_recursive", srcPath);

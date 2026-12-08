@@ -112,6 +112,10 @@ int onion_payload_compare(int priority_a, const char *path_a,
                           int priority_b, const char *path_b) {
   if (priority_a != priority_b)
     return priority_a > priority_b ? -1 : 1;
+  if (!path_a)
+    path_a = "";
+  if (!path_b)
+    path_b = "";
   char canonical_a[ONION_PAYLOAD_PATH_SIZE];
   char canonical_b[ONION_PAYLOAD_PATH_SIZE];
   if (onion_payload_canonical_path(path_a, canonical_a, sizeof(canonical_a)))

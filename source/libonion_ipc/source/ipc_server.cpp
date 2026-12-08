@@ -322,7 +322,12 @@ void send_invalid_header_reply(int fd, const IpcServerOptions *opts,
 } // namespace
 
 int ipc_network_listen(const char *soc_path) {
-  if (!soc_path) {
+  if (!soc_path || !soc_path[0]) {
+    return INVAIL;
+  }
+  sockaddr_un server{};
+  if (strlen(soc_path) >= sizeof(server.sun_path)) {
+    LOG_ERROR("[ipc] Socket path too long: %s", soc_path);
     return INVAIL;
   }
   mkdir(ONION_SYSTEM_TMP_ROOT, 0777);
@@ -337,9 +342,8 @@ int ipc_network_listen(const char *soc_path) {
   }
   (void)set_fd_cloexec(s);
 
-  sockaddr_un server{};
   server.sun_family = AF_UNIX;
-  strncpy(server.sun_path, soc_path, sizeof(server.sun_path) - 1);
+  memcpy(server.sun_path, soc_path, strlen(soc_path) + 1);
 
   if (bind(s, reinterpret_cast<struct sockaddr *>(&server), SUN_LEN(&server)) <
       0) {
@@ -363,6 +367,9 @@ int ipc_network_accept(int socket_fd) {
 int ipc_unix_connect(const char *path) {
   if (!path || !path[0])
     return -1;
+  sockaddr_un server{};
+  if (strlen(path) >= sizeof(server.sun_path))
+    return -1;
 
   const int soc = socket(AF_UNIX, SOCK_STREAM, 0);
   if (soc < 0)
@@ -373,9 +380,8 @@ int ipc_unix_connect(const char *path) {
   (void)setsockopt(soc, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
 
-  sockaddr_un server{};
   server.sun_family = AF_UNIX;
-  strncpy(server.sun_path, path, sizeof(server.sun_path) - 1);
+  memcpy(server.sun_path, path, strlen(path) + 1);
   if (connect(soc, reinterpret_cast<struct sockaddr *>(&server),
               SUN_LEN(&server)) == -1) {
     close(soc);
@@ -427,7 +433,10 @@ int ipc_network_send_full(int socket_fd, const void *buffer, int32_t size) {
         struct pollfd pfd {};
         pfd.fd = socket_fd;
         pfd.events = POLLOUT;
-        const int prc = poll(&pfd, 1, kSendPollTimeoutMs);
+        int prc;
+        do {
+          prc = poll(&pfd, 1, kSendPollTimeoutMs);
+        } while (prc < 0 && errno == EINTR);
         if (prc > 0 && (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) == 0) {
           continue;
         }
@@ -989,13 +998,17 @@ void ipc_server_stop(IpcServerOptions *opts) {
     return;
   if (opts->running)
     opts->running->store(false, std::memory_order_release);
+  if (opts->server_fd) {
+    const int s = opts->server_fd->load(std::memory_order_acquire);
+    if (s >= 0)
+      (void)shutdown(s, SHUT_RDWR);
+  }
   if (auto ctrl = lookup_control(opts)) {
     std::lock_guard<std::mutex> lock(ctrl->mutex);
     ctrl->stop_requested.store(true, std::memory_order_release);
     ctrl->shutdown_clients_locked();
     ctrl->wake_locked();
   }
-  ipc_release_listen_fd(opts->server_fd);
   if (opts->socket_path)
     (void)unlink(opts->socket_path);
 }
@@ -1018,7 +1031,11 @@ void ipc_server_restart(IpcServerOptions *opts) {
     return;
   const char *tag = opts->tag ? opts->tag : "ipc";
   LOG_DEBUG("rest: [%s] ipc_server_restart", tag);
-  ipc_release_listen_fd(opts->server_fd);
+  if (opts->server_fd) {
+    const int s = opts->server_fd->load(std::memory_order_acquire);
+    if (s >= 0)
+      (void)shutdown(s, SHUT_RDWR);
+  }
   if (auto ctrl = lookup_control(opts)) {
     std::lock_guard<std::mutex> lock(ctrl->mutex);
     ctrl->restart_requested.store(true, std::memory_order_release);

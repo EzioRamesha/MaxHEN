@@ -274,7 +274,16 @@ static int args_split(const char *args, char **argv, size_t size) {
   }
 
   for(int i = 0; i < argc; i++) {
-    argv[i] = args_decode(argv[i]);
+    char *decoded = args_decode(argv[i]);
+    if(!decoded) {
+      for(int j = 0; j < i; j++) {
+        free(argv[j]);
+        argv[j] = NULL;
+      }
+      free(buf);
+      return 0;
+    }
+    argv[i] = decoded;
   }
   free(buf);
   return argc;
@@ -285,10 +294,15 @@ static int payload_readuri(int fd, char *uri, size_t size) {
     return -1;
   }
 
-  for(size_t i = 0; i + 1 < size; i++) {
+  size_t i = 0;
+  size_t cr_skipped = 0;
+  while(i + 1 < size) {
     char c;
-    int n = (int)read(fd, &c, 1);
+    ssize_t n = read(fd, &c, 1);
     if(n < 0) {
+      if(errno == EINTR) {
+        continue;
+      }
       return -1;
     }
     if(n == 0 || c == '\n') {
@@ -296,10 +310,13 @@ static int payload_readuri(int fd, char *uri, size_t size) {
       return 0;
     }
     if(c == '\r') {
-      i--;
+      if(++cr_skipped > size) {
+        uri[i] = '\0';
+        return -1;
+      }
       continue;
     }
-    uri[i] = c;
+    uri[i++] = c;
   }
 
   uri[size - 1] = '\0';

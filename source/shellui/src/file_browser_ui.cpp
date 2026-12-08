@@ -6,6 +6,7 @@
  */
 #include "file_browser_ui.hpp"
 
+#include "external_symbols.hpp"
 #include "file_browser.hpp"
 #include "pkg_installer.hpp"
 #include "plugin_progress.hpp"
@@ -165,7 +166,7 @@ bool local_http_req(const char *method, const std::string &path_q,
   }
   ::close(s);
   const size_t sep = raw.find("\r\n\r\n");
-  if (sep == std::string::npos)
+  if (sep == std::string::npos || sep < 12 || raw.rfind("HTTP/1.", 0) != 0)
     return false;
   const int code = std::atoi(raw.c_str() + 9);
   resp_out = raw.substr(sep + 4);
@@ -187,6 +188,11 @@ bool ends_with_ci(std::string_view s, std::string_view suf) {
 void run_async_fs_task(const std::string &title, const std::string &endpoint,
                        const std::string &json_body, MonoObject *page_inst,
                        bool clear_clip_on_ok = false) {
+  const uint32_t page_handle =
+      (page_inst && mono_gchandle_new && mono_gchandle_free)
+          ? mono_gchandle_new(page_inst, /*pinned=*/1)
+          : 0;
+  MonoObject *const pinned_page = (page_handle != 0) ? page_inst : nullptr;
   const bool started = async_progress_run(
       title, toolbox_i18n::tr("file_browser.title"),
       [endpoint, json_body](const AsyncProgressCallbacks &cb, uint64_t gen,
@@ -216,17 +222,22 @@ void run_async_fs_task(const std::string &title, const std::string &endpoint,
         }
         return false;
       },
-      [title, page_inst, clear_clip_on_ok](bool ok, const std::string &) {
+      [title, pinned_page, page_handle, clear_clip_on_ok](bool ok, const std::string &) {
         if (ok && clear_clip_on_ok) {
           g_fb_clip_items.clear();
           g_fb_clip_is_move = false;
         }
         onion_notify(1, ok ? "Done: %s" : "Failed: %s", title.c_str());
-        if (page_inst)
-          settings::refresh(page_inst);
+        if (pinned_page)
+          settings::refresh(pinned_page);
+        if (page_handle != 0 && mono_gchandle_free)
+          mono_gchandle_free(page_handle);
       });
-  if (!started)
+  if (!started) {
+    if (page_handle != 0 && mono_gchandle_free)
+      mono_gchandle_free(page_handle);
     onion_notify(1, "Busy: another task is running");
+  }
 }
 
 std::string node_xml_name(std::uint64_t token) {

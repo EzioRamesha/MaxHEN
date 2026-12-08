@@ -58,6 +58,8 @@ void onion_payload_pid_path(char *out, size_t out_sz, const char *title_id) {
 }
 
 pid_t onion_payload_read_pid_file(const char *pid_path) {
+  if (!pid_path || !pid_path[0])
+    return -1;
   const int f = open(pid_path, O_RDONLY);
   if (f < 0)
     return -1;
@@ -247,11 +249,10 @@ bool onion_payload_load_with_key(const char *path, const char *filename,
   if (!buf)
     return false;
 
-  char name_buf[256];
   const char *base = filename;
   if (!base || !base[0]) {
-    snprintf(name_buf, sizeof(name_buf), "%s", path);
-    base = basename(name_buf);
+    const char *slash = strrchr(path, '/');
+    base = slash ? slash + 1 : path;
   }
 
   const size_t base_len = strlen(base);

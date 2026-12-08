@@ -370,12 +370,13 @@ static void format_stamp(char *out, size_t out_size) {
  * Render one record: "[12345.678] [tag] LEVEL: message\n".
  * Returns the length written (never exceeds out_size - 1).
  */
-static size_t format_record(char *out, size_t out_size, onion_log_level level,
-                            const char *fmt, va_list args) {
+static size_t format_record(char *out, size_t out_size, const char *tag,
+                            onion_log_level level, const char *fmt,
+                            va_list args) {
   char stamp[32];
   format_stamp(stamp, sizeof(stamp));
 
-  int n = snprintf(out, out_size, "[%s] [%s] %s: ", stamp, g_tag,
+  int n = snprintf(out, out_size, "[%s] [%s] %s: ", stamp, tag,
                    onion_log_level_name(level));
   if (n < 0) {
     out[0] = '\0';
@@ -467,8 +468,13 @@ void onion_log_set_max_bytes(size_t max_bytes) {
  * The lock still spans all three sinks so records never interleave.
  */
 static void log_emit(onion_log_level level, const char *fmt, va_list args) {
+  char tag[sizeof(g_tag)];
+  pthread_mutex_lock(&g_lock);
+  snprintf(tag, sizeof(tag), "%s", g_tag);
+  pthread_mutex_unlock(&g_lock);
+
   char msg[LOG_MSG_MAX];
-  const size_t len = format_record(msg, sizeof(msg), level, fmt, args);
+  const size_t len = format_record(msg, sizeof(msg), tag, level, fmt, args);
 
   pthread_mutex_lock(&g_lock);
   /* Volatile sinks first: if the file write fails the record is still seen. */
@@ -504,7 +510,8 @@ void onion_log_emergency(const char *fmt, ...) {
   va_list args;
 
   va_start(args, fmt);
-  const size_t len = format_record(msg, sizeof(msg), ONION_LOG_ERROR, fmt, args);
+  const size_t len =
+      format_record(msg, sizeof(msg), g_tag, ONION_LOG_ERROR, fmt, args);
   va_end(args);
 
   klog_printf("%s", msg);

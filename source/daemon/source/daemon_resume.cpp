@@ -158,13 +158,16 @@ void resume_recovery_attach(onion::lifecycle::KqueueReactor &reactor) noexcept {
 
 void resume_recovery_detach(onion::lifecycle::KqueueReactor &reactor) noexcept {
   reactor.cancel_timer(onion::daemon::housekeeping::kTimerPowerResume);
-  if (g_resume.reactor == &reactor) {
-    g_resume.reactor = nullptr;
+  if (__atomic_load_n(&g_resume.reactor, __ATOMIC_ACQUIRE) == &reactor) {
+    __atomic_store_n(&g_resume.reactor,
+                     static_cast<onion::lifecycle::KqueueReactor *>(nullptr),
+                     __ATOMIC_RELEASE);
   }
 }
 
 void resume_recovery_notify_deferred() noexcept {
-  if (g_resume.reactor && g_resume.reactor->is_running()) {
-    (void)g_resume.reactor->post(on_notify_deferred_task, &g_resume);
+  auto *reactor = __atomic_load_n(&g_resume.reactor, __ATOMIC_ACQUIRE);
+  if (reactor && reactor->is_running()) {
+    (void)reactor->post(on_notify_deferred_task, &g_resume);
   }
 }

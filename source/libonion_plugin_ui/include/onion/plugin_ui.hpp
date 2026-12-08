@@ -118,6 +118,8 @@ struct RegisterResult {
   std::string error;
 };
 
+struct ActionEvent;
+
 class Registry {
 public:
   RegisterResult register_encoded(std::string_view owner,
@@ -127,6 +129,8 @@ public:
   Status set_value(std::string_view owner, Handle handle,
                    std::string_view node_id, ValueType value_type,
                    std::string_view value);
+  Status apply_action(Handle handle, std::string_view node_id,
+                      std::string_view value, ActionEvent &out, bool &mutated);
   RegistrySnapshot snapshot() const;
 
 private:

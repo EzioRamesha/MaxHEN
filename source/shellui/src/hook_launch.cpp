@@ -40,8 +40,13 @@ int LaunchApp(MonoString* titleId, uint64_t* args, int argsSize, LaunchAppParam 
 
    }
 #endif
-  LOG_DEBUG("LaunchApp called with titleId: %s, argsSize: %d, param->size: %d", mono_string_to_utf8(titleId), argsSize, param->size);
-  notify("notify.app.launching", mono_string_to_utf8(titleId));
+  char *tid_utf8 = (titleId && mono_string_to_utf8) ? mono_string_to_utf8(titleId) : nullptr;
+  const char *tid_str = tid_utf8 ? tid_utf8 : "(null)";
+  LOG_DEBUG("LaunchApp called with titleId: %s, argsSize: %d, param->size: %d",
+            tid_str, argsSize, param ? param->size : -1);
+  notify("notify.app.launching", tid_str);
+  if (tid_utf8 && mono_free)
+    mono_free(tid_utf8);
 
   int ret = orig ? orig(titleId, args, argsSize, param) : -1;
   if (ret < 0) {
@@ -79,7 +84,8 @@ int sceRegMgrGetInt_hook(long regid, int* out_val){
   }
 
   int ret = 0;
-  if(__sys_regmgr_call(2, regid, &ret, out_val, SCE_REGMGR_INT_SIZE)){
+  if (!__sys_regmgr_call ||
+      __sys_regmgr_call(2, regid, &ret, out_val, SCE_REGMGR_INT_SIZE)) {
     LOG_ERROR("sceRegMgrGetInt_hook: Failed to get regid 0x%lx, ret %d", regid, ret);
     ret = SCE_REGMGR_ERROR_PRM_REGID;
   }

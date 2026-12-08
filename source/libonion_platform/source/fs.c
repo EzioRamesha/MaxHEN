@@ -25,7 +25,7 @@ bool touch_file(const char *path) {
     return false;
   }
   int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0777);
-  if (fd > 0) {
+  if (fd >= 0) {
     close(fd);
     return true;
   }
@@ -38,8 +38,10 @@ bool write_file_atomic(const char *path, const void *data, size_t size) {
   if (!path || path[0] == '\0' || (size > 0 && !data))
     return false;
 
-  const int n =
-      snprintf(temp_path, sizeof(temp_path), "%s.tmp.%d", path, (int)getpid());
+  static unsigned long temp_seq = 0;
+  const unsigned long seq = __atomic_add_fetch(&temp_seq, 1, __ATOMIC_RELAXED);
+  const int n = snprintf(temp_path, sizeof(temp_path), "%s.tmp.%d.%lu", path,
+                         (int)getpid(), seq);
   if (n < 0 || (size_t)n >= sizeof(temp_path))
     return false;
 

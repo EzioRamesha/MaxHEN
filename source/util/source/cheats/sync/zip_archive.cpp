@@ -241,10 +241,9 @@ SyncStatus extract_cheat_zip(const char *zip_path, const char *dest_root,
           return;
         }
         const int fd = ::open(dest.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-        const bool wrote =
-            (fd >= 0) && write_all_fd(fd, buf, out_size) && (::close(fd) == 0);
-        if (fd >= 0 && !wrote) {
-          ::close(fd);
+        bool wrote = (fd >= 0) && write_all_fd(fd, buf, out_size);
+        if (fd >= 0 && ::close(fd) != 0) {
+          wrote = false;
         }
         mz_free(buf);
         if (!wrote) {

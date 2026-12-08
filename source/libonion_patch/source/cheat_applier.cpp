@@ -132,7 +132,9 @@ uint64_t resolve_addr(const util_module_info_t &mod, const onion_patch_t &patch,
 void fix_master_code(const game_context_t &game, onion_cheat_file_t &file,
                    onion_cheat_entry_t &entry, bool is_ps2, uint64_t base,
                    IMemoryBackend &mem) {
-  if (file.master_code_id < 0 || !contains_token(entry.name, "MC") ||
+  if (file.master_code_id < 0 ||
+      static_cast<size_t>(file.master_code_id) >= file.cheat_count ||
+      !contains_token(entry.name, "MC") ||
       entry.patch_count != 1 || entry.patches[0].section == 0) {
     return;
   }
@@ -142,6 +144,12 @@ void fix_master_code(const game_context_t &game, onion_cheat_file_t &file,
   }
   auto &mp = master.patches[0];
   auto &dp = entry.patches[0];
+  if (mp.on_len == 0 || dp.off_len == 0) {
+    return;
+  }
+  if (!(is_ps2 || mp.absolute) && base > UINT64_MAX - mp.offset) {
+    return;
+  }
   const uint64_t mc_addr =
       (is_ps2 || mp.absolute) ? mp.offset : (base + mp.offset);
   std::vector<uint8_t> buf(mp.on_len);

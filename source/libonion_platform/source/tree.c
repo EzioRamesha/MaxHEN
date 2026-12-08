@@ -61,7 +61,10 @@ static size_t count_tree_entries(const char *path) {
     if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
       continue;
     }
-    snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+    int n = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+    if (n < 0 || (size_t)n >= sizeof(child)) {
+      continue;
+    }
     count += is_directory_entry(child, entry->d_type)
                  ? count_tree_entries(child)
                  : 1;
@@ -82,6 +85,7 @@ static bool rmtree_impl(const char *path, onion_fs_progress_fn progress,
     return false;
   }
 
+  bool ok = true;
   struct dirent *entry;
   while ((entry = readdir(dir)) != NULL) {
     bool is_directory;
@@ -90,13 +94,21 @@ static bool rmtree_impl(const char *path, onion_fs_progress_fn progress,
     }
 
     char child[1024];
-    snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+    int n = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+    if (n < 0 || (size_t)n >= sizeof(child)) {
+      LOG_ERROR("Path too long in %s/%s", path, entry->d_name);
+      ok = false;
+      continue;
+    }
     is_directory = is_directory_entry(child, entry->d_type);
 
     if (is_directory) {
-      (void)rmtree_impl(child, progress, user, completed, total);
+      if (!rmtree_impl(child, progress, user, completed, total)) {
+        ok = false;
+      }
     } else if (unlink(child) != 0) {
       LOG_ERROR("Error deleting file %s", child);
+      ok = false;
     }
     if (!is_directory && completed != NULL) {
       ++(*completed);
@@ -110,6 +122,7 @@ static bool rmtree_impl(const char *path, onion_fs_progress_fn progress,
 
   if (rmdir(path) != 0) {
     LOG_ERROR("Error deleting folder %s", path);
+    ok = false;
   }
   if (completed != NULL) {
     ++(*completed);
@@ -117,7 +130,7 @@ static bool rmtree_impl(const char *path, onion_fs_progress_fn progress,
       progress(*completed, total, user);
     }
   }
-  return true;
+  return ok;
 }
 
 bool rmtree(const char *path) {

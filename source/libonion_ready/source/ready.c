@@ -49,9 +49,23 @@ static bool write_path(const char *path, const char *value) {
     return false;
   }
   size_t len = strlen(value);
-  ssize_t written = write(fd, value, len);
+  size_t off = 0;
+  while (off < len) {
+    ssize_t written = write(fd, value + off, len - off);
+    if (written < 0) {
+      if (errno == EINTR)
+        continue;
+      close(fd);
+      return false;
+    }
+    if (written == 0) {
+      close(fd);
+      return false;
+    }
+    off += (size_t)written;
+  }
   close(fd);
-  return written == (ssize_t)len;
+  return true;
 }
 
 static bool touch_path(const char *path) {
@@ -111,7 +125,10 @@ static bool read_pid_path(const char *path, pid_t *pid_out) {
   if (fd < 0) {
     return false;
   }
-  ssize_t n = read(fd, value, sizeof(value) - 1);
+  ssize_t n;
+  do {
+    n = read(fd, value, sizeof(value) - 1);
+  } while (n < 0 && errno == EINTR);
   close(fd);
   if (n <= 0 || n >= (ssize_t)sizeof(value)) {
     return false;

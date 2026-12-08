@@ -325,6 +325,9 @@ Status encode_document(const Document &document, std::vector<uint8_t> &out,
     const std::string *texts[] = {
         &node.id, &node.parent_id, &node.title, &node.description,
         &node.target_id, &node.binding_key, &node.value};
+    for (const std::string *text : texts) {
+      if (text->size() > UINT16_MAX) return Status::InvalidDocument;
+    }
     for (const std::string *text : texts)
       append_u16(out, static_cast<uint16_t>(text->size()));
     append_u16(out, 0);
@@ -350,6 +353,7 @@ Status validate_document(const Document &document, std::string *error) {
         !binding_valid(node.binding) || !valid_id(node.id, 64) ||
         node.title.empty() || node.title.size() >= 128 ||
         node.description.size() >= 256 || node.value.size() >= 256 ||
+        node.binding_key.size() >= 128 ||
         !by_id.emplace(node.id, &node).second) {
       fail(error, "invalid or duplicate UI node");
       return Status::InvalidDocument;
@@ -383,6 +387,8 @@ Status validate_document(const Document &document, std::string *error) {
       if (node.binding != BindingKind::Event || node.binding_key.empty() ||
           node.value_type != ValueType::None) return Status::InvalidDocument;
     } else if (node.binding != BindingKind::None && node.binding_key.empty()) {
+      return Status::InvalidDocument;
+    } else if (node.binding == BindingKind::None && !node.binding_key.empty()) {
       return Status::InvalidDocument;
     }
     if (node.kind == NodeKind::Toggle && node.value_type != ValueType::Bool)
@@ -528,6 +534,62 @@ Status Registry::set_value(std::string_view owner, Handle handle,
   return Status::Ok;
 }
 
+Status Registry::apply_action(Handle handle, std::string_view node_id,
+                              std::string_view value, ActionEvent &out,
+                              bool &mutated) {
+  mutated = false;
+  std::lock_guard<std::mutex> lock(mutex_);
+  auto it = std::find_if(contributions_.begin(), contributions_.end(),
+                         [&](const ContributionSnapshot &entry) {
+                           return entry.handle == handle;
+                         });
+  if (it == contributions_.end() || !it->document) return Status::NotFound;
+
+  const Node *existing = it->document->find_node(node_id);
+  if (!existing) return Status::NotFound;
+  if (existing->kind != NodeKind::Action &&
+      existing->kind != NodeKind::Toggle &&
+      existing->kind != NodeKind::List &&
+      existing->kind != NodeKind::Input)
+    return Status::InvalidArgument;
+  if (existing->binding == BindingKind::None) return Status::InvalidArgument;
+
+  const Node *page = page_for_node(*it->document, *existing);
+  if (!page) return Status::InvalidDocument;
+
+  if (existing->kind == NodeKind::Action) {
+    if (!value.empty()) return Status::InvalidArgument;
+  } else {
+    auto updated = std::make_shared<Document>(*it->document);
+    Node *node = updated->find_node(node_id);
+    if (!node) return Status::NotFound;
+    if (!value_valid(*node, node->value_type, value))
+      return Status::InvalidArgument;
+    if (node->kind == NodeKind::List) {
+      const bool known = std::any_of(
+          updated->nodes.begin(), updated->nodes.end(), [&](const Node &item) {
+            return item.kind == NodeKind::ListItem &&
+                   item.parent_id == node->id &&
+                   item.value_type == node->value_type && item.value == value;
+          });
+      if (!known) return Status::InvalidArgument;
+    }
+    node->value.assign(value);
+    it->document = std::move(updated);
+    ++generation_;
+    mutated = true;
+  }
+
+  out.owner = it->owner;
+  out.handle = handle;
+  out.value_type = existing->value_type;
+  out.contribution_id = it->document->contribution_id;
+  out.page_id = page->id;
+  out.node_id = existing->id;
+  out.value.assign(value);
+  return Status::Ok;
+}
+
 RegistrySnapshot Registry::snapshot() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return {generation_, contributions_};
@@ -542,14 +604,8 @@ void ProtocolBroker::set_snapshot_sink(SnapshotSink sink, void *context) {
 }
 
 void ProtocolBroker::publish_snapshot() {
-  SnapshotSink sink = nullptr;
-  void *context = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(sink_mutex_);
-    sink = snapshot_sink_;
-    context = snapshot_context_;
-  }
-  if (sink) sink(registry_.snapshot(), context);
+  std::lock_guard<std::mutex> lock(sink_mutex_);
+  if (snapshot_sink_) snapshot_sink_(registry_.snapshot(), snapshot_context_);
 }
 
 WireResponse ProtocolBroker::dispatch(std::string_view owner, uint16_t command,
@@ -604,38 +660,16 @@ Status ProtocolBroker::dispatch_action(Handle handle, std::string_view node_id,
                                        std::string_view value,
                                        ActionEvent &out) {
   out = {};
-  const RegistrySnapshot current = registry_.snapshot();
-  const ContributionSnapshot *entry = current.find(handle);
-  if (!entry || !entry->document) return Status::NotFound;
-  const Node *node = entry->document->find_node(node_id);
-  if (!node) return Status::NotFound;
-  if (node->kind != NodeKind::Action && node->kind != NodeKind::Toggle &&
-      node->kind != NodeKind::List && node->kind != NodeKind::Input)
-    return Status::InvalidArgument;
-  if (node->binding == BindingKind::None) return Status::InvalidArgument;
-  if (node->kind == NodeKind::Action) {
-    if (!value.empty()) return Status::InvalidArgument;
-  } else {
-    const Status changed = registry_.set_value(entry->owner, handle, node_id,
-                                               node->value_type, value);
-    if (changed != Status::Ok) return changed;
-  }
-
-  const Node *page = page_for_node(*entry->document, *node);
-  if (!page) return Status::InvalidDocument;
-  out.owner = entry->owner;
-  out.handle = handle;
+  bool mutated = false;
+  const Status status =
+      registry_.apply_action(handle, node_id, value, out, mutated);
+  if (status != Status::Ok) return status;
   {
     std::lock_guard<std::mutex> lock(sink_mutex_);
     out.sequence = next_action_sequence_++;
     if (next_action_sequence_ == 0) next_action_sequence_ = 1;
   }
-  out.value_type = node->value_type;
-  out.contribution_id = entry->document->contribution_id;
-  out.page_id = page->id;
-  out.node_id = node->id;
-  out.value.assign(value);
-  if (node->kind != NodeKind::Action) publish_snapshot();
+  if (mutated) publish_snapshot();
   return Status::Ok;
 }
 

@@ -27,6 +27,9 @@ along with this program; see the file COPYING. If not, see
 #include <fcntl.h>
 #include <map>
 #include <sched.h>
+#include <cerrno>
+#include <climits>
+#include <mutex>
 #include <sys/mman.h>
 #include <string>
 #include <string_view>
@@ -36,7 +39,17 @@ along with this program; see the file COPYING. If not, see
 namespace onion {
 namespace {
 
-const char *g_last_loaded = "";
+std::mutex g_last_loaded_mutex;
+char g_last_loaded[PATH_MAX] = "";
+
+void set_last_loaded(const char *path) {
+  std::lock_guard<std::mutex> lock(g_last_loaded_mutex);
+  if (!path || !*path) {
+    g_last_loaded[0] = '\0';
+    return;
+  }
+  snprintf(g_last_loaded, sizeof(g_last_loaded), "%s", path);
+}
 
 bool path_exists(const char *path) {
   struct stat st {};
@@ -98,17 +111,26 @@ bool ini_doc_load(IniDoc *doc, const char *filename) {
   std::string content;
   char buf[4096];
   ssize_t n = 0;
-  while ((n = read(fd, buf, sizeof(buf))) > 0) {
-    if (content.size() + static_cast<std::size_t>(n) > kMaxConfigBytes) {
-      close(fd);
-      return false;
+  while (true) {
+    n = read(fd, buf, sizeof(buf));
+    if (n > 0) {
+      if (content.size() + static_cast<std::size_t>(n) > kMaxConfigBytes) {
+        close(fd);
+        return false;
+      }
+      content.append(buf, static_cast<std::size_t>(n));
+      continue;
     }
-    content.append(buf, static_cast<std::size_t>(n));
-  }
-  close(fd);
-  if (n < 0) {
+    if (n == 0) {
+      break;
+    }
+    if (errno == EINTR) {
+      continue;
+    }
+    close(fd);
     return false;
   }
+  close(fd);
 
   doc->pairs.clear();
   std::string section;
@@ -442,7 +464,10 @@ int parse_max_bytes(const char *s, int def) {
     return def; /* trailing junk */
   }
   /* Bound before multiplying so a huge literal cannot overflow. */
-  if (v > kLogMaxBytesMax || v < -kLogMaxBytesMax) {
+  if (v <= 0) {
+    return kLogMaxBytesDefault;
+  }
+  if (v > kLogMaxBytesMax) {
     return kLogMaxBytesMax;
   }
   return clamp_log_max_bytes(v * mult);
@@ -1023,7 +1048,7 @@ bool try_load_path(const char *path, Settings *out) {
     return false;
   }
   *out = parsed;
-  g_last_loaded = path;
+  set_last_loaded(path);
   return true;
 }
 
@@ -1260,7 +1285,7 @@ bool settings_load(Settings *out) {
     return false;
   }
   *out = Settings{}; // defaults
-  g_last_loaded = "";
+  set_last_loaded("");
   return try_load_path(kConfigPathPrimary, out);
 }
 

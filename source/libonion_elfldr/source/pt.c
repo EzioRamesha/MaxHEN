@@ -282,10 +282,11 @@ pt_call(pid_t pid, intptr_t addr, ...) {
 
   /* Single-step until the remote function's final `ret` raises rsp past entry. */
   while((uintptr_t)jmp_reg.r_rsp <= entry_rsp) {
-    if(pt_step(pid)) {
-      return -1;
-    }
-    if(pt_getregs(pid, &jmp_reg)) {
+    if(pt_step(pid) || pt_getregs(pid, &jmp_reg)) {
+      if(have_fpreg) {
+        (void)pt_setfpregs(pid, &bak_fpreg);
+      }
+      (void)pt_setregs(pid, &bak_reg);
       return -1;
     }
   }
@@ -373,6 +374,8 @@ pt_call2(pid_t pid, intptr_t addr, ...)
     return -1;
   }
 
+  int got_regs = (pt_getregs(pid, &jmp_reg) == 0);
+
   if (have_fpreg) {
     (void)pt_setfpregs(pid, &bak_fpreg);
   }
@@ -380,7 +383,7 @@ pt_call2(pid_t pid, intptr_t addr, ...)
     return -1;
   }
 
-  return jmp_reg.r_rax;
+  return got_regs ? jmp_reg.r_rax : -1;
 }
 
 
@@ -433,10 +436,11 @@ pt_syscall(pid_t pid, int sysno, ...) {
 
   /* Single-step until the syscall stub's final `ret` raises rsp past entry. */
   while((uintptr_t)jmp_reg.r_rsp <= entry_rsp) {
-    if(pt_step(pid)) {
-      return -1;
-    }
-    if(pt_getregs(pid, &jmp_reg)) {
+    if(pt_step(pid) || pt_getregs(pid, &jmp_reg)) {
+      if(have_fpreg) {
+        (void)pt_setfpregs(pid, &bak_fpreg);
+      }
+      (void)pt_setregs(pid, &bak_reg);
       return -1;
     }
   }
@@ -506,7 +510,7 @@ pt_bind(pid_t pid, int sockfd, intptr_t addr, uint32_t addrlen) {
 
 ssize_t
 pt_recvmsg(pid_t pid, int fd, intptr_t msg, int flags) {
-  return (int)pt_syscall(pid, SYS_recvmsg, fd, msg, flags);
+  return (ssize_t)pt_syscall(pid, SYS_recvmsg, fd, msg, flags);
 }
 
 

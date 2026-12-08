@@ -78,18 +78,21 @@ int lookup_module_in_pid(pid_t pid, const char *module_name,
   std::memset(out, 0, sizeof(*out));
 
   size_t count = 0;
-  syscall(SYS_dl_get_list, pid, nullptr, 0, &count);
-  if (count > 0) {
-    auto *handles = static_cast<uintptr_t *>(std::calloc(count, sizeof(uintptr_t)));
+  if (syscall(SYS_dl_get_list, pid, nullptr, 0, &count) == 0 && count > 0) {
+    const size_t capacity = count;
+    auto *handles =
+        static_cast<uintptr_t *>(std::calloc(capacity, sizeof(uintptr_t)));
     if (handles) {
-      syscall(SYS_dl_get_list, pid, handles, count, &count);
-      for (size_t i = 0; i < count; ++i) {
-        util_module_info_t tmp{};
-        syscall(SYS_dl_get_info_2, pid, 1, handles[i], &tmp);
-        if (mod_matches(tmp, module_name)) {
-          *out = tmp;
-          std::free(handles);
-          return 0;
+      if (syscall(SYS_dl_get_list, pid, handles, capacity, &count) == 0) {
+        const size_t limit = count < capacity ? count : capacity;
+        for (size_t i = 0; i < limit; ++i) {
+          util_module_info_t tmp{};
+          if (syscall(SYS_dl_get_info_2, pid, 1, handles[i], &tmp) == 0 &&
+              mod_matches(tmp, module_name)) {
+            *out = tmp;
+            std::free(handles);
+            return 0;
+          }
         }
       }
       std::free(handles);

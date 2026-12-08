@@ -54,7 +54,11 @@ MonoObject* CreateUIColor(float r, float g, float b, float a)
 
     // Allocates memory for our new instance of a class.
     MonoObject* uIColorInstance = New_Object(uIColor);
+    if (!uIColorInstance)
+        return nullptr;
     MonoObject* realInstance = (MonoObject*)mono_object_unbox(uIColorInstance);
+    if (!realInstance)
+        return nullptr;
 
     Invoke<void>(pui, uIColor, realInstance, ".ctor", r, g, b, a);
 
@@ -68,7 +72,11 @@ MonoObject* CreateUIFont(int size, int style, int weight)
 
     // Allocates memory for our new instance of a class.
     MonoObject* uIFontInstance = New_Object(uIFont);
+    if (!uIFontInstance)
+        return nullptr;
     MonoObject* realInstance = (MonoObject*)mono_object_unbox(uIFontInstance);
+    if (!realInstance)
+        return nullptr;
 
     Invoke<void>(pui, uIFont, realInstance, ".ctor", size, style, weight);
 
@@ -85,6 +93,8 @@ MonoObject* CreateLabel(const char* name, float x, float y, const char* text, Mo
 
     // Allocates memory for our new instance of a class.
     MonoObject* labelInstance = New_Object(labelClass);
+    if (!labelInstance)
+        return nullptr;
 
     // Call Constructor.
     mono_runtime_object_init(labelInstance);
@@ -212,6 +222,8 @@ std::string Mono_to_String(MonoString *str)
 std::string GetPropertyValue(MonoObject *element, const char *propertyName)
 {
   std::string ret_val;
+  if (!element || !element->vtable || !propertyName)
+    return ret_val;
   MonoClass *elementClass = element->vtable->klass;
   MonoProperty *property = mono_class_get_property_from_name(elementClass, propertyName);
   if (!property)
@@ -381,10 +393,11 @@ bool SetVersionString(const char *str)
   mono_runtime_invoke(Set_Method, SystemSoftwareVersionInfo_Instance, args, &exception);
   if (exception)
   {
-    MonoString *exc_string = mono_object_to_string(exception, nullptr);
-    const char *exc_chars = mono_string_to_utf8(exc_string);
-    LOG_DEBUG("Exception: %s", exc_chars);
-    mono_free((void *)exc_chars);
+    MonoString *exc_string = mono_object_to_string ? mono_object_to_string(exception, nullptr) : nullptr;
+    const char *exc_chars = (exc_string && mono_string_to_utf8) ? mono_string_to_utf8(exc_string) : nullptr;
+    LOG_DEBUG("Exception: %s", exc_chars ? exc_chars : "(unknown)");
+    if (exc_chars && mono_free)
+      mono_free((void *)exc_chars);
     return false;
   }
   return true;

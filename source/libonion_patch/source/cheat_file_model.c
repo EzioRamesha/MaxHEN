@@ -109,7 +109,9 @@ int onion_cheat_file_add_author(onion_cheat_file_t *f, const char *author) {
 int onion_cheat_file_ensure_cheat(onion_cheat_file_t *f) {
   if (f == NULL) return -1;
   if (f->cheat_count < f->cheat_capacity) return 0;
+  if (f->cheat_capacity > SIZE_MAX / 2) return -1;
   size_t new_cap = f->cheat_capacity == 0 ? 4 : f->cheat_capacity * 2;
+  if (new_cap > SIZE_MAX / sizeof(onion_cheat_entry_t)) return -1;
   onion_cheat_entry_t *new_arr =
       (onion_cheat_entry_t *)realloc(f->cheats, new_cap * sizeof(onion_cheat_entry_t));
   if (new_arr == NULL) return -1;
@@ -123,7 +125,9 @@ int onion_cheat_file_ensure_cheat(onion_cheat_file_t *f) {
 int onion_cheat_entry_ensure_patch(onion_cheat_entry_t *e) {
   if (e == NULL) return -1;
   if (e->patch_count < e->patch_capacity) return 0;
+  if (e->patch_capacity > SIZE_MAX / 2) return -1;
   size_t new_cap = e->patch_capacity == 0 ? 4 : e->patch_capacity * 2;
+  if (new_cap > SIZE_MAX / sizeof(onion_patch_t)) return -1;
   onion_patch_t *new_arr =
       (onion_patch_t *)realloc(e->patches, new_cap * sizeof(onion_patch_t));
   if (new_arr == NULL) return -1;

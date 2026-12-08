@@ -184,29 +184,28 @@ extern "C" int onion_curl_debug(CURL *, curl_infotype type, char *data,
 }
 
 bool ensure_curl() {
-  static int state = 0;
-  if (state != 0) {
-    return state > 0;
-  }
+  static std::once_flag once;
+  static bool ready = false;
+  std::call_once(once, []() {
+    const int net = sceNetInit();
+    LOG_DEBUG("http curl sceNetInit rc=%d", net);
 
-  const int net = sceNetInit();
-  LOG_DEBUG("http curl sceNetInit rc=%d", net);
-
-  const CURLcode rc = curl_global_init(CURL_GLOBAL_DEFAULT);
-  if (rc != CURLE_OK) {
-    LOG_ERROR("http curl_global_init failed: %s (%d)", curl_easy_strerror(rc),
-              static_cast<int>(rc));
-    state = -1;
-    return false;
-  }
-  LOG_DEBUG("http curl ready version=%s", curl_version());
-  const size_t ca_bundle_size = static_cast<size_t>(
-      reinterpret_cast<uintptr_t>(onion_curl_ca_bundle_end) -
-      reinterpret_cast<uintptr_t>(onion_curl_ca_bundle_start));
-  LOG_DEBUG("http curl ca bundle embedded bytes=%zu verify=peer+host",
-            ca_bundle_size);
-  state = 1;
-  return true;
+    const CURLcode rc = curl_global_init(CURL_GLOBAL_DEFAULT);
+    if (rc != CURLE_OK) {
+      LOG_ERROR("http curl_global_init failed: %s (%d)",
+                curl_easy_strerror(rc), static_cast<int>(rc));
+      ready = false;
+      return;
+    }
+    LOG_DEBUG("http curl ready version=%s", curl_version());
+    const size_t ca_bundle_size = static_cast<size_t>(
+        reinterpret_cast<uintptr_t>(onion_curl_ca_bundle_end) -
+        reinterpret_cast<uintptr_t>(onion_curl_ca_bundle_start));
+    LOG_DEBUG("http curl ca bundle embedded bytes=%zu verify=peer+host",
+              ca_bundle_size);
+    ready = true;
+  });
+  return ready;
 }
 #endif
 

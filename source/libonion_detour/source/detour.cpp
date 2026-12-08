@@ -21,6 +21,7 @@ along with this program; see the file COPYING. If not, see
 #include <cstdint>
 #include <cstring>
 #include <cstdlib>
+#include <mutex>
 
 #include <onion/ipc_client.hpp>
 #include <onion/trampoline_arena.hpp>
@@ -146,6 +147,16 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle,
     return false;
   }
 
+  /* PS5 xotext is execute-only. Never decode/copy it before this succeeds. */
+  if (mprotect_range_rwx(address, kRelocationReadLength) < 0) {
+    if (log_failure) {
+      LOG_ERROR("DetourFunction: failed to mprotect target decoder window");
+    } else {
+      LOG_DEBUG("DetourFunction: failed to mprotect target decoder window");
+    }
+    return false;
+  }
+
   const size_t stubLength = ONION_X64_TRAMPOLINE_CAPACITY;
   void *executableAddress =
       g_trampoline_arena.allocate_near(stubLength, address);
@@ -155,16 +166,6 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle,
   }
   if (!g_trampoline_arena.owns(executableAddress)) {
     LOG_DEBUG("DetourFunction: allocator returned an unowned trampoline");
-    return false;
-  }
-
-  /* PS5 xotext is execute-only. Never decode/copy it before this succeeds. */
-  if (mprotect_range_rwx(address, kRelocationReadLength) < 0) {
-    if (log_failure) {
-      LOG_ERROR("DetourFunction: failed to mprotect target decoder window");
-    } else {
-      LOG_DEBUG("DetourFunction: failed to mprotect target decoder window");
-    }
     return false;
   }
 
@@ -276,9 +277,12 @@ bool RevertDetour(DetourHandle *handle, bool log_failure) {
   return true;
 }
 
+static std::mutex g_install_detour_mutex;
+
 bool InstallDetourWithHandle(uint64_t address, void *destination,
                              void **original_storage, DetourHandle *out_handle,
                              bool log_failure) {
+  std::lock_guard<std::mutex> lock(g_install_detour_mutex);
   DetourHandle handle{};
   if (!PrepareDetour(address, destination, &handle, log_failure)) {
     return false;

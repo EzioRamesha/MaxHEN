@@ -146,11 +146,15 @@ static int extract_sfo_string(const unsigned char *buffer, size_t buffer_size,
     if (key_offset + key_name_offset >= buffer_size) {
       continue;
     }
+    size_t max_key_len = buffer_size - (key_offset + key_name_offset);
     current_key = (const char *)(buffer + key_offset + key_name_offset);
-    if (strcmp(current_key, key) != 0) {
+    if (strnlen(current_key, max_key_len) == max_key_len ||
+        strcmp(current_key, key) != 0) {
       continue;
     }
-    if (data_offset + data_entry_offset + param_length > buffer_size) {
+    if ((size_t)data_entry_offset > buffer_size - (size_t)data_offset ||
+        (size_t)param_length >
+            buffer_size - (size_t)data_offset - (size_t)data_entry_offset) {
       return -1;
     }
     copy_len = param_length;

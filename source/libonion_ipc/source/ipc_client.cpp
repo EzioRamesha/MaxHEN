@@ -172,7 +172,7 @@ int IPC_Client::resolve_timeout_ms(int requested_timeout_ms) const noexcept {
   if (ui_cap > 0 && (ms <= 0 || ms > ui_cap)) {
     ms = ui_cap;
   }
-  return ms;
+  return ms < 0 ? 0 : ms;
 }
 
 bool IPC_Client::require_util(const char *what) const {

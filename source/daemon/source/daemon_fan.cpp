@@ -146,14 +146,17 @@ void fan_maintenance_attach(onion::lifecycle::KqueueReactor &reactor) noexcept {
 
 void fan_maintenance_detach(onion::lifecycle::KqueueReactor &reactor) noexcept {
   reactor.cancel_timer(onion::daemon::housekeeping::kTimerFanMaintenance);
-  if (g_fan.reactor == &reactor) {
-    g_fan.reactor = nullptr;
+  if (__atomic_load_n(&g_fan.reactor, __ATOMIC_ACQUIRE) == &reactor) {
+    __atomic_store_n(&g_fan.reactor,
+                     static_cast<onion::lifecycle::KqueueReactor *>(nullptr),
+                     __ATOMIC_RELEASE);
     g_fan.timer_armed = false;
   }
 }
 
 void fan_maintenance_notify_config_changed() noexcept {
-  if (g_fan.reactor && g_fan.reactor->is_running()) {
-    (void)g_fan.reactor->post(on_fan_config_changed_task, &g_fan);
+  auto *reactor = __atomic_load_n(&g_fan.reactor, __ATOMIC_ACQUIRE);
+  if (reactor && reactor->is_running()) {
+    (void)reactor->post(on_fan_config_changed_task, &g_fan);
   }
 }

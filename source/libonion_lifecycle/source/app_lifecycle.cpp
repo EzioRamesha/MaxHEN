@@ -71,14 +71,14 @@ void Dispatcher::stop() noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!started_)
       return;
+    started_ = false;
     stopping_ = true;
     pending_.clear();
     worker = worker_;
     ready_.notify_one();
   }
-  (void)pthread_join(worker, nullptr);
-  std::lock_guard<std::mutex> lock(mutex_);
-  started_ = false;
+  if (!pthread_equal(pthread_self(), worker))
+    (void)pthread_join(worker, nullptr);
 }
 
 bool Dispatcher::publish(Event event) noexcept {

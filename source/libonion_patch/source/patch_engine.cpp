@@ -206,6 +206,11 @@ bool decode_cheat_file_binary(std::span<const uint8_t> encoded,
     return false;
   }
   out.master_code_id = static_cast<int>(static_cast<int32_t>(master_id));
+  if (out.master_code_id < -1 ||
+      (out.master_code_id >= 0 &&
+       static_cast<uint32_t>(out.master_code_id) >= cheat_count)) {
+    return false;
+  }
   if (!r.cstr(out.name, sizeof(out.name)) ||
       !r.cstr(out.process, sizeof(out.process))) {
     onion_cheat_file_clear(&out);

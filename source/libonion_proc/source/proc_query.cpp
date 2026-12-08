@@ -52,10 +52,11 @@ pid_t scan_kinfo(const char *name, bool substr) {
   }
 
   pid_t found = -1;
+  char *const end = static_cast<char *>(buf) + buf_size;
   for (char *ptr = static_cast<char *>(buf);
-       ptr < static_cast<char *>(buf) + buf_size;) {
+       ptr + sizeof(struct kinfo_proc) <= end;) {
     auto *ki = reinterpret_cast<struct kinfo_proc *>(ptr);
-    if (ki->ki_structsize <= 0) {
+    if (ki->ki_structsize <= 0 || ptr + ki->ki_structsize > end) {
       break;
     }
     ptr += ki->ki_structsize;
@@ -119,10 +120,11 @@ extern "C" int onion_resolve_running_bigapp(onion_bigapp_process_t *out) {
 
   int best_score = -1;
   bool ambiguous = false;
+  char *const end = static_cast<char *>(buf) + buf_size;
   for (char *ptr = static_cast<char *>(buf);
-       ptr < static_cast<char *>(buf) + buf_size;) {
+       ptr + sizeof(struct kinfo_proc) <= end;) {
     auto *ki = reinterpret_cast<struct kinfo_proc *>(ptr);
-    if (ki->ki_structsize <= 0) {
+    if (ki->ki_structsize <= 0 || ptr + ki->ki_structsize > end) {
       break;
     }
     ptr += ki->ki_structsize;
@@ -259,10 +261,11 @@ extern "C" pid_t onion_find_pid_ex(const char *name, bool needle,
   pid_t found = -1;
   char proc_name[ONION_PROC_PROCESS_NAME_LEN] = {0};
 
+  char *const end = static_cast<char *>(buf) + buf_size;
   for (char *ptr = static_cast<char *>(buf);
-       ptr < static_cast<char *>(buf) + buf_size;) {
+       ptr + sizeof(struct kinfo_proc) <= end;) {
     auto *ki = reinterpret_cast<struct kinfo_proc *>(ptr);
-    if (ki->ki_structsize <= 0) {
+    if (ki->ki_structsize <= 0 || ptr + ki->ki_structsize > end) {
       break;
     }
     ptr += ki->ki_structsize;

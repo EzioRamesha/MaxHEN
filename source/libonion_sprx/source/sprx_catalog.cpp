@@ -799,6 +799,7 @@ SprxOperationResult SprxCatalogStore::persist_locked() {
     return {false, std::string("cannot create catalog directory: ") +
                        std::strerror(errno)};
   const std::string temporary = path_ + ".writing";
+  (void)unlink(temporary.c_str());
   const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
   if (fd < 0)
     return {false, std::string("cannot create catalog staging file: ") +

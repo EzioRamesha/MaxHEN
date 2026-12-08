@@ -149,10 +149,12 @@ void onion_notify_debug(int show_watermark, const char *fmt, ...) {
 }
 
 static int onion_notify_send_rich_payload(const char *payload) {
-  if (!payload || payload[0] == '\0' || !g_rich_send) {
+  onion_notify_rich_send_fn fn =
+      __atomic_load_n(&g_rich_send, __ATOMIC_ACQUIRE);
+  if (!payload || payload[0] == '\0' || !fn) {
     return -1;
   }
-  return g_rich_send(0xFE, true, payload);
+  return fn(0xFE, true, payload);
 }
 
 void onion_notify_try_rich(const char *payload, const char *plain_key) {
