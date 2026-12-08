@@ -404,12 +404,16 @@ void finalize_launch_patches(
     const onion::target::TargetIdentity &identity,
     const onion::target::LaunchPatchProgress &progress) {
   std::string game_label = identity.title_id;
+  bool still_current = false;
   {
     std::lock_guard<std::mutex> lock(patch_state_mutex());
-    if (launch_session().pid == identity.pid &&
-        !launch_session().game_name.empty()) {
+    still_current = (launch_session().pid == identity.pid);
+    if (still_current && !launch_session().game_name.empty()) {
       game_label = launch_session().game_name;
     }
+  }
+  if (!still_current || !target_kernel_is_alive(identity.pid)) {
+    return;
   }
   if (progress.applied > 0) {
     onion_notify(true, "notify.patches.auto_applied",

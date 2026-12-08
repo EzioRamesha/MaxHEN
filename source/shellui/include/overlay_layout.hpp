@@ -185,7 +185,14 @@ inline Layout compute_overlay_layout(float screen_w, float screen_h,
     content_w += slot.width;
   }
 
+  /* Clamp origin so narrow resolutions (e.g. 720p) never shift the left edge
+   * off-screen. */
   float x = pack_origin(screen_w, content_w, align);
+  const float max_x = screen_w > content_w ? (screen_w - content_w) : 0.0f;
+  if (x < 0.0f)
+    x = 0.0f;
+  else if (x > max_x)
+    x = max_x;
   for (int metric = 0; metric < kMetricCount; ++metric) {
     *by_metric[metric].y = out.bar_y;
     *by_metric[metric].x = kOffscreen;

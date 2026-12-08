@@ -27,6 +27,21 @@ bool resolve_root_dimensions(MonoObject *root, float *screen_w,
   if (!root || !screen_w || !screen_h)
     return false;
 
+  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoClass *widgetClass =
+      pui ? mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "Widget")
+          : nullptr;
+  if (widgetClass) {
+    const float width = Get_Property<float>(widgetClass, root, "Width");
+    const float height = Get_Property<float>(widgetClass, root, "Height");
+    if (std::isfinite(width) && std::isfinite(height) && width > 1.0f &&
+        height > 1.0f) {
+      *screen_w = width;
+      *screen_h = height;
+      return true;
+    }
+  }
+
   const OverlayLayout cached = shellui_overlay_snapshot().layout;
   if (std::isfinite(cached.screen_w) && std::isfinite(cached.screen_h) &&
       cached.screen_w > 1.0f && cached.screen_h > 1.0f) {
@@ -35,22 +50,10 @@ bool resolve_root_dimensions(MonoObject *root, float *screen_w,
     return true;
   }
 
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
-  MonoClass *widgetClass =
-      pui ? mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "Widget")
-          : nullptr;
-  if (!widgetClass)
-    return false;
-
-  const float width = Get_Property<float>(widgetClass, root, "Width");
-  const float height = Get_Property<float>(widgetClass, root, "Height");
-  if (!std::isfinite(width) || !std::isfinite(height) || width <= 1.0f ||
-      height <= 1.0f)
-    return false;
-
-  LOG_DEBUG("overlay: RootWidget logical size %.1f x %.1f", width, height);
-  *screen_w = width;
-  *screen_h = height;
+  /* PUI virtual canvas defaults to 1920x1080; fall back if RootWidget is not
+   * yet measured (e.g. 720p/1080i mode switch). */
+  *screen_w = 1920.0f;
+  *screen_h = 1080.0f;
   return true;
 }
 

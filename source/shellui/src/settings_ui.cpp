@@ -49,6 +49,12 @@ OverlayLayout compute_layout_for(float screen_w, float screen_h,
       onion::overlay::bar_align_from_value(s.overlay_align), metrics);
   out.bar_x += static_cast<float>(s.overlay_offset_x);
   out.bar_y += static_cast<float>(s.overlay_offset_y);
+  const float max_bar_y =
+      (screen_h > out.bar_h) ? (screen_h - out.bar_h) : 0.0f;
+  if (out.bar_y < 0.0f)
+    out.bar_y = 0.0f;
+  else if (out.bar_y > max_bar_y)
+    out.bar_y = max_bar_y;
   out.screen_w = screen_w;
   out.screen_h = screen_h;
   return out;
