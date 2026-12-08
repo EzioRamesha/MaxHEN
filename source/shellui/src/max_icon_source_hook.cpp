@@ -23,8 +23,6 @@ namespace {
 
 #if SHELLUI_HOMEUI_TOP_NAV_PATCH == 1
 
-constexpr const char *kMaxHenIconPath = "/system_ex/vsh_asset/maxhen.png";
-
 /*
  * Crash history was from Fps body hijack on game-close remount, not from this
  * mirror itself. Still harden: path filter, exception-safe ToString, re-entry
