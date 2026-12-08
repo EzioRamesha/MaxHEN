@@ -117,10 +117,33 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
           short=${GITHUB_SHA::7}
+          sha="$(sha256sum MaxHEN.elf | cut -d' ' -f1)"
+          now_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          cat > payloads.json <<EOF
+          {
+            "name": "EzioRamesha/MaxHEN",
+            "payloads": [
+              {
+                "id": "maxhen",
+                "name": "MaxHEN",
+                "filename": "MaxHEN.elf",
+                "url": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/MaxHEN.elf",
+                "source": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY",
+                "author": "EzioRamesha",
+                "description": "All-in-one PS5 Homebrew Enabler with ShellUI Toolbox, In-Game Quick Menu, Live Memory Scanner, Dynamic Fan Curve, WebUI Studio, and Self-Updater.",
+                "version": "$tag",
+                "category": "HEN",
+                "checksum": "$sha",
+                "last_update": "$now_iso"
+              }
+            ]
+          }
+          EOF
           {
             echo "MaxHEN **$tag** ([\`$short\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA))."
             echo
-            echo "- \`MaxHEN.elf\` SHA-256: \`$(sha256sum MaxHEN.elf | cut -d' ' -f1)\`"
+            echo "- \`MaxHEN.elf\` SHA-256: \`$sha\`"
+            echo "- Payload Manager JSON: \`$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/payloads.json\`"
           } > notes.md
 
           prerelease_flag=""
@@ -133,8 +156,8 @@ jobs:
               [ -n "$asset" ] && gh release delete-asset "$tag" "$asset" --yes
             done < <(gh release view "$tag" --json assets --jq '.assets[].name')
             gh release edit "$tag" --title "MaxHEN $tag" --notes-file notes.md $prerelease_flag
-            gh release upload "$tag" MaxHEN.elf
+            gh release upload "$tag" MaxHEN.elf payloads.json
           else
-            gh release create "$tag" MaxHEN.elf --target "$GITHUB_SHA" \
+            gh release create "$tag" MaxHEN.elf payloads.json --target "$GITHUB_SHA" \
               --title "MaxHEN $tag" --notes-file notes.md $prerelease_flag
           fi
