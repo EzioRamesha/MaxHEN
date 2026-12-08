@@ -598,7 +598,11 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       <input id="rmFileIn" type="file" accept="audio/*" multiple style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0">
       <input id="rmFolderIn" type="file" webkitdirectory style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0">
       <div style="padding:12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--border);margin-bottom:10px">
-        <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:4px">
+        <div class="row" style="justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px">
+          <div id="rmArtBox" style="width:64px;height:64px;flex-shrink:0;border-radius:12px;background:linear-gradient(135deg,var(--panel2),rgba(56,189,248,.14));border:1px solid var(--border);box-shadow:0 6px 20px var(--glow1);display:grid;place-items:center;overflow:hidden;font-size:26px">
+            <img id="rmArtImg" alt="" style="width:100%;height:100%;object-fit:cover;display:none">
+            <span id="rmArtFallback">🎵</span>
+          </div>
           <div style="min-width:0;flex:1">
             <div style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="rmTitle">No track selected</div>
             <div class="sub" id="rmMeta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Select a folder or songs to begin</div>
@@ -656,6 +660,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       </h2>
       <div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">
         <button type="button" class="btn" style="padding:4px 10px;font-size:11px" id="rmTabAll">All</button>
+        <button type="button" class="btn sec" style="padding:4px 10px;font-size:11px" id="rmTabAlbums">Albums</button>
         <button type="button" class="btn sec" style="padding:4px 10px;font-size:11px" id="rmTabFolders">Folders</button>
         <button type="button" class="btn sec" style="padding:4px 10px;font-size:11px" id="rmTabFormats">Formats</button>
         <button type="button" class="btn sec" style="padding:4px 10px;font-size:11px" id="rmTabFavs">♥ Favs</button>
@@ -2191,7 +2196,8 @@ $("shutdownStackBtn").onclick=async()=>{
 /* Remote Music Player (HiBy / Poweramp Mode -> 48kHz S16 PCM -> PS5 sceAudioOut) */
 let rmQueue=[],rmIdx=-1,rmGen=0,rmPaused=false,rmLoop=0,rmShuf=false,rmCtx=null,rmPcmL=null,rmPcmR=null,rmTotal=0,rmSent=0,rmBaseFrame=0,rmPumpTmr=null,rmBusy=false,rmRateBps=0;
 let rmLiveMode=false,rmAudEl=null,rmAudUrl="",rmProcNode=null,rmGainNode=null,rmSrcNode=null,rmAnalyser=null,rmEqNodes=[],rmLiveChunks=[];
-let rmLibTab="all",rmSelectedFolder=null,rmSelectedFmt=null,rmPageLimit=120,rmSleepTimer=null,rmSleepMin=0;
+let rmLibTab="all",rmSelectedFolder=null,rmSelectedAlbum=null,rmSelectedFmt=null,rmPageLimit=120,rmSleepTimer=null,rmSleepMin=0;
+const rmFolderArt=new Map();
 const rmEqFreqs=[31,62,125,250,500,1000,2000,4000,8000,16000];
 const rmEqPresets={
   flat:[0,0,0,0,0,0,0,0,0,0],
@@ -2211,11 +2217,89 @@ function rmMetaOf(f){
   const rel=f._rel||f.webkitRelativePath||f.name;
   const parts=rel.split("/");
   const folder=parts.length>1?parts.slice(0,-1).join("/"):"Root";
+  const album=parts.length>1?parts[parts.length-2]:"Singles";
   const dot=f.name.lastIndexOf(".");
   const fmt=(dot>=0?f.name.slice(dot+1):"AUDIO").toUpperCase();
   const title=dot>0?f.name.slice(0,dot):f.name;
-  f._meta={key:rel+"|"+f.size,rel,folder,fmt,title};
+  f._meta={key:rel+"|"+f.size,rel,folder,album,artist:"",artUrl:"",fmt,title,tagsDone:false};
   return f._meta;
+}
+function rmDecodeText(bytes,enc){
+  try{
+    if(enc===1||enc===2)return new TextDecoder(enc===1?"utf-16":"utf-16be").decode(bytes).replace(/\0/g,"").trim();
+    if(enc===3)return new TextDecoder("utf-8").decode(bytes).replace(/\0/g,"").trim();
+    return new TextDecoder("iso-8859-1").decode(bytes).replace(/\0/g,"").trim();
+  }catch{return "";}
+}
+async function rmReadTags(f){
+  const m=rmMetaOf(f);
+  if(m.tagsDone)return m;
+  m.tagsDone=true;
+  if(!m.artUrl&&rmFolderArt.has(m.folder))m.artUrl=rmFolderArt.get(m.folder);
+  try{
+    const buf=new Uint8Array(await f.slice(0,262144).arrayBuffer());
+    if(buf.length>=10&&buf[0]===0x49&&buf[1]===0x44&&buf[2]===0x33){
+      const ver=buf[3];
+      const tagSz=((buf[6]&0x7f)<<21)|((buf[7]&0x7f)<<14)|((buf[8]&0x7f)<<7)|(buf[9]&0x7f);
+      let pos=10,end=Math.min(buf.length,10+tagSz);
+      while(pos+10<=end){
+        const fid=String.fromCharCode(buf[pos],buf[pos+1],buf[pos+2],buf[pos+3]);
+        if(fid==="\0\0\0\0")break;
+        const fsz=ver>=4?(((buf[pos+4]&0x7f)<<21)|((buf[pos+5]&0x7f)<<14)|((buf[pos+6]&0x7f)<<7)|(buf[pos+7]&0x7f)):((buf[pos+4]<<24)|(buf[pos+5]<<16)|(buf[pos+6]<<8)|buf[pos+7]);
+        pos+=10;
+        if(fsz<=0||pos+fsz>end)break;
+        const fr=buf.subarray(pos,pos+fsz);pos+=fsz;
+        if(fid==="TALB"&&fr.length>1){const t=rmDecodeText(fr.subarray(1),fr[0]);if(t)m.album=t;}
+        else if(fid==="TPE1"&&fr.length>1){const t=rmDecodeText(fr.subarray(1),fr[0]);if(t)m.artist=t;}
+        else if(fid==="TIT2"&&fr.length>1){const t=rmDecodeText(fr.subarray(1),fr[0]);if(t)m.title=t;}
+        else if(fid==="APIC"&&!m.artUrl&&fr.length>4){
+          const enc=fr[0];let p=1;
+          while(p<fr.length&&fr[p]!==0)p++;
+          const mime=new TextDecoder("ascii").decode(fr.subarray(1,p))||"image/jpeg";
+          p+=2;
+          if(enc===1||enc===2){while(p+1<fr.length&&(fr[p]!==0||fr[p+1]!==0))p+=2;p+=2;}
+          else{while(p<fr.length&&fr[p]!==0)p++;p++;}
+          if(p<fr.length)m.artUrl=URL.createObjectURL(new Blob([fr.subarray(p)],{type:mime}));
+        }
+      }
+    }else if(buf.length>=8&&buf[0]===0x66&&buf[1]===0x4c&&buf[2]===0x61&&buf[3]===0x43){
+      let pos=4;
+      while(pos+4<=buf.length){
+        const hdr=buf[pos],isLast=(hdr&0x80)!==0,btype=hdr&0x7f;
+        const blen=(buf[pos+1]<<16)|(buf[pos+2]<<8)|buf[pos+3];
+        pos+=4;
+        if(blen<=0||pos+blen>buf.length)break;
+        const blk=buf.subarray(pos,pos+blen);pos+=blen;
+        if(btype===4&&blk.length>=8){
+          const vlen=blk[0]|(blk[1]<<8)|(blk[2]<<16)|(blk[3]<<24);
+          let vp=4+vlen;
+          if(vp+4<=blk.length){
+            const cnt=blk[vp]|(blk[vp+1]<<8)|(blk[vp+2]<<16)|(blk[vp+3]<<24);vp+=4;
+            for(let k=0;k<Math.min(cnt,64)&&vp+4<=blk.length;k++){
+              const sl=blk[vp]|(blk[vp+1]<<8)|(blk[vp+2]<<16)|(blk[vp+3]<<24);vp+=4;
+              if(sl<=0||vp+sl>blk.length)break;
+              const s=new TextDecoder("utf-8").decode(blk.subarray(vp,vp+sl));vp+=sl;
+              const eq=s.indexOf("=");if(eq>0){const ky=s.slice(0,eq).toUpperCase(),vl=s.slice(eq+1).trim();if(ky==="ALBUM"&&vl)m.album=vl;else if(ky==="ARTIST"&&vl)m.artist=vl;else if(ky==="TITLE"&&vl)m.title=vl;}
+            }
+          }
+        }else if(btype===6&&!m.artUrl&&blk.length>=32){
+          let pp=4;
+          const ml=blk[pp]<<24|blk[pp+1]<<16|blk[pp+2]<<8|blk[pp+3];pp+=4;
+          const mime=pp+ml<=blk.length?new TextDecoder("ascii").decode(blk.subarray(pp,pp+ml)):"image/jpeg";pp+=ml;
+          if(pp+4<=blk.length){const dl=blk[pp]<<24|blk[pp+1]<<16|blk[pp+2]<<8|blk[pp+3];pp+=4+dl+16;}
+          if(pp+4<=blk.length){const il=(blk[pp]<<24|blk[pp+1]<<16|blk[pp+2]<<8|blk[pp+3])>>>0;pp+=4;if(il>0&&pp+il<=blk.length)m.artUrl=URL.createObjectURL(new Blob([blk.subarray(pp,pp+il)],{type:mime||"image/jpeg"}));}
+        }
+        if(isLast)break;
+      }
+    }
+  }catch{}
+  return m;
+}
+function rmSetArt(url){
+  const img=$("rmArtImg"),fb=$("rmArtFallback");
+  if(!img||!fb)return;
+  if(url){img.src=url;img.style.display="block";fb.style.display="none";}
+  else{img.removeAttribute("src");img.style.display="none";fb.style.display="inline";}
 }
 function rmFmtTime(sec){sec=Math.max(0,Math.floor(sec));const m=Math.floor(sec/60),s=sec%60;return m+":"+(s<10?"0":"")+s;}
 function rmDrawViz(bars){
@@ -2283,7 +2367,7 @@ function rmUpdateFavBtn(){
 function rmRenderQueue(){
   const ql=$("rmQueue");ql.innerHTML="";$("rmCount").textContent=`(${rmQueue.length})`;
   rmUpdateFavBtn();
-  ["all","folders","formats","favs"].forEach(t=>{
+  ["all","albums","folders","formats","favs"].forEach(t=>{
     const b=$("rmTab"+t[0].toUpperCase()+t.slice(1));
     if(b)b.className="btn"+(rmLibTab===t?"":" sec");
   });
@@ -2291,6 +2375,32 @@ function rmRenderQueue(){
   if(!rmQueue.length){ql.innerHTML='<div class="sub" style="padding:14px;text-align:center">No songs yet — click "📁 Scan Folder" to load your music library</div>';return;}
   const q=($("rmSearch").value||"").trim().toLowerCase();
   const sortMode=$("rmSort").value||"name";
+  if(rmLibTab==="albums"&&!rmSelectedAlbum){
+    const amap=new Map();
+    for(const f of rmQueue){
+      const m=rmMetaOf(f);
+      if(q&&!m.album.toLowerCase().includes(q)&&!m.artist.toLowerCase().includes(q)&&!m.title.toLowerCase().includes(q))continue;
+      if(!amap.has(m.album))amap.set(m.album,{cnt:0,first:f,art:m.artUrl||rmFolderArt.get(m.folder)||"",artist:m.artist});
+      const ent=amap.get(m.album);ent.cnt++;if(!ent.art&&(m.artUrl||rmFolderArt.get(m.folder)))ent.art=m.artUrl||rmFolderArt.get(m.folder);
+    }
+    const albums=Array.from(amap.entries()).sort((a,b)=>a[0].localeCompare(b[0]));
+    if(!albums.length){ql.innerHTML='<div class="sub" style="padding:14px;text-align:center">No matching albums</div>';return;}
+    for(const [alb,info] of albums.slice(0,200)){
+      const el=document.createElement("div");el.className="item";el.style.cursor="pointer";
+      const thumb=document.createElement("div");thumb.style.cssText="width:40px;height:40px;flex-shrink:0;border-radius:8px;background:rgba(255,255,255,.06);border:1px solid var(--border);display:grid;place-items:center;overflow:hidden;font-size:18px";
+      if(info.art){thumb.innerHTML=`<img src="${info.art}" style="width:100%;height:100%;object-fit:cover">`;}
+      else{thumb.textContent="💿";rmReadTags(info.first).then(tm=>{if(tm.artUrl)thumb.innerHTML=`<img src="${tm.artUrl}" style="width:100%;height:100%;object-fit:cover">`;});}
+      const left=document.createElement("div");left.style.cssText="flex:1;min-width:0";
+      const nm=document.createElement("div");nm.className="name";nm.textContent=alb;
+      const mt=document.createElement("div");mt.className="meta";mt.textContent=(info.artist?info.artist+" · ":"")+info.cnt+" track(s)";
+      left.append(nm,mt);
+      const pbtn=document.createElement("button");pbtn.className="btn";pbtn.style.cssText="padding:4px 9px;font-size:11px";pbtn.textContent="▶ Play";
+      pbtn.onclick=ev=>{ev.stopPropagation();const firstIdx=rmQueue.findIndex(x=>rmMetaOf(x).album===alb);if(firstIdx>=0)rmPlayIdx(firstIdx);};
+      el.onclick=()=>{rmSelectedAlbum=alb;rmPageLimit=120;rmRenderQueue();};
+      el.append(thumb,left,pbtn);ql.appendChild(el);
+    }
+    return;
+  }
   if(rmLibTab==="folders"&&!rmSelectedFolder){
     const map=new Map();
     for(const f of rmQueue){
@@ -2329,15 +2439,22 @@ function rmRenderQueue(){
   for(let i=0;i<rmQueue.length;i++){
     const f=rmQueue[i],m=rmMetaOf(f);
     if(rmLibTab==="folders"&&rmSelectedFolder&&m.folder!==rmSelectedFolder)continue;
+    if(rmLibTab==="albums"&&rmSelectedAlbum&&m.album!==rmSelectedAlbum)continue;
     if(rmLibTab==="formats"&&rmSelectedFmt&&m.fmt!==rmSelectedFmt)continue;
     if(rmLibTab==="favs"&&!rmFavs.has(m.key))continue;
-    if(q&&!m.title.toLowerCase().includes(q)&&!m.folder.toLowerCase().includes(q)&&!m.fmt.toLowerCase().includes(q))continue;
+    if(q&&!m.title.toLowerCase().includes(q)&&!m.album.toLowerCase().includes(q)&&!m.artist.toLowerCase().includes(q)&&!m.folder.toLowerCase().includes(q)&&!m.fmt.toLowerCase().includes(q))continue;
     items.push({f,i,m});
   }
   if(sortMode==="name")items.sort((a,b)=>a.m.title.localeCompare(b.m.title));
   else if(sortMode==="folder")items.sort((a,b)=>a.m.folder.localeCompare(b.m.folder)||a.m.title.localeCompare(b.m.title));
   else if(sortMode==="format")items.sort((a,b)=>a.m.fmt.localeCompare(b.m.fmt)||a.m.title.localeCompare(b.m.title));
   else if(sortMode==="size")items.sort((a,b)=>b.f.size-a.f.size);
+  if(rmLibTab==="albums"&&rmSelectedAlbum){
+    const back=document.createElement("div");back.className="item";back.style.cursor="pointer";
+    back.innerHTML=`<div class="name">⬅ All Albums (viewing ${escHtml(rmSelectedAlbum)})</div>`;
+    back.onclick=()=>{rmSelectedAlbum=null;rmRenderQueue();};
+    ql.appendChild(back);
+  }
   if(rmLibTab==="formats"&&rmSelectedFmt){
     const back=document.createElement("div");back.className="item";back.style.cursor="pointer";
     back.innerHTML=`<div class="name">⬅ All Formats (viewing ${rmSelectedFmt})</div>`;
@@ -2368,7 +2485,16 @@ function rmRenderQueue(){
 function rmAddFiles(files){
   const startEmpty=rmQueue.length===0;
   const seen=new Set(rmQueue.map(x=>rmMetaOf(x).key));
-  const picked=Array.from(files).filter(f=>!/^\._/.test(f.name)&&(f.type.startsWith("audio/")||/\.(mp3|m4a|aac|flac|ogg|wav|opus|webm|mp4|aiff?|alac|wma)$/i.test(f.name)));
+  const allArr=Array.from(files);
+  for(const img of allArr){
+    if(/^(cover|folder|album|front|artwork)\.(jpe?g|png|webp)$/i.test(img.name)){
+      const rel=img._rel||img.webkitRelativePath||img.name;
+      const parts=rel.split("/");
+      const dir=parts.length>1?parts.slice(0,-1).join("/"):"Root";
+      if(!rmFolderArt.has(dir))rmFolderArt.set(dir,URL.createObjectURL(img));
+    }
+  }
+  const picked=allArr.filter(f=>!/^\._/.test(f.name)&&(f.type.startsWith("audio/")||/\.(mp3|m4a|aac|flac|ogg|wav|opus|webm|mp4|aiff?|alac|wma)$/i.test(f.name)));
   picked.sort((a,b)=>(a._rel||a.webkitRelativePath||a.name).localeCompare(b._rel||b.webkitRelativePath||b.name));
   let added=0;
   for(const f of picked){const k=rmMetaOf(f).key;if(!seen.has(k)){seen.add(k);rmQueue.push(f);added++;}}
@@ -2468,7 +2594,17 @@ async function rmPlayIdx(i){
   rmIdx=i;rmGen++;const myGen=rmGen;rmPaused=false;rmPcmL=rmPcmR=null;rmTotal=rmSent=0;rmRenderQueue();
   const f=rmQueue[i],m=rmMetaOf(f);
   $("rmTitle").textContent=m.title;
-  $("rmMeta").textContent=`${m.fmt} · ${fmtBytes(f.size)} · ${m.folder}`;
+  $("rmMeta").textContent=`${m.artist?m.artist+" · ":""}${m.album} · ${m.fmt} · ${fmtBytes(f.size)}`;
+  rmSetArt(m.artUrl||rmFolderArt.get(m.folder)||"");
+  rmReadTags(f).then(tm=>{
+    if(myGen!==rmGen)return;
+    $("rmTitle").textContent=tm.title;
+    $("rmMeta").textContent=`${tm.artist?tm.artist+" · ":""}${tm.album} · ${tm.fmt} · ${fmtBytes(f.size)}`;
+    rmSetArt(tm.artUrl||rmFolderArt.get(tm.folder)||"");
+    if("mediaSession" in navigator){
+      try{navigator.mediaSession.metadata=new MediaMetadata({title:tm.title,artist:tm.artist||"MaxHEN Studio",album:tm.album,artwork:tm.artUrl?[{src:tm.artUrl}]:[]});}catch{}
+    }
+  });
   $("rmState").textContent="Decoding...";
   try{
     const dec=await rmDecodeTo48k(await f.arrayBuffer());
@@ -2665,14 +2801,15 @@ $("rmFavNowBtn").onclick=()=>{
   if(rmFavs.has(k))rmFavs.delete(k);else rmFavs.add(k);
   rmSaveFavs();rmRenderQueue();
 };
-$("rmTabAll").onclick=()=>{rmLibTab="all";rmSelectedFolder=null;rmSelectedFmt=null;rmPageLimit=120;rmRenderQueue();};
+$("rmTabAll").onclick=()=>{rmLibTab="all";rmSelectedFolder=null;rmSelectedAlbum=null;rmSelectedFmt=null;rmPageLimit=120;rmRenderQueue();};
+$("rmTabAlbums").onclick=()=>{rmLibTab="albums";rmSelectedAlbum=null;rmPageLimit=120;rmRenderQueue();};
 $("rmTabFolders").onclick=()=>{rmLibTab="folders";rmSelectedFolder=null;rmPageLimit=120;rmRenderQueue();};
 $("rmTabFormats").onclick=()=>{rmLibTab="formats";rmSelectedFmt=null;rmPageLimit=120;rmRenderQueue();};
 $("rmTabFavs").onclick=()=>{rmLibTab="favs";rmPageLimit=120;rmRenderQueue();};
 $("rmFolderBack").onclick=()=>{rmSelectedFolder=null;rmPageLimit=120;rmRenderQueue();};
 $("rmSearch").oninput=()=>{rmPageLimit=120;rmRenderQueue();};
 $("rmSort").onchange=()=>{rmPageLimit=120;rmRenderQueue();};
-$("rmClrBtn").onclick=()=>{rmQueue=[];rmIdx=-1;rmSelectedFolder=null;rmSelectedFmt=null;rmStop();rmRenderQueue();};
+$("rmClrBtn").onclick=()=>{rmQueue=[];rmIdx=-1;rmSelectedFolder=null;rmSelectedAlbum=null;rmSelectedFmt=null;rmSetArt("");rmStop();rmRenderQueue();};
 $("rmVol").oninput=async()=>{
   const v=+$("rmVol").value;$("rmVolTxt").textContent=v+"%";
   await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"volume",volume:v})}).catch(()=>{});
