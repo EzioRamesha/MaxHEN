@@ -98,6 +98,7 @@ constexpr bool restores_parent_on_pop(Page page) {
          page == Page::PluginConfig ||
          page == Page::SprxConfig ||
          page == Page::DynamicPlugin ||
+         page == Page::MusicFocus ||
          page == Page::PluginProgress;
 }
 

@@ -1277,8 +1277,9 @@ void generate_quick_menu_xml(std::string& new_xml) {
 }
 
 void generate_music_focus_xml(std::string& new_xml) {
+  load_settings();
   ps5ui::Page page("id_music_focus_page", "MaxHEN Music Focus");
-  page.root_focus("id_music_focus_info");
+  page.root_focus("id_overlay_enabled");
   page.label("id_music_focus_info",
              "Silent Mode Active — Home & Game-Tile BGM Disabled",
              ps5ui::Style::Center)
