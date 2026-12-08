@@ -1198,6 +1198,10 @@ void generate_toolbox_xml(std::string& new_xml) {
             "file_browser.xml",
             "Browse, Copy, Move, Delete, Zip & Backup Saves",
             kIconFolder)
+      .link("id_music_focus", "Music Focus Mode",
+            "music_focus.xml",
+            "Silent screen for Remote Music playback (no game-tile BGM)",
+            kIconSettings)
       .group(
           "id_group_payloads", toolbox_i18n::tr("group.payloads"),
           [](ps5ui::Group& g) { append_toolbox_payloads_group(g); },
@@ -1245,7 +1249,7 @@ void generate_toolbox_xml(std::string& new_xml) {
 
 void generate_quick_menu_xml(std::string& new_xml) {
   load_settings();
-  ps5ui::Page page("id_quick_menu", "MaxHEN Quick Menu");
+  ps5ui::Page page("id_debug_settings", "MaxHEN Quick Menu");
   page.root_focus("id_overlay_enabled");
   page.toggle("id_overlay_enabled", toolbox_i18n::tr("overlay.enabled"),
               toolbox_on("id_overlay_enabled"),
