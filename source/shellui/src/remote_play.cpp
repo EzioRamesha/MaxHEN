@@ -18,15 +18,16 @@
 #include <pthread.h>
 #include <sstream>
 #include <string>
+#include <unistd.h>
 
 namespace {
 
 constexpr int kRemotePlayEnableRegistry = 0x41810000;
+constexpr useconds_t kPairingPollIntervalUs = 100 * 1000;
 
 std::atomic<remote_play::PairingState> g_pairing_state{
     remote_play::PairingState::Idle};
-bool g_confirm_thread_created = false;
-pthread_t g_confirm_thread{};
+std::atomic<uint64_t> g_confirm_gen{0};
 MonoObject *g_remote_play_page = nullptr;
 uint32_t g_remote_play_page_handle = 0;
 
@@ -52,16 +53,19 @@ void invalidate_pin_registration(const char *reason) {
   }
 }
 
-void *confirm_registration_loop(void *) {
+void *confirm_registration_loop(void *arg) {
+  const uint64_t gen = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(arg));
   int pair_status = -1;
   int pair_error = -1;
   int last_status = -1;
   int last_pair_error = -1;
 
-  while (g_pairing_state.load(std::memory_order_acquire) ==
-         remote_play::PairingState::Waiting) {
+  while (g_confirm_gen.load(std::memory_order_acquire) == gen &&
+         g_pairing_state.load(std::memory_order_acquire) ==
+             remote_play::PairingState::Waiting) {
     if (!sceRemoteplayConfirmDeviceRegist) {
-      if (remote_play::try_finish_pairing(
+      if (g_confirm_gen.load(std::memory_order_acquire) == gen &&
+          remote_play::try_finish_pairing(
               g_pairing_state, remote_play::PairingState::Failed)) {
         onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.unavailable");
         invalidate_pin_registration("service_unavailable");
@@ -70,6 +74,8 @@ void *confirm_registration_loop(void *) {
     }
 
     const int error = sceRemoteplayConfirmDeviceRegist(&pair_status, &pair_error);
+    if (g_confirm_gen.load(std::memory_order_acquire) != gen)
+      break;
     if (pair_status != last_status || pair_error != last_pair_error) {
       LOG_DEBUG("Remote Play confirmation: error=0x%X status=%d pair_error=0x%X",
                 error, pair_status, pair_error);
@@ -92,16 +98,14 @@ void *confirm_registration_loop(void *) {
       }
       break;
     }
+    usleep(kPairingPollIntervalUs);
   }
 
   return nullptr;
 }
 
-void join_confirm_registration_thread() {
-  if (g_confirm_thread_created) {
-    pthread_join(g_confirm_thread, nullptr);
-    g_confirm_thread_created = false;
-  }
+void cancel_confirm_registration_worker() noexcept {
+  (void)g_confirm_gen.fetch_add(1, std::memory_order_acq_rel);
 }
 
 uint32_t generate_pin_code() {
@@ -111,23 +115,30 @@ uint32_t generate_pin_code() {
   (void)remote_play::try_finish_pairing(
       g_pairing_state, remote_play::PairingState::Cancelled);
   invalidate_pin_registration("new_pairing");
-  join_confirm_registration_thread();
+  cancel_confirm_registration_worker();
 
   uint32_t pin = 0;
   if (sceRemoteplayGeneratePinCode(&pin) != 0)
     return 0;
 
+  const uint64_t gen = g_confirm_gen.fetch_add(1, std::memory_order_acq_rel) + 1;
   g_pairing_state.store(remote_play::PairingState::Waiting,
                         std::memory_order_release);
-  if (pthread_create(&g_confirm_thread, nullptr, confirm_registration_loop,
-                     nullptr) != 0) {
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  pthread_t confirm_thread{};
+  const int rc = pthread_create(
+      &confirm_thread, &attr, confirm_registration_loop,
+      reinterpret_cast<void *>(static_cast<uintptr_t>(gen)));
+  pthread_attr_destroy(&attr);
+  if (rc != 0) {
     g_pairing_state.store(remote_play::PairingState::Failed,
                           std::memory_order_release);
     onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_start_failed");
     invalidate_pin_registration("thread_create_failed");
     return 0;
   }
-  g_confirm_thread_created = true;
   onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.waiting");
   return pin;
 }
@@ -186,7 +197,7 @@ bool remote_play_handle_popping(MonoObject *outgoing) {
     onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_cancelled");
     invalidate_pin_registration("page_popped");
   }
-  join_confirm_registration_thread();
+  cancel_confirm_registration_worker();
   return true;
 }
 
@@ -196,7 +207,7 @@ void remote_play_teardown(void) {
                                       remote_play::PairingState::Cancelled)) {
     invalidate_pin_registration("teardown");
   }
-  join_confirm_registration_thread();
+  cancel_confirm_registration_worker();
   g_remote_play_info.clear();
   g_remote_play_info.shrink_to_fit();
 }

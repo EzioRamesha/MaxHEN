@@ -98,18 +98,11 @@ toolbox::ProgressAutoReturn g_plugin_auto_return({
 
 PluginProgress g_progress;
 std::atomic<uint64_t> g_session_generation{0};
-std::mutex g_worker_thread_mu;
-pthread_t g_worker_thread{};
-bool g_worker_joinable = false;
 
 void join_previous_worker() {
-  std::lock_guard<std::mutex> lock(g_worker_thread_mu);
-  if (g_worker_joinable) {
-    if (!pthread_equal(pthread_self(), g_worker_thread)) {
-      (void)pthread_join(g_worker_thread, nullptr);
-    }
-    g_worker_joinable = false;
-  }
+  /* Progress workers are spawned detached and check g_session_generation
+   * before mutating state, so the ShellUI UI main thread never blocks on
+   * pthread_join. */
 }
 
 struct WorkerArgs {
@@ -819,13 +812,14 @@ bool plugin_progress_open_page(void) {
 
 namespace {
 bool spawn_progress_worker(WorkerArgs *args, uint64_t generation) {
-  std::lock_guard<std::mutex> lock(g_worker_thread_mu);
-  if (g_worker_joinable) {
-    (void)pthread_join(g_worker_thread, nullptr);
-    g_worker_joinable = false;
-  }
-  if (pthread_create(&g_worker_thread, nullptr, plugin_progress_worker, args) !=
-      0) {
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  pthread_t worker_thread{};
+  const int rc =
+      pthread_create(&worker_thread, &attr, plugin_progress_worker, args);
+  pthread_attr_destroy(&attr);
+  if (rc != 0) {
     delete args;
     std::lock_guard<std::mutex> p_lock(g_progress.mu);
     if (session_is_current(generation)) {
@@ -835,7 +829,6 @@ bool spawn_progress_worker(WorkerArgs *args, uint64_t generation) {
     LOG_ERROR("plugin_progress: pthread_create failed");
     return false;
   }
-  g_worker_joinable = true;
   return true;
 }
 } // namespace

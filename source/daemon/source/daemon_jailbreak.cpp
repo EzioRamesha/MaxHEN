@@ -163,9 +163,10 @@ ExecIdentity read_exec_identity(pid_t pid) {
 }
 
 bool identity_is_shellui(const ExecIdentity &id) {
-  if (id.name_rc == 0 &&
-      std::strcmp(id.process_name, kShellUiProcessName) == 0) {
-    return true;
+  if (id.name_rc == 0) {
+    /* Ignore child helper processes (e.g. WebProcess/NKWebProcess) that share
+     * NPXS40087 title_id but are not the main SceShellUI process. */
+    return std::strcmp(id.process_name, kShellUiProcessName) == 0;
   }
   return id.app_info_rc == 0 && id.tid == kShellUiTitleId;
 }

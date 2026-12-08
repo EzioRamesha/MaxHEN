@@ -35,9 +35,13 @@ along with this program; see the file COPYING. If not, see
 #include <onion/ready.h>
 
 #include <atomic>
+#include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <cstdint>
+#include <fcntl.h>
 #include <string>
+#include <sys/file.h>
 #include <unistd.h>
 #include <vector>
 
@@ -75,9 +79,48 @@ constexpr size_t kMprotectProbeSize = 100;
 constexpr int kProtRwx = 0x7; // PROT_READ | PROT_WRITE | PROT_EXEC
 constexpr uint32_t kFw3xxMaxExclusive = 0x4000042;
 constexpr uint32_t kFw6xxMin = 0x6000000;
-constexpr uint64_t kMainThreadHandoffTimeoutMs = 2000;
+constexpr uint64_t kMainThreadHandoffTimeoutMs = 5000;
 constexpr uint64_t kReloadWaitCapMs = 5000;
 constexpr useconds_t kStartupWaitPollUs = 20 * 1000;
+
+class ShelluiInstanceLock final {
+public:
+  explicit ShelluiInstanceLock(pid_t pid) noexcept {
+    std::snprintf(path_, sizeof(path_), "/user/data/OnionHEN/.shellui.%d.lock",
+                  static_cast<int>(pid));
+    fd_ = open(path_, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (fd_ < 0)
+      return;
+    if (flock(fd_, LOCK_EX | LOCK_NB) != 0) {
+      if (errno == EWOULDBLOCK || errno == EAGAIN) {
+        already_locked_ = true;
+      }
+      close(fd_);
+      fd_ = -1;
+    }
+  }
+
+  ~ShelluiInstanceLock() { release(); }
+
+  ShelluiInstanceLock(const ShelluiInstanceLock&) = delete;
+  ShelluiInstanceLock& operator=(const ShelluiInstanceLock&) = delete;
+
+  bool already_active() const noexcept { return already_locked_; }
+
+  void release() noexcept {
+    if (fd_ >= 0) {
+      (void)flock(fd_, LOCK_UN);
+      close(fd_);
+      fd_ = -1;
+      (void)unlink(path_);
+    }
+  }
+
+private:
+  int fd_ = -1;
+  bool already_locked_ = false;
+  char path_[128]{};
+};
 
 // XOR key material used for version string + toolbox XML (base64 of "SISTR0_I_SEE_YOU").
 constexpr const char* kXorKeyB64 = "U0lTVFIwX0lfU0VFX1lPVQ==";
@@ -842,8 +885,15 @@ int main(int argc, char const* argv[]) {
   if (rt.hooked.load(std::memory_order_acquire))
     return 0;
 
-  rt.prepare_for_start();
   const pid_t pid = getpid();
+  ShelluiInstanceLock instance_lock(pid);
+  if (instance_lock.already_active()) {
+    LOG_WARN("ShellUI module already active in pid=%d; skipping duplicate init",
+             static_cast<int>(pid));
+    return 0;
+  }
+
+  rt.prepare_for_start();
 
   /*
    * Open the sinks before the first record. The logger's state is per-process
