@@ -24,6 +24,16 @@ int sceAudioOutOutput(int handle, const void *ptr);
 int sceAudioOutSetVolume(int handle, int flag, int *vol);
 int sceAudioOutClose(int handle);
 int sceUserServiceGetForegroundUser(int32_t *userId);
+
+struct SceAudioOutPortState {
+  uint16_t output;
+  uint8_t channel;
+  uint8_t reserved8_1;
+  int16_t volume;
+  uint16_t rerouteCounter;
+  uint64_t flag;
+};
+int sceAudioOutGetPortState(int handle, SceAudioOutPortState *state);
 }
 
 namespace max::shellui::audio {
@@ -76,21 +86,39 @@ int ensure_audio_port() {
     int uid;
     int type;
   } attempts[] = {
-      {fg_user, 1}, // BGM
-      {0xff, 1},    // BGM (everyone)
-      {fg_user, 0}, // MAIN
+      {fg_user, 0}, // MAIN (foreground user)
+      {fg_user, 1}, // BGM (foreground user)
       {0xff, 0},    // MAIN (everyone)
+      {0xff, 1},    // BGM (everyone)
   };
+  int fallback = -1;
   for (const auto &a : attempts) {
     const int h =
         sceAudioOutOpen(a.uid, a.type, 0, kFrameSamples, kSampleRate, 1);
-    if (h >= 0) {
+    if (h < 0)
+      continue;
+    apply_volume(h, g_volume);
+    SceAudioOutPortState st{};
+    const int src = sceAudioOutGetPortState(h, &st);
+    const bool unmuted = (src == 0 && st.output != 0 && (st.flag & 1ULL) == 0);
+    LOG_INFO("[shellui_audio] cand h=%d t=%d uid=0x%x out=%u flag=0x%llx", h,
+             a.type, static_cast<unsigned>(a.uid),
+             static_cast<unsigned>(st.output),
+             static_cast<unsigned long long>(st.flag));
+    if (unmuted) {
+      if (fallback >= 0)
+        (void)sceAudioOutClose(fallback);
       g_port_handle = h;
-      apply_volume(h, g_volume);
-      LOG_INFO("[shellui_audio] opened SceAudioOut h=%d t=%d uid=0x%x", h,
-               a.type, static_cast<unsigned>(a.uid));
       return h;
     }
+    if (fallback < 0)
+      fallback = h;
+    else
+      (void)sceAudioOutClose(h);
+  }
+  if (fallback >= 0) {
+    g_port_handle = fallback;
+    return fallback;
   }
   return -1;
 }

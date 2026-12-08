@@ -34,12 +34,12 @@ typedef struct LaunchContext {
   uint16_t loader_port;
 } LaunchContext;
 
-static void stop_owned_service(const char *ready_name,
+static bool stop_owned_service(const char *ready_name,
                                const char *expected_process_name) {
   pid_t pid = -1;
   if (!max_ready_read_pid(ready_name, &pid) || pid <= 1) {
     max_ready_clear(ready_name);
-    return;
+    return false;
   }
 
   char process_name[32] = {0};
@@ -49,7 +49,7 @@ static void stop_owned_service(const char *ready_name,
     LOG_WARN("Ignoring stale %s ownership marker pid=%d", ready_name,
              (int)pid);
     max_ready_clear(ready_name);
-    return;
+    return false;
   }
 
   LOG_INFO("Stopping owned %s pid=%d", ready_name, (int)pid);
@@ -67,6 +67,7 @@ static void stop_owned_service(const char *ready_name,
     }
   }
   max_ready_clear(ready_name);
+  return true;
 }
 
 static bool loader_available(uint16_t port) {
@@ -238,12 +239,13 @@ static void restart_shellui_for_takeover(void) {
 
 static void prepare_service_markers(void) {
   const bool took_over = stop_other_hens();
-  stop_owned_service(MAX_READY_DAEMON, "max_daemon.elf");
-  stop_owned_service(MAX_READY_UTIL, "max_util.elf");
+  const bool stopped_daemon =
+      stop_owned_service(MAX_READY_DAEMON, "max_daemon.elf");
+  (void)stop_owned_service(MAX_READY_UTIL, "max_util.elf");
   max_ready_clear(MAX_READY_KSTUFF);
   max_ready_clear(MAX_FLAG_UTIL_BOOTED);
   max_ready_clear(MAX_FLAG_FPS_OVERLAY);
-  if (took_over)
+  if (took_over || stopped_daemon)
     restart_shellui_for_takeover();
 }
 
