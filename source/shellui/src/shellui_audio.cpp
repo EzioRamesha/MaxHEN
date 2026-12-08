@@ -2,6 +2,7 @@
 
 #include <max/detour.h>
 #include <max/log.h>
+#include <max/proc.h>
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -148,39 +149,56 @@ int audio_outputs_hook(SceAudioOutOutputParam *param, uint32_t num) {
 void install_bgm_mute_hook() {
   if (g_orig_audio_out && g_orig_audio_outs && g_orig_set_vol)
     return;
-  const int mod = sceKernelLoadStartModule(
-      "/system/common/lib/libSceAudioOut.sprx", 0, nullptr, 0, nullptr, nullptr);
-  if (mod < 0)
+  int mod = get_module_handle(getpid(), "libSceAudioOut.sprx");
+  if (mod < 0) {
+    mod = sceKernelLoadStartModule("/system/common/lib/libSceAudioOut.sprx", 0,
+                                   nullptr, 0, nullptr, nullptr);
+  }
+  if (mod < 0) {
+    LOG_ERROR("[shellui_audio] libSceAudioOut.sprx not found (mod=0x%x)", mod);
     return;
+  }
   if (!g_orig_set_vol) {
     void *vaddr = nullptr;
-    if (sceKernelDlsym(mod, "sceAudioOutSetVolume", &vaddr) == 0 && vaddr &&
+    const int rc = sceKernelDlsym(mod, "sceAudioOutSetVolume", &vaddr);
+    if (rc == 0 && vaddr &&
         DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(vaddr),
                                  reinterpret_cast<void *>(&audio_set_vol_hook),
                                  &g_vol_detour)) {
       g_orig_set_vol = reinterpret_cast<AudioSetVolFn>(g_vol_detour.trampoline);
       LOG_INFO("[shellui_audio] hooked sceAudioOutSetVolume for BGM lock");
+    } else {
+      LOG_WARN("[shellui_audio] hook sceAudioOutSetVolume failed rc=0x%x addr=%p",
+               rc, vaddr);
     }
   }
   if (!g_orig_audio_out) {
     void *addr = nullptr;
-    if (sceKernelDlsym(mod, "sceAudioOutOutput", &addr) == 0 && addr &&
+    const int rc = sceKernelDlsym(mod, "sceAudioOutOutput", &addr);
+    if (rc == 0 && addr &&
         DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(addr),
                                  reinterpret_cast<void *>(&audio_out_hook),
                                  &g_audio_detour)) {
       g_orig_audio_out = reinterpret_cast<AudioOutFn>(g_audio_detour.trampoline);
       LOG_INFO("[shellui_audio] hooked sceAudioOutOutput for Home BGM ducking");
+    } else {
+      LOG_WARN("[shellui_audio] hook sceAudioOutOutput failed rc=0x%x addr=%p",
+               rc, addr);
     }
   }
   if (!g_orig_audio_outs) {
     void *saddr = nullptr;
-    if (sceKernelDlsym(mod, "sceAudioOutOutputs", &saddr) == 0 && saddr &&
+    const int rc = sceKernelDlsym(mod, "sceAudioOutOutputs", &saddr);
+    if (rc == 0 && saddr &&
         DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(saddr),
                                  reinterpret_cast<void *>(&audio_outputs_hook),
                                  &g_audios_detour)) {
       g_orig_audio_outs =
           reinterpret_cast<AudioOutsFn>(g_audios_detour.trampoline);
       LOG_INFO("[shellui_audio] hooked sceAudioOutOutputs for Home BGM ducking");
+    } else {
+      LOG_WARN("[shellui_audio] hook sceAudioOutOutputs failed rc=0x%x addr=%p",
+               rc, saddr);
     }
   }
 }
