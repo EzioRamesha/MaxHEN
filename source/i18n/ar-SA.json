@@ -450,7 +450,7 @@
         "notify.boot.starting": "جاري تشغيل MaxHEN...",
         "notify.boot.welcome": "مرحبًا بك في MaxHEN",
         "notify.boot.goto_toolbox": "الانتقال إلى صندوق أدوات MaxHEN",
-        "notify.boot.made_by": "%s من عمل Kylin/0xp0co",
+        "notify.boot.made_by": "%s من عمل Ezio/Ramesh",
         "notify.boot.thanks": "شكر خاص إلى: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "تم تنظيف MaxHEN.",
         "notify.boot.conflict": "رفض MaxHEN البدء: %s قيد التشغيل بالفعل",

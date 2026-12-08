@@ -450,7 +450,7 @@
         "notify.boot.starting": "MaxHEN を起動しています...",
         "notify.boot.welcome": "MaxHEN へようこそ",
         "notify.boot.goto_toolbox": "MaxHEN ツールボックスへ",
-        "notify.boot.made_by": "%s · 制作：Kylin/0xp0co",
+        "notify.boot.made_by": "%s · 制作：Ezio/Ramesh",
         "notify.boot.thanks": "スペシャルサンクス：kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN の後始末が完了しました。",
         "notify.boot.conflict": "MaxHEN の起動を中止しました。%s が既に実行中です",

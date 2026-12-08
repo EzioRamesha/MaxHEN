@@ -450,7 +450,7 @@
         "notify.boot.starting": "MaxHEN is starting...",
         "notify.boot.welcome": "Welcome to MaxHEN",
         "notify.boot.goto_toolbox": "Go to the MaxHEN Toolbox",
-        "notify.boot.made_by": "%s made by Kylin/0xp0co",
+        "notify.boot.made_by": "%s made by Ezio/Ramesh",
         "notify.boot.thanks": "Special Thanks to: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN has been cleaned up.",
         "notify.boot.conflict": "MaxHEN refused to start: %s is already running",

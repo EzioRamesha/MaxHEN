@@ -447,7 +447,7 @@
         "notify.boot.starting": "MaxHEN pornește...",
         "notify.boot.welcome": "Bun venit la MaxHEN",
         "notify.boot.goto_toolbox": "Mergeți la trusa MaxHEN",
-        "notify.boot.made_by": "%s · de Kylin/0xp0co",
+        "notify.boot.made_by": "%s · de Ezio/Ramesh",
         "notify.boot.thanks": "Mulțumiri speciale: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN a fost curățat.",
         "notify.boot.conflict": "MaxHEN a refuzat să pornească: %s rulează deja",

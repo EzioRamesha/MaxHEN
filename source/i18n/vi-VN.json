@@ -447,7 +447,7 @@
         "notify.boot.starting": "MaxHEN đang khởi động...",
         "notify.boot.welcome": "Chào mừng đến với MaxHEN",
         "notify.boot.goto_toolbox": "Đến Hộp công cụ MaxHEN",
-        "notify.boot.made_by": "%s · tạo bởi Kylin/0xp0co",
+        "notify.boot.made_by": "%s · tạo bởi Ezio/Ramesh",
         "notify.boot.thanks": "Lời cảm ơn đặc biệt: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN đã được dọn dẹp.",
         "notify.boot.conflict": "MaxHEN từ chối khởi động: %s đang chạy",

@@ -447,7 +447,7 @@
         "notify.boot.starting": "MaxHEN käynnistyy...",
         "notify.boot.welcome": "Tervetuloa MaxHENiin",
         "notify.boot.goto_toolbox": "Siirry MaxHEN-työkalupakkiin",
-        "notify.boot.made_by": "%s · tekijä: Kylin/0xp0co",
+        "notify.boot.made_by": "%s · tekijä: Ezio/Ramesh",
         "notify.boot.thanks": "Erityiskiitos: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN on siivottu.",
         "notify.boot.conflict": "MaxHEN kieltäytyi käynnistymästä: %s on jo käynnissä",

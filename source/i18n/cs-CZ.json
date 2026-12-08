@@ -447,7 +447,7 @@
         "notify.boot.starting": "MaxHEN se spouští...",
         "notify.boot.welcome": "Vítejte v MaxHEN",
         "notify.boot.goto_toolbox": "Přejít do nástrojů MaxHEN",
-        "notify.boot.made_by": "%s · autor: Kylin/0xp0co",
+        "notify.boot.made_by": "%s · autor: Ezio/Ramesh",
         "notify.boot.thanks": "Zvláštní poděkování: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN bylo vyčištěno.",
         "notify.boot.conflict": "MaxHEN odmítl spustit: %s už běží",

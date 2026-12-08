@@ -450,7 +450,7 @@
         "notify.boot.starting": "MaxHEN è in avvio...",
         "notify.boot.welcome": "Benvenuti in MaxHEN",
         "notify.boot.goto_toolbox": "Vai alla cassetta degli attrezzi MaxHEN",
-        "notify.boot.made_by": "%s · di Kylin/0xp0co",
+        "notify.boot.made_by": "%s · di Ezio/Ramesh",
         "notify.boot.thanks": "Ringraziamenti speciali a: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN è stato ripulito.",
         "notify.boot.conflict": "MaxHEN non si avvia: %s è già in esecuzione",

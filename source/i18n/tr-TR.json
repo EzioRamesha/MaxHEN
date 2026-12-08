@@ -447,7 +447,7 @@
         "notify.boot.starting": "MaxHEN başlıyor...",
         "notify.boot.welcome": "MaxHEN’e hoş geldiniz",
         "notify.boot.goto_toolbox": "MaxHEN Araç Kutusu’na gidin",
-        "notify.boot.made_by": "%s · yapan: Kylin/0xp0co",
+        "notify.boot.made_by": "%s · yapan: Ezio/Ramesh",
         "notify.boot.thanks": "Özel teşekkürler: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN temizlendi.",
         "notify.boot.conflict": "MaxHEN başlamayı reddetti: %s zaten çalışıyor",

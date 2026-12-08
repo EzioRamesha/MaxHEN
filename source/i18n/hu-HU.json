@@ -447,7 +447,7 @@
         "notify.boot.starting": "Az MaxHEN indul...",
         "notify.boot.welcome": "Üdvözli az MaxHEN",
         "notify.boot.goto_toolbox": "Ugrás az MaxHEN eszköztárhoz",
-        "notify.boot.made_by": "%s · készítette: Kylin/0xp0co",
+        "notify.boot.made_by": "%s · készítette: Ezio/Ramesh",
         "notify.boot.thanks": "Külön köszönet: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "Az MaxHEN ki lett takarítva.",
         "notify.boot.conflict": "Az MaxHEN nem indult el: %s már fut",

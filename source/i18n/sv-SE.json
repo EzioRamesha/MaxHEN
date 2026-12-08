@@ -447,7 +447,7 @@
         "notify.boot.starting": "MaxHEN startar...",
         "notify.boot.welcome": "Välkommen till MaxHEN",
         "notify.boot.goto_toolbox": "Gå till MaxHEN-verktygslådan",
-        "notify.boot.made_by": "%s · av Kylin/0xp0co",
+        "notify.boot.made_by": "%s · av Ezio/Ramesh",
         "notify.boot.thanks": "Särskilt tack till: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN har rensats.",
         "notify.boot.conflict": "MaxHEN vägrar starta: %s körs redan",

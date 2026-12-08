@@ -450,7 +450,7 @@
         "notify.boot.starting": "MaxHEN을 시작하는 중...",
         "notify.boot.welcome": "MaxHEN에 오신 것을 환영합니다",
         "notify.boot.goto_toolbox": "MaxHEN 툴박스로 이동",
-        "notify.boot.made_by": "%s · 제작: Kylin/0xp0co",
+        "notify.boot.made_by": "%s · 제작: Ezio/Ramesh",
         "notify.boot.thanks": "특별 감사: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN 정리가 끝났습니다.",
         "notify.boot.conflict": "MaxHEN 시작이 거부되었습니다: %s이(가) 이미 실행 중입니다",

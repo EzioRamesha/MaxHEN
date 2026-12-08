@@ -447,7 +447,7 @@
         "notify.boot.starting": "MaxHEN sedang mulai...",
         "notify.boot.welcome": "Selamat datang di MaxHEN",
         "notify.boot.goto_toolbox": "Buka Kotak perkakas MaxHEN",
-        "notify.boot.made_by": "%s · oleh Kylin/0xp0co",
+        "notify.boot.made_by": "%s · oleh Ezio/Ramesh",
         "notify.boot.thanks": "Terima kasih khusus untuk: kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN telah dibersihkan.",
         "notify.boot.conflict": "MaxHEN menolak mulai: %s sudah berjalan",

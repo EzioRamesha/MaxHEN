@@ -32,7 +32,7 @@ REQUIRED_TOKENS = {
     "notifications": {
         # The author toast credits the author. The thanks toast names the
         # contributor.
-        "notify.boot.made_by": ("0xp0co",),
+        "notify.boot.made_by": ("Ezio/Ramesh",),
         "notify.boot.thanks": ("kvnhrt", "Modmycon"),
         "notify.kstuff.loading": ("Kstuff",),
         "notify.kstuff.load_failed": ("Kstuff",),

@@ -450,7 +450,7 @@
         "notify.boot.starting": "MaxHEN 正在启动...",
         "notify.boot.welcome": "欢迎使用 MaxHEN",
         "notify.boot.goto_toolbox": "前往 MaxHEN 工具箱",
-        "notify.boot.made_by": "%s · 作者：麒麟/0xp0co",
+        "notify.boot.made_by": "%s · 作者：Ezio/Ramesh",
         "notify.boot.thanks": "特别感谢：kvnhrt, Modmycon, bobrass, Eskiell, Firat17aze",
         "notify.boot.cleaned_up": "MaxHEN 已清理完成。",
         "notify.boot.conflict": "MaxHEN 已拒绝启动：%s 正在运行",
