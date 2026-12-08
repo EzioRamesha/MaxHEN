@@ -126,15 +126,17 @@ Reply handle_check_update(const RequestContext &) {
   std::string body;
   const auto st = http.perform(req, [&](const void *p, size_t n) {
     body.append(static_cast<const char *>(p), n);
-    return max::cheats::sync::SyncStatus::ok();
+    return max::cheats::sync::SyncStatus::Ok;
   });
-  if (!st) {
-    return Reply::error("Update check failed: " + st.message);
+  if (st != max::cheats::sync::SyncStatus::Ok) {
+    return Reply::failed(
+        std::string("Update check failed: ") +
+        max::cheats::sync::sync_status_name(st));
   }
 
   cJSON *root = cJSON_Parse(body.c_str());
   if (!root) {
-    return Reply::error("Invalid GitHub release JSON");
+    return Reply::failed("Invalid GitHub release JSON");
   }
   const cJSON *tag_item = cJSON_GetObjectItemCaseSensitive(root, "tag_name");
   const cJSON *html_item = cJSON_GetObjectItemCaseSensitive(root, "html_url");
@@ -192,7 +194,7 @@ Reply handle_download_update(const RequestContext &ctx) {
   const int fd =
       ::open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
   if (fd < 0)
-    return Reply::error("Cannot open update staging file");
+    return Reply::failed("Cannot open update staging file");
 
   max::cheats::sync::Ps5HttpTransport http;
   max::cheats::sync::HttpRequest req{};
@@ -213,28 +215,29 @@ Reply handle_download_update(const RequestContext &ctx) {
         if (errno == EINTR)
           continue;
         write_err = true;
-        return max::cheats::sync::SyncStatus::fail(
-            max::cheats::sync::SyncError::IoError, "Write failed");
+        return max::cheats::sync::SyncStatus::Io;
       }
       if (w == 0) {
         write_err = true;
-        return max::cheats::sync::SyncStatus::fail(
-            max::cheats::sync::SyncError::IoError, "Short write");
+        return max::cheats::sync::SyncStatus::Io;
       }
       cur += w;
       rem -= static_cast<size_t>(w);
     }
     total_bytes += n;
-    return max::cheats::sync::SyncStatus::ok();
+    return max::cheats::sync::SyncStatus::Ok;
   });
   const int close_rc = ::close(fd);
-  if (!st || write_err || close_rc != 0 || total_bytes == 0) {
+  if (st != max::cheats::sync::SyncStatus::Ok || write_err || close_rc != 0 ||
+      total_bytes == 0) {
     (void)::unlink(tmp_path.c_str());
-    return Reply::error("Update download failed: " + st.message);
+    return Reply::failed(
+        std::string("Update download failed: ") +
+        max::cheats::sync::sync_status_name(st));
   }
   if (::rename(tmp_path.c_str(), final_path.c_str()) != 0) {
     (void)::unlink(tmp_path.c_str());
-    return Reply::error("Failed to stage update ELF");
+    return Reply::failed("Failed to stage update ELF");
   }
   return Reply::ok("{\"ok\":true,\"path\":\"" + final_path +
                    "\",\"bytes\":" + std::to_string(total_bytes) + "}");
