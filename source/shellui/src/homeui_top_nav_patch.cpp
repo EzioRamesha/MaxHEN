@@ -72,11 +72,11 @@ static const unsigned char kLegacy2xOldIconOrder[] =
     "[\"StartupAnimation\",\"HiddenStartupAnimation\",\"Search\",\"Settings\",\"Profile\"]";
 static const unsigned char kLegacy2xNewIconOrder[] =
     "[\"MaxHEN\",\"Search\",\"Settings\",\"Profile\"]"
-    "                                 ";
+    "                                   ";
 static const unsigned char kLegacy2xOldExportAlias[] =
     "t.StartupAnimation=_;";
 static const unsigned char kLegacy2xNewExportAlias[] =
-    "t.MaxHEN=_        ;";
+    "t.MaxHEN=_          ;";
 static const char kLegacy2xOldButtonSource[] =
     "var _=(0,s().memo)((function(){var e=(0,s().useContext)(o().AppConfigContext).appConfig,t=(0,c.useInteractivePress)({action:\"click ani\",link:\"pshomeui:navigateToHome?intro=login\"});return e.isEnabled(\"showStartupButton\")?s().default.createElement(l.default,{iconId:\"trophy_rarity1_ultrarare\",onPress:function(){t()},title:\"Trigger Startup\",__source:{fileName:f,lineNumber:48}}):null}));";
 static const char kLegacy2xNewButtonSourcePrefix[] =
