@@ -3,6 +3,7 @@
 #include <max/detour.h>
 #include <max/log.h>
 #include <max/proc.h>
+#include <ps5/kernel.h>
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -159,37 +160,36 @@ void install_bgm_mute_hook() {
     return;
   }
   if (!g_orig_set_vol) {
-    void *vaddr = nullptr;
-    const int rc = sceKernelDlsym(mod, "sceAudioOutSetVolume", &vaddr);
-    if (rc == 0 && vaddr &&
+    void *vaddr = reinterpret_cast<void *>(kernel_dynlib_dlsym(
+        -1, static_cast<uint32_t>(mod), "sceAudioOutSetVolume"));
+    if (vaddr &&
         DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(vaddr),
                                  reinterpret_cast<void *>(&audio_set_vol_hook),
                                  &g_vol_detour)) {
       g_orig_set_vol = reinterpret_cast<AudioSetVolFn>(g_vol_detour.trampoline);
       LOG_INFO("[shellui_audio] hooked sceAudioOutSetVolume for BGM lock");
     } else {
-      LOG_WARN("[shellui_audio] hook sceAudioOutSetVolume failed rc=0x%x addr=%p",
-               rc, vaddr);
+      LOG_WARN("[shellui_audio] hook sceAudioOutSetVolume failed addr=%p",
+               vaddr);
     }
   }
   if (!g_orig_audio_out) {
-    void *addr = nullptr;
-    const int rc = sceKernelDlsym(mod, "sceAudioOutOutput", &addr);
-    if (rc == 0 && addr &&
+    void *addr = reinterpret_cast<void *>(kernel_dynlib_dlsym(
+        -1, static_cast<uint32_t>(mod), "sceAudioOutOutput"));
+    if (addr &&
         DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(addr),
                                  reinterpret_cast<void *>(&audio_out_hook),
                                  &g_audio_detour)) {
       g_orig_audio_out = reinterpret_cast<AudioOutFn>(g_audio_detour.trampoline);
       LOG_INFO("[shellui_audio] hooked sceAudioOutOutput for Home BGM ducking");
     } else {
-      LOG_WARN("[shellui_audio] hook sceAudioOutOutput failed rc=0x%x addr=%p",
-               rc, addr);
+      LOG_WARN("[shellui_audio] hook sceAudioOutOutput failed addr=%p", addr);
     }
   }
   if (!g_orig_audio_outs) {
-    void *saddr = nullptr;
-    const int rc = sceKernelDlsym(mod, "sceAudioOutOutputs", &saddr);
-    if (rc == 0 && saddr &&
+    void *saddr = reinterpret_cast<void *>(kernel_dynlib_dlsym(
+        -1, static_cast<uint32_t>(mod), "sceAudioOutOutputs"));
+    if (saddr &&
         DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(saddr),
                                  reinterpret_cast<void *>(&audio_outputs_hook),
                                  &g_audios_detour)) {
@@ -197,8 +197,7 @@ void install_bgm_mute_hook() {
           reinterpret_cast<AudioOutsFn>(g_audios_detour.trampoline);
       LOG_INFO("[shellui_audio] hooked sceAudioOutOutputs for Home BGM ducking");
     } else {
-      LOG_WARN("[shellui_audio] hook sceAudioOutOutputs failed rc=0x%x addr=%p",
-               rc, saddr);
+      LOG_WARN("[shellui_audio] hook sceAudioOutOutputs failed addr=%p", saddr);
     }
   }
 }
