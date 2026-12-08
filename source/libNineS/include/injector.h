@@ -39,4 +39,3 @@ uint32_t get_shellcode_size();
 // Loader specifics
 //
 int inject_elf(pid_t pid, void *elf);
-void init_remote_function_pointers(pid_t pid);
