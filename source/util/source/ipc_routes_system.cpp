@@ -24,6 +24,8 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
+#include <unistd.h>
 
 namespace max::util::ipc_routes {
 namespace {
@@ -176,6 +178,53 @@ Reply handle_check_update(const RequestContext &) {
   return Reply::ok(std::move(resp));
 }
 
+static void copy_file_atomic(const std::string &src, const std::string &dst) {
+  const int in_fd = ::open(src.c_str(), O_RDONLY);
+  if (in_fd < 0)
+    return;
+  const std::string tmp = dst + ".tmp";
+  const int out_fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (out_fd < 0) {
+    ::close(in_fd);
+    return;
+  }
+  std::vector<char> buf(64 * 1024);
+  bool ok = true;
+  for (;;) {
+    const ssize_t r = ::read(in_fd, buf.data(), buf.size());
+    if (r == 0)
+      break;
+    if (r < 0) {
+      if (errno == EINTR)
+        continue;
+      ok = false;
+      break;
+    }
+    size_t off = 0;
+    while (off < static_cast<size_t>(r)) {
+      const ssize_t w = ::write(out_fd, buf.data() + off,
+                                static_cast<size_t>(r) - off);
+      if (w <= 0) {
+        if (w < 0 && errno == EINTR)
+          continue;
+        ok = false;
+        break;
+      }
+      off += static_cast<size_t>(w);
+    }
+    if (!ok)
+      break;
+  }
+  ::close(in_fd);
+  if (::close(out_fd) != 0)
+    ok = false;
+  if (ok) {
+    (void)::rename(tmp.c_str(), dst.c_str());
+  } else {
+    (void)::unlink(tmp.c_str());
+  }
+}
+
 Reply handle_download_update(const RequestContext &ctx) {
   if (!ctx.json)
     return Reply::invalid("Invalid JSON");
@@ -239,6 +288,13 @@ Reply handle_download_update(const RequestContext &ctx) {
     (void)::unlink(tmp_path.c_str());
     return Reply::failed("Failed to stage update ELF");
   }
+  (void)::mkdir("/data/payloads", 0777);
+  copy_file_atomic(final_path, "/data/payloads/MaxHEN.elf");
+  (void)::mkdir("/data/MaxHEN/payloads", 0777);
+  copy_file_atomic(final_path, "/data/MaxHEN/payloads/MaxHEN.elf");
+  struct stat eta_st {};
+  if (::stat("/data/etaHEN/payloads", &eta_st) == 0 && S_ISDIR(eta_st.st_mode))
+    copy_file_atomic(final_path, "/data/etaHEN/payloads/MaxHEN.elf");
   return Reply::ok("{\"ok\":true,\"path\":\"" + final_path +
                    "\",\"bytes\":" + std::to_string(total_bytes) + "}");
 }

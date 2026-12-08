@@ -3023,8 +3023,18 @@ $("updCheckBtn").onclick=async()=>{
       b.onclick=async()=>{
         b.disabled=true;b.textContent="Downloading...";
         const dr=await fetch("/api/system/download_update",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:d.download_url})});
-        const dd=await dr.json();toast(dd.ok?"Staged to "+dd.path:(dd.message||"Download failed"));
-        b.textContent=dd.ok?"Staged!":"Retry";b.disabled=false;
+        const dd=await dr.json();toast(dd.ok?"Updated & synced to Payload Manager!":(dd.message||"Download failed"));
+        b.textContent=dd.ok?"Synced!":"Retry";b.disabled=false;
+        if(dd.ok&&!$("updApplyBtn")){
+          const ab=document.createElement("button");ab.id="updApplyBtn";ab.className="btn sec";ab.style.cssText="padding:4px 9px;font-size:11px;margin-left:6px";ab.textContent="Apply & Relaunch Now";
+          ab.onclick=async()=>{
+            ab.disabled=true;ab.textContent="Relaunching...";
+            const ar=await fetch("/api/system/apply_update",{method:"POST"});
+            const ad=await ar.json();toast(ad.ok?"MaxHEN relaunching! Refresh in ~10s":(ad.message||"Relaunch failed"));
+            ab.textContent=ad.ok?"Relaunching...":"Retry Relaunch";ab.disabled=false;
+          };
+          $("updStatus").append(ab);
+        }
       };
       $("updStatus").append(b);
     }
@@ -5935,6 +5945,37 @@ void handle_client(int fd) {
     send_json(fd, 200, "{\"ok\":true}");
     return;
   }
+  if (method == "POST" && path == "/api/system/apply_update") {
+    const char *kUpdPath = "/data/MaxHEN/updates/MaxHEN.elf";
+    struct stat st {};
+    if (::stat(kUpdPath, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        st.st_size > 64 * 1024 * 1024) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No staged MaxHEN.elf update found\"}");
+      return;
+    }
+    const int ufd = ::open(kUpdPath, O_RDONLY);
+    if (ufd < 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Cannot open staged update\"}");
+      return;
+    }
+    std::vector<uint8_t> elf(static_cast<size_t>(st.st_size));
+    const bool read_ok = read_at(ufd, 0, elf.data(), elf.size());
+    ::close(ufd);
+    if (!read_ok) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to read staged update\"}");
+      return;
+    }
+    if (!elfldr_remote_available()) {
+      send_json(fd, 503, "{\"ok\":false,\"message\":\"ELF loader on :9021 is not available\"}");
+      return;
+    }
+    if (!elfldr_remote_send_bytes_to(ELFLDR_REMOTE_PORT, elf.data(), elf.size())) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to send update ELF to :9021\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
   if (method == "POST" && path == "/api/system/download_update") {
     std::string url;
     if (!extract_json_string(body, "url", url) || url.empty()) {
@@ -7563,6 +7604,37 @@ void handle_client(int fd) {
     ::close(cfd);
     if (rc != 0) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Disc eject ioctl failed\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+  if (method == "POST" && path == "/api/system/apply_update") {
+    const char *kUpdPath = "/data/MaxHEN/updates/MaxHEN.elf";
+    struct stat st {};
+    if (::stat(kUpdPath, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        st.st_size > 64 * 1024 * 1024) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No staged MaxHEN.elf update found\"}");
+      return;
+    }
+    const int ufd = ::open(kUpdPath, O_RDONLY);
+    if (ufd < 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Cannot open staged update\"}");
+      return;
+    }
+    std::vector<uint8_t> elf(static_cast<size_t>(st.st_size));
+    const bool read_ok = read_at(ufd, 0, elf.data(), elf.size());
+    ::close(ufd);
+    if (!read_ok) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to read staged update\"}");
+      return;
+    }
+    if (!elfldr_remote_available()) {
+      send_json(fd, 503, "{\"ok\":false,\"message\":\"ELF loader on :9021 is not available\"}");
+      return;
+    }
+    if (!elfldr_remote_send_bytes_to(ELFLDR_REMOTE_PORT, elf.data(), elf.size())) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to send update ELF to :9021\"}");
       return;
     }
     send_json(fd, 200, "{\"ok\":true}");
