@@ -248,25 +248,14 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
   const uint64_t tramp_code = *tramp_opt;
   const uint64_t counter_va = *counter_opt;
 
-  /* trampoline = relocated prologue | inc qword [counter] | jmp back */
+  /* trampoline = inc qword [counter] | relocated prologue + jmp back */
   uint8_t block[128] {};
-  max_x64_relocate_result reloc{};
-  if (!max_x64_relocate(code, static_cast<uintptr_t>(fn), block,
-                          static_cast<uintptr_t>(tramp_code), kHookMin,
-                          sizeof(block) - (kIncBytes + kJmpBytes), &reloc) ||
-      reloc.trampoline_size + kIncBytes + kJmpBytes > tramp_need) {
-    LOG_WARN("fps-bc: prologue relocation failed @0x%llx (%s)",
-             static_cast<unsigned long long>(fn),
-             max_x64_relocate_error_string(reloc.error));
-    reset();
-    return BcHookStatus::DisasmFailed;
-  }
-  uint8_t *p = block + reloc.trampoline_size;
+  uint8_t *p = block;
   *p++ = 0xFF;
   *p++ = 0x05;
   const int64_t disp64 =
       static_cast<int64_t>(counter_va) -
-      static_cast<int64_t>(tramp_code + reloc.trampoline_size + kIncBytes);
+      static_cast<int64_t>(tramp_code + kIncBytes);
   if (disp64 < INT32_MIN || disp64 > INT32_MAX) {
     LOG_WARN("fps-bc: counter out of disp32 range (tramp=0x%llx "
              "counter=0x%llx)",
@@ -278,15 +267,19 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
   const int32_t disp = static_cast<int32_t>(disp64);
   std::memcpy(p, &disp, sizeof(disp));
   p += sizeof(disp);
-  *p++ = 0xFF;
-  *p++ = 0x25;
-  const uint32_t zero = 0;
-  std::memcpy(p, &zero, sizeof(zero));
-  p += sizeof(zero);
-  const uint64_t back = fn + reloc.copied_size;
-  std::memcpy(p, &back, sizeof(back));
-  p += sizeof(back);
-  const size_t block_bytes = static_cast<size_t>(p - block);
+
+  max_x64_relocate_result reloc{};
+  if (!max_x64_relocate(code, static_cast<uintptr_t>(fn), block + kIncBytes,
+                        static_cast<uintptr_t>(tramp_code + kIncBytes),
+                        kHookMin, sizeof(block) - kIncBytes, &reloc) ||
+      kIncBytes + reloc.trampoline_size > tramp_need) {
+    LOG_WARN("fps-bc: prologue relocation failed @0x%llx (%s)",
+             static_cast<unsigned long long>(fn),
+             max_x64_relocate_error_string(reloc.error));
+    reset();
+    return BcHookStatus::DisasmFailed;
+  }
+  const size_t block_bytes = kIncBytes + reloc.trampoline_size;
 
   constexpr int kRwx = PROT_READ | PROT_WRITE | PROT_EXEC;
   constexpr int kRx = PROT_READ | PROT_EXEC;
