@@ -563,32 +563,6 @@ void generate_cheats_xml(std::string& new_xml, std::string& not_open_tid,
   new_xml = page.build();
 }
 
-void generate_quick_menu_xml(std::string& new_xml) {
-  load_settings();
-  ps5ui::Page page("id_quick_menu", "MaxHEN Quick Menu");
-  page.root_focus("id_overlay_enabled");
-  page.toggle("id_overlay_enabled", toolbox_i18n::tr("overlay.enabled"),
-              toolbox_on("id_overlay_enabled"),
-              "Show or hide the performance overlay")
-      .toggle("id_overlay_fps", "FPS Counter", toolbox_on("id_overlay_fps"),
-              "Show live framerate in the overlay")
-      .toggle("id_enable_fan_speed", toolbox_i18n::tr("fan.enable"),
-              toolbox_on("id_enable_fan_speed"),
-              toolbox_i18n::tr("fan.enable.sub"))
-      .toggle("id_fan_curve_enabled", "Dynamic Fan Curve",
-              toolbox_on("id_fan_curve_enabled"),
-              "Auto-adjust fan threshold by console temperature")
-      .toggle("id_force_120hz", toolbox_i18n::tr("display.force_120hz"),
-              toolbox_on("id_force_120hz"),
-              "Force 120Hz output when supported")
-      .link("id_cheats", toolbox_i18n::tr("cheats.link"), "cheats.xml",
-            "Browse and toggle cheats for the running game", kIconGame)
-      .link("id_file_browser", toolbox_i18n::tr("file_browser.title"),
-            "file_browser.xml",
-            "Browse files, install PKGs, and backup saves", kIconFolder);
-  new_xml = page.build();
-}
-
 static void render_game_patches_page(std::string& new_xml,
                                      const std::string& list_id,
                                      const std::string& target_tid,
@@ -706,32 +680,6 @@ static void render_game_patches_page(std::string& new_xml,
   new_xml = page.build();
 }
 
-void generate_quick_menu_xml(std::string& new_xml) {
-  load_settings();
-  ps5ui::Page page("id_quick_menu", "MaxHEN Quick Menu");
-  page.root_focus("id_overlay_enabled");
-  page.toggle("id_overlay_enabled", toolbox_i18n::tr("overlay.enabled"),
-              toolbox_on("id_overlay_enabled"),
-              "Show or hide the performance overlay")
-      .toggle("id_overlay_fps", "FPS Counter", toolbox_on("id_overlay_fps"),
-              "Show live framerate in the overlay")
-      .toggle("id_enable_fan_speed", toolbox_i18n::tr("fan.enable"),
-              toolbox_on("id_enable_fan_speed"),
-              toolbox_i18n::tr("fan.enable.sub"))
-      .toggle("id_fan_curve_enabled", "Dynamic Fan Curve",
-              toolbox_on("id_fan_curve_enabled"),
-              "Auto-adjust fan threshold by console temperature")
-      .toggle("id_force_120hz", toolbox_i18n::tr("display.force_120hz"),
-              toolbox_on("id_force_120hz"),
-              "Force 120Hz output when supported")
-      .link("id_cheats", toolbox_i18n::tr("cheats.link"), "cheats.xml",
-            "Browse and toggle cheats for the running game", kIconGame)
-      .link("id_file_browser", toolbox_i18n::tr("file_browser.title"),
-            "file_browser.xml",
-            "Browse files, install PKGs, and backup saves", kIconFolder);
-  new_xml = page.build();
-}
-
 void generate_patches_xml(std::string& new_xml, std::string& not_open_tid,
                           bool running_as_debug_settings,
                           bool show_while_not_open) {
@@ -784,32 +732,6 @@ void generate_patches_xml(std::string& new_xml, std::string& not_open_tid,
     }
     page.link("id_patch_game_" + tid, title, toolbox::patch_game_xml(tid), sub);
   }
-  new_xml = page.build();
-}
-
-void generate_quick_menu_xml(std::string& new_xml) {
-  load_settings();
-  ps5ui::Page page("id_quick_menu", "MaxHEN Quick Menu");
-  page.root_focus("id_overlay_enabled");
-  page.toggle("id_overlay_enabled", toolbox_i18n::tr("overlay.enabled"),
-              toolbox_on("id_overlay_enabled"),
-              "Show or hide the performance overlay")
-      .toggle("id_overlay_fps", "FPS Counter", toolbox_on("id_overlay_fps"),
-              "Show live framerate in the overlay")
-      .toggle("id_enable_fan_speed", toolbox_i18n::tr("fan.enable"),
-              toolbox_on("id_enable_fan_speed"),
-              toolbox_i18n::tr("fan.enable.sub"))
-      .toggle("id_fan_curve_enabled", "Dynamic Fan Curve",
-              toolbox_on("id_fan_curve_enabled"),
-              "Auto-adjust fan threshold by console temperature")
-      .toggle("id_force_120hz", toolbox_i18n::tr("display.force_120hz"),
-              toolbox_on("id_force_120hz"),
-              "Force 120Hz output when supported")
-      .link("id_cheats", toolbox_i18n::tr("cheats.link"), "cheats.xml",
-            "Browse and toggle cheats for the running game", kIconGame)
-      .link("id_file_browser", toolbox_i18n::tr("file_browser.title"),
-            "file_browser.xml",
-            "Browse files, install PKGs, and backup saves", kIconFolder);
   new_xml = page.build();
 }
 
