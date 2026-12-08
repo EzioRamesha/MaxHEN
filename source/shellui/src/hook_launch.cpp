@@ -40,13 +40,13 @@ int LaunchApp(MonoString* titleId, uint64_t* args, int argsSize, LaunchAppParam 
 
    }
 #endif
-  char *tid_utf8 = (titleId && mono_string_to_utf8) ? mono_string_to_utf8(titleId) : nullptr;
+  const char *tid_utf8 = (titleId && mono_string_to_utf8) ? mono_string_to_utf8(titleId) : nullptr;
   const char *tid_str = tid_utf8 ? tid_utf8 : "(null)";
   LOG_DEBUG("LaunchApp called with titleId: %s, argsSize: %d, param->size: %d",
             tid_str, argsSize, param ? param->size : -1);
   notify("notify.app.launching", tid_str);
   if (tid_utf8 && mono_free)
-    mono_free(tid_utf8);
+    mono_free((void *)tid_utf8);
 
   int ret = orig ? orig(titleId, args, argsSize, param) : -1;
   if (ret < 0) {
