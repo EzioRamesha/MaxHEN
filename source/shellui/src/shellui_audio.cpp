@@ -86,10 +86,10 @@ int ensure_audio_port() {
     int uid;
     int type;
   } attempts[] = {
-      {fg_user, 0}, // MAIN (foreground user)
-      {fg_user, 1}, // BGM (foreground user)
-      {0xff, 0},    // MAIN (everyone)
+      {fg_user, 1}, // BGM (foreground user — mutes default PS5 Home BGM)
       {0xff, 1},    // BGM (everyone)
+      {fg_user, 0}, // MAIN (foreground user fallback)
+      {0xff, 0},    // MAIN (everyone fallback)
   };
   int fallback = -1;
   for (const auto &a : attempts) {
