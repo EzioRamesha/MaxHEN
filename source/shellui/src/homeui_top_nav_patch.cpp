@@ -507,7 +507,7 @@ static const unsigned char kNewCustomTitleValue[] = {0xff, 0x00};
  * a raw icon path. Reusing the adjacent AppError onPress function changes a
  * second executable function and must only be enabled after device validation.
  */
-static const unsigned char kImageSourceOnionHenButtonBody[] = {
+static const unsigned char kImageSourceMaxHenButtonBody[] = {
     0x29, 0x00, 0x00, 0x2e, 0x01, 0x00, 0x09, 0x34, 0x02, 0x01, 0x02,
     0x9d, 0x2e, 0x01, 0x00, 0x08, 0x34, 0x01, 0x01, 0x01, 0x6f, 0x62,
     0x04, 0x00, 0x9a, 0x18, 0x74, 0x03, 0x4f, 0x00, 0x04, 0x03, 0x52,
@@ -532,7 +532,7 @@ static const unsigned char kImageSourceIconPropsHelperBody[] = {
     0x3d, 0x01, 0x02, 0x2b, 0x5a, 0x01, 0x60, 0x74, 0x00, 0x74, 0x00,
     0x74, 0x00, 0x74, 0x00, 0x74, 0x00, 0x74, 0x00, 0x74, 0x00};
 
-static_assert(sizeof(kImageSourceOnionHenButtonBody) == kButtonBodySize);
+static_assert(sizeof(kImageSourceMaxHenButtonBody) == kButtonBodySize);
 static_assert(sizeof(kStockAppErrorOnPressBody) == kAppErrorHelperBodySize);
 static_assert(sizeof(kImageSourceIconPropsHelperBody) ==
               kAppErrorHelperBodySize);
@@ -1180,7 +1180,7 @@ void patch_homeui_top_nav(unsigned char *buffer, int *size_ptr,
       bytes.has_legacy_button_body ? bytes.legacy_max_hen_button_body
                                    : nullptr;
   const unsigned char *max_hen_button_body =
-      bytes.requires_image_source_object ? kImageSourceOnionHenButtonBody
+      bytes.requires_image_source_object ? kImageSourceMaxHenButtonBody
                                          : bytes.max_hen_button_body;
 
   const BytePatch kPatches[] = {
@@ -1212,7 +1212,7 @@ void patch_homeui_top_nav(unsigned char *buffer, int *size_ptr,
        kObjectTableValueSize},
       /*
        * Repair prior Fps-body hijack back to stock showFps (prefix only).
-       * expected = onion body still sitting on Fps; replacement = stock Fps.
+       * expected = max body still sitting on Fps; replacement = stock Fps.
        */
       {"Fps body repair", profile->offsets.fps_body,
        bytes.max_hen_button_body, legacy_button_body,

@@ -23,7 +23,7 @@ extern "C" {
 #define MAX_FPS_SAMPLE_BYTES 128
 #define MAX_FPS_STALE_NS 2000000000ull /* 2 s */
 
-enum OnionFpsSource {
+enum MaxFpsSource {
   MAX_FPS_SRC_NONE = 0,
   MAX_FPS_SRC_SCANOUT = 1u << 0,
   MAX_FPS_SRC_RING = 1u << 1,
@@ -33,7 +33,7 @@ enum OnionFpsSource {
   MAX_FPS_SRC_BC = 1u << 5
 };
 
-struct OnionFpsSample {
+struct MaxFpsSample {
   uint32_t magic;
   uint32_t seq;
   int32_t pid;
@@ -54,8 +54,8 @@ static inline uint64_t max_fps_realtime_ns(void) {
   return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
-static inline int max_fps_seqlock_load(const volatile struct OnionFpsSample *src,
-                                         struct OnionFpsSample *dst) {
+static inline int max_fps_seqlock_load(const volatile struct MaxFpsSample *src,
+                                         struct MaxFpsSample *dst) {
   if (!src || !dst)
     return -1;
   for (int i = 0; i < 8; ++i) {
@@ -70,38 +70,38 @@ static inline int max_fps_seqlock_load(const volatile struct OnionFpsSample *src
   return -1;
 }
 
-static inline struct OnionFpsSample *max_fps_map_ro(void) {
+static inline struct MaxFpsSample *max_fps_map_ro(void) {
   const int fd = open(MAX_SYSTEM_TMP_FPS_SAMPLE, O_RDONLY);
   if (fd < 0)
-    return (struct OnionFpsSample *)MAP_FAILED;
+    return (struct MaxFpsSample *)MAP_FAILED;
   void *p = mmap(NULL, MAX_FPS_SAMPLE_BYTES, PROT_READ, MAP_SHARED, fd, 0);
   close(fd);
-  return (struct OnionFpsSample *)p;
+  return (struct MaxFpsSample *)p;
 }
 
-static inline int max_fps_read(struct OnionFpsSample *out) {
-  static struct OnionFpsSample *map = NULL;
+static inline int max_fps_read(struct MaxFpsSample *out) {
+  static struct MaxFpsSample *map = NULL;
   if (!out)
     return -1;
   memset(out, 0, sizeof(*out));
-  struct OnionFpsSample *cur = __atomic_load_n(&map, __ATOMIC_ACQUIRE);
-  if (cur == NULL || cur == (struct OnionFpsSample *)MAP_FAILED) {
-    struct OnionFpsSample *mapped = max_fps_map_ro();
-    if (mapped == (struct OnionFpsSample *)MAP_FAILED) {
+  struct MaxFpsSample *cur = __atomic_load_n(&map, __ATOMIC_ACQUIRE);
+  if (cur == NULL || cur == (struct MaxFpsSample *)MAP_FAILED) {
+    struct MaxFpsSample *mapped = max_fps_map_ro();
+    if (mapped == (struct MaxFpsSample *)MAP_FAILED) {
       return -1;
     }
-    struct OnionFpsSample *expected = cur;
+    struct MaxFpsSample *expected = cur;
     if (__atomic_compare_exchange_n(&map, &expected, mapped, 0,
                                     __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
       cur = mapped;
     } else {
       munmap(mapped, MAX_FPS_SAMPLE_BYTES);
       cur = expected;
-      if (cur == NULL || cur == (struct OnionFpsSample *)MAP_FAILED)
+      if (cur == NULL || cur == (struct MaxFpsSample *)MAP_FAILED)
         return -1;
     }
   }
-  struct OnionFpsSample local;
+  struct MaxFpsSample local;
   if (max_fps_seqlock_load(cur, &local) != 0)
     return -1;
   if (local.magic != MAX_FPS_MAGIC || !local.valid)
@@ -119,8 +119,8 @@ static inline int max_fps_read(struct OnionFpsSample *out) {
 #endif
 
 #ifdef __cplusplus
-static_assert(sizeof(OnionFpsSample) == MAX_FPS_SAMPLE_BYTES,
-              "OnionFpsSample must stay 128 bytes");
-static_assert(offsetof(OnionFpsSample, unix_ns) == 24,
+static_assert(sizeof(MaxFpsSample) == MAX_FPS_SAMPLE_BYTES,
+              "MaxFpsSample must stay 128 bytes");
+static_assert(offsetof(MaxFpsSample, unix_ns) == 24,
               "unix_ns must be 8-byte aligned");
 #endif

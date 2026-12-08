@@ -24,7 +24,7 @@ extern "C" {
 #define MAX_ELFLDR_PORT 9020
 #endif
 
-#define MAX_ELFLDR_PING "onion:ping"
+#define MAX_ELFLDR_PING "max:ping"
 #define MAX_ELFLDR_PONG "OK max_elfldr 9020\n"
 
 /**

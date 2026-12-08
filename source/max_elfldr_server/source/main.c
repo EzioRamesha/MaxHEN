@@ -45,7 +45,7 @@
 
 #define PAYLOAD_MAGIC_ELF      0x464C457F
 #define PAYLOAD_MAGIC_URI_FILE 0x656C6966
-#define PAYLOAD_MAGIC_ONION    0x6F696E6F
+#define PAYLOAD_MAGIC_MAX      0x3a78616d
 
 #define PTRACE_AUTHID 0x4800000000010003
 
@@ -408,12 +408,12 @@ static void on_connection(int fd) {
     return;
   }
 
-  if(magic == PAYLOAD_MAGIC_ONION) {
+  if(magic == PAYLOAD_MAGIC_MAX) {
     if(payload_readuri(fd, uri, sizeof(uri)) == 0 &&
        strcmp(uri, MAX_ELFLDR_PING) == 0) {
       send_text(fd, MAX_ELFLDR_PONG);
     } else {
-      send_text(fd, "ERR unknown onion command\n");
+      send_text(fd, "ERR unknown max command\n");
     }
     return;
   } else if(magic == PAYLOAD_MAGIC_URI_FILE) {

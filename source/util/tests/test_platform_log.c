@@ -39,7 +39,7 @@ static void cleanup_log_files(void) {
 }
 
 static void begin(const char *tag) {
-  snprintf(g_path, sizeof(g_path), "/tmp/onion-log-test-%d", (int)getpid());
+  snprintf(g_path, sizeof(g_path), "/tmp/max-log-test-%d", (int)getpid());
   snprintf(g_crash_path, sizeof(g_crash_path), "%s-crash", g_path);
   cleanup_log_files();
   max_log_set_max_bytes(0); /* restore default cap */
@@ -91,7 +91,7 @@ static int test_log_file_sink(void) {
 /* A daemon restart must append to the previous run instead of truncating it. */
 static int test_configure_appends_existing_log(void) {
   char buf[512];
-  snprintf(g_path, sizeof(g_path), "/tmp/onion-log-test-%d", (int)getpid());
+  snprintf(g_path, sizeof(g_path), "/tmp/max-log-test-%d", (int)getpid());
   cleanup_log_files();
 
   FILE *stale = fopen(g_path, "w");
@@ -440,7 +440,7 @@ static int test_crash_sink_caps_oversized_file(void) {
  * vsh sandbox is the live example. max_log_configure() reports it on klog,
  * which is the only channel left once the file sink is closed. */
 static int test_unopenable_sink_degrades(void) {
-  const char *bad = "/nonexistent-onion-dir-xyz/MaxHEN.log";
+  const char *bad = "/nonexistent-max-dir-xyz/MaxHEN.log";
 
   max_log_set_level(MAX_LOG_TRACE);
   max_log_configure("NoSink", bad);

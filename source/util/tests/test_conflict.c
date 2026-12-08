@@ -89,7 +89,7 @@ static int test_no_live_processes(void) {
 static int test_elf_suffix_ignored(void) {
   static const char *with_elf[] = {"foo.elf", NULL};
   static const char *without_elf[] = {"bar", NULL};
-  static const OnionConflictStrategy table[] = {
+  static const MaxConflictStrategy table[] = {
       {"with", with_elf},
       {"without", without_elf},
   };
@@ -119,7 +119,7 @@ static int test_elf_suffix_ignored(void) {
 
 static int test_truncation_lengths(void) {
   static const char *names[] = {"etaHEN Utility Daemon", NULL};
-  static const OnionConflictStrategy table[] = {{"etaHEN", names}};
+  static const MaxConflictStrategy table[] = {{"etaHEN", names}};
 
   TEST_ASSERT_TRUE(strlen("etaHEN Utility Daemon") > MAX_PROC_KI_COMM_LEN);
   TEST_ASSERT_TRUE(MAX_PROC_KI_TDNAM_LEN < MAX_PROC_KI_COMM_LEN);
@@ -145,7 +145,7 @@ static int test_truncation_lengths(void) {
 static int test_scan_first_family_wins(void) {
   static const char *alpha_names[] = {"alpha.elf", NULL};
   static const char *beta_names[] = {"beta.elf", NULL};
-  static const OnionConflictStrategy table[] = {
+  static const MaxConflictStrategy table[] = {
       {"alpha", alpha_names},
       {"beta", beta_names},
   };
@@ -163,11 +163,11 @@ static int test_scan_first_family_wins(void) {
 
 static int expect_family_names(const char *family, const char *const *names) {
   size_t count = 0;
-  const OnionConflictStrategy *table = max_conflict_strategies(&count);
+  const MaxConflictStrategy *table = max_conflict_strategies(&count);
   TEST_ASSERT_TRUE(table != NULL);
   TEST_ASSERT_TRUE(count >= 5);
 
-  const OnionConflictStrategy *found = NULL;
+  const MaxConflictStrategy *found = NULL;
   for (size_t i = 0; i < count; ++i) {
     if (table[i].family && strcmp(table[i].family, family) == 0) {
       found = &table[i];

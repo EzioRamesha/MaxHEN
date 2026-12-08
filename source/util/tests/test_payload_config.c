@@ -10,13 +10,13 @@ static int test_config_roundtrip(void) {
   TEST_ASSERT_EQ_INT(0, max_test_write_temp_text_file(".elf", "ELF", path, sizeof(path)));
   snprintf(json_path, sizeof(json_path), "%s.json", path);
   snprintf(marker, sizeof(marker), "%s.auto_start", path);
-  OnionPayloadConfig config = {123, 45};
+  MaxPayloadConfig config = {123, 45};
   TEST_ASSERT_TRUE(max_payload_config_load(path, &config));
   TEST_ASSERT_EQ_INT(0, config.priority);
   TEST_ASSERT_EQ_INT(0, config.delay_seconds);
-  config = (OnionPayloadConfig){999, 300};
+  config = (MaxPayloadConfig){999, 300};
   TEST_ASSERT_TRUE(max_payload_config_save(path, &config));
-  config = (OnionPayloadConfig){0};
+  config = (MaxPayloadConfig){0};
   TEST_ASSERT_TRUE(max_payload_config_load(path, &config));
   TEST_ASSERT_EQ_INT(999, config.priority);
   TEST_ASSERT_EQ_INT(300, config.delay_seconds);
@@ -41,7 +41,7 @@ static int test_config_roundtrip(void) {
   config.delay_seconds = 301;
   TEST_ASSERT_TRUE(!max_payload_config_save(path, &config));
   config.delay_seconds = 0;
-  TEST_ASSERT_TRUE(!max_payload_config_save("/missing/onion-payload-test/a.elf", &config));
+  TEST_ASSERT_TRUE(!max_payload_config_save("/missing/max-payload-test/a.elf", &config));
   unlink(json_path);
   // A rename failure must not replace an existing destination.
   TEST_ASSERT_EQ_INT(0, mkdir(json_path, 0700));
@@ -67,13 +67,13 @@ static int test_config_invalid(void) {
   char path[256], json_path[272];
   TEST_ASSERT_EQ_INT(0, max_test_write_temp_text_file(".elf", "ELF", path, sizeof(path)));
   snprintf(json_path, sizeof(json_path), "%s.json", path);
-  OnionPayloadConfig config;
+  MaxPayloadConfig config;
   for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
     FILE *file = fopen(json_path, "wb");
     TEST_ASSERT_TRUE(file != NULL);
     fputs(invalid[i], file);
     fclose(file);
-    config = (OnionPayloadConfig){10, 10};
+    config = (MaxPayloadConfig){10, 10};
     TEST_ASSERT_TRUE(!max_payload_config_load(path, &config));
     TEST_ASSERT_EQ_INT(0, config.priority);
     TEST_ASSERT_EQ_INT(0, config.delay_seconds);

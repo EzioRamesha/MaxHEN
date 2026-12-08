@@ -102,7 +102,7 @@ static int test_pid_file_roundtrip(void) {
   TEST_ASSERT_EQ_INT(-1, (int)max_payload_read_pid_file(path));
 
   TEST_ASSERT_EQ_INT(-1, (int)max_payload_read_pid_file(
-                             "/tmp/onion-payload-pid-missing-xyz.PID"));
+                             "/tmp/max-payload-pid-missing-xyz.PID"));
   max_test_remove_file(path);
   return 0;
 }
@@ -124,7 +124,7 @@ static int test_read_file(void) {
 
   TEST_ASSERT_TRUE(max_payload_read_file(NULL, &sz) == NULL);
   TEST_ASSERT_TRUE(max_payload_read_file(path, NULL) == NULL);
-  TEST_ASSERT_TRUE(max_payload_read_file("/tmp/onion-missing-payload-xyz",
+  TEST_ASSERT_TRUE(max_payload_read_file("/tmp/max-missing-payload-xyz",
                                           &sz) == NULL);
 
   TEST_ASSERT_EQ_INT(0, max_test_write_temp_file(".bin", "", 0, path,
@@ -304,7 +304,7 @@ static int test_remove_stopped_payload(void) {
 }
 
 static int test_remove_long_basename(void) {
-  char directory[] = "/tmp/onion-payload-remove-XXXXXX";
+  char directory[] = "/tmp/max-payload-remove-XXXXXX";
   char name[256], path[512];
   TEST_ASSERT_TRUE(mkdtemp(directory) != NULL);
   memset(name, 'x', 251);

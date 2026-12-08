@@ -54,5 +54,5 @@ typedef struct {
 } OrbisKernelSwVersion;
 extern "C" int sceKernelGetProsperoSystemSwVersion(OrbisKernelSwVersion *sw);
 
-// touch_file: libmax_platform (onion/fs.h)
+// touch_file: libmax_platform (max/fs.h)
 void *ipc_loop(void *args);

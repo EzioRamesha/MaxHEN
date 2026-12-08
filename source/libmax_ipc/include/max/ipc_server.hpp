@@ -31,7 +31,7 @@ along with this program; see the file COPYING. If not, see
 // Shared daemon-side Unix IPC transport.
 //
 // Architecture:
-//   wire protocol  →  onion/ipc_wire.hpp (FrameHeader) + msg.hpp (paths, commands)
+//   wire protocol  →  max/ipc_wire.hpp (FrameHeader) + msg.hpp (paths, commands)
 //   transport      →  this module (listen / accept / recv / send / loop)
 //   business       →  process handle_ipc (daemon vs util command tables)
 //

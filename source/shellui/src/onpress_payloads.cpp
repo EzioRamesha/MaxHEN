@@ -146,7 +146,7 @@ static OnPressResult set_payload_schedule(OnPressContext &ctx, bool priority) {
   if (!entry)
     return OnPressResult::Consumed;
 
-  OnionPayloadConfig config;
+  MaxPayloadConfig config;
   max_payload_config_load(entry->shellui_path.c_str(), &config);
   const int maximum = priority ? MAX_PAYLOAD_PRIORITY_MAX : MAX_PAYLOAD_DELAY_MAX;
   char *end = nullptr;

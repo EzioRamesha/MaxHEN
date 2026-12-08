@@ -188,7 +188,7 @@ int module_start(size_t argc, const void *argp) {
   log_line(msg);
 
   int rc = scePthreadCreate(&g_worker, NULL, worker_thread,
-                            (void *)(intptr_t)pid, "OnionExamplePrx");
+                            (void *)(intptr_t)pid, "MaxExamplePrx");
   if (rc != 0) {
     pos = 0;
     pos = append_str(msg, pos, sizeof(msg), "scePthreadCreate failed rc=");

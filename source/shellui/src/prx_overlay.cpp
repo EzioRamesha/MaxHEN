@@ -239,7 +239,7 @@ bool sample_cpu_usage(const max::Settings &cfg, char *cpu_usage,
 void format_fps_text(char *buf, size_t buf_sz) {
   if (!buf || buf_sz == 0)
     return;
-  OnionFpsSample sample{};
+  MaxFpsSample sample{};
   if (max_fps_read(&sample) == 0 && sample.valid && sample.fps >= 1.0f) {
     if (sample.fps >= 100.0f)
       std::snprintf(buf, buf_sz, "%.0f", sample.fps);

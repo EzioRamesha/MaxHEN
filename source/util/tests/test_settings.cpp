@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 static std::string temp_ini_path() {
-  char tmpl[] = "/tmp/onion-settings-XXXXXX.ini";
+  char tmpl[] = "/tmp/max-settings-XXXXXX.ini";
   /* mkstemps needs suffix length 4 for ".ini" */
   int fd = mkstemps(tmpl, 4);
   if (fd < 0) {
@@ -129,7 +129,7 @@ static int test_missing_file_defaults(void) {
   max::Settings out{};
   out.fan_threshold = 1;
   TEST_ASSERT_TRUE(
-      !max::settings_load_file("/tmp/onion-settings-does-not-exist-xyz.ini",
+      !max::settings_load_file("/tmp/max-settings-does-not-exist-xyz.ini",
                                  &out));
   /* load_file resets to defaults even on failure */
   TEST_ASSERT_EQ_INT(77, out.fan_threshold);
@@ -458,7 +458,7 @@ static int test_settings_store_snapshot_update(void) {
 }
 
 static int test_config_stamp_and_atomic_replace(void) {
-  const std::string missing = "/tmp/onion-settings-stamp-missing-xyz.ini";
+  const std::string missing = "/tmp/max-settings-stamp-missing-xyz.ini";
   unlink(missing.c_str());
   TEST_ASSERT_TRUE(!max::settings_stat_stamp(missing.c_str()).exists());
 
@@ -516,7 +516,7 @@ static int test_diff_and_patch_preserves_external_edits(void) {
 }
 
 static int test_seqlock_shm_concurrent_publish_and_read(void) {
-  char tmpl[] = "/tmp/onion-settings-shm-XXXXXX";
+  char tmpl[] = "/tmp/max-settings-shm-XXXXXX";
   const int fd = mkstemp(tmpl);
   TEST_ASSERT_TRUE(fd >= 0);
   close(fd);

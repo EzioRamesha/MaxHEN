@@ -1,7 +1,7 @@
 /* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Portable process lookup (sysctl allproc) shared by util / daemon / shellui /
- * bootstrapper. Complements the kernel allproc helpers in onion/proc.h.
+ * bootstrapper. Complements the kernel allproc helpers in max/proc.h.
  */
 
 #pragma once

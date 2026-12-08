@@ -3752,7 +3752,7 @@ void handle_info(int fd) {
   int gappid = 0;
   const bool has_game = get_running_app_tid(gtid, gappid);
   const int gpid = has_game ? get_game_pid() : -1;
-  OnionFpsSample fps_s{};
+  MaxFpsSample fps_s{};
   const bool fps_ok = (max_fps_read(&fps_s) == 0 && fps_s.valid != 0);
   json += "\"gameTid\":\"" + json_escape(gtid) + "\",";
   json += "\"gamePid\":" + std::to_string(gpid) + ",";
@@ -6393,7 +6393,7 @@ void handle_client(int fd) {
     std::string gtid;
     int gappid = 0;
     const bool has_game = get_running_app_tid(gtid, gappid);
-    OnionFpsSample fps_s{};
+    MaxFpsSample fps_s{};
     const int fps_v = (max_fps_read(&fps_s) == 0 && fps_s.valid != 0)
                           ? static_cast<int>(fps_s.fps + 0.5f)
                           : 0;

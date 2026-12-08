@@ -679,7 +679,7 @@ def main() -> int:
     parser.add_argument("input", help="Input shared ELF (.so) linked with prx.ld")
     parser.add_argument("output", help="Output PS5 FSELF (.prx)")
     parser.add_argument("--oelf", help="Optional path to also write the unwrapped PS5 OELF")
-    parser.add_argument("--module-name", default="OnionExample", help="SCE module name")
+    parser.add_argument("--module-name", default="MaxExample", help="SCE module name")
     parser.add_argument(
         "--sdk-ver",
         type=lambda x: int(x, 0),

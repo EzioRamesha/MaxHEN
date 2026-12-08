@@ -2,7 +2,7 @@
  *
  * Single-path / single-file helpers: existence, create, atomic write, whole
  * file read. Recursive directory operations (mkdir_tree / rmtree) live in
- * onion/tree.h.
+ * max/tree.h.
  */
 
 #pragma once

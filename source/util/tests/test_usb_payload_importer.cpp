@@ -22,7 +22,7 @@ struct Fixture {
 
   Fixture() {
     link_calls = 0;
-    char path[] = "/tmp/onion-usb-payloads-XXXXXX";
+    char path[] = "/tmp/max-usb-payloads-XXXXXX";
     char *created = mkdtemp(path);
     if (created) {
       root = created;

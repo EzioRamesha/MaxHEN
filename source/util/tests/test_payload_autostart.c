@@ -69,7 +69,7 @@ static struct dirent *fixture_readdir(DIR *dir) {
 }
 #endif
 
-static bool fixture_config(const char *path, OnionPayloadConfig *config) {
+static bool fixture_config(const char *path, MaxPayloadConfig *config) {
   char local[512];
   local_path(path, local, sizeof(local));
   return max_payload_config_load(local, config);
@@ -150,7 +150,7 @@ static int add_payload(const char *name, int priority, int delay, bool automatic
   TEST_ASSERT_TRUE(file != NULL);
   fputs("\177ELF", file);
   fclose(file);
-  OnionPayloadConfig config = {priority, delay};
+  MaxPayloadConfig config = {priority, delay};
   TEST_ASSERT_TRUE(max_payload_config_save(path, &config));
   if (automatic) {
     snprintf(marker, sizeof(marker), "%s.auto_start", path);
@@ -162,7 +162,7 @@ static int add_payload(const char *name, int priority, int delay, bool automatic
 }
 
 static int test_autostart_schedule(void) {
-  snprintf(fixture, sizeof(fixture), "/tmp/onion-autostart-XXXXXX");
+  snprintf(fixture, sizeof(fixture), "/tmp/max-autostart-XXXXXX");
   TEST_ASSERT_TRUE(mkdtemp(fixture) != NULL);
   TEST_ASSERT_EQ_INT(0, add_payload("c.elf", 0, 0, true));
   TEST_ASSERT_EQ_INT(0, add_payload("b.elf", 100, 2, true));
@@ -216,7 +216,7 @@ static int test_autostart_schedule(void) {
  * @return Test status from the harness assertions.
  */
 static int test_autostart_dt_unknown(void) {
-  snprintf(fixture, sizeof(fixture), "/tmp/onion-autostart-unknown-XXXXXX");
+  snprintf(fixture, sizeof(fixture), "/tmp/max-autostart-unknown-XXXXXX");
   TEST_ASSERT_TRUE(mkdtemp(fixture) != NULL);
   TEST_ASSERT_EQ_INT(0, add_payload("unknown.elf", 0, 0, true));
 

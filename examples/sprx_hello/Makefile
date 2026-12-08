@@ -4,7 +4,7 @@
 # Defaults to PS5 SDK 7.00 metadata (0x10590001 / 0x07000038); override
 # SDK_VER / PPR_SDK / SDK_UNK if targeting a game built with a different SDK.
 
-MODULE_NAME ?= OnionExample
+MODULE_NAME ?= MaxExample
 TARGET      ?= max_example.prx
 BUILD_DIR   ?= build
 

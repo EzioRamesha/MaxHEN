@@ -345,7 +345,7 @@ RateDiag sample_hz(CounterState &st, uint64_t count, float *out) {
 }
 
 void publish_invalid(int pid, const char *tid) {
-  OnionFpsSample s {};
+  MaxFpsSample s {};
   s.pid = pid;
   s.valid = 0;
   s.unix_ns = max_fps_realtime_ns();
@@ -634,7 +634,7 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
       if (rt->window_n < max::fps::kWindow)
         ++rt->window_n;
       const float smoothed = max::fps::rolling_mean(rt->window, rt->window_n);
-      OnionFpsSample bc_sample{};
+      MaxFpsSample bc_sample{};
       bc_sample.pid = static_cast<int>(rt->cached_pid);
       bc_sample.valid = 1;
       bc_sample.source = MAX_FPS_SRC_BC;
@@ -746,7 +746,7 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
     hout.fps = max::fps::rolling_mean(rt->window, rt->window_n);
   }
 
-  OnionFpsSample sample{};
+  MaxFpsSample sample{};
   sample.pid = static_cast<int>(rt->cached_pid);
   sample.valid = hout.valid ? 1 : 0;
   sample.source = hout.source;

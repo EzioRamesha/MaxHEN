@@ -22,11 +22,11 @@ int max_test_write_temp_file(const char *suffix, const void *data, size_t len,
     return -1;
   }
   suffix_len = strlen(suffix);
-  if (path_out_size <= sizeof("/tmp/onion-test-XXXXXX") + suffix_len) {
+  if (path_out_size <= sizeof("/tmp/max-test-XXXXXX") + suffix_len) {
     return -1;
   }
 
-  snprintf(path_out, path_out_size, "/tmp/onion-test-XXXXXX%s", suffix);
+  snprintf(path_out, path_out_size, "/tmp/max-test-XXXXXX%s", suffix);
   fd = mkstemps(path_out, (int)suffix_len);
   if (fd < 0) {
     return -1;

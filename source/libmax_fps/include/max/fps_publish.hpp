@@ -8,7 +8,7 @@ namespace fps {
 
 bool publish_open();
 void publish_close();
-void publish(const OnionFpsSample &sample);
+void publish(const MaxFpsSample &sample);
 
 } // namespace fps
 } // namespace max

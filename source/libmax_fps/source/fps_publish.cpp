@@ -14,7 +14,7 @@ namespace max {
 namespace fps {
 namespace {
 
-OnionFpsSample *g_map = nullptr;
+MaxFpsSample *g_map = nullptr;
 bool g_logged_fail = false;
 
 } // namespace
@@ -50,7 +50,7 @@ bool publish_open() {
     }
     return false;
   }
-  g_map = static_cast<OnionFpsSample *>(p);
+  g_map = static_cast<MaxFpsSample *>(p);
   std::memset(g_map, 0, sizeof(*g_map));
   g_map->magic = MAX_FPS_MAGIC;
   g_map->pid = -1;
@@ -63,12 +63,12 @@ void publish_close() {
   g_map = nullptr;
 }
 
-void publish(const OnionFpsSample &sample) {
+void publish(const MaxFpsSample &sample) {
   if (!publish_open())
     return;
   const uint32_t seq = g_map->seq;
   __atomic_store_n(&g_map->seq, seq + 1u, __ATOMIC_RELEASE);
-  OnionFpsSample tmp = sample;
+  MaxFpsSample tmp = sample;
   tmp.magic = MAX_FPS_MAGIC;
   tmp.seq = seq + 1u;
   std::memcpy(static_cast<void *>(g_map), &tmp, sizeof(tmp));

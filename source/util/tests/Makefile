@@ -280,7 +280,7 @@ all: $(BIN)
 test: $(BIN)
 	cd $(CURDIR) && MAX_TEST_ROOT=$(CURDIR) $(BIN)
 
-USB_TEST_BIN := $(BUILD_DIR)/onion-usb-payload-tests
+USB_TEST_BIN := $(BUILD_DIR)/max-usb-payload-tests
 USB_TEST_OBJS := $(BUILD_DIR)/tests/test_harness.o \
 	$(BUILD_DIR)/tests/test_usb_payload_importer_main.o \
 	$(BUILD_DIR)/prod/source/shellui/src/usb_payload_importer.o

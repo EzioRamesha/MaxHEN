@@ -12,7 +12,7 @@
 #include <unistd.h>
 
 static int make_temp_dir(char *buf, size_t buflen) {
-  char tmpl[] = "/tmp/onion-fs-XXXXXX";
+  char tmpl[] = "/tmp/max-fs-XXXXXX";
   if (!mkdtemp(tmpl)) {
     return -1;
   }
@@ -25,7 +25,7 @@ static int make_temp_dir(char *buf, size_t buflen) {
 
 static int test_if_exists_null_and_missing(void) {
   TEST_ASSERT_TRUE(!if_exists(NULL));
-  TEST_ASSERT_TRUE(!if_exists("/tmp/onion-fs-definitely-missing-xyz-9f3a"));
+  TEST_ASSERT_TRUE(!if_exists("/tmp/max-fs-definitely-missing-xyz-9f3a"));
   return 0;
 }
 
@@ -131,7 +131,7 @@ static int test_rmtree_nested(void) {
   TEST_ASSERT_TRUE(rmtree(dir));
   TEST_ASSERT_TRUE(!if_exists(dir));
   TEST_ASSERT_TRUE(!rmtree(NULL));
-  TEST_ASSERT_TRUE(!rmtree("/tmp/onion-fs-missing-tree-xyz"));
+  TEST_ASSERT_TRUE(!rmtree("/tmp/max-fs-missing-tree-xyz"));
   return 0;
 }
 

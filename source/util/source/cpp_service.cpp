@@ -2,7 +2,7 @@
 
 #include <max/platform.h>
 /* C++ headers before common_utils.h: the latter pulls stdatomic.h, which
- * breaks libc++ <atomic> (pulled transitively via onion/settings.hpp) if
+ * breaks libc++ <atomic> (pulled transitively via max/settings.hpp) if
  * included first. */
 #include <max/settings.hpp>
 #include "common_utils.h"

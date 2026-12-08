@@ -26,10 +26,10 @@ static bool read_integer(const cJSON *root, const char *key, int max, int *out) 
   return true;
 }
 
-bool max_payload_config_load(const char *path, OnionPayloadConfig *out) {
+bool max_payload_config_load(const char *path, MaxPayloadConfig *out) {
   if (!out)
     return false;
-  *out = (OnionPayloadConfig){0};
+  *out = (MaxPayloadConfig){0};
   char filename[MAX_PAYLOAD_PATH_SIZE];
   if (!config_path(path, filename, sizeof(filename)))
     return false;
@@ -46,7 +46,7 @@ bool max_payload_config_load(const char *path, OnionPayloadConfig *out) {
   cJSON *root = cJSON_ParseWithLengthOpts(buffer, length, &end, false);
   while (root && end < buffer + length && isspace((unsigned char)*end))
     ++end;
-  OnionPayloadConfig config = {0};
+  MaxPayloadConfig config = {0};
   const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, "version");
   const bool valid = cJSON_IsObject(root) && end == buffer + length &&
                      cJSON_IsNumber(version) && version->valuedouble == 1 &&
@@ -60,7 +60,7 @@ bool max_payload_config_load(const char *path, OnionPayloadConfig *out) {
   return valid;
 }
 
-bool max_payload_config_save(const char *path, const OnionPayloadConfig *config) {
+bool max_payload_config_save(const char *path, const MaxPayloadConfig *config) {
   if (!config || config->priority < 0 ||
       config->priority > MAX_PAYLOAD_PRIORITY_MAX || config->delay_seconds < 0 ||
       config->delay_seconds > MAX_PAYLOAD_DELAY_MAX)

@@ -92,7 +92,7 @@ typedef struct PayloadEntry {
     std::string id;   /* stable resource/control suffix */
     std::string name;
     std::string version;
-    OnionPayloadConfig config{};
+    MaxPayloadConfig config{};
 } PayloadEntry;
 
 // all_cpu_usage: overlay.cpu_usage_mode=per_core (config.ini)

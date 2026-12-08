@@ -29,7 +29,7 @@ int util_file_read_alloc(const char *path, char **buf_out, size_t *size_out,
     *size_out = 0;
   }
 
-  /* This helper's cap convention predates onion/fs.h: 0 means "1 MiB default"
+  /* This helper's cap convention predates max/fs.h: 0 means "1 MiB default"
    * and (size_t)-1 means unlimited, whereas read_file_alloc() uses 0 for
    * unlimited. Translate at the boundary so callers keep their meaning. */
   if (max_size == 0) {

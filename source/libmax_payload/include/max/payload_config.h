@@ -9,15 +9,15 @@ extern "C" {
 #define MAX_PAYLOAD_PRIORITY_MAX 999
 #define MAX_PAYLOAD_DELAY_MAX 300
 
-typedef struct OnionPayloadConfig {
+typedef struct MaxPayloadConfig {
   int priority;
   int delay_seconds;
-} OnionPayloadConfig;
+} MaxPayloadConfig;
 
 /* Read <accessible ELF path>.json. Missing files use defaults and succeed;
  * invalid/unreadable files return false with defaults in out. */
-bool max_payload_config_load(const char *path, OnionPayloadConfig *out);
-bool max_payload_config_save(const char *path, const OnionPayloadConfig *config);
+bool max_payload_config_load(const char *path, MaxPayloadConfig *out);
+bool max_payload_config_save(const char *path, const MaxPayloadConfig *config);
 
 /* Descending priority, then ascending basename and canonical absolute path. */
 int max_payload_compare(int priority_a, const char *path_a,

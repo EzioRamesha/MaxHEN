@@ -24,7 +24,7 @@
 typedef struct PayloadEntry {
   char *path;
   char *filename;
-  OnionPayloadConfig config;
+  MaxPayloadConfig config;
 } PayloadEntry;
 
 typedef struct PayloadList {

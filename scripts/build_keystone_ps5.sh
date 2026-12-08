@@ -55,7 +55,7 @@ elif [[ "${rc}" -eq 2 ]]; then
   exit 1
 fi
 
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/onion-keystone-ps5.XXXXXX")"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/max-keystone-ps5.XXXXXX")"
 trap 'rm -rf "${tmp}"' EXIT
 
 if [[ -n "${ARCHIVE}" ]]; then

@@ -174,4 +174,4 @@ while (off < len) {
 
 ## 附：复现压测
 
-`/tmp/onion-log-stress/` 下的 `stress.c` / `stress2.c` / `stress3.c` 直接链接 `libmax_platform/source/log.c`，多进程各自 `max_log_configure` 同一路径，校验行完整性、重复与各进程写入分布。
+`/tmp/max-log-stress/` 下的 `stress.c` / `stress2.c` / `stress3.c` 直接链接 `libmax_platform/source/log.c`，多进程各自 `max_log_configure` 同一路径，校验行完整性、重复与各进程写入分布。

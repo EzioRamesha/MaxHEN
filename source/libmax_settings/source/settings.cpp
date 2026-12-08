@@ -1223,22 +1223,22 @@ std::string settings_serialize(const Settings &in) {
 
 namespace {
 
-struct OnionSettingsShm {
+struct MaxSettingsShm {
   uint32_t magic;
   uint32_t seq;
   uint64_t generation;
   Settings payload;
 };
 
-static_assert(std::is_trivially_copyable_v<OnionSettingsShm>,
-              "OnionSettingsShm must be trivially copyable");
-static_assert(sizeof(OnionSettingsShm) <= kSettingsShmBytes,
-              "OnionSettingsShm must fit inside kSettingsShmBytes");
+static_assert(std::is_trivially_copyable_v<MaxSettingsShm>,
+              "MaxSettingsShm must be trivially copyable");
+static_assert(sizeof(MaxSettingsShm) <= kSettingsShmBytes,
+              "MaxSettingsShm must fit inside kSettingsShmBytes");
 
 std::mutex g_shm_mutex;
 std::string g_custom_shm_path;
-OnionSettingsShm *g_rw_map = nullptr;
-std::atomic<const OnionSettingsShm *> g_ro_map{nullptr};
+MaxSettingsShm *g_rw_map = nullptr;
+std::atomic<const MaxSettingsShm *> g_ro_map{nullptr};
 SettingsStore g_fallback_store{};
 
 std::string active_shm_path_locked() {
@@ -1475,7 +1475,7 @@ bool settings_shm_publish(const Settings &in, uint64_t *generation_out) {
     close(fd);
     if (p == MAP_FAILED)
       return false;
-    g_rw_map = static_cast<OnionSettingsShm *>(p);
+    g_rw_map = static_cast<MaxSettingsShm *>(p);
   }
 
   const bool had_valid =
@@ -1510,7 +1510,7 @@ bool settings_shm_publish(const Settings &in, uint64_t *generation_out) {
 bool settings_shm_read(Settings *out, uint64_t *generation_out) {
   if (!out)
     return false;
-  const OnionSettingsShm *ro = g_ro_map.load(std::memory_order_acquire);
+  const MaxSettingsShm *ro = g_ro_map.load(std::memory_order_acquire);
   if (ro == nullptr) {
     std::lock_guard<std::mutex> lock(g_shm_mutex);
     ro = g_ro_map.load(std::memory_order_relaxed);
@@ -1521,7 +1521,7 @@ bool settings_shm_read(Settings *out, uint64_t *generation_out) {
         return false;
       struct stat st {};
       if (fstat(fd, &st) != 0 ||
-          static_cast<std::size_t>(st.st_size) < sizeof(OnionSettingsShm)) {
+          static_cast<std::size_t>(st.st_size) < sizeof(MaxSettingsShm)) {
         close(fd);
         return false;
       }
@@ -1530,7 +1530,7 @@ bool settings_shm_read(Settings *out, uint64_t *generation_out) {
       close(fd);
       if (p == MAP_FAILED)
         return false;
-      ro = static_cast<const OnionSettingsShm *>(p);
+      ro = static_cast<const MaxSettingsShm *>(p);
       g_ro_map.store(ro, std::memory_order_release);
     }
   }
@@ -1576,9 +1576,9 @@ void settings_set_fallback(const Settings &in) { g_fallback_store.store(in); }
 
 void settings_shm_set_path_for_test(const char *path) {
   std::lock_guard<std::mutex> lock(g_shm_mutex);
-  const OnionSettingsShm *ro = g_ro_map.exchange(nullptr, std::memory_order_acq_rel);
+  const MaxSettingsShm *ro = g_ro_map.exchange(nullptr, std::memory_order_acq_rel);
   if (ro != nullptr) {
-    (void)munmap(const_cast<OnionSettingsShm *>(ro), kSettingsShmBytes);
+    (void)munmap(const_cast<MaxSettingsShm *>(ro), kSettingsShmBytes);
   }
   if (g_rw_map != nullptr) {
     (void)munmap(g_rw_map, kSettingsShmBytes);

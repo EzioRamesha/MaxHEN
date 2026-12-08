@@ -23,7 +23,7 @@ namespace {
 
 #if SHELLUI_HOMEUI_TOP_NAV_PATCH == 1
 
-constexpr const char *kOnionHenIconPath = "/system_ex/vsh_asset/maxhen.png";
+constexpr const char *kMaxHenIconPath = "/system_ex/vsh_asset/maxhen.png";
 
 /*
  * Crash history was from Fps body hijack on game-close remount, not from this
@@ -41,7 +41,7 @@ bool is_maxhen_icon_source(MonoObject *source) {
     return false;
   }
 
-  return Mono_to_String(text).find(kOnionHenIconPath) != std::string::npos;
+  return Mono_to_String(text).find(kMaxHenIconPath) != std::string::npos;
 }
 
 void set_icon_source_hook(MonoObject *instance, MonoObject *source) {

@@ -86,7 +86,7 @@ static int test_legacy_payload_staging_name(void) {
 }
 
 static int test_payload_directory_rejects_symlinks(void) {
-  char root[] = "/tmp/onion-payload-directory-XXXXXX";
+  char root[] = "/tmp/max-payload-directory-XXXXXX";
   TEST_ASSERT_TRUE(mkdtemp(root) != nullptr);
   const std::string app = std::string(root) + "/MaxHEN";
   const std::string payloads = app + "/payloads";

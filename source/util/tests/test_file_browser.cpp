@@ -24,7 +24,7 @@ using namespace max::shellui::file_browser;
 namespace {
 
 std::string make_temp_dir() {
-  char tmpl[] = "/tmp/onion-file-browser-XXXXXX";
+  char tmpl[] = "/tmp/max-file-browser-XXXXXX";
   char *created = ::mkdtemp(tmpl);
   return created ? std::string(created) : std::string();
 }

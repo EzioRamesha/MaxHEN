@@ -226,7 +226,7 @@ RAM 与 IP。采样实现参考 [PHU Games Tools](https://github.com/ArkSama)（
 | **libmax_proc** | 共享 proc/ucred（allproc 遍历、dynlib、authid）+ **sysctl 进程查询**（`find_pid` / `max_find_pid_ex` / `isProcessAlive`）；daemon / util / shellui / bootstrapper 共用 |
 | **libmax_platform** | 平台叶子：`if_exists` / `touch_file` / `rmtree` / `max_base64_encode`、`MaxHEN_log`（可配置 tag/路径；sink 状态是**进程内**的，每个进程必须自己调 `max_log_configure`，否则只进 klog/stdout；多进程共享同一路径时靠单次 `O_APPEND` 写入 + `<path>.lock` 非阻塞轮转锁保证一致；上限经 `max::apply_log_settings` 由 `[logging] max_bytes` 驱动）、`max_notify`；修一处全树受益 |
 | **libmax_ready** | 跨进程 ready/runtime 标记（`/system_tmp/maxhen/ready/<name>`）及 wait/timeout 协调 |
-| **onion/lnc.h** | 共享 LNC 启动 ABI（`LncAppParam` / `Flag` / 错误码）；daemon `launcher.hpp` 仅为 shim |
+| **max/lnc.h** | 共享 LNC 启动 ABI（`LncAppParam` / `Flag` / 错误码）；daemon `launcher.hpp` 仅为 shim |
 
 #### Daemon 模块
 
@@ -243,7 +243,7 @@ RAM 与 IP。采样实现参考 [PHU Games Tools](https://github.com/ArkSama)（
 
 | 模块 | 职责 |
 |------|------|
-| **ipc.hpp** | 仅 `onion/ipc_client`（**不**拉 HookedFuncs） |
+| **ipc.hpp** | 仅 `max/ipc_client`（**不**拉 HookedFuncs） |
 | **shellui_types.hpp** | 枚举 / 插件 / overlay / settings 类型 |
 | **hooked_funcs.hpp** | Mono hooks + UI API（include types） |
 | **mono_runtime** | Mono 反射 / 属性读写 / 类查找 |

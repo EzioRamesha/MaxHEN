@@ -180,7 +180,7 @@ bool try_payload_control_value(const std::string &id, std::string &out) {
     if (entry.id != payload_id)
       continue;
     if (is_priority || is_delay) {
-      OnionPayloadConfig config;
+      MaxPayloadConfig config;
       max_payload_config_load(entry.shellui_path.c_str(), &config);
       out = int_str(is_priority ? config.priority : config.delay_seconds);
       return true;

@@ -29,7 +29,7 @@ using namespace max::cheats;
 namespace {
 
 std::string make_temp_dir() {
-  char tmpl[] = "/tmp/onion-xml-patch-XXXXXX";
+  char tmpl[] = "/tmp/max-xml-patch-XXXXXX";
   char *created = mkdtemp(tmpl);
   return created ? std::string(created) : std::string();
 }

@@ -73,7 +73,7 @@ static int test_title_prefixes(void) {
 
 static int test_sample_size(void) {
   TEST_ASSERT_EQ_INT(MAX_FPS_SAMPLE_BYTES,
-                     static_cast<int>(sizeof(OnionFpsSample)));
+                     static_cast<int>(sizeof(MaxFpsSample)));
   return 0;
 }
 

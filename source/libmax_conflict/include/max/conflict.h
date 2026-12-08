@@ -18,12 +18,12 @@ extern "C" {
 
 typedef pid_t (*max_conflict_find_pid_fn)(const char *name);
 
-typedef struct OnionConflictStrategy {
+typedef struct MaxConflictStrategy {
   const char *family;
   const char *const *proc_names; /* NULL-terminated; ".elf" optional */
-} OnionConflictStrategy;
+} MaxConflictStrategy;
 
-const OnionConflictStrategy *max_conflict_strategies(size_t *out_count);
+const MaxConflictStrategy *max_conflict_strategies(size_t *out_count);
 
 /**
  * Walk @strategies in order. First family with a live name wins.
@@ -31,7 +31,7 @@ const OnionConflictStrategy *max_conflict_strategies(size_t *out_count);
  * truncated to both ki_comm and ki_tdname length. NULL find_pid, missing
  * names, and pid <= 0 are not hits (fail-open).
  */
-const char *max_conflict_scan(const OnionConflictStrategy *strategies,
+const char *max_conflict_scan(const MaxConflictStrategy *strategies,
                                 size_t count,
                                 max_conflict_find_pid_fn find_pid);
 

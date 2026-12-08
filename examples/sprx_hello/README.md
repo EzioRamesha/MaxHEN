@@ -10,7 +10,7 @@
    - 调用 `getpid()` 获取目标游戏 PID；
    - 通过 `sceKernelSendNotificationRequest()` 弹出 PS5 系统通知（显示加载成功与当前 PID）；
    - 通过 `sceKernelDebugOutText()` 向 `klog`（3232 端口）输出日志，并在可写时追加到 `/data/MaxHEN/sprx/max_example.log`；
-   - 通过 `scePthreadCreate()` 启动后台线程 `OnionExamplePrx`，每 5 秒打印一次心跳（共 3 次）后自动退出。
+   - 通过 `scePthreadCreate()` 启动后台线程 `MaxExamplePrx`，每 5 秒打印一次心跳（共 3 次）后自动退出。
 2. **`module_stop`**：
    - 通知后台线程提前退出并 `scePthreadJoin()` 回收线程资源。
 

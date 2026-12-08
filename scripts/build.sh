@@ -204,7 +204,7 @@ ensure_sdk_libcxx() {
   need_cmd unzip
 
   local tmp
-  tmp="$(mktemp -d "${TMPDIR:-/tmp}/onion-sdk-cxx.XXXXXX")"
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/max-sdk-cxx.XXXXXX")"
   # shellcheck disable=SC2064
   trap "rm -rf '${tmp}'" RETURN
 

@@ -29,14 +29,14 @@ static const char *kWmdwJwmNames[] = {
     NULL,
 };
 
-static const OnionConflictStrategy kStrategies[] = {
+static const MaxConflictStrategy kStrategies[] = {
     {"etaHEN", kEtaHenNames},
     {"Yoncore", kYoncoreNames},
     {"kylin-core", kKylinCoreNames},
     {"wmdw-jwm", kWmdwJwmNames},
 };
 
-const OnionConflictStrategy *max_conflict_strategies(size_t *out_count) {
+const MaxConflictStrategy *max_conflict_strategies(size_t *out_count) {
   if (out_count)
     *out_count = sizeof(kStrategies) / sizeof(kStrategies[0]);
   return kStrategies;
@@ -121,14 +121,14 @@ static int conflict_pid_live(max_conflict_find_pid_fn find_pid,
   return 0;
 }
 
-const char *max_conflict_scan(const OnionConflictStrategy *strategies,
+const char *max_conflict_scan(const MaxConflictStrategy *strategies,
                                 size_t count,
                                 max_conflict_find_pid_fn find_pid) {
   if (!strategies || !find_pid || count == 0)
     return NULL;
 
   for (size_t i = 0; i < count; ++i) {
-    const OnionConflictStrategy *strategy = &strategies[i];
+    const MaxConflictStrategy *strategy = &strategies[i];
     if (!strategy->family || !strategy->family[0] || !strategy->proc_names)
       continue;
 
@@ -144,7 +144,7 @@ const char *max_conflict_scan(const OnionConflictStrategy *strategies,
 
 const char *max_conflict_detect_with(max_conflict_find_pid_fn find_pid) {
   size_t count = 0;
-  const OnionConflictStrategy *strategies = max_conflict_strategies(&count);
+  const MaxConflictStrategy *strategies = max_conflict_strategies(&count);
   return max_conflict_scan(strategies, count, find_pid);
 }
 

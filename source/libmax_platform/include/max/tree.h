@@ -4,7 +4,7 @@
  * parents, and delete a whole tree (optionally reporting progress).
  *
  * Single-path and single-file helpers (if_exists / touch_file /
- * write_file_atomic / read_file_alloc) live in onion/fs.h.
+ * write_file_atomic / read_file_alloc) live in max/fs.h.
  */
 
 #pragma once

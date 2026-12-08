@@ -26,7 +26,7 @@
 #include <unistd.h>
 
 static int make_temp_dir(char *buf, size_t buflen) {
-  char tmpl[] = "/tmp/onion-cache-XXXXXX";
+  char tmpl[] = "/tmp/max-cache-XXXXXX";
   if (!mkdtemp(tmpl)) {
     return -1;
   }
@@ -50,10 +50,10 @@ static int test_load_rejects_bad_args(void) {
   TEST_ASSERT_TRUE(!bootstrap_cache_load("relative/path", sizeof(kPayload) - 1,
                                          digest, &out));
   TEST_ASSERT_TRUE(
-      !bootstrap_cache_load("/tmp/onion-cache-x", 0, digest, &out));
-  TEST_ASSERT_TRUE(!bootstrap_cache_load("/tmp/onion-cache-x",
+      !bootstrap_cache_load("/tmp/max-cache-x", 0, digest, &out));
+  TEST_ASSERT_TRUE(!bootstrap_cache_load("/tmp/max-cache-x",
                                          sizeof(kPayload) - 1, NULL, &out));
-  TEST_ASSERT_TRUE(!bootstrap_cache_load("/tmp/onion-cache-x",
+  TEST_ASSERT_TRUE(!bootstrap_cache_load("/tmp/max-cache-x",
                                          sizeof(kPayload) - 1, digest, NULL));
   /* Every rejection above must leave the caller's pointer alone. */
   TEST_ASSERT_TRUE(out == (uint8_t *)0x1);
@@ -68,7 +68,7 @@ static int test_load_missing_and_not_a_file(void) {
   sha1_hash(kPayload, sizeof(kPayload) - 1, digest);
   TEST_ASSERT_EQ_INT(0, make_temp_dir(dir, sizeof(dir)));
 
-  TEST_ASSERT_TRUE(!bootstrap_cache_load("/tmp/onion-cache-missing-xyz-91c",
+  TEST_ASSERT_TRUE(!bootstrap_cache_load("/tmp/max-cache-missing-xyz-91c",
                                          sizeof(kPayload) - 1, digest, &out));
   TEST_ASSERT_TRUE(out == NULL);
 
