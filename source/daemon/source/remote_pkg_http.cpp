@@ -620,6 +620,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
           <button class="btn sec" id="rmShufBtn" title="Shuffle">🔀 Off</button>
           <button class="btn sec" id="rmEqToggleBtn" title="Equalizer">🎛️ EQ</button>
           <button class="btn sec" id="rmSleepBtn" title="Sleep Timer">⏲️ Off</button>
+          <button class="btn sec" id="rmMuteBtn" title="Mute / Unmute">🔊</button>
         </div>
         <div class="row" style="gap:10px">
           <span class="sub">🔊 PS5 Vol</span>
@@ -2536,9 +2537,11 @@ async function rmPump(){
       const pr=await fetch("/api/audio/push?gen="+rmGen,{method:"POST",body:buf.buffer});
       const pd=await pr.json();
       if(pd.ok)rmSent+=frames;
-    }else if(rmSent>=rmTotal&&st.buffered_ms===0&&!st.paused){
+    }else if(rmSent>=rmTotal&&st.buffered_ms<=30&&!st.paused){
+      rmBusy=false;
       if(rmLoop===2)rmPlayIdx(rmIdx);
       else rmNext(true);
+      return;
     }
   }catch(_){}
   rmBusy=false;
@@ -2609,6 +2612,28 @@ $("rmPlayBtn").onclick=async()=>{
 $("rmStopBtn").onclick=rmStop;
 $("rmPrevBtn").onclick=()=>rmPlayIdx(rmIdx>0?rmIdx-1:rmQueue.length-1);
 $("rmNextBtn").onclick=()=>rmNext(false);
+let rmMuted=false,rmPrevVol=85;
+$("rmMuteBtn").onclick=()=>{
+  rmMuted=!rmMuted;
+  if(rmMuted){rmPrevVol=Number($("rmVol").value)||85;$("rmVol").value=0;$("rmMuteBtn").textContent="🔇";}
+  else{$("rmVol").value=rmPrevVol||85;$("rmMuteBtn").textContent="🔊";}
+  $("rmVol").oninput();
+};
+if("mediaSession" in navigator){
+  try{
+    navigator.mediaSession.setActionHandler("previoustrack",()=>$("rmPrevBtn").click());
+    navigator.mediaSession.setActionHandler("nexttrack",()=>rmNext(false));
+    navigator.mediaSession.setActionHandler("play",()=>{if(rmPaused)$("rmPlayBtn").click();});
+    navigator.mediaSession.setActionHandler("pause",()=>{if(!rmPaused)$("rmPlayBtn").click();});
+  }catch{}
+}
+document.addEventListener("keydown",(e)=>{
+  if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"||e.target.tagName==="SELECT"))return;
+  if($("tab-music").classList.contains("hidden"))return;
+  if(e.code==="Space"){e.preventDefault();$("rmPlayBtn").click();}
+  else if(e.key==="n"||e.key==="N"){rmNext(false);}
+  else if(e.key==="p"||e.key==="P"){$("rmPrevBtn").click();}
+});
 $("rmLoopBtn").onclick=()=>{rmLoop=(rmLoop+1)%3;$("rmLoopBtn").textContent=rmLoop===0?"🔁 Off":(rmLoop===1?"🔁 All":"🔂 One");};
 $("rmShufBtn").onclick=()=>{rmShuf=!rmShuf;$("rmShufBtn").textContent=rmShuf?"🔀 On":"🔀 Off";};
 $("rmEqToggleBtn").onclick=()=>$("rmEqPanel").classList.toggle("hidden");

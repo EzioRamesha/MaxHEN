@@ -319,6 +319,18 @@ void audio_worker() {
           g_used -= kFrameBytes;
           g_played_bytes += kFrameBytes;
           have_audio = true;
+        } else if (g_used > 0 && !g_paused) {
+          const size_t rem = g_used;
+          const size_t first = std::min(rem, kRingCapacity - g_rpos);
+          std::memcpy(frame.data(), g_ring.data() + g_rpos, first);
+          if (first < rem) {
+            std::memcpy(frame.data() + first, g_ring.data(), rem - first);
+          }
+          std::memset(frame.data() + rem, 0, kFrameBytes - rem);
+          g_rpos = (g_rpos + rem) % kRingCapacity;
+          g_used = 0;
+          g_played_bytes += rem;
+          have_audio = true;
         }
         lk.unlock();
 
