@@ -1,0 +1,268 @@
+/* Copyright (C) 2025 MaxHEN / LightningMods
+ *
+ * Remote Play pairing page backed by the native PS5 Remote Play service.
+ */
+
+#include "account_activator.h"
+#include "external_symbols.hpp"
+#include "hooked_funcs.hpp"
+#include "ps5_settings_ui.hpp"
+#include "remote_play.hpp"
+#include "toolbox_i18n.hpp"
+
+#include <max/base64.h>
+#include <max/notify.h>
+
+#include <atomic>
+#include <cstdint>
+#include <pthread.h>
+#include <sstream>
+#include <string>
+#include <unistd.h>
+
+namespace {
+
+constexpr int kRemotePlayEnableRegistry = 0x41810000;
+constexpr useconds_t kPairingPollIntervalUs = 100 * 1000;
+
+std::atomic<remote_play::PairingState> g_pairing_state{
+    remote_play::PairingState::Idle};
+std::atomic<uint64_t> g_confirm_gen{0};
+MonoObject *g_remote_play_page = nullptr;
+uint32_t g_remote_play_page_handle = 0;
+
+void release_remote_play_page() {
+  if (g_remote_play_page_handle && mono_gchandle_free)
+    mono_gchandle_free(g_remote_play_page_handle);
+  g_remote_play_page = nullptr;
+  g_remote_play_page_handle = 0;
+}
+
+void invalidate_pin_registration(const char *reason) {
+  if (!sceRemoteplayNotifyPinCodeError) {
+    LOG_ERROR("remote_play: pin invalidation unavailable (%s)", reason);
+    return;
+  }
+
+  const int error = sceRemoteplayNotifyPinCodeError(1);
+  if (error != 0) {
+    LOG_WARN("remote_play: pin invalidation failed error=0x%X (%s)", error,
+             reason);
+  } else {
+    LOG_DEBUG("remote_play: pin registration invalidated (%s)", reason);
+  }
+}
+
+void *confirm_registration_loop(void *arg) {
+  const uint64_t gen = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(arg));
+  int pair_status = -1;
+  int pair_error = -1;
+  int last_status = -1;
+  int last_pair_error = -1;
+
+  while (g_confirm_gen.load(std::memory_order_acquire) == gen &&
+         g_pairing_state.load(std::memory_order_acquire) ==
+             remote_play::PairingState::Waiting) {
+    if (!sceRemoteplayConfirmDeviceRegist) {
+      if (g_confirm_gen.load(std::memory_order_acquire) == gen &&
+          remote_play::try_finish_pairing(
+              g_pairing_state, remote_play::PairingState::Failed)) {
+        max_notify_debug(/*show_watermark=*/0, "notify.remote_play.unavailable");
+        invalidate_pin_registration("service_unavailable");
+      }
+      break;
+    }
+
+    const int error = sceRemoteplayConfirmDeviceRegist(&pair_status, &pair_error);
+    if (g_confirm_gen.load(std::memory_order_acquire) != gen)
+      break;
+    if (pair_status != last_status || pair_error != last_pair_error) {
+      LOG_DEBUG("Remote Play confirmation: error=0x%X status=%d pair_error=0x%X",
+                error, pair_status, pair_error);
+      last_status = pair_status;
+      last_pair_error = pair_error;
+    }
+    if (error) {
+      if (remote_play::try_finish_pairing(
+              g_pairing_state, remote_play::PairingState::Failed)) {
+        max_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_failed_fmt", error);
+        invalidate_pin_registration("confirmation_failed");
+      }
+      break;
+    }
+    if (pair_status == 2) {
+      if (remote_play::try_finish_pairing(
+              g_pairing_state, remote_play::PairingState::Paired)) {
+        max_notify_debug(/*show_watermark=*/0, "notify.remote_play.paired");
+        invalidate_pin_registration("pairing_succeeded");
+      }
+      break;
+    }
+    usleep(kPairingPollIntervalUs);
+  }
+
+  return nullptr;
+}
+
+void cancel_confirm_registration_worker() noexcept {
+  (void)g_confirm_gen.fetch_add(1, std::memory_order_acq_rel);
+}
+
+uint32_t generate_pin_code() {
+  if (!sceRemoteplayNotifyPinCodeError || !sceRemoteplayGeneratePinCode)
+    return 0;
+
+  (void)remote_play::try_finish_pairing(
+      g_pairing_state, remote_play::PairingState::Cancelled);
+  invalidate_pin_registration("new_pairing");
+  cancel_confirm_registration_worker();
+
+  uint32_t pin = 0;
+  if (sceRemoteplayGeneratePinCode(&pin) != 0)
+    return 0;
+
+  const uint64_t gen = g_confirm_gen.fetch_add(1, std::memory_order_acq_rel) + 1;
+  g_pairing_state.store(remote_play::PairingState::Waiting,
+                        std::memory_order_release);
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  pthread_t confirm_thread{};
+  const int rc = pthread_create(
+      &confirm_thread, &attr, confirm_registration_loop,
+      reinterpret_cast<void *>(static_cast<uintptr_t>(gen)));
+  pthread_attr_destroy(&attr);
+  if (rc != 0) {
+    g_pairing_state.store(remote_play::PairingState::Failed,
+                          std::memory_order_release);
+    max_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_start_failed");
+    invalidate_pin_registration("thread_create_failed");
+    return 0;
+  }
+  max_notify_debug(/*show_watermark=*/0, "notify.remote_play.waiting");
+  return pin;
+}
+
+void initialize_remote_play() {
+  if (!sceRemoteplayInitialize) {
+    max_notify_debug(/*show_watermark=*/0, "notify.remote_play.unavailable");
+    return;
+  }
+
+  int enabled = 0;
+  const int read_error = sceRegMgrGetInt_hook(kRemotePlayEnableRegistry, &enabled);
+  if (read_error != 0) {
+    max_notify_debug(/*show_watermark=*/0, "notify.remote_play.read_failed_fmt", read_error);
+  } else if (enabled != 1) {
+    const int write_error = sceRegMgrSetInt(kRemotePlayEnableRegistry, 1);
+    if (write_error != 0)
+      max_notify_debug(/*show_watermark=*/0, "notify.remote_play.enable_failed_fmt", write_error);
+  }
+
+  const int error = sceRemoteplayInitialize(nullptr, 0);
+  if (error != 0)
+    LOG_DEBUG("sceRemoteplayInitialize returned 0x%X; continuing because "
+              "the native service may already be initialized",
+              error);
+}
+
+} // namespace
+
+std::string g_remote_play_info;
+
+void remote_play_bind_page(MonoObject *page) {
+  if (!page || page == g_remote_play_page)
+    return;
+
+  release_remote_play_page();
+  if (!mono_gchandle_new)
+    return;
+
+  g_remote_play_page_handle = mono_gchandle_new(page, 1);
+  if (!g_remote_play_page_handle) {
+    LOG_ERROR("remote_play_xml: failed to root page");
+    return;
+  }
+  g_remote_play_page = page;
+}
+
+bool remote_play_handle_popping(MonoObject *outgoing) {
+  if (!outgoing || outgoing != g_remote_play_page)
+    return false;
+
+  release_remote_play_page();
+  const bool cancelled = remote_play::try_finish_pairing(
+      g_pairing_state, remote_play::PairingState::Cancelled);
+  if (cancelled) {
+    max_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_cancelled");
+    invalidate_pin_registration("page_popped");
+  }
+  cancel_confirm_registration_worker();
+  return true;
+}
+
+void remote_play_teardown(void) {
+  release_remote_play_page();
+  if (remote_play::try_finish_pairing(g_pairing_state,
+                                      remote_play::PairingState::Cancelled)) {
+    invalidate_pin_registration("teardown");
+  }
+  cancel_confirm_registration_worker();
+  g_remote_play_info.clear();
+  g_remote_play_info.shrink_to_fit();
+}
+
+void generate_remote_play_xml(std::string &xml_buffer) {
+  char account_id[16]{};
+  uint64_t decoded_account_id = 0;
+  ps5ui::Page page("remote_play_pin_display",
+                   toolbox_i18n::tr("remote_play.details.title"));
+  page.root_style(ps5ui::Style::Center);
+
+  Activator activator(true);
+  if (!activator.Valid() || activator.IsNotActivated()) {
+    const char *message = !activator.Valid()
+                              ? toolbox_i18n::tr("account.error.read")
+                              : toolbox_i18n::tr("account.status.not_activated");
+    page.label("id_remote_play_account_required", message,
+               ps5ui::Style::Center);
+    xml_buffer = page.build();
+    return;
+  }
+
+  static bool initialized = false;
+  if (!initialized) {
+    initialize_remote_play();
+    initialized = true;
+  }
+
+  uint8_t account_bytes[8]{};
+  for (int i = 0; i < 8; ++i)
+    account_bytes[i] =
+        static_cast<uint8_t>((activator.currentUser.accountID >> (i * 8)) & 0xff);
+  (void)max_base64_encode(account_bytes, sizeof(account_bytes), account_id,
+                            sizeof(account_id));
+  decoded_account_id = activator.currentUser.accountID;
+  const uint32_t pin = generate_pin_code();
+
+  const std::string pin_text = toolbox_i18n::format(
+      "remote_play.pin_fmt", pin / 10000, pin % 10000);
+  std::ostringstream details;
+  details << toolbox_i18n::format("remote_play.account_fmt", account_id)
+          << "\n"
+          << toolbox_i18n::format("remote_play.decoded_account_fmt",
+                                  decoded_account_id)
+          << "\n"
+          << pin_text;
+  g_remote_play_info = details.str();
+
+  page.label("id_remote_play_pin", pin_text, ps5ui::Style::Center)
+      .label("id_remote_play_account",
+             toolbox_i18n::format("remote_play.account_fmt", account_id),
+             ps5ui::Style::Center);
+  if (usbpath() != -1)
+    page.button("id_save_rp_info", toolbox_i18n::tr("remote_play.save"),
+                std::nullopt, std::nullopt, std::nullopt,
+                ps5ui::Style::Center);
+  xml_buffer = page.build();
+}
