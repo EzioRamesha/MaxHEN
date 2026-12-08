@@ -28,7 +28,7 @@ static int test_notify_format_truncates(void) {
   format_msg(out, sizeof(out), 1, "0123456789ABCDEFGHIJ");
   /* must be NUL-terminated and start with watermark prefix */
   TEST_ASSERT_TRUE(out[sizeof(out) - 1] == '\0' || strlen(out) < sizeof(out));
-  TEST_ASSERT_TRUE(strncmp(out, "[MaxHEN]", 10) == 0);
+  TEST_ASSERT_TRUE(strncmp(out, "[MaxHEN]", 8) == 0);
   return 0;
 }
 

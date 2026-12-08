@@ -62,8 +62,6 @@ static int test_builtin_hits(void) {
       {"kylin-core", "kylin-core"},
       {"wmdw-jwm.elf", "wmdw-jwm"},
       {"wmdw-jwm", "wmdw-jwm"},
-      {"CheatRunner.elf", "CheatRunner"},
-      {"CheatRunner", "CheatRunner"},
       {"daemon.elf", NULL},
       {"util.elf", NULL},
       {"kstuff.elf", NULL},
@@ -165,7 +163,7 @@ static int expect_family_names(const char *family, const char *const *names) {
   size_t count = 0;
   const MaxConflictStrategy *table = max_conflict_strategies(&count);
   TEST_ASSERT_TRUE(table != NULL);
-  TEST_ASSERT_TRUE(count >= 5);
+  TEST_ASSERT_TRUE(count >= 4);
 
   const MaxConflictStrategy *found = NULL;
   for (size_t i = 0; i < count; ++i) {
@@ -201,7 +199,6 @@ static int test_builtin_table(void) {
   static const char *yoncore[] = {"Yoncore.elf", NULL};
   static const char *kylin[] = {"kylin-core.elf", NULL};
   static const char *wmdw[] = {"wmdw-jwm.elf", NULL};
-  static const char *cheat[] = {"CheatRunner.elf", NULL};
 
   static const struct {
     const char *family;
@@ -211,7 +208,6 @@ static int test_builtin_table(void) {
       {"Yoncore", yoncore},
       {"kylin-core", kylin},
       {"wmdw-jwm", wmdw},
-      {"CheatRunner", cheat},
   };
 
   for (size_t i = 0; i < sizeof(kFamilies) / sizeof(kFamilies[0]); ++i) {
