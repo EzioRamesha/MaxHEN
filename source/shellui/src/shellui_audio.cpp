@@ -106,12 +106,23 @@ bool should_mute_bgm() noexcept {
 }
 
 void mute_handle(int handle) {
-  track_muted_handle(handle);
+  const bool is_new = [&]() {
+    std::lock_guard<std::mutex> lk(g_mute_mu);
+    for (int h : g_muted_handles) {
+      if (h == handle)
+        return false;
+    }
+    if (g_muted_handles.size() < 16)
+      g_muted_handles.push_back(handle);
+    return true;
+  }();
+  if (is_new)
+    LOG_INFO("[shellui_audio] muting handle=%d (0xff)", handle);
   int zero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
   if (g_orig_set_vol)
-    (void)g_orig_set_vol(handle, 0x3, zero);
+    (void)g_orig_set_vol(handle, 0xff, zero);
   else
-    (void)sceAudioOutSetVolume(handle, 0x3, zero);
+    (void)sceAudioOutSetVolume(handle, 0xff, zero);
 }
 
 int audio_set_vol_hook(int handle, int flag, int *vol) {
@@ -214,9 +225,9 @@ void restore_muted_bgm_handles() {
   int full[8] = {32768, 32768, 32768, 32768, 32768, 32768, 32768, 32768};
   for (int h : handles) {
     if (g_orig_set_vol)
-      (void)g_orig_set_vol(h, 0x3, full);
+      (void)g_orig_set_vol(h, 0xff, full);
     else
-      (void)sceAudioOutSetVolume(h, 0x3, full);
+      (void)sceAudioOutSetVolume(h, 0xff, full);
   }
 }
 
@@ -226,9 +237,9 @@ void apply_volume(int handle, int vol_0_100) {
   const int v = (std::clamp(vol_0_100, 0, 100) * 32768) / 100;
   int vol[8] = {v, v, v, v, v, v, v, v};
   if (g_orig_set_vol)
-    (void)g_orig_set_vol(handle, 0x3, vol);
+    (void)g_orig_set_vol(handle, 0xff, vol);
   else
-    (void)sceAudioOutSetVolume(handle, 0x3, vol);
+    (void)sceAudioOutSetVolume(handle, 0xff, vol);
 }
 
 int ensure_audio_port() {
