@@ -1,5 +1,7 @@
 #include <cstdio>
 
+void notify(const char *fmt, ...) { (void)fmt; }
+
 extern "C" int test_cheat_utils_suite(void);
 extern "C" int test_cheat_parsers_suite(void);
 extern "C" int test_cheat_repository_suite(void);
