@@ -1,9 +1,8 @@
 #pragma once
 
-#include <string>
+#include "monodef.h"
 
-struct _MonoObject;
-using MonoObject = _MonoObject;
+#include <string>
 
 namespace max::shellui::music_focus {
 
