@@ -5256,6 +5256,330 @@ void handle_client(int fd) {
     }
     struct stat st {};
     if (::lstat(fpath.c_str(), &st) != 0) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Not found\"}");
+      return;
+    }
+    const bool is_dir = S_ISDIR(st.st_mode);
+    uint64_t sz = is_dir ? 0 : static_cast<uint64_t>(st.st_size);
+    uint64_t files = is_dir ? 0 : 1;
+    if (is_dir)
+      scan_size_recursive(fpath, sz, files);
+    std::string sha;
+    if (want_sha && !is_dir)
+      (void)sha256_file_hex(fpath, sha);
+    char mode_buf[16];
+    std::snprintf(mode_buf, sizeof(mode_buf), "%04o",
+                  static_cast<unsigned>(st.st_mode & 07777));
+    std::string json = "{\"ok\":true,\"path\":\"" + json_escape(fpath) +
+                       "\",\"dir\":" + (is_dir ? "true" : "false") +
+                       ",\"size\":" + std::to_string(sz) +
+                       ",\"files\":" + std::to_string(files) +
+                       ",\"mtime\":" + std::to_string(static_cast<long long>(st.st_mtime)) +
+                       ",\"mode\":\"" + mode_buf +
+                       "\",\"sha256\":\"" + sha + "\"}";
+    send_json(fd, 200, json);
+    return;
+  }
+  if (method == "GET" && path == "/api/logs/list") {
+    std::vector<std::string> logs;
+    const char *dirs[] = {"/data/MaxHEN/logs", "/data/MaxHEN"};
+    for (const char *ld : dirs) {
+      DIR *d = ::opendir(ld);
+      if (!d)
+        continue;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        const std::string n = de->d_name;
+        if (n.size() > 4 && n.rfind(".log") == n.size() - 4)
+          logs.push_back(std::string(ld) + "/" + n);
+      }
+      ::closedir(d);
+    }
+    std::sort(logs.begin(), logs.end());
+    std::string json = "{\"ok\":true,\"logs\":[";
+    for (size_t i = 0; i < logs.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      struct stat st {};
+      const uint64_t sz =
+          (::stat(logs[i].c_str(), &st) == 0) ? static_cast<uint64_t>(st.st_size) : 0;
+      json += "{\"path\":\"" + json_escape(logs[i]) + "\",\"size\":" + std::to_string(sz) + "}";
+    }
+    json += "],\"sprx\":[";
+    const auto sprxs = max::daemon::sprx_plugins::inventory();
+    for (size_t i = 0; i < sprxs.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      json += "{\"id\":\"" + json_escape(sprxs[i].id) +
+              "\",\"path\":\"" + json_escape(sprxs[i].path) +
+              "\",\"enabled\":" + (sprxs[i].enabled ? "true" : "false") +
+              ",\"auto_start\":" + (sprxs[i].auto_start ? "true" : "false") +
+              ",\"loaded\":" + (sprxs[i].loaded_for_current_target ? "true" : "false") +
+              ",\"target\":\"" + json_escape(sprxs[i].target_summary) + "\"}";
+    }
+    json += "]}";
+    send_json(fd, 200, json);
+    return;
+  }
+  if (method == "GET" && path == "/api/logs/tail") {
+    const std::string lpath = query_param(query, "path");
+    if (!is_safe_abs_path(lpath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    const int lfd = ::open(lpath.c_str(), O_RDONLY);
+    if (lfd < 0) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Cannot open log\"}");
+      return;
+    }
+    struct stat st {};
+    uint64_t sz = (::fstat(lfd, &st) == 0) ? static_cast<uint64_t>(st.st_size) : 0;
+    const uint64_t want = 65536;
+    if (sz > want)
+      (void)::lseek(lfd, static_cast<off_t>(sz - want), SEEK_SET);
+    std::string content;
+    char lbuf[8192];
+    for (;;) {
+      const ssize_t n = ::read(lfd, lbuf, sizeof(lbuf));
+      if (n <= 0)
+        break;
+      content.append(lbuf, static_cast<size_t>(n));
+      if (content.size() >= want)
+        break;
+    }
+    ::close(lfd);
+    send_json(fd, 200,
+              "{\"ok\":true,\"size\":" + std::to_string(sz) +
+                  ",\"content\":\"" + json_escape(content) + "\"}");
+    return;
+  }
+  if (method == "GET" && path == "/api/cheats/list") {
+    std::string files_json = "[";
+    bool ffirst = true;
+    DIR *cd = ::opendir("/data/MaxHEN/cheats");
+    if (cd) {
+      struct dirent *cde = nullptr;
+      while ((cde = ::readdir(cd)) != nullptr) {
+        if (cde->d_name[0] == '.') continue;
+        const std::string fp = std::string("/data/MaxHEN/cheats/") + cde->d_name;
+        struct stat st {};
+        if (::stat(fp.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (!ffirst) files_json += ",";
+        ffirst = false;
+        files_json += "{\"name\":\"" + json_escape(cde->d_name) +
+                      "\",\"path\":\"" + json_escape(fp) +
+                      "\",\"size\":" + std::to_string(static_cast<uint64_t>(st.st_size)) + "}";
+      }
+      ::closedir(cd);
+    }
+    files_json += "]";
+    std::string tid;
+    int app_id = 0;
+    if (!get_running_app_tid(tid, app_id)) {
+      send_json(fd, 200, "{\"ok\":true,\"running\":false,\"files\":" + files_json + "}");
+      return;
+    }
+    const int pid = get_game_pid();
+    std::string cheats_json = "{}", patches_json = "{}";
+    auto &ipc = IPC_Client::get_instance(true);
+    (void)ipc.get_game_cheats(tid, cheats_json, "runtime", pid, app_id);
+    (void)ipc.get_game_patches(tid, patches_json, "runtime", pid, app_id);
+    if (cheats_json.empty())
+      cheats_json = "{}";
+    if (patches_json.empty())
+      patches_json = "{}";
+    send_json(fd, 200,
+              "{\"ok\":true,\"running\":true,\"tid\":\"" + json_escape(tid) +
+                  "\",\"pid\":" + std::to_string(pid) + ",\"appid\":" +
+                  std::to_string(app_id) + ",\"cheats\":" + cheats_json +
+                  ",\"patches\":" + patches_json + ",\"files\":" + files_json + "}");
+    return;
+  }
+  if (method == "GET" && path == "/api/tools/status") {
+    const auto plugins = max::daemon::plugins::inventory();
+    std::vector<std::string> payloads;
+    const char *pdirs[] = {"/data/MaxHEN/payloads", "/data/payloads"};
+    for (const char *pd : pdirs) {
+      DIR *d = ::opendir(pd);
+      if (!d)
+        continue;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        const std::string n = de->d_name;
+        if (n.size() > 4 && n.rfind(".elf") == n.size() - 4)
+          payloads.push_back(std::string(pd) + "/" + n);
+      }
+      ::closedir(d);
+    }
+    std::sort(payloads.begin(), payloads.end());
+    std::string json = "{\"ok\":true,\"plugins\":[";
+    for (size_t i = 0; i < plugins.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      json += "{\"id\":\"" + json_escape(plugins[i].descriptor.plugin_id) +
+              "\",\"name\":\"" + json_escape(plugins[i].descriptor.name) +
+              "\",\"running\":" + (plugins[i].running() ? "true" : "false") +
+              ",\"enabled\":" + (plugins[i].auto_start() ? "true" : "false") + "}";
+    }
+    json += "],\"payloads\":[";
+    for (size_t i = 0; i < payloads.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      const size_t sl = payloads[i].find_last_of('/');
+      const std::string nm = sl == std::string::npos ? payloads[i] : payloads[i].substr(sl + 1);
+      json += "{\"path\":\"" + json_escape(payloads[i]) + "\",\"name\":\"" + json_escape(nm) + "\"}";
+    }
+    json += "],\"sprx\":[";
+    const auto sprxs = max::daemon::sprx_plugins::inventory();
+    for (size_t i = 0; i < sprxs.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      json += "{\"id\":\"" + json_escape(sprxs[i].id) +
+              "\",\"path\":\"" + json_escape(sprxs[i].path) +
+              "\",\"enabled\":" + (sprxs[i].enabled ? "true" : "false") +
+              ",\"auto_start\":" + (sprxs[i].auto_start ? "true" : "false") +
+              ",\"loaded\":" + (sprxs[i].loaded_for_current_target ? "true" : "false") +
+              ",\"target\":\"" + json_escape(sprxs[i].target_summary) + "\"}";
+    }
+    json += "]}";
+    send_json(fd, 200, json);
+    return;
+  }
+  if (method == "POST" && path == "/api/audio/push") {
+    const uint64_t gen = std::strtoull(query_param(query, "gen").c_str(), nullptr, 10);
+    if (content_len == 0 || content_len > 2ULL * 1024ULL * 1024ULL) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PCM size\"}");
+      return;
+    }
+    std::vector<uint8_t> pcm(static_cast<size_t>(content_len));
+    size_t got = 0;
+    if (req.size() > body_off) {
+      got = std::min<size_t>(req.size() - body_off, pcm.size());
+      std::memcpy(pcm.data(), req.data() + body_off, got);
+    }
+    while (got < pcm.size()) {
+      const ssize_t n = recv(fd, pcm.data() + got, pcm.size() - got, 0);
+      if (n <= 0)
+        break;
+      got += static_cast<size_t>(n);
+    }
+    const bool ok = (got == pcm.size()) &&
+                    max::daemon::remote_audio::push_pcm(gen, pcm.data(), pcm.size());
+    send_json(fd, 200, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  }
+  if (method == "POST" && path == "/api/fs/upload") {
+    std::string dir = query_param(query, "dir");
+    while (dir.size() > 1 && dir.back() == '/')
+      dir.pop_back();
+    const std::string name = sanitize_file_name(query_param(query, "name"));
+    if (!is_safe_abs_path(dir)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid directory\"}");
+      return;
+    }
+    const std::string dest = (dir == "/" ? "/" : dir + "/") + name;
+    if (!stream_upload_to_file(fd, req, body_off, content_len, dest)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Upload failed\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"message\":\"Uploaded " + json_escape(name) + "\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/system/speedtest_ul") {
+    if (content_len == 0 || content_len > 64ULL * 1024ULL * 1024ULL) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid upload size\"}");
+      return;
+    }
+    uint64_t got = 0;
+    if (req.size() > body_off) {
+      const size_t avail = req.size() - body_off;
+      got += std::min<uint64_t>(avail, content_len);
+    }
+    std::vector<char> discard(kIoBufBytes);
+    while (got < content_len) {
+      const size_t want = static_cast<size_t>(std::min<uint64_t>(discard.size(), content_len - got));
+      const ssize_t n = recv(fd, discard.data(), want, 0);
+      if (n <= 0) break;
+      got += static_cast<uint64_t>(n);
+    }
+    send_json(fd, 200, "{\"ok\":true,\"bytes\":" + std::to_string(got) + "}");
+    return;
+  }
+  if (method == "POST" && path == "/api/games/set_art") {
+    const std::string tid = query_param(query, "tid");
+    const std::string kind = query_param(query, "kind");
+    if (!is_valid_tid(tid) || (kind != "icon0" && kind != "pic1")) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid tid or kind\"}");
+      return;
+    }
+    if (content_len == 0 || content_len > 16ULL * 1024ULL * 1024ULL) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid image size (1 B - 16 MB)\"}");
+      return;
+    }
+    const std::string dir = "/user/appmeta/" + tid;
+    struct stat st {};
+    if (::stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Game appmeta not found\"}");
+      return;
+    }
+    const std::string dst = dir + "/" + kind + ".png";
+    const std::string bak = dst + ".bak";
+    if (::stat(dst.c_str(), &st) == 0 && ::stat(bak.c_str(), &st) != 0) {
+      (void)copy_recursive(dst, bak, false, false);
+    }
+    if (!stream_upload_to_file(fd, req, body_off, content_len, dst)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to save art\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"message\":\"Updated " + kind + ".png\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/upload") {
+    const std::string name = sanitize_pkg_name(query_param(query, "name"));
+    const bool do_install = query_param(query, "install") != "0";
+    std::string target_dir = query_param(query, "dir");
+    while (target_dir.size() > 1 && target_dir.back() == '/')
+      target_dir.pop_back();
+    if (target_dir.empty() || !is_safe_abs_path(target_dir))
+      target_dir = kPkgStageDir;
+    if (target_dir == kPkgStageDir)
+      (void)mkdir(kPkgStageDir, 0777);
+    if (content_len > 0) {
+      struct statvfs sv {};
+      if (statvfs(target_dir.c_str(), &sv) == 0) {
+        const uint64_t avail = static_cast<uint64_t>(sv.f_bavail) * sv.f_frsize;
+        if (content_len > avail) {
+          send_json(fd, 507, "{\"ok\":false,\"message\":\"Not enough free space in target drive\"}");
+          return;
+        }
+      }
+    }
+    const std::string dest = (target_dir == "/" ? "/" : target_dir + "/") + name;
+    if (!stream_upload_to_file(fd, req, body_off, content_len, dest)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Upload incomplete\"}");
+      return;
+    }
+    bool installed = false;
+    if (do_install) {
+      installed = plugin_ui_bridge::install_pkg(dest);
+    }
+    send_json(fd, 200,
+              installed ? "{\"ok\":true,\"message\":\"Uploaded & install started!\"}"
+                        : ("{\"ok\":true,\"message\":\"Uploaded to " + json_escape(target_dir) + "\"}"));
+    return;
+  }
+
+  std::string body;
+  if (req.size() > body_off)
+    body.assign(req.data() + body_off, req.size() - body_off);
+  while (body.size() < content_len && body.size() < kMaxApiBodyBytes) {
+    const size_t want = static_cast<size_t>(std::min<uint64_t>(sizeof(tmp), content_len - body.size()));
+    const ssize_t n = recv(fd, tmp, want, 0);
+    if (n <= 0)
+      break;
+    body.append(tmp, static_cast<size_t>(n));
+  }
+
       if (method == "GET" && path == "/api/klog/tail") {
     uint64_t since = 0;
     const std::string sq = query_param(query, "since");
@@ -5604,330 +5928,6 @@ void handle_client(int fd) {
     j += "]}";
     send_json(fd, 200, j);
     return;
-  }
-
-  send_json(fd, 404, "{\"ok\":false,\"message\":\"Not found\"}");
-      return;
-    }
-    const bool is_dir = S_ISDIR(st.st_mode);
-    uint64_t sz = is_dir ? 0 : static_cast<uint64_t>(st.st_size);
-    uint64_t files = is_dir ? 0 : 1;
-    if (is_dir)
-      scan_size_recursive(fpath, sz, files);
-    std::string sha;
-    if (want_sha && !is_dir)
-      (void)sha256_file_hex(fpath, sha);
-    char mode_buf[16];
-    std::snprintf(mode_buf, sizeof(mode_buf), "%04o",
-                  static_cast<unsigned>(st.st_mode & 07777));
-    std::string json = "{\"ok\":true,\"path\":\"" + json_escape(fpath) +
-                       "\",\"dir\":" + (is_dir ? "true" : "false") +
-                       ",\"size\":" + std::to_string(sz) +
-                       ",\"files\":" + std::to_string(files) +
-                       ",\"mtime\":" + std::to_string(static_cast<long long>(st.st_mtime)) +
-                       ",\"mode\":\"" + mode_buf +
-                       "\",\"sha256\":\"" + sha + "\"}";
-    send_json(fd, 200, json);
-    return;
-  }
-  if (method == "GET" && path == "/api/logs/list") {
-    std::vector<std::string> logs;
-    const char *dirs[] = {"/data/MaxHEN/logs", "/data/MaxHEN"};
-    for (const char *ld : dirs) {
-      DIR *d = ::opendir(ld);
-      if (!d)
-        continue;
-      struct dirent *de = nullptr;
-      while ((de = ::readdir(d)) != nullptr) {
-        const std::string n = de->d_name;
-        if (n.size() > 4 && n.rfind(".log") == n.size() - 4)
-          logs.push_back(std::string(ld) + "/" + n);
-      }
-      ::closedir(d);
-    }
-    std::sort(logs.begin(), logs.end());
-    std::string json = "{\"ok\":true,\"logs\":[";
-    for (size_t i = 0; i < logs.size(); ++i) {
-      if (i > 0)
-        json += ",";
-      struct stat st {};
-      const uint64_t sz =
-          (::stat(logs[i].c_str(), &st) == 0) ? static_cast<uint64_t>(st.st_size) : 0;
-      json += "{\"path\":\"" + json_escape(logs[i]) + "\",\"size\":" + std::to_string(sz) + "}";
-    }
-    json += "],\"sprx\":[";
-    const auto sprxs = max::daemon::sprx_plugins::inventory();
-    for (size_t i = 0; i < sprxs.size(); ++i) {
-      if (i > 0)
-        json += ",";
-      json += "{\"id\":\"" + json_escape(sprxs[i].id) +
-              "\",\"path\":\"" + json_escape(sprxs[i].path) +
-              "\",\"enabled\":" + (sprxs[i].enabled ? "true" : "false") +
-              ",\"auto_start\":" + (sprxs[i].auto_start ? "true" : "false") +
-              ",\"loaded\":" + (sprxs[i].loaded_for_current_target ? "true" : "false") +
-              ",\"target\":\"" + json_escape(sprxs[i].target_summary) + "\"}";
-    }
-    json += "]}";
-    send_json(fd, 200, json);
-    return;
-  }
-  if (method == "GET" && path == "/api/logs/tail") {
-    const std::string lpath = query_param(query, "path");
-    if (!is_safe_abs_path(lpath)) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
-      return;
-    }
-    const int lfd = ::open(lpath.c_str(), O_RDONLY);
-    if (lfd < 0) {
-      send_json(fd, 404, "{\"ok\":false,\"message\":\"Cannot open log\"}");
-      return;
-    }
-    struct stat st {};
-    uint64_t sz = (::fstat(lfd, &st) == 0) ? static_cast<uint64_t>(st.st_size) : 0;
-    const uint64_t want = 65536;
-    if (sz > want)
-      (void)::lseek(lfd, static_cast<off_t>(sz - want), SEEK_SET);
-    std::string content;
-    char lbuf[8192];
-    for (;;) {
-      const ssize_t n = ::read(lfd, lbuf, sizeof(lbuf));
-      if (n <= 0)
-        break;
-      content.append(lbuf, static_cast<size_t>(n));
-      if (content.size() >= want)
-        break;
-    }
-    ::close(lfd);
-    send_json(fd, 200,
-              "{\"ok\":true,\"size\":" + std::to_string(sz) +
-                  ",\"content\":\"" + json_escape(content) + "\"}");
-    return;
-  }
-  if (method == "GET" && path == "/api/cheats/list") {
-    std::string files_json = "[";
-    bool ffirst = true;
-    DIR *cd = ::opendir("/data/MaxHEN/cheats");
-    if (cd) {
-      struct dirent *cde = nullptr;
-      while ((cde = ::readdir(cd)) != nullptr) {
-        if (cde->d_name[0] == '.') continue;
-        const std::string fp = std::string("/data/MaxHEN/cheats/") + cde->d_name;
-        struct stat st {};
-        if (::stat(fp.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
-        if (!ffirst) files_json += ",";
-        ffirst = false;
-        files_json += "{\"name\":\"" + json_escape(cde->d_name) +
-                      "\",\"path\":\"" + json_escape(fp) +
-                      "\",\"size\":" + std::to_string(static_cast<uint64_t>(st.st_size)) + "}";
-      }
-      ::closedir(cd);
-    }
-    files_json += "]";
-    std::string tid;
-    int app_id = 0;
-    if (!get_running_app_tid(tid, app_id)) {
-      send_json(fd, 200, "{\"ok\":true,\"running\":false,\"files\":" + files_json + "}");
-      return;
-    }
-    const int pid = get_game_pid();
-    std::string cheats_json = "{}", patches_json = "{}";
-    auto &ipc = IPC_Client::get_instance(true);
-    (void)ipc.get_game_cheats(tid, cheats_json, "runtime", pid, app_id);
-    (void)ipc.get_game_patches(tid, patches_json, "runtime", pid, app_id);
-    if (cheats_json.empty())
-      cheats_json = "{}";
-    if (patches_json.empty())
-      patches_json = "{}";
-    send_json(fd, 200,
-              "{\"ok\":true,\"running\":true,\"tid\":\"" + json_escape(tid) +
-                  "\",\"pid\":" + std::to_string(pid) + ",\"appid\":" +
-                  std::to_string(app_id) + ",\"cheats\":" + cheats_json +
-                  ",\"patches\":" + patches_json + ",\"files\":" + files_json + "}");
-    return;
-  }
-  if (method == "GET" && path == "/api/tools/status") {
-    const auto plugins = max::daemon::plugins::inventory();
-    std::vector<std::string> payloads;
-    const char *pdirs[] = {"/data/MaxHEN/payloads", "/data/payloads"};
-    for (const char *pd : pdirs) {
-      DIR *d = ::opendir(pd);
-      if (!d)
-        continue;
-      struct dirent *de = nullptr;
-      while ((de = ::readdir(d)) != nullptr) {
-        const std::string n = de->d_name;
-        if (n.size() > 4 && n.rfind(".elf") == n.size() - 4)
-          payloads.push_back(std::string(pd) + "/" + n);
-      }
-      ::closedir(d);
-    }
-    std::sort(payloads.begin(), payloads.end());
-    std::string json = "{\"ok\":true,\"plugins\":[";
-    for (size_t i = 0; i < plugins.size(); ++i) {
-      if (i > 0)
-        json += ",";
-      json += "{\"id\":\"" + json_escape(plugins[i].descriptor.plugin_id) +
-              "\",\"name\":\"" + json_escape(plugins[i].descriptor.name) +
-              "\",\"running\":" + (plugins[i].running() ? "true" : "false") +
-              ",\"enabled\":" + (plugins[i].auto_start() ? "true" : "false") + "}";
-    }
-    json += "],\"payloads\":[";
-    for (size_t i = 0; i < payloads.size(); ++i) {
-      if (i > 0)
-        json += ",";
-      const size_t sl = payloads[i].find_last_of('/');
-      const std::string nm = sl == std::string::npos ? payloads[i] : payloads[i].substr(sl + 1);
-      json += "{\"path\":\"" + json_escape(payloads[i]) + "\",\"name\":\"" + json_escape(nm) + "\"}";
-    }
-    json += "],\"sprx\":[";
-    const auto sprxs = max::daemon::sprx_plugins::inventory();
-    for (size_t i = 0; i < sprxs.size(); ++i) {
-      if (i > 0)
-        json += ",";
-      json += "{\"id\":\"" + json_escape(sprxs[i].id) +
-              "\",\"path\":\"" + json_escape(sprxs[i].path) +
-              "\",\"enabled\":" + (sprxs[i].enabled ? "true" : "false") +
-              ",\"auto_start\":" + (sprxs[i].auto_start ? "true" : "false") +
-              ",\"loaded\":" + (sprxs[i].loaded_for_current_target ? "true" : "false") +
-              ",\"target\":\"" + json_escape(sprxs[i].target_summary) + "\"}";
-    }
-    json += "]}";
-    send_json(fd, 200, json);
-    return;
-  }
-  if (method == "POST" && path == "/api/audio/push") {
-    const uint64_t gen = std::strtoull(query_param(query, "gen").c_str(), nullptr, 10);
-    if (content_len == 0 || content_len > 2ULL * 1024ULL * 1024ULL) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PCM size\"}");
-      return;
-    }
-    std::vector<uint8_t> pcm(static_cast<size_t>(content_len));
-    size_t got = 0;
-    if (req.size() > body_off) {
-      got = std::min<size_t>(req.size() - body_off, pcm.size());
-      std::memcpy(pcm.data(), req.data() + body_off, got);
-    }
-    while (got < pcm.size()) {
-      const ssize_t n = recv(fd, pcm.data() + got, pcm.size() - got, 0);
-      if (n <= 0)
-        break;
-      got += static_cast<size_t>(n);
-    }
-    const bool ok = (got == pcm.size()) &&
-                    max::daemon::remote_audio::push_pcm(gen, pcm.data(), pcm.size());
-    send_json(fd, 200, ok ? "{\"ok\":true}" : "{\"ok\":false}");
-    return;
-  }
-  if (method == "POST" && path == "/api/fs/upload") {
-    std::string dir = query_param(query, "dir");
-    while (dir.size() > 1 && dir.back() == '/')
-      dir.pop_back();
-    const std::string name = sanitize_file_name(query_param(query, "name"));
-    if (!is_safe_abs_path(dir)) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid directory\"}");
-      return;
-    }
-    const std::string dest = (dir == "/" ? "/" : dir + "/") + name;
-    if (!stream_upload_to_file(fd, req, body_off, content_len, dest)) {
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"Upload failed\"}");
-      return;
-    }
-    send_json(fd, 200, "{\"ok\":true,\"message\":\"Uploaded " + json_escape(name) + "\"}");
-    return;
-  }
-  if (method == "POST" && path == "/api/system/speedtest_ul") {
-    if (content_len == 0 || content_len > 64ULL * 1024ULL * 1024ULL) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid upload size\"}");
-      return;
-    }
-    uint64_t got = 0;
-    if (req.size() > body_off) {
-      const size_t avail = req.size() - body_off;
-      got += std::min<uint64_t>(avail, content_len);
-    }
-    std::vector<char> discard(kIoBufBytes);
-    while (got < content_len) {
-      const size_t want = static_cast<size_t>(std::min<uint64_t>(discard.size(), content_len - got));
-      const ssize_t n = recv(fd, discard.data(), want, 0);
-      if (n <= 0) break;
-      got += static_cast<uint64_t>(n);
-    }
-    send_json(fd, 200, "{\"ok\":true,\"bytes\":" + std::to_string(got) + "}");
-    return;
-  }
-  if (method == "POST" && path == "/api/games/set_art") {
-    const std::string tid = query_param(query, "tid");
-    const std::string kind = query_param(query, "kind");
-    if (!is_valid_tid(tid) || (kind != "icon0" && kind != "pic1")) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid tid or kind\"}");
-      return;
-    }
-    if (content_len == 0 || content_len > 16ULL * 1024ULL * 1024ULL) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid image size (1 B - 16 MB)\"}");
-      return;
-    }
-    const std::string dir = "/user/appmeta/" + tid;
-    struct stat st {};
-    if (::stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
-      send_json(fd, 404, "{\"ok\":false,\"message\":\"Game appmeta not found\"}");
-      return;
-    }
-    const std::string dst = dir + "/" + kind + ".png";
-    const std::string bak = dst + ".bak";
-    if (::stat(dst.c_str(), &st) == 0 && ::stat(bak.c_str(), &st) != 0) {
-      (void)copy_recursive(dst, bak, false, false);
-    }
-    if (!stream_upload_to_file(fd, req, body_off, content_len, dst)) {
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to save art\"}");
-      return;
-    }
-    send_json(fd, 200, "{\"ok\":true,\"message\":\"Updated " + kind + ".png\"}");
-    return;
-  }
-  if (method == "POST" && path == "/api/upload") {
-    const std::string name = sanitize_pkg_name(query_param(query, "name"));
-    const bool do_install = query_param(query, "install") != "0";
-    std::string target_dir = query_param(query, "dir");
-    while (target_dir.size() > 1 && target_dir.back() == '/')
-      target_dir.pop_back();
-    if (target_dir.empty() || !is_safe_abs_path(target_dir))
-      target_dir = kPkgStageDir;
-    if (target_dir == kPkgStageDir)
-      (void)mkdir(kPkgStageDir, 0777);
-    if (content_len > 0) {
-      struct statvfs sv {};
-      if (statvfs(target_dir.c_str(), &sv) == 0) {
-        const uint64_t avail = static_cast<uint64_t>(sv.f_bavail) * sv.f_frsize;
-        if (content_len > avail) {
-          send_json(fd, 507, "{\"ok\":false,\"message\":\"Not enough free space in target drive\"}");
-          return;
-        }
-      }
-    }
-    const std::string dest = (target_dir == "/" ? "/" : target_dir + "/") + name;
-    if (!stream_upload_to_file(fd, req, body_off, content_len, dest)) {
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"Upload incomplete\"}");
-      return;
-    }
-    bool installed = false;
-    if (do_install) {
-      installed = plugin_ui_bridge::install_pkg(dest);
-    }
-    send_json(fd, 200,
-              installed ? "{\"ok\":true,\"message\":\"Uploaded & install started!\"}"
-                        : ("{\"ok\":true,\"message\":\"Uploaded to " + json_escape(target_dir) + "\"}"));
-    return;
-  }
-
-  std::string body;
-  if (req.size() > body_off)
-    body.assign(req.data() + body_off, req.size() - body_off);
-  while (body.size() < content_len && body.size() < kMaxApiBodyBytes) {
-    const size_t want = static_cast<size_t>(std::min<uint64_t>(sizeof(tmp), content_len - body.size()));
-    const ssize_t n = recv(fd, tmp, want, 0);
-    if (n <= 0)
-      break;
-    body.append(tmp, static_cast<size_t>(n));
   }
 
   if (method == "POST" && path == "/api/install-url") {
