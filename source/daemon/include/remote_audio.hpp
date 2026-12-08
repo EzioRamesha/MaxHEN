@@ -21,6 +21,7 @@ struct Status {
   int volume = 85;
   std::string title;
   std::string error;
+  std::string port_info;
 };
 
 void start(uint64_t gen, const std::string &title);

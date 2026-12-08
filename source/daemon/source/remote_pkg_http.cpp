@@ -2134,6 +2134,8 @@ async function rmStartLiveFallback(f,myGen){
   const ctx=rmEnsureCtx();
   rmAudEl=document.createElement("audio");
   rmAudEl.preload="auto";
+  rmAudEl.muted=false;
+  rmAudEl.volume=1.0;
   rmAudUrl=URL.createObjectURL(f);
   rmAudEl.src=rmAudUrl;
   await new Promise((res,rej)=>{
@@ -2205,7 +2207,7 @@ async function rmPump(){
         $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
         $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s";
         $("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
-        $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing Hi-Res on PS5");
+        $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing Hi-Res on PS5"+(st.port?" ["+st.port+"]":""));
       }
       rmBusy=false;return;
     }
@@ -2215,7 +2217,7 @@ async function rmPump(){
     $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
     $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s";
     $("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
-    $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing on PS5");
+    $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing on PS5"+(st.port?" ["+st.port+"]":""));
     if(!st.paused&&st.buffered_ms<2500&&rmSent<rmTotal){
       const frames=Math.min(24000,rmTotal-rmSent); // 0.5s @ 48kHz
       const buf=new Int16Array(frames*2);
@@ -4632,7 +4634,8 @@ void handle_client(int fd) {
     j += ",\"played_ms\":" + std::to_string(st.played_ms);
     j += ",\"volume\":" + std::to_string(st.volume);
     j += ",\"title\":\"" + json_escape(st.title) + "\"";
-    j += ",\"error\":\"" + json_escape(st.error) + "\"}";
+    j += ",\"error\":\"" + json_escape(st.error) + "\"";
+    j += ",\"port\":\"" + json_escape(st.port_info) + "\"}";
     send_json(fd, 200, j);
     return;
   }
