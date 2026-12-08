@@ -41,7 +41,7 @@ bool is_maxhen_icon_source(MonoObject *source) {
     return false;
   }
 
-  return Mono_to_String(text).find(kMaxHenIconPath) != std::string::npos;
+  return Mono_to_String(text).find("maxhen") != std::string::npos;
 }
 
 void set_icon_source_hook(MonoObject *instance, MonoObject *source) {

@@ -21,10 +21,12 @@
 std::string Mono_to_String(MonoString *str);
 
 static constexpr const char kHomeTopNavUri[] = "MaxHEN?NavUI=1";
+static constexpr const char kHomeTopNavPaddedUri[] = "MaxHEN?NavUI=001";
 static constexpr const char kLegacyHomeTopNavUri[] = "MaxHEN?NavUI";
 
 static bool is_home_top_nav_uri(const std::string &uri) {
-  return uri == kHomeTopNavUri || uri == kLegacyHomeTopNavUri;
+  return uri == kHomeTopNavUri || uri == kHomeTopNavPaddedUri ||
+         uri == kLegacyHomeTopNavUri || uri == "OnionHEN?NavUI=1";
 }
 
 bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBootAction) {

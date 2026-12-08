@@ -486,8 +486,8 @@ static const unsigned char kOldCustomIconUri[] = {
     'r', 'E', 'v', 'e', 'n', 't', ' ', 't', 'e', 's', 't'};
 static const unsigned char kNewCustomIconUri[] = {
     '/', 's', 'y', 's', 't', 'e', 'm', '_', 'e', 'x', '/',
-    'v', 's', 'h', '_', 'a', 's', 's', 'e', 't', '/', 'o',
-    'n', 'i', 'o', 'n', 'h', 'e', 'n', '.', 'p', 'n', 'g'};
+    'v', 's', 'h', '_', 'a', 's', 's', 'e', 't', '/', 'm',
+    'a', 'x', 'h', 'e', 'n', '_', '1', '.', 'p', 'n', 'g'};
 static const unsigned char kOldTopNavLinkUri[] = {
     'T', 'r', 'i', 'g', 'g', 'e', 'r', ' ',
     'A', 'p', 'p', 'E', 'r', 'r', 'o', 'r'};
@@ -498,8 +498,8 @@ static const unsigned char kLegacyPaddedTopNavLinkUri[] = {
     'O', 'n', 'i', 'o', 'n', 'H', 'E', 'N',
     '?', 'N', 'a', 'v', 'U', 'I', ' ', ' '};
 static const unsigned char kNewTopNavLinkUri[] = {
-    'O', 'n', 'i', 'o', 'n', 'H', 'E', 'N',
-    '?', 'N', 'a', 'v', 'U', 'I', '=', '1'};
+    'M', 'a', 'x', 'H', 'E', 'N', '?', 'N',
+    'a', 'v', 'U', 'I', '=', '0', '0', '1'};
 static const unsigned char kNewCustomTitleValue[] = {0xff, 0x00};
 
 /*

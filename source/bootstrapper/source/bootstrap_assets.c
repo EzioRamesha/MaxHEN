@@ -51,5 +51,7 @@ bool bootstrap_assets_write(void) {
   mkdir("/system_ex/vsh_asset", 0777);
   (void)write_file_atomic("/system_ex/vsh_asset/maxhen.png", sicon_start,
                           sicon_size);
+  (void)write_file_atomic("/system_ex/vsh_asset/maxhen_1.png", sicon_start,
+                          sicon_size);
   return startup_icon_ready;
 }
