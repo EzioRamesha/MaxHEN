@@ -35,6 +35,7 @@ enum class OnPressDomain : unsigned char {
 constexpr OnPressDomain onpress_domain_for_page(Page page) {
   switch (page) {
   case Page::DebugSettings:
+  case Page::QuickMenu:
     return OnPressDomain::Root;
   case Page::Payloads:
     return OnPressDomain::Payloads;
