@@ -1,10 +1,10 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods */
+/* Copyright (C) 2025 MaxHEN / LightningMods */
 
 #include "toolbox_i18n.hpp"
-#include <onion/log.h>
-#include <onion/notify_i18n.h>
+#include <max/log.h>
+#include <max/notify_i18n.h>
 
-#ifdef ONION_HOST_TEST
+#ifdef MAX_HOST_TEST
 extern "C" int sceSystemServiceParamGetInt(int param_id, int *value);
 #else
 #include "external_symbols.hpp"
@@ -28,127 +28,127 @@ const Entry *find_entry(const char *key) {
   return nullptr;
 }
 
-Lang lang_from_notify(onion_notify_language_t language) {
+Lang lang_from_notify(max_notify_language_t language) {
   switch (language) {
-  case ONION_NOTIFY_LANG_ZH_HANS:
+  case MAX_NOTIFY_LANG_ZH_HANS:
     return Lang::ZhHans;
-  case ONION_NOTIFY_LANG_AR:
+  case MAX_NOTIFY_LANG_AR:
     return Lang::Ar;
-  case ONION_NOTIFY_LANG_ZH_HANT:
+  case MAX_NOTIFY_LANG_ZH_HANT:
     return Lang::ZhHant;
-  case ONION_NOTIFY_LANG_JA:
+  case MAX_NOTIFY_LANG_JA:
     return Lang::Ja;
-  case ONION_NOTIFY_LANG_FR:
+  case MAX_NOTIFY_LANG_FR:
     return Lang::Fr;
-  case ONION_NOTIFY_LANG_DE:
+  case MAX_NOTIFY_LANG_DE:
     return Lang::De;
-  case ONION_NOTIFY_LANG_KO:
+  case MAX_NOTIFY_LANG_KO:
     return Lang::Ko;
-  case ONION_NOTIFY_LANG_ES:
+  case MAX_NOTIFY_LANG_ES:
     return Lang::Es;
-  case ONION_NOTIFY_LANG_PT_BR:
+  case MAX_NOTIFY_LANG_PT_BR:
     return Lang::PtBr;
-  case ONION_NOTIFY_LANG_IT:
+  case MAX_NOTIFY_LANG_IT:
     return Lang::It;
-  case ONION_NOTIFY_LANG_RU:
+  case MAX_NOTIFY_LANG_RU:
     return Lang::Ru;
-  case ONION_NOTIFY_LANG_PL:
+  case MAX_NOTIFY_LANG_PL:
     return Lang::Pl;
-  case ONION_NOTIFY_LANG_TH:
+  case MAX_NOTIFY_LANG_TH:
     return Lang::Th;
-  case ONION_NOTIFY_LANG_NL:
+  case MAX_NOTIFY_LANG_NL:
     return Lang::Nl;
-  case ONION_NOTIFY_LANG_FI:
+  case MAX_NOTIFY_LANG_FI:
     return Lang::Fi;
-  case ONION_NOTIFY_LANG_SV:
+  case MAX_NOTIFY_LANG_SV:
     return Lang::Sv;
-  case ONION_NOTIFY_LANG_DA:
+  case MAX_NOTIFY_LANG_DA:
     return Lang::Da;
-  case ONION_NOTIFY_LANG_NO:
+  case MAX_NOTIFY_LANG_NO:
     return Lang::No;
-  case ONION_NOTIFY_LANG_TR:
+  case MAX_NOTIFY_LANG_TR:
     return Lang::Tr;
-  case ONION_NOTIFY_LANG_CS:
+  case MAX_NOTIFY_LANG_CS:
     return Lang::Cs;
-  case ONION_NOTIFY_LANG_HU:
+  case MAX_NOTIFY_LANG_HU:
     return Lang::Hu;
-  case ONION_NOTIFY_LANG_EL:
+  case MAX_NOTIFY_LANG_EL:
     return Lang::El;
-  case ONION_NOTIFY_LANG_RO:
+  case MAX_NOTIFY_LANG_RO:
     return Lang::Ro;
-  case ONION_NOTIFY_LANG_VI:
+  case MAX_NOTIFY_LANG_VI:
     return Lang::Vi;
-  case ONION_NOTIFY_LANG_ID:
+  case MAX_NOTIFY_LANG_ID:
     return Lang::Id;
-  case ONION_NOTIFY_LANG_UK:
+  case MAX_NOTIFY_LANG_UK:
     return Lang::Uk;
-  case ONION_NOTIFY_LANG_PT_PT:
+  case MAX_NOTIFY_LANG_PT_PT:
     return Lang::PtPt;
-  case ONION_NOTIFY_LANG_EN:
+  case MAX_NOTIFY_LANG_EN:
   default:
     return Lang::En;
   }
 }
 
-onion_notify_language_t notify_from_lang(Lang lang) {
+max_notify_language_t notify_from_lang(Lang lang) {
   switch (lang) {
   case Lang::ZhHans:
-    return ONION_NOTIFY_LANG_ZH_HANS;
+    return MAX_NOTIFY_LANG_ZH_HANS;
   case Lang::Ar:
-    return ONION_NOTIFY_LANG_AR;
+    return MAX_NOTIFY_LANG_AR;
   case Lang::ZhHant:
-    return ONION_NOTIFY_LANG_ZH_HANT;
+    return MAX_NOTIFY_LANG_ZH_HANT;
   case Lang::Ja:
-    return ONION_NOTIFY_LANG_JA;
+    return MAX_NOTIFY_LANG_JA;
   case Lang::Fr:
-    return ONION_NOTIFY_LANG_FR;
+    return MAX_NOTIFY_LANG_FR;
   case Lang::De:
-    return ONION_NOTIFY_LANG_DE;
+    return MAX_NOTIFY_LANG_DE;
   case Lang::Ko:
-    return ONION_NOTIFY_LANG_KO;
+    return MAX_NOTIFY_LANG_KO;
   case Lang::Es:
-    return ONION_NOTIFY_LANG_ES;
+    return MAX_NOTIFY_LANG_ES;
   case Lang::PtBr:
-    return ONION_NOTIFY_LANG_PT_BR;
+    return MAX_NOTIFY_LANG_PT_BR;
   case Lang::It:
-    return ONION_NOTIFY_LANG_IT;
+    return MAX_NOTIFY_LANG_IT;
   case Lang::Ru:
-    return ONION_NOTIFY_LANG_RU;
+    return MAX_NOTIFY_LANG_RU;
   case Lang::Pl:
-    return ONION_NOTIFY_LANG_PL;
+    return MAX_NOTIFY_LANG_PL;
   case Lang::Th:
-    return ONION_NOTIFY_LANG_TH;
+    return MAX_NOTIFY_LANG_TH;
   case Lang::Nl:
-    return ONION_NOTIFY_LANG_NL;
+    return MAX_NOTIFY_LANG_NL;
   case Lang::Fi:
-    return ONION_NOTIFY_LANG_FI;
+    return MAX_NOTIFY_LANG_FI;
   case Lang::Sv:
-    return ONION_NOTIFY_LANG_SV;
+    return MAX_NOTIFY_LANG_SV;
   case Lang::Da:
-    return ONION_NOTIFY_LANG_DA;
+    return MAX_NOTIFY_LANG_DA;
   case Lang::No:
-    return ONION_NOTIFY_LANG_NO;
+    return MAX_NOTIFY_LANG_NO;
   case Lang::Tr:
-    return ONION_NOTIFY_LANG_TR;
+    return MAX_NOTIFY_LANG_TR;
   case Lang::Cs:
-    return ONION_NOTIFY_LANG_CS;
+    return MAX_NOTIFY_LANG_CS;
   case Lang::Hu:
-    return ONION_NOTIFY_LANG_HU;
+    return MAX_NOTIFY_LANG_HU;
   case Lang::El:
-    return ONION_NOTIFY_LANG_EL;
+    return MAX_NOTIFY_LANG_EL;
   case Lang::Ro:
-    return ONION_NOTIFY_LANG_RO;
+    return MAX_NOTIFY_LANG_RO;
   case Lang::Vi:
-    return ONION_NOTIFY_LANG_VI;
+    return MAX_NOTIFY_LANG_VI;
   case Lang::Id:
-    return ONION_NOTIFY_LANG_ID;
+    return MAX_NOTIFY_LANG_ID;
   case Lang::Uk:
-    return ONION_NOTIFY_LANG_UK;
+    return MAX_NOTIFY_LANG_UK;
   case Lang::PtPt:
-    return ONION_NOTIFY_LANG_PT_PT;
+    return MAX_NOTIFY_LANG_PT_PT;
   case Lang::En:
   default:
-    return ONION_NOTIFY_LANG_EN;
+    return MAX_NOTIFY_LANG_EN;
   }
 }
 
@@ -289,7 +289,7 @@ int locale_index_for_lang(Lang lang) {
 constexpr int kSystemServiceParamIdLang = 1;
 
 bool read_system_language(int *out) {
-#ifndef ONION_HOST_TEST
+#ifndef MAX_HOST_TEST
   if (!sceSystemServiceParamGetInt)
     return false;
 #endif
@@ -305,7 +305,7 @@ bool read_system_language(int *out) {
 
 } // namespace
 
-Lang active_lang() { return lang_from_notify(onion_notify_get_language()); }
+Lang active_lang() { return lang_from_notify(max_notify_get_language()); }
 
 int active_ui_lang_value() {
   switch (active_lang()) {
@@ -373,7 +373,7 @@ void set_lang(Lang lang) {
   if (static_cast<int>(lang) < static_cast<int>(Lang::ZhHans) ||
       lang > Lang::PtPt)
     lang = Lang::ZhHans;
-  onion_notify_set_language(notify_from_lang(lang));
+  max_notify_set_language(notify_from_lang(lang));
 }
 
 void apply_ui_lang(int ui_lang) {
@@ -392,7 +392,7 @@ void apply_system_or_ui_lang(int ui_lang) {
              static_cast<int>(active_lang()));
     return;
   }
-  set_lang(lang_from_notify(onion_notify_resolve_language(0, system_language)));
+  set_lang(lang_from_notify(max_notify_resolve_language(0, system_language)));
 }
 
 const char *tr(const char *key) {

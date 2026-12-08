@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods */
+/* Copyright (C) 2025 MaxHEN / LightningMods */
 
 #include "toolbox_route.hpp"
 #include "plugins_registry.hpp"
@@ -30,7 +30,7 @@ RouteResult resolve_resource(const RouteInput &in) {
   out.flags.is_overlay_metric =
       parse_overlay_metric_resource(in.resource, nullptr);
   out.flags.is_plugin_config =
-      (onion::plugins::find_by_config_xml_resource(in.resource) != nullptr) ||
+      (max::plugins::find_by_config_xml_resource(in.resource) != nullptr) ||
       parse_external_plugin_config_resource(in.resource, nullptr);
   out.flags.is_account = (in.resource == kAccountXml);
   out.flags.is_cheat_progress = (in.resource == kCheatProgressXml);

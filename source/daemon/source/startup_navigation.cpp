@@ -1,9 +1,9 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods */
+/* Copyright (C) 2025 MaxHEN / LightningMods */
 
 #include "startup_navigation.hpp"
 
-#include <onion/platform.h>
-#include <onion/settings.hpp>
+#include <max/platform.h>
+#include <max/settings.hpp>
 #include <ps5/kernel.h>
 
 #include <cstddef>
@@ -15,7 +15,7 @@ int sceKernelLoadStartModule(const char *name, size_t argc, const void *argv,
 int sceUserServiceGetForegroundUser(int *user_id);
 }
 
-namespace onion::daemon {
+namespace max::daemon {
 namespace {
 
 struct ShellUIUtilLaunchByUriParam {
@@ -81,4 +81,4 @@ void apply_startup_destination(const Settings &settings) {
   LOG_INFO("Opened Home Menu after startup");
 }
 
-} // namespace onion::daemon
+} // namespace max::daemon

@@ -1,7 +1,7 @@
 #include "test_harness.h"
 
-#include <onion/plugin_manager.hpp>
-#include <onion/fs.h>
+#include <max/plugin_manager.hpp>
+#include <max/fs.h>
 
 #include <algorithm>
 #include <fstream>
@@ -42,7 +42,7 @@ std::vector<uint8_t> make_plugin(std::string_view plugin_id, uint32_t flags,
   constexpr size_t kStringsOffset = 256;
   constexpr size_t kDescriptorOffset = 281;
   constexpr size_t kDescriptorSize = 128;
-  const std::string section_names("\0.shstrtab\0.onion_plugin\0", 25);
+  const std::string section_names("\0.shstrtab\0.max_plugin\0", 25);
   std::vector<uint8_t> image(kDescriptorOffset + kDescriptorSize + 1, 0);
   image[0] = 0x7f;
   image[1] = 'E';
@@ -71,13 +71,13 @@ std::vector<uint8_t> make_plugin(std::string_view plugin_id, uint32_t flags,
             image.begin() + static_cast<ptrdiff_t>(kStringsOffset));
 
   put_u32(image, kDescriptorOffset, kDescriptorSize);
-  put_u32(image, kDescriptorOffset + 4, onion::plugin::kAbiVersion);
+  put_u32(image, kDescriptorOffset + 4, max::plugin::kAbiVersion);
   put_u32(image, kDescriptorOffset + 12, flags);
-  put_text(image, kDescriptorOffset + 16, onion::plugin::kIdCapacity,
+  put_text(image, kDescriptorOffset + 16, max::plugin::kIdCapacity,
            plugin_id);
-  put_text(image, kDescriptorOffset + 48, onion::plugin::kVersionCapacity,
+  put_text(image, kDescriptorOffset + 48, max::plugin::kVersionCapacity,
            "1.00");
-  put_text(image, kDescriptorOffset + 64, onion::plugin::kNameCapacity,
+  put_text(image, kDescriptorOffset + 64, max::plugin::kNameCapacity,
            plugin_id == "AUTO00001" ? "Auto Plugin" : "Manual Plugin");
   image.back() = content_marker;
   return image;
@@ -90,11 +90,11 @@ bool write_plugin(const std::string &path, const std::vector<uint8_t> &image) {
   return output.good();
 }
 
-class FakeRuntime final : public onion::plugin::ProcessRuntime {
+class FakeRuntime final : public max::plugin::ProcessRuntime {
 public:
   pid_t recover(std::string_view) override { return -1; }
 
-  pid_t launch(const onion::plugin::PluginFile &plugin) override {
+  pid_t launch(const max::plugin::PluginFile &plugin) override {
     const pid_t pid = next_pid++;
     alive_pids[pid] = true;
     last_pid = pid;
@@ -119,8 +119,8 @@ public:
   std::vector<uint64_t> launched;
 };
 
-const onion::plugin::InventoryEntry *find_entry(
-    const std::vector<onion::plugin::InventoryEntry> &inventory,
+const max::plugin::InventoryEntry *find_entry(
+    const std::vector<max::plugin::InventoryEntry> &inventory,
     std::string_view plugin_id) {
   const auto found = std::find_if(
       inventory.begin(), inventory.end(), [&](const auto &entry) {
@@ -132,14 +132,14 @@ const onion::plugin::InventoryEntry *find_entry(
 int test_fingerprint_changes_with_content(void) {
   const auto first = make_plugin("AUTO00001", 0, 1);
   const auto second = make_plugin("AUTO00001", 0, 2);
-  TEST_ASSERT_TRUE(onion::plugin::fingerprint_elf(first) !=
-                   onion::plugin::fingerprint_elf(second));
+  TEST_ASSERT_TRUE(max::plugin::fingerprint_elf(first) !=
+                   max::plugin::fingerprint_elf(second));
   return 0;
 }
 
 int test_manager_lifecycle(void) {
-  const std::string root = onion::plugin::kInstallRoot;
-  (void)mkdir(ONION_DATA_ROOT, 0777);
+  const std::string root = max::plugin::kInstallRoot;
+  (void)mkdir(MAX_DATA_ROOT, 0777);
   (void)mkdir(root.c_str(), 0777);
   const std::string auto_path = root + "/auto.elf";
   const std::string auto_marker = auto_path + ".auto_start";
@@ -155,8 +155,8 @@ int test_manager_lifecycle(void) {
       write_plugin(manual_path, make_plugin("MANU00001", 0, 1)));
 
   FakeRuntime runtime;
-  onion::plugin::Manager manager(onion::plugin::Repository(root), runtime);
-  onion::plugin::ReconcileReport report = manager.reconcile();
+  max::plugin::Manager manager(max::plugin::Repository(root), runtime);
+  max::plugin::ReconcileReport report = manager.reconcile();
   TEST_ASSERT_EQ_INT(2, static_cast<int>(report.discovered));
   TEST_ASSERT_EQ_INT(0, static_cast<int>(report.started));
   report = manager.reconcile(true);
@@ -228,8 +228,8 @@ int test_manager_lifecycle(void) {
 }
 
 int test_auto_start_is_boot_only(void) {
-  const std::string root = onion::plugin::kInstallRoot;
-  (void)mkdir(ONION_DATA_ROOT, 0777);
+  const std::string root = max::plugin::kInstallRoot;
+  (void)mkdir(MAX_DATA_ROOT, 0777);
   (void)mkdir(root.c_str(), 0777);
   const std::string path = root + "/manual.elf";
   const std::string marker = path + ".auto_start";
@@ -238,8 +238,8 @@ int test_auto_start_is_boot_only(void) {
   TEST_ASSERT_TRUE(write_plugin(path, make_plugin("MANU00001", 0, 1)));
 
   FakeRuntime runtime;
-  onion::plugin::Manager manager(onion::plugin::Repository(root), runtime);
-  onion::plugin::ReconcileReport report = manager.reconcile();
+  max::plugin::Manager manager(max::plugin::Repository(root), runtime);
+  max::plugin::ReconcileReport report = manager.reconcile();
   TEST_ASSERT_EQ_INT(0, static_cast<int>(report.started));
   TEST_ASSERT_TRUE(!find_entry(manager.inventory(), "MANU00001")->running());
 
@@ -271,8 +271,8 @@ int test_auto_start_is_boot_only(void) {
 }
 
 int test_manager_flags(void) {
-  const std::string root = onion::plugin::kInstallRoot;
-  (void)mkdir(ONION_DATA_ROOT, 0777);
+  const std::string root = max::plugin::kInstallRoot;
+  (void)mkdir(MAX_DATA_ROOT, 0777);
   (void)mkdir(root.c_str(), 0777);
   const std::string long_path = root + "/long.elf";
   const std::string stop_path = root + "/stop.elf";
@@ -280,12 +280,12 @@ int test_manager_flags(void) {
   unlink(stop_path.c_str());
 
   FakeRuntime runtime;
-  onion::plugin::Manager manager(onion::plugin::Repository(root), runtime);
+  max::plugin::Manager manager(max::plugin::Repository(root), runtime);
 
   TEST_ASSERT_TRUE(write_plugin(
       long_path,
-      make_plugin("LONG00001", onion::plugin::kFlagLongRunning, 1)));
-  onion::plugin::ReconcileReport report = manager.reconcile();
+      make_plugin("LONG00001", max::plugin::kFlagLongRunning, 1)));
+  max::plugin::ReconcileReport report = manager.reconcile();
   TEST_ASSERT_EQ_INT(1, static_cast<int>(report.discovered));
   TEST_ASSERT_EQ_INT(0, static_cast<int>(report.started));
   auto inventory = manager.inventory();
@@ -311,7 +311,7 @@ int test_manager_flags(void) {
   /* STOP_SUPPORTED reaches the runtime stop call with its flag set. */
   TEST_ASSERT_TRUE(write_plugin(
       stop_path,
-      make_plugin("STOP00001", onion::plugin::kFlagStopSupported, 1)));
+      make_plugin("STOP00001", max::plugin::kFlagStopSupported, 1)));
   (void)manager.reconcile();
   TEST_ASSERT_TRUE(manager.start("STOP00001"));
   inventory = manager.inventory();
@@ -319,13 +319,13 @@ int test_manager_flags(void) {
   TEST_ASSERT_TRUE(stop_entry != nullptr && stop_entry->stop_supported());
   runtime.last_stop_flags = 0;
   TEST_ASSERT_TRUE(manager.stop("STOP00001"));
-  TEST_ASSERT_EQ_U64(onion::plugin::kFlagStopSupported,
+  TEST_ASSERT_EQ_U64(max::plugin::kFlagStopSupported,
                      runtime.last_stop_flags);
 
   /* A non-stop-supported plugin stops without the graceful flag. */
   runtime.last_stop_flags = 0;
   TEST_ASSERT_TRUE(manager.stop("LONG00001"));
-  TEST_ASSERT_EQ_U64(onion::plugin::kFlagLongRunning, runtime.last_stop_flags);
+  TEST_ASSERT_EQ_U64(max::plugin::kFlagLongRunning, runtime.last_stop_flags);
 
   unlink(long_path.c_str());
   unlink(stop_path.c_str());
@@ -337,13 +337,13 @@ int test_manager_flags(void) {
 
 extern "C" int test_plugin_manager_suite(void) {
   int failures = 0;
-  failures += onion_test_run("plugin_manager.fingerprint",
+  failures += max_test_run("plugin_manager.fingerprint",
                              test_fingerprint_changes_with_content);
-  failures += onion_test_run("plugin_manager.lifecycle",
+  failures += max_test_run("plugin_manager.lifecycle",
                              test_manager_lifecycle);
-  failures += onion_test_run("plugin_manager.auto_start_boot_only",
+  failures += max_test_run("plugin_manager.auto_start_boot_only",
                              test_auto_start_is_boot_only);
-  failures += onion_test_run("plugin_manager.flags",
+  failures += max_test_run("plugin_manager.flags",
                              test_manager_flags);
   return failures;
 }

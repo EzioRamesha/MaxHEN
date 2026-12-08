@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -17,8 +17,8 @@ along with this program; see the file COPYING. If not, see
 #pragma once
 #include <string>
 #include <msg.hpp>
-#include <onion/ipc_server.hpp>
-// clientArgs = onion::IpcClientArgs (see ipc_server.hpp)
+#include <max/ipc_server.hpp>
+// clientArgs = max::IpcClientArgs (see ipc_server.hpp)
 extern bool show_notification;
 bool start_util_ipc_server();
 void restart_util_ipc_server();

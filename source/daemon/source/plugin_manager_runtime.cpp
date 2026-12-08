@@ -4,10 +4,10 @@
 #include "plugin_ipc_server.hpp"
 
 #include <elfldr_remote.h>
-#include <onion/log.h>
-#include <onion/plugin_manager.hpp>
-#include <onion/proc_query.h>
-#include <onion/system_tmp.h>
+#include <max/log.h>
+#include <max/plugin_manager.hpp>
+#include <max/proc_query.h>
+#include <max/system_tmp.h>
 
 #include <cerrno>
 #include <cstdio>
@@ -19,7 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace onion::daemon::plugins {
+namespace max::daemon::plugins {
 namespace {
 
 std::string pid_key(std::string_view plugin_id) {
@@ -29,7 +29,7 @@ std::string pid_key(std::string_view plugin_id) {
 std::string pid_path(std::string_view plugin_id) {
   char path[256]{};
   const std::string key = pid_key(plugin_id);
-  if (!onion_system_tmp_pid_path(path, sizeof(path), key.c_str())) return {};
+  if (!max_system_tmp_pid_path(path, sizeof(path), key.c_str())) return {};
   return path;
 }
 
@@ -83,13 +83,13 @@ public:
   }
 
   pid_t launch(const plugin::PluginFile &plugin_file) override {
-    if (!elfldr_remote_onion_available()) {
+    if (!elfldr_remote_max_available()) {
       LOG_ERROR("[plugins] private elfldr :%u unavailable for %s",
-                ONION_ELFLDR_PORT, plugin_file.descriptor.plugin_id.c_str());
+                MAX_ELFLDR_PORT, plugin_file.descriptor.plugin_id.c_str());
       return -1;
     }
     (void)plugin_ipc::disconnect_owner(plugin_file.descriptor.plugin_id);
-    const pid_t pid = elfldr_remote_onion_launch_file_get_pid(
+    const pid_t pid = elfldr_remote_max_launch_file_get_pid(
         plugin_file.path.c_str(), nullptr);
     if (pid > 1) {
       LOG_INFO("[plugins] started %s %s (%s) pid=%d",
@@ -100,7 +100,7 @@ public:
     return pid;
   }
 
-  bool alive(pid_t pid) override { return onion_proc_is_alive(pid); }
+  bool alive(pid_t pid) override { return max_proc_is_alive(pid); }
 
   /**
    * Maintains the PID marker used to recover managed plugins after restart.
@@ -123,8 +123,8 @@ public:
                  id_length, plugin_name, std::strerror(errno));
       return;
     }
-    mkdir(ONION_SYSTEM_TMP_ROOT, 0777);
-    mkdir(ONION_SYSTEM_TMP_PID_ROOT, 0777);
+    mkdir(MAX_SYSTEM_TMP_ROOT, 0777);
+    mkdir(MAX_SYSTEM_TMP_PID_ROOT, 0777);
     std::string temp_path = path + ".tmp.XXXXXX";
     const int descriptor = mkstemp(temp_path.data());
     if (descriptor < 0) {
@@ -180,12 +180,12 @@ public:
     if (pid <= 1 || pid == getpid()) return;
     if (flags & plugin::kFlagStopSupported) {
       (void)kill(pid, SIGTERM);
-      for (int attempt = 0; attempt < 10 && onion_proc_is_alive(pid); ++attempt)
+      for (int attempt = 0; attempt < 10 && max_proc_is_alive(pid); ++attempt)
         usleep(50 * 1000);
     }
-    if (onion_proc_is_alive(pid)) {
+    if (max_proc_is_alive(pid)) {
       (void)kill(pid, SIGKILL);
-      for (int attempt = 0; attempt < 10 && onion_proc_is_alive(pid); ++attempt)
+      for (int attempt = 0; attempt < 10 && max_proc_is_alive(pid); ++attempt)
         usleep(50 * 1000);
     }
   }
@@ -269,4 +269,4 @@ plugin::OperationResult set_auto_start(std::string_view plugin_id, bool enabled)
   return manager().set_auto_start(plugin_id, enabled);
 }
 
-} // namespace onion::daemon::plugins
+} // namespace max::daemon::plugins

@@ -1,9 +1,9 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Generic recursive copy / size helpers for daemon IPC (BREW_COPY_*).
  */
 
-#include <onion/platform.h>
+#include <max/platform.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -18,7 +18,7 @@ uint64_t calculate_total_size(const char *path) {
   long total = 0;
   DIR *dir = opendir(path);
   if (dir == NULL) {
-    onion_notify(false, "notify.fs.size_failed", path);
+    max_notify(false, "notify.fs.size_failed", path);
     return 0;
   }
 
@@ -45,14 +45,14 @@ uint64_t calculate_total_size(const char *path) {
 bool copy_file(const char *source, const char *destination) {
   FILE *src = fopen(source, "rb");
   if (src == NULL) {
-    onion_notify(false, "notify.fs.copy_file", source);
+    max_notify(false, "notify.fs.copy_file", source);
     LOG_ERROR("copy_file failed for %s", source);
     return false;
   }
 
   FILE *dest = fopen(destination, "wb");
   if (dest == NULL) {
-    onion_notify(false, "notify.fs.copy_file", destination);
+    max_notify(false, "notify.fs.copy_file", destination);
     LOG_ERROR("copy_file failed for %s", destination);
     fclose(src);
     return false;
@@ -79,7 +79,7 @@ bool copy_file(const char *source, const char *destination) {
 bool copy_recursive(const char *source, const char *destination) {
   DIR *dir = opendir(source);
   if (dir == NULL) {
-    onion_notify(false, "notify.fs.copy_recursive", source);
+    max_notify(false, "notify.fs.copy_recursive", source);
     return false;
   }
 
@@ -105,7 +105,7 @@ bool copy_recursive(const char *source, const char *destination) {
       }
     } else if (S_ISREG(st.st_mode)) {
       if (!copy_file(srcPath, destPath)) {
-        onion_notify(false, "notify.fs.copy_recursive", srcPath);
+        max_notify(false, "notify.fs.copy_recursive", srcPath);
         closedir(dir);
         return false;
       }

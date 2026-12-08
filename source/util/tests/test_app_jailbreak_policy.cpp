@@ -1,44 +1,44 @@
 #include "test_harness.h"
 
-#include <onion/app_jailbreak_policy.hpp>
+#include <max/app_jailbreak_policy.hpp>
 
 static int test_itemzflow_is_whitelisted(void) {
-  const onion::AppJailbreakAllowlist allowlist{};
+  const max::AppJailbreakAllowlist allowlist{};
   TEST_ASSERT_TRUE(
-      onion::app_jailbreak::is_whitelisted("ITEM00001", allowlist));
+      max::app_jailbreak::is_whitelisted("ITEM00001", allowlist));
   TEST_ASSERT_STREQ("exact",
-                    onion::app_jailbreak::whitelist_reason("ITEM00001",
+                    max::app_jailbreak::whitelist_reason("ITEM00001",
                                                            allowlist));
   return 0;
 }
 
 static int test_existing_policy_is_preserved(void) {
-  const onion::AppJailbreakAllowlist allowlist{};
+  const max::AppJailbreakAllowlist allowlist{};
   TEST_ASSERT_TRUE(
-      onion::app_jailbreak::is_whitelisted("NPXS39041", allowlist));
+      max::app_jailbreak::is_whitelisted("NPXS39041", allowlist));
   TEST_ASSERT_TRUE(
-      onion::app_jailbreak::is_whitelisted("PKGI13337", allowlist));
+      max::app_jailbreak::is_whitelisted("PKGI13337", allowlist));
   TEST_ASSERT_TRUE(
-      onion::app_jailbreak::is_whitelisted("PKGI12345", allowlist));
+      max::app_jailbreak::is_whitelisted("PKGI12345", allowlist));
   TEST_ASSERT_TRUE(
-      onion::app_jailbreak::is_whitelisted("TOOL00001", allowlist));
+      max::app_jailbreak::is_whitelisted("TOOL00001", allowlist));
   TEST_ASSERT_TRUE(
-      onion::app_jailbreak::is_whitelisted("LAPY12345", allowlist));
+      max::app_jailbreak::is_whitelisted("LAPY12345", allowlist));
   TEST_ASSERT_TRUE(
-      !onion::app_jailbreak::is_whitelisted("CUSA12345", allowlist));
-  TEST_ASSERT_STREQ("prefix", onion::app_jailbreak::whitelist_reason(
+      !max::app_jailbreak::is_whitelisted("CUSA12345", allowlist));
+  TEST_ASSERT_STREQ("prefix", max::app_jailbreak::whitelist_reason(
                                     "LAPY12345", allowlist));
   TEST_ASSERT_STREQ("none",
-                    onion::app_jailbreak::whitelist_reason("CUSA12345",
+                    max::app_jailbreak::whitelist_reason("CUSA12345",
                                                            allowlist));
   /* Prefix matching must not turn into an unanchored substring match. */
   TEST_ASSERT_TRUE(
-      !onion::app_jailbreak::is_whitelisted("XLAPY1234", allowlist));
+      !max::app_jailbreak::is_whitelisted("XLAPY1234", allowlist));
   return 0;
 }
 
 static int test_configured_policy_replaces_defaults(void) {
-  onion::AppJailbreakAllowlist allowlist{};
+  max::AppJailbreakAllowlist allowlist{};
   allowlist.exact_title_ids = {};
   allowlist.exact_title_ids[0] = "CUSA12345";
   allowlist.exact_title_id_count = 1;
@@ -47,23 +47,23 @@ static int test_configured_policy_replaces_defaults(void) {
   allowlist.title_id_prefix_count = 1;
 
   TEST_ASSERT_TRUE(
-      onion::app_jailbreak::is_whitelisted("CUSA12345", allowlist));
+      max::app_jailbreak::is_whitelisted("CUSA12345", allowlist));
   TEST_ASSERT_TRUE(
-      onion::app_jailbreak::is_whitelisted("ABCD00001", allowlist));
+      max::app_jailbreak::is_whitelisted("ABCD00001", allowlist));
   TEST_ASSERT_TRUE(
-      !onion::app_jailbreak::is_whitelisted("ITEM00001", allowlist));
+      !max::app_jailbreak::is_whitelisted("ITEM00001", allowlist));
   TEST_ASSERT_TRUE(
-      !onion::app_jailbreak::is_whitelisted("LAPY12345", allowlist));
+      !max::app_jailbreak::is_whitelisted("LAPY12345", allowlist));
   return 0;
 }
 
 static int test_settings_sync_preserves_tracking_on_unrelated_reload(void) {
-  using onion::app_jailbreak::SettingsSyncAction;
-  using onion::app_jailbreak::allowlist_equals;
-  using onion::app_jailbreak::decide_settings_sync;
+  using max::app_jailbreak::SettingsSyncAction;
+  using max::app_jailbreak::allowlist_equals;
+  using max::app_jailbreak::decide_settings_sync;
 
-  const onion::AppJailbreakAllowlist defaults{};
-  onion::AppJailbreakAllowlist same_copy = defaults;
+  const max::AppJailbreakAllowlist defaults{};
+  max::AppJailbreakAllowlist same_copy = defaults;
   TEST_ASSERT_TRUE(allowlist_equals(defaults, same_copy));
 
   /* Unrelated setting change (e.g. fan/FPS/log) while enabled must NOT wipe
@@ -88,14 +88,14 @@ static int test_settings_sync_preserves_tracking_on_unrelated_reload(void) {
       SettingsSyncAction::ClearAll);
 
   /* Allowlist changed while enabled -> update in place (do not wipe still-allowed apps). */
-  onion::AppJailbreakAllowlist updated = defaults;
+  max::AppJailbreakAllowlist updated = defaults;
   updated.exact_title_ids[0] = "CUSA99999";
   TEST_ASSERT_TRUE(!allowlist_equals(defaults, updated));
   TEST_ASSERT_TRUE(
       decide_settings_sync(true, defaults, true, updated) ==
       SettingsSyncAction::UpdateInPlace);
 
-  onion::AppJailbreakAllowlist prefix_changed = defaults;
+  max::AppJailbreakAllowlist prefix_changed = defaults;
   prefix_changed.title_id_prefixes[0] = "ZZZZ";
   TEST_ASSERT_TRUE(!allowlist_equals(defaults, prefix_changed));
   TEST_ASSERT_TRUE(
@@ -106,13 +106,13 @@ static int test_settings_sync_preserves_tracking_on_unrelated_reload(void) {
 
 extern "C" int test_app_jailbreak_policy_suite(void) {
   int failures = 0;
-  failures += onion_test_run("app_jailbreak.itemzflow_whitelisted",
+  failures += max_test_run("app_jailbreak.itemzflow_whitelisted",
                              test_itemzflow_is_whitelisted);
-  failures += onion_test_run("app_jailbreak.existing_policy",
+  failures += max_test_run("app_jailbreak.existing_policy",
                              test_existing_policy_is_preserved);
-  failures += onion_test_run("app_jailbreak.configured_policy",
+  failures += max_test_run("app_jailbreak.configured_policy",
                              test_configured_policy_replaces_defaults);
-  failures += onion_test_run(
+  failures += max_test_run(
       "app_jailbreak.settings_sync_preserves_tracking",
       test_settings_sync_preserves_tracking_on_unrelated_reload);
   return failures;

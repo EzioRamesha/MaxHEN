@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * ShellUI API surface: types + Mono hooks.
  * Prefer including shellui_types.hpp alone when hooks are not needed.
@@ -73,17 +73,17 @@ void rebuild_overlay_bar();
 /** Read both logical canvas dimensions from a ShellUI RootWidget. */
 bool resolve_root_dimensions(MonoObject *root, float *screen_w, float *screen_h);
 /** Commit incremental diff(baseline, pending) to daemon via BREW_UPDATE_SETTINGS. */
-bool settings_commit(const onion::Settings &baseline,
-                     const onion::Settings &pending);
+bool settings_commit(const max::Settings &baseline,
+                     const max::Settings &pending);
 /** Apply process-local logger/i18n side effects when SHM generation advances. */
-void shellui_sync_runtime_settings(const onion::Settings &s);
+void shellui_sync_runtime_settings(const max::Settings &s);
 
 /**
  * Queue one NPXS40002 ReloadApp for the next OnRender. Display-TID spoof and
  * HomeUI top-nav patch both need the same Home scene refresh; coalescing
  * avoids two ReloadApp calls on one tick. Never call ReloadRNPSApp from the
  * inject worker. Not timed — readiness is hooks-ready + UI thread, not
- * onion_ready files (those are daemon/process handshake only).
+ * max_ready files (those are daemon/process handshake only).
  */
 void shellui_request_home_reload(void);
 /** Return true if a HomeUI (NPXS40002) reload is currently queued. */
@@ -269,8 +269,8 @@ int ItemzLaunchByUri(const char* uri);
 void GoToURI(const char* uri);
 bool get_running_app_tid(std::string& title_id, int& big_app_id);
 void generate_cheats_xml(std::string &new_xml, std::string& not_open_tid, bool running_as_debug_settings, bool show_while_not_open);
-#include <onion/proc_query.h>
-#include <onion/platform.h>
+#include <max/proc_query.h>
+#include <max/platform.h>
 /** USB mass-storage index, or -1 when none mounted. */
 int usbpath();
 extern "C" int sceUserServiceGetInitialUser(int* uid);

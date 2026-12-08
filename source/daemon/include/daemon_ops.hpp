@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Daemon domain ops — settings, FS, inject. msg.cpp only owns ipc_loop.
  */
@@ -10,13 +10,13 @@
 #include <string_view>
 #include <sys/types.h>
 #include <msg.hpp>
-#include <onion/ipc_server.hpp>
-#include <onion/settings.hpp>
-#include <onion/target_coordinator.hpp>
+#include <max/ipc_server.hpp>
+#include <max/settings.hpp>
+#include <max/target_coordinator.hpp>
 #include <vector>
 
 // clientArgs alias
-using clientArgs = onion::IpcClientArgs;
+using clientArgs = max::IpcClientArgs;
 
 /** IPC accept/handle loops & crash-handler gate — atomic across threads. */
 extern std::atomic_bool is_handler_enabled;
@@ -29,16 +29,16 @@ extern std::atomic_bool is_handler_enabled;
 extern std::atomic_bool g_stack_shutting_down;
 
 /**
- * Refresh g_settings from /data/OnionHEN/config.ini when file stamp changed
- * and publish the live seqlock snapshot under /system_tmp/onionhen.
+ * Refresh g_settings from /data/MaxHEN/config.ini when file stamp changed
+ * and publish the live seqlock snapshot under /system_tmp/maxhen.
  */
 bool load_settings(bool force = false);
 
 /**
  * Transactionally merge external disk edits + incremental key-value changes,
- * atomically persist /data/OnionHEN/config.ini, publish SHM, and apply effects.
+ * atomically persist /data/MaxHEN/config.ini, publish SHM, and apply effects.
  */
-bool update_settings_kv(const std::vector<onion::SettingsKeyValue> &changes);
+bool update_settings_kv(const std::vector<max::SettingsKeyValue> &changes);
 
 /** Persist validated fan control state atomically and publish SHM. */
 bool commit_fan_settings(bool enabled, int speed);
@@ -60,21 +60,21 @@ void fps_sampler_notify_state_changed() noexcept;
 /* Target kernel adapters backing TargetCredManager. */
 bool target_kernel_is_alive(pid_t pid) noexcept;
 bool target_kernel_read_ucred(pid_t pid,
-                              onion::target::TargetCredSnapshot &out) noexcept;
+                              max::target::TargetCredSnapshot &out) noexcept;
 bool target_kernel_write_ucred(
-    pid_t pid, const onion::target::TargetCredSnapshot &in) noexcept;
+    pid_t pid, const max::target::TargetCredSnapshot &in) noexcept;
 bool target_kernel_apply_elevated(pid_t pid, bool clear_ngroups) noexcept;
 bool target_kernel_escape_root(pid_t pid) noexcept;
 bool app_jailbreak_expects_target(std::string_view title_id) noexcept;
 
 /**
- * Tear down OnionHEN userland (does not return). Caller should reply to IPC first.
+ * Tear down MaxHEN userland (does not return). Caller should reply to IPC first.
  *
  * Sets g_stack_shutting_down, then: stop util → restart SceShellUI → exit.
  * The private loader is left available as the runtime recovery endpoint.
  * Does NOT kill kstuff — hard-unloading kernel patches panics the console.
  */
-[[noreturn]] void cmd_shutdown_onion_stack(void);
+[[noreturn]] void cmd_shutdown_max_stack(void);
 
 bool cmd_enable_toolbox();
 /** Schedule injection for an identified SceShellUI EXEC without blocking kevent. */
@@ -105,7 +105,7 @@ void daemon_wait_for_stack_shutdown() noexcept;
 void handle_ipc(clientArgs *client, std::string &input_str, DaemonCommands command);
 
 /* ---- shared helpers (daemon_utils.cpp) ---- */
-/* Console IP: onion_net_get_ip_address() from <onion/net.h>. */
+/* Console IP: max_net_get_ip_address() from <max/net.h>. */
 bool get_running_app_tid(std::string &title_id, int &big_app_id);
 int get_running_bigapp_id_fast();
 

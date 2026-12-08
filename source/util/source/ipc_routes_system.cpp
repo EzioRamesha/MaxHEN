@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Util daemon IPC routes: connection probes, PID, game version lookup, payload
  * launch, settings sync, daemon teardown, and retired compatibility ordinals.
@@ -8,25 +8,25 @@
 #include "common_utils.h"
 #include "faulthandler.h"
 #include "ipc.hpp"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 #include "util_language.h"
 #include "util_platform.h"
 
-#include <onion/ipc_validation.hpp>
-#include <onion/payload.h>
-#include <onion/platform.h>
-#include <onion/ready.h>
+#include <max/ipc_validation.hpp>
+#include <max/payload.h>
+#include <max/platform.h>
+#include <max/ready.h>
 
 #include <string>
 #include <unistd.h>
 
-namespace onion::util::ipc_routes {
+namespace max::util::ipc_routes {
 namespace {
 
-using onion::ipc::PayloadKind;
-using onion::ipc::Reply;
-using onion::ipc::RequestContext;
-using onion::ipc::RouteEntry;
+using max::ipc::PayloadKind;
+using max::ipc::Reply;
+using max::ipc::RequestContext;
+using max::ipc::RouteEntry;
 
 Reply handle_test_connection(const RequestContext &) { return Reply::ok(); }
 
@@ -35,9 +35,9 @@ Reply handle_daemon_pid(const RequestContext &) {
 }
 
 Reply handle_get_game_ver(const RequestContext &ctx) {
-  const std::string tid = onion_cjson::string_item(ctx.json, "tid", "");
-  if (!onion::ipc::is_safe_title_id(tid)) {
-    onion_notify(true, "notify.game.tid_failed");
+  const std::string tid = max_cjson::string_item(ctx.json, "tid", "");
+  if (!max::ipc::is_safe_title_id(tid)) {
+    max_notify(true, "notify.game.tid_failed");
     return Reply::invalid("invalid tid");
   }
 
@@ -45,7 +45,7 @@ Reply handle_get_game_ver(const RequestContext &ctx) {
   if (util_resolve_game_version(tid.c_str(), game_version,
                                 sizeof(game_version)) < 0 ||
       game_version[0] == '\0') {
-    onion_notify(true, "notify.game.version_failed");
+    max_notify(true, "notify.game.version_failed");
     LOG_ERROR("Failed to get game version for %s", tid.c_str());
     return Reply::failed("version unavailable");
   }
@@ -56,30 +56,30 @@ Reply handle_get_game_ver(const RequestContext &ctx) {
 
 Reply handle_launch_payload(const RequestContext &ctx) {
   const std::string payload_path =
-      onion_cjson::string_item(ctx.json, "payload_path", "");
+      max_cjson::string_item(ctx.json, "payload_path", "");
   const std::string title_id =
-      onion_cjson::string_item(ctx.json, "title_id", "");
+      max_cjson::string_item(ctx.json, "title_id", "");
 
-  if (!onion::ipc::is_safe_abs_path(payload_path)) {
+  if (!max::ipc::is_safe_abs_path(payload_path)) {
     LOG_ERROR("BREW_UTIL_LAUNCH_PAYLOAD: invalid payload_path");
     return Reply::invalid("invalid payload_path");
   }
 
   LOG_INFO("Launching payload %s (key: %s)", payload_path.c_str(),
            title_id.c_str());
-  const bool has_path_identity = onion::ipc::is_payload_identity_key(
-      title_id, ONION_PAYLOAD_IDENTITY_SIZE - 1);
+  const bool has_path_identity = max::ipc::is_payload_identity_key(
+      title_id, MAX_PAYLOAD_IDENTITY_SIZE - 1);
   const bool launched =
       has_path_identity
           ? load_payload_with_key(payload_path.c_str(), title_id.c_str())
           : load_payload(payload_path.c_str());
   if (!launched) {
-    onion_notify(true, "notify.payload.load_failed", payload_path.c_str(),
+    max_notify(true, "notify.payload.load_failed", payload_path.c_str(),
                  title_id.c_str());
     return Reply::failed("payload launch failed");
   }
 
-  onion_notify(true, "notify.payload.launched", payload_path.c_str(),
+  max_notify(true, "notify.payload.launched", payload_path.c_str(),
                title_id.c_str());
   return Reply::ok();
 }
@@ -95,7 +95,7 @@ Reply handle_kill_daemon(const RequestContext &ctx) {
    * stop_util_ipc_server() from inside an IpcServer worker thread (which would
    * mutually pthread_join with ipc_server_loop). */
   fault_handler_set_enabled(false);
-  onion_ready_clear(ONION_READY_UTIL);
+  max_ready_clear(MAX_READY_UTIL);
   ctx.flush_reply(Reply::ok());
   usleep(50 * 1000);
   (void)unlink(UTIL_IPC_SOC);
@@ -159,8 +159,8 @@ constexpr RouteEntry kSystemRoutes[] = {
 
 } // namespace
 
-void register_system_routes(onion::ipc::CommandRouter &router) {
+void register_system_routes(max::ipc::CommandRouter &router) {
   (void)router.register_routes(kSystemRoutes);
 }
 
-} // namespace onion::util::ipc_routes
+} // namespace max::util::ipc_routes

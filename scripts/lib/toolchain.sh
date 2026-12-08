@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Shared host toolchain helpers for OnionHEN build scripts.
+# Shared host toolchain helpers for MaxHEN build scripts.
 
-onion_detect_jobs() {
+max_detect_jobs() {
   if command -v nproc >/dev/null 2>&1; then
     nproc
   elif command -v sysctl >/dev/null 2>&1; then
@@ -11,7 +11,7 @@ onion_detect_jobs() {
   fi
 }
 
-onion_resolve_llvm_config() {
+max_resolve_llvm_config() {
   if [[ -n "${LLVM_CONFIG:-}" ]]; then
     if [[ -x "${LLVM_CONFIG}" ]]; then
       printf '%s' "${LLVM_CONFIG}"

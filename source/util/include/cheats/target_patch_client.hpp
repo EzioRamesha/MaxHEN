@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * Client seam for delegating live target memory patch execution from the
  * unprivileged util compiler/parser process to daemon's TargetPatchEngine.
@@ -18,11 +18,11 @@
 #include "cheats/i_cheat_runtime.hpp"
 #include "util_platform.h"
 
-#include <onion/patch_engine.hpp>
+#include <max/patch_engine.hpp>
 
-namespace onion::cheats {
+namespace max::cheats {
 
-inline onion::patch::SourceSignature
+inline max::patch::SourceSignature
 to_patch_signature(const FileSignature &sig) noexcept {
   return {sig.mtime,
           static_cast<int64_t>(static_cast<uint64_t>(sig.mtime_nsec) ^
@@ -30,9 +30,9 @@ to_patch_signature(const FileSignature &sig) noexcept {
           sig.size};
 }
 
-inline onion::patch::TargetProcessDesc
+inline max::patch::TargetProcessDesc
 to_target_desc(const GameKey &game, const ProcessIdentity &proc) {
-  onion::patch::TargetProcessDesc d{};
+  max::patch::TargetProcessDesc d{};
   d.pid = proc.pid;
   d.app_id = proc.appid;
   d.generation = proc.session_generation != 0 ? proc.session_generation : 1;
@@ -48,8 +48,8 @@ to_target_desc(const GameKey &game, const ProcessIdentity &proc) {
 
 struct PatchSyncSource {
   std::string key;
-  onion::patch::SourceSignature signature{};
-  const onion_cheat_file_t *file = nullptr;
+  max::patch::SourceSignature signature{};
+  const max_cheat_file_t *file = nullptr;
 };
 
 class ITargetPatchClient {
@@ -57,14 +57,14 @@ public:
   virtual ~ITargetPatchClient() = default;
 
   virtual bool sync_sources(
-      const onion::patch::TargetProcessDesc &target,
+      const max::patch::TargetProcessDesc &target,
       const std::vector<PatchSyncSource> &sources,
       std::map<std::string, std::vector<bool>> &enabled_by_key) = 0;
 
   virtual int toggle_entry(
-      const onion::patch::TargetProcessDesc &target, const std::string &key,
-      const onion::patch::SourceSignature &signature,
-      const onion_cheat_file_t &file, int index, bool enabled,
+      const max::patch::TargetProcessDesc &target, const std::string &key,
+      const max::patch::SourceSignature &signature,
+      const max_cheat_file_t &file, int index, bool enabled,
       std::string &status, std::vector<bool> *enabled_out = nullptr) = 0;
 
   virtual void clear_target(pid_t pid, std::string_view title_id) = 0;
@@ -76,4 +76,4 @@ std::unique_ptr<ITargetPatchClient>
 make_local_engine_patch_client(const ICheatRuntime *runtime,
                                std::function<bool(pid_t)> pid_alive);
 
-} // namespace onion::cheats
+} // namespace max::cheats

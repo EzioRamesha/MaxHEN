@@ -7,11 +7,11 @@
 #include "cheats/runtime.h"
 #include "cheats/xml_patch_service.hpp"
 #include "onpress_policy.hpp"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 #include "toolbox_route.hpp"
 
-#include <onion/fs.h>
-#include <onion/tree.h>
+#include <max/fs.h>
+#include <max/tree.h>
 
 #include <cstdint>
 #include <cstdlib>
@@ -24,7 +24,7 @@
 #include <unistd.h>
 #include <vector>
 
-using namespace onion::cheats;
+using namespace max::cheats;
 
 namespace {
 
@@ -139,7 +139,7 @@ static int test_parser_real_world_compatibility(void) {
   auto parser = CheatParserFactory::create_by_format("xml");
   TEST_ASSERT_TRUE(parser != nullptr);
   parser->set_target_game("PPSA01339", "01.007.000");
-  onion_cheat_file_t parsed{};
+  max_cheat_file_t parsed{};
   TEST_ASSERT_EQ_INT(
       0, parser->parse(reinterpret_cast<const uint8_t *>(xml.data()),
                        xml.size(), parsed));
@@ -158,7 +158,7 @@ static int test_parser_real_world_compatibility(void) {
   TEST_ASSERT_EQ_INT(0x59, parsed.cheats[0].patches[1].on[0]);
   TEST_ASSERT_EQ_INT(0x01, parsed.cheats[0].patches[1].on[1]);
   TEST_ASSERT_EQ_INT(0x6a, parsed.cheats[0].patches[1].on[2]);
-  onion_cheat_file_clear(&parsed);
+  max_cheat_file_clear(&parsed);
   return 0;
 }
 
@@ -204,7 +204,7 @@ static int test_xml_patch_lifecycle_and_auto_apply(void) {
   /* Direct in-memory serialization produces identical JSON with zero files written. */
   std::string inline_games_json;
   TEST_ASSERT_EQ_INT(0, service.serialize_installed_games(inline_games_json));
-  onion_cjson::Root inline_games_root(inline_games_json);
+  max_cjson::Root inline_games_root(inline_games_json);
   TEST_ASSERT_TRUE(inline_games_root);
   TEST_ASSERT_EQ_INT(
       2, cJSON_GetArraySize(cJSON_GetObjectItem(inline_games_root.get(), "games")));
@@ -212,7 +212,7 @@ static int test_xml_patch_lifecycle_and_auto_apply(void) {
   /* Installed games list exposes both TitleIDs from upstream XML. */
   const std::string games_json = tmp + "/games.json";
   TEST_ASSERT_EQ_INT(0, service.export_installed_games(games_json));
-  onion_cjson::Root games_root(read_text(games_json));
+  max_cjson::Root games_root(read_text(games_json));
   TEST_ASSERT_TRUE(games_root);
   cJSON *games_arr = cJSON_GetObjectItem(games_root.get(), "games");
   TEST_ASSERT_EQ_INT(2, cJSON_GetArraySize(games_arr));
@@ -224,23 +224,23 @@ static int test_xml_patch_lifecycle_and_auto_apply(void) {
   std::string inline_patches_json;
   TEST_ASSERT_EQ_INT(0,
                      service.serialize_game_patches(browse_req, inline_patches_json));
-  onion_cjson::Root inline_patches_root(inline_patches_json);
+  max_cjson::Root inline_patches_root(inline_patches_json);
   TEST_ASSERT_TRUE(inline_patches_root);
   TEST_ASSERT_EQ_INT(
       2, cJSON_GetArraySize(cJSON_GetObjectItem(inline_patches_root.get(), "patches")));
 
   const std::string list_json = tmp + "/patches.json";
   TEST_ASSERT_EQ_INT(0, service.export_game_patches(browse_req, list_json));
-  onion_cjson::Root list_root(read_text(list_json));
+  max_cjson::Root list_root(read_text(list_json));
   TEST_ASSERT_TRUE(list_root);
-  TEST_ASSERT_TRUE(onion_cjson::bool_item(list_root.get(), "canToggle"));
+  TEST_ASSERT_TRUE(max_cjson::bool_item(list_root.get(), "canToggle"));
   cJSON *patches_arr = cJSON_GetObjectItem(list_root.get(), "patches");
   TEST_ASSERT_EQ_INT(2, cJSON_GetArraySize(patches_arr));
 
   const std::string key_eboot =
-      onion_cjson::string_item(cJSON_GetArrayItem(patches_arr, 0), "key", "");
+      max_cjson::string_item(cJSON_GetArrayItem(patches_arr, 0), "key", "");
   const std::string key_tllr =
-      onion_cjson::string_item(cJSON_GetArrayItem(patches_arr, 1), "key", "");
+      max_cjson::string_item(cJSON_GetArrayItem(patches_arr, 1), "key", "");
   TEST_ASSERT_STREQ("eboot.bin|60 FPS", key_eboot.c_str());
   TEST_ASSERT_STREQ("tllr-boot.bin|Lost Legacy Debug", key_tllr.c_str());
 
@@ -375,9 +375,9 @@ public:
 static int test_cheat_service_session_isolation_and_exit_safety(void) {
   CheatRepository::ensure_cheats_dir();
   const std::string launcher_file =
-      std::string(ONION_CHEATS_DIR) + "/PPSA99100_01.000.000_launcher.elf.json";
+      std::string(MAX_CHEATS_DIR) + "/PPSA99100_01.000.000_launcher.elf.json";
   const std::string game_file =
-      std::string(ONION_CHEATS_DIR) + "/PPSA99100_01.000.000_game.elf.json";
+      std::string(MAX_CHEATS_DIR) + "/PPSA99100_01.000.000_game.elf.json";
   struct CleanupGuard {
     std::string a;
     std::string b;
@@ -418,15 +418,15 @@ static int test_cheat_service_session_isolation_and_exit_safety(void) {
   req_launcher.process = ProcessIdentity{501, 1, "launcher.elf", 1};
   std::string inline_cheat_json;
   TEST_ASSERT_EQ_INT(0, service.serialize_list(req_launcher, inline_cheat_json));
-  onion_cjson::Root root1(inline_cheat_json);
+  max_cjson::Root root1(inline_cheat_json);
   TEST_ASSERT_TRUE(root1);
   const std::string out1 = tmp + "/list1.json";
   const std::string session1 =
-      onion_cjson::string_item(root1.get(), "sessionId", "");
+      max_cjson::string_item(root1.get(), "sessionId", "");
   cJSON *cheats1 = cJSON_GetObjectItem(root1.get(), "cheats");
   TEST_ASSERT_EQ_INT(1, cJSON_GetArraySize(cheats1));
   const std::string key1 =
-      onion_cjson::string_item(cJSON_GetArrayItem(cheats1, 0), "key", "");
+      max_cjson::string_item(cJSON_GetArrayItem(cheats1, 0), "key", "");
 
   std::string status;
   TEST_ASSERT_EQ_INT(0, service.toggle(session1, key1, true, status));
@@ -446,10 +446,10 @@ static int test_cheat_service_session_isolation_and_exit_safety(void) {
   TEST_ASSERT_EQ_INT(0x22, rt.memory[501][rt.base_addr + 0x101]);
   TEST_ASSERT_EQ_INT(2, rt.write_counts[501]);
 
-  onion_cjson::Root root1b(read_text(out1));
+  max_cjson::Root root1b(read_text(out1));
   const std::string session1b =
-      onion_cjson::string_item(root1b.get(), "sessionId", "");
-  const std::string key1b = onion_cjson::string_item(
+      max_cjson::string_item(root1b.get(), "sessionId", "");
+  const std::string key1b = max_cjson::string_item(
       cJSON_GetArrayItem(cJSON_GetObjectItem(root1b.get(), "cheats"), 0), "key",
       "");
   TEST_ASSERT_EQ_INT(0, service.toggle(session1b, key1b, true, status));
@@ -464,10 +464,10 @@ static int test_cheat_service_session_isolation_and_exit_safety(void) {
   req_game.process = ProcessIdentity{502, 1, "game.elf", 2};
   const std::string out2 = tmp + "/list2.json";
   TEST_ASSERT_EQ_INT(0, service.export_list(req_game, out2));
-  onion_cjson::Root root2(read_text(out2));
+  max_cjson::Root root2(read_text(out2));
   TEST_ASSERT_TRUE(root2);
   const std::string session2 =
-      onion_cjson::string_item(root2.get(), "sessionId", "");
+      max_cjson::string_item(root2.get(), "sessionId", "");
   TEST_ASSERT_TRUE(session2 != session1b);
   TEST_ASSERT_TRUE(session2.find("-502-2") != std::string::npos);
   TEST_ASSERT_EQ_INT(3, rt.write_counts[501]);
@@ -476,9 +476,9 @@ static int test_cheat_service_session_isolation_and_exit_safety(void) {
   TEST_ASSERT_EQ_INT(1, cJSON_GetArraySize(cheats2));
   TEST_ASSERT_STREQ(
       "Infinite Ammo",
-      onion_cjson::string_item(cJSON_GetArrayItem(cheats2, 0), "name", ""));
+      max_cjson::string_item(cJSON_GetArrayItem(cheats2, 0), "name", ""));
   const std::string key2 =
-      onion_cjson::string_item(cJSON_GetArrayItem(cheats2, 0), "key", "");
+      max_cjson::string_item(cJSON_GetArrayItem(cheats2, 0), "key", "");
 
   /* Stale session1b is rejected; session2 toggles pid=502 cleanly. */
   TEST_ASSERT_EQ_INT(-1, service.toggle(session1b, key1b, false, status));
@@ -530,13 +530,13 @@ static int test_patch_routes_and_domains(void) {
 
 extern "C" int test_xml_patch_service_suite(void) {
   int failures = 0;
-  failures += onion_test_run("xml_patch.parser_real_world",
+  failures += max_test_run("xml_patch.parser_real_world",
                              test_parser_real_world_compatibility);
-  failures += onion_test_run("xml_patch.lifecycle_auto_apply",
+  failures += max_test_run("xml_patch.lifecycle_auto_apply",
                              test_xml_patch_lifecycle_and_auto_apply);
-  failures += onion_test_run("xml_patch.routes_and_domains",
+  failures += max_test_run("xml_patch.routes_and_domains",
                              test_patch_routes_and_domains);
-  failures += onion_test_run(
+  failures += max_test_run(
       "cheat_service.session_isolation_and_exit_safety",
       test_cheat_service_session_isolation_and_exit_safety);
   return failures;

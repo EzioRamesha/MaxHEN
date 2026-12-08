@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 namespace {
 
 /**
@@ -36,4 +36,4 @@ const ICheatCatalog &ps_game_patch_catalog() {
   return kInstance;
 }
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

@@ -5,13 +5,13 @@
 #include <atomic>
 #include <thread>
 
-using onion::ToolboxInject;
-using onion::ToolboxInjectionResult;
+using max::ToolboxInject;
+using max::ToolboxInjectionResult;
 
 namespace {
 
 void reset_toolbox_marker() {
-  onion_ready_clear(ONION_READY_TOOLBOX);
+  max_ready_clear(MAX_READY_TOOLBOX);
 }
 
 int test_injects_and_publishes_current_pid() {
@@ -24,7 +24,7 @@ int test_injects_and_publishes_current_pid() {
       []() -> pid_t { return kPid; },
       [&](pid_t pid) -> bool {
         ++inject_count;
-        return onion_ready_signal_pid(ONION_READY_TOOLBOX, pid);
+        return max_ready_signal_pid(MAX_READY_TOOLBOX, pid);
       },
       100, 50);
 
@@ -40,7 +40,7 @@ int test_same_pid_skips_duplicate_injection() {
   reset_toolbox_marker();
   ToolboxInject injector;
   constexpr pid_t kPid = 4200;
-  TEST_ASSERT_TRUE(onion_ready_signal_pid(ONION_READY_TOOLBOX, kPid));
+  TEST_ASSERT_TRUE(max_ready_signal_pid(MAX_READY_TOOLBOX, kPid));
 
   int inject_count = 0;
   const auto outcome = injector.inject(
@@ -62,14 +62,14 @@ int test_new_pid_replaces_stale_marker() {
   ToolboxInject injector;
   constexpr pid_t kOldPid = 4300;
   constexpr pid_t kNewPid = 4301;
-  TEST_ASSERT_TRUE(onion_ready_signal_pid(ONION_READY_TOOLBOX, kOldPid));
+  TEST_ASSERT_TRUE(max_ready_signal_pid(MAX_READY_TOOLBOX, kOldPid));
 
   int inject_count = 0;
   const auto outcome = injector.inject(
       []() -> pid_t { return kNewPid; },
       [&](pid_t pid) -> bool {
         ++inject_count;
-        return onion_ready_signal_pid(ONION_READY_TOOLBOX, pid);
+        return max_ready_signal_pid(MAX_READY_TOOLBOX, pid);
       },
       100, 50);
 
@@ -95,7 +95,7 @@ int test_expected_pid_overrides_resolver() {
       },
       [&](pid_t pid) -> bool {
         injected_pid = static_cast<int>(pid);
-        return onion_ready_signal_pid(ONION_READY_TOOLBOX, pid);
+        return max_ready_signal_pid(MAX_READY_TOOLBOX, pid);
       },
       100, 50, kExpectedPid);
 
@@ -116,13 +116,13 @@ int test_failed_or_timed_out_injection_does_not_stick() {
       []() -> pid_t { return kPid; }, [](pid_t) -> bool { return false; }, 100,
       50);
   TEST_ASSERT_TRUE(failed.result == ToolboxInjectionResult::InjectFailed);
-  TEST_ASSERT_TRUE(!onion_ready_is_set(ONION_READY_TOOLBOX));
+  TEST_ASSERT_TRUE(!max_ready_is_set(MAX_READY_TOOLBOX));
 
   auto timed_out = injector.inject(
       []() -> pid_t { return kPid; }, [](pid_t) -> bool { return true; }, 100,
       50);
   TEST_ASSERT_TRUE(timed_out.result == ToolboxInjectionResult::ReadyTimeout);
-  TEST_ASSERT_TRUE(!onion_ready_is_set(ONION_READY_TOOLBOX));
+  TEST_ASSERT_TRUE(!max_ready_is_set(MAX_READY_TOOLBOX));
   return 0;
 }
 
@@ -138,7 +138,7 @@ int test_concurrent_requests_inject_once() {
         []() -> pid_t { return kPid; },
         [&](pid_t pid) -> bool {
           ++inject_count;
-          return onion_ready_signal_pid(ONION_READY_TOOLBOX, pid);
+          return max_ready_signal_pid(MAX_READY_TOOLBOX, pid);
         },
         100, 50);
     if (outcome.ready()) {
@@ -158,7 +158,7 @@ int test_concurrent_requests_inject_once() {
 }
 
 int test_resume_tracker_catches_deferred_exec_when_sleep_sample_missed() {
-  onion::ToolboxResumeTracker tracker;
+  max::ToolboxResumeTracker tracker;
 
   /* Steady awake state does not trigger recovery. */
   TEST_ASSERT_TRUE(!tracker.poll_should_recover(/*is_sleeping=*/false,
@@ -188,19 +188,19 @@ int test_resume_tracker_catches_deferred_exec_when_sleep_sample_missed() {
 
 extern "C" int test_toolbox_injection_suite(void) {
   int failures = 0;
-  failures += onion_test_run("toolbox_injection.inject",
+  failures += max_test_run("toolbox_injection.inject",
                              test_injects_and_publishes_current_pid);
-  failures += onion_test_run("toolbox_injection.same_pid_skip",
+  failures += max_test_run("toolbox_injection.same_pid_skip",
                              test_same_pid_skips_duplicate_injection);
-  failures += onion_test_run("toolbox_injection.new_pid",
+  failures += max_test_run("toolbox_injection.new_pid",
                              test_new_pid_replaces_stale_marker);
-  failures += onion_test_run("toolbox_injection.expected_pid",
+  failures += max_test_run("toolbox_injection.expected_pid",
                              test_expected_pid_overrides_resolver);
-  failures += onion_test_run("toolbox_injection.failure_cleanup",
+  failures += max_test_run("toolbox_injection.failure_cleanup",
                              test_failed_or_timed_out_injection_does_not_stick);
-  failures += onion_test_run("toolbox_injection.serialized",
+  failures += max_test_run("toolbox_injection.serialized",
                              test_concurrent_requests_inject_once);
-  failures += onion_test_run(
+  failures += max_test_run(
       "toolbox_injection.resume_tracker_deferred_exec",
       test_resume_tracker_catches_deferred_exec_when_sleep_sample_missed);
   return failures;

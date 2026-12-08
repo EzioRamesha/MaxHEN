@@ -1,10 +1,10 @@
-/* Copyright (C) 2026 OnionHEN */
+/* Copyright (C) 2026 MaxHEN */
 
 #include "startup_guard.hpp"
 
 #include <chrono>
 
-namespace onion::shellui {
+namespace max::shellui {
 
 void StartupCoordinator::reset() noexcept {
   phase_.store(static_cast<uint8_t>(StartupPhase::Idle),
@@ -215,4 +215,4 @@ void shellui_startup_on_rnps_bundle_decrypted() noexcept {
   global_startup_coordinator().on_rnps_bundle_decrypted();
 }
 
-} // namespace onion::shellui
+} // namespace max::shellui

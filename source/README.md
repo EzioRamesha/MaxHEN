@@ -1,6 +1,6 @@
-# OnionHEN — source tree
+# MaxHEN — source tree
 
-This directory contains the **OnionHEN** CMake targets and first-party source,
+This directory contains the **MaxHEN** CMake targets and first-party source,
 licensed under **GPLv3**. See the [root README](../README.md) for supported
 features, usage, configuration, and credits.
 
@@ -14,8 +14,8 @@ features, usage, configuration, and credits.
 | `shellui/` | Toolbox / ShellUI hooks |
 | `i18n/` | Shared Toolbox / notification locale catalogs (see [its README](i18n/README.md)) |
 | `unpacker/` | Payload unpacker |
-| `onion_elfldr_server/` | Private runtime loader on port 9020 |
-| `libNineS/`, `libonion_*` | Internal static libs (`elfldr`, `proc`, `ipc`, `settings`, `platform`, `detour`, `fps`, `patch`, `payload`, `conflict`, `sprx`, `rtld`, `lifecycle`, `plugin_*`, `ready`) |
+| `max_elfldr_server/` | Private runtime loader on port 9020 |
+| `libNineS/`, `libmax_*` | Internal static libs (`elfldr`, `proc`, `ipc`, `settings`, `platform`, `detour`, `fps`, `patch`, `payload`, `conflict`, `sprx`, `rtld`, `lifecycle`, `plugin_*`, `ready`) |
 | `include/` | Shared headers |
 | `common/` | Shared low-level implementations |
 | `platform/ps5/stubs/` | PS5 system-library link stubs |
@@ -36,7 +36,7 @@ export PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
 ./scripts/build.sh
 ```
 
-Configures with `prospero-cmake` and builds all libraries, `shellui`, `onion_elfldr_server`, `daemon`, `util`, `bootstrapper` (LZMA packed), and `OnionHEN.elf` in one Ninja pass.
+Configures with `prospero-cmake` and builds all libraries, `shellui`, `max_elfldr_server`, `daemon`, `util`, `bootstrapper` (LZMA packed), and `MaxHEN.elf` in one Ninja pass.
 See [`../third_party/README.md`](../third_party/README.md) and
 `./scripts/build.sh --help`.
 

@@ -7,7 +7,7 @@
 
 #include <sys/types.h>
 
-namespace onion::cheats {
+namespace max::cheats {
 
 enum class CheatViewMode { Browse, Runtime };
 
@@ -60,4 +60,4 @@ struct CheatListMetadata {
   std::string version;
 };
 
-} // namespace onion::cheats
+} // namespace max::cheats

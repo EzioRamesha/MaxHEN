@@ -1,13 +1,13 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Non-blocking EVFILT_VNODE + EVFILT_TIMER plugin directory watcher backed by
  * KqueueReactor (shares the daemon's central housekeeping reactor in prod).
  */
 #include "plugin_directory_watcher.hpp"
 
-#include <onion/log.h>
+#include <max/log.h>
 
-namespace onion::daemon {
+namespace max::daemon {
 namespace {
 
 constexpr uint32_t kDebounceMs = 150;
@@ -17,7 +17,7 @@ constexpr uint32_t kFallbackMs = 30 * 1000;
 
 PluginDirectoryWatcher::PluginDirectoryWatcher(
     std::string path, Callback callback, void *context,
-    onion::lifecycle::KqueueReactor *shared_reactor, uintptr_t vnode_id,
+    max::lifecycle::KqueueReactor *shared_reactor, uintptr_t vnode_id,
     uintptr_t debounce_timer_id, uintptr_t fallback_timer_id)
     : path_(std::move(path)), callback_(callback), context_(context),
       shared_reactor_(shared_reactor), vnode_id_(vnode_id),
@@ -32,7 +32,7 @@ bool PluginDirectoryWatcher::start() {
     return true;
 
   auto &reactor = active_reactor();
-  if (!shared_reactor_ && !reactor.start("onion_plug_watch")) {
+  if (!shared_reactor_ && !reactor.start("max_plug_watch")) {
     LOG_ERROR("[plugins] watcher reactor start failed");
     return false;
   }
@@ -43,7 +43,7 @@ bool PluginDirectoryWatcher::start() {
 
   if (!reactor.set_vnode_watch(
           vnode_id_, path_, /*is_directory=*/true,
-          onion::lifecycle::KqueueReactor::kDefaultVnodeFlags, on_vnode_event,
+          max::lifecycle::KqueueReactor::kDefaultVnodeFlags, on_vnode_event,
           this, /*ensure_dir=*/true, /*auto_reopen_ms=*/1000)) {
     LOG_ERROR("[plugins] cannot register EVFILT_VNODE watch on %s",
               path_.c_str());
@@ -101,4 +101,4 @@ void PluginDirectoryWatcher::on_fallback_timer(uintptr_t, void *context) {
   }
 }
 
-} // namespace onion::daemon
+} // namespace max::daemon

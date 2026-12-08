@@ -11,7 +11,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace onion::shellui::usb_payloads {
+namespace max::shellui::usb_payloads {
 namespace {
 
 bool valid_name(const std::string &name) {
@@ -210,4 +210,4 @@ ImportResult import_payload(const Entry &entry, const std::string &destination,
   return result;
 }
 
-} // namespace onion::shellui::usb_payloads
+} // namespace max::shellui::usb_payloads

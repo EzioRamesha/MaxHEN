@@ -6,7 +6,7 @@
 
 #include <string>
 
-using namespace onion::shellui::plugin_pages;
+using namespace max::shellui::plugin_pages;
 
 static int test_plugin_list_is_flat_links(void) {
   toolbox_i18n::set_lang(toolbox_i18n::Lang::En);
@@ -48,11 +48,11 @@ static int test_plugin_config_order(void) {
                                    .name = "FTP Server",
                                    .running = true,
                                    .auto_start = false};
-  onion::shellui::dynamic_ui::PluginSettingsLink settings{
+  max::shellui::dynamic_ui::PluginSettingsLink settings{
       .plugin_id = "FTPS00001",
       .control_id = "id_settings",
       .title = "FTP Settings",
-      .resource = "onion_ui_ftp.xml",
+      .resource = "max_ui_ftp.xml",
       .description = "Ports and auth",
   };
 
@@ -73,7 +73,7 @@ static int test_plugin_config_order(void) {
   TEST_ASSERT_TRUE(run_at < auto_at);
   TEST_ASSERT_TRUE(auto_at < settings_at);
   TEST_ASSERT_TRUE(settings_at < delete_at);
-  TEST_ASSERT_TRUE(xml.find("file=\"onion_ui_ftp.xml\"") != std::string::npos);
+  TEST_ASSERT_TRUE(xml.find("file=\"max_ui_ftp.xml\"") != std::string::npos);
   return 0;
 }
 
@@ -81,20 +81,20 @@ static int test_sprx_list_is_flat_links_and_sorted(void) {
   toolbox_i18n::set_lang(toolbox_i18n::Lang::En);
   std::vector<SprxInventoryItem> sprx = {
       {.id = "other",
-       .path = "/data/OnionHEN/sprx/other.sprx",
+       .path = "/data/MaxHEN/sprx/other.sprx",
        .enabled = true,
        .auto_start = true,
        .configured = true,
        .target_summary = "CUSA99999",
        .current_target_title_id = "PPSA01234"},
       {.id = "rawmod",
-       .path = "/data/OnionHEN/sprx/rawmod.sprx",
+       .path = "/data/MaxHEN/sprx/rawmod.sprx",
        .enabled = false,
        .auto_start = false,
        .configured = false,
        .current_target_title_id = "PPSA01234"},
       {.id = "fps.overlay",
-       .path = "/data/OnionHEN/sprx/fps.sprx",
+       .path = "/data/MaxHEN/sprx/fps.sprx",
        .enabled = true,
        .auto_start = true,
        .matches_current_target = true,
@@ -102,7 +102,7 @@ static int test_sprx_list_is_flat_links_and_sorted(void) {
        .target_summary = "PPSA01234",
        .current_target_title_id = "PPSA01234"},
       {.id = "overlay",
-       .path = "/data/OnionHEN/sprx/overlay.sprx",
+       .path = "/data/MaxHEN/sprx/overlay.sprx",
        .enabled = true,
        .auto_start = true,
        .matches_current_target = true,
@@ -150,7 +150,7 @@ static int test_sprx_list_is_flat_links_and_sorted(void) {
 static int test_sprx_config_configured_layout(void) {
   toolbox_i18n::set_lang(toolbox_i18n::Lang::En);
   const SprxInventoryItem entry{.id = "overlay",
-                                .path = "/data/OnionHEN/sprx/overlay.sprx",
+                                .path = "/data/MaxHEN/sprx/overlay.sprx",
                                 .enabled = false,
                                 .auto_start = true,
                                 .priority = 50,
@@ -196,7 +196,7 @@ static int test_sprx_config_configured_layout(void) {
   TEST_ASSERT_TRUE(deps_at < delete_at);
 
   TEST_ASSERT_TRUE(xml.find("Target: CUSA12345") != std::string::npos);
-  TEST_ASSERT_TRUE(xml.find("Path: /data/OnionHEN/sprx/overlay.sprx") !=
+  TEST_ASSERT_TRUE(xml.find("Path: /data/MaxHEN/sprx/overlay.sprx") !=
                    std::string::npos);
   TEST_ASSERT_TRUE(xml.find("Priority: 50") != std::string::npos);
   TEST_ASSERT_TRUE(xml.find("Dependencies: base") != std::string::npos);
@@ -208,7 +208,7 @@ static int test_sprx_config_unconfigured_and_loaded(void) {
   toolbox_i18n::set_lang(toolbox_i18n::Lang::En);
   const SprxInventoryItem unconfigured{
       .id = "rawmod",
-      .path = "/data/OnionHEN/sprx/rawmod.sprx",
+      .path = "/data/MaxHEN/sprx/rawmod.sprx",
       .configured = false,
       .current_target_title_id = "PPSA01234"};
   ps5ui::Page p1("id_sprx_config", unconfigured.id);
@@ -228,7 +228,7 @@ static int test_sprx_config_unconfigured_and_loaded(void) {
 
   const SprxInventoryItem loaded{
       .id = "overlay",
-      .path = "/data/OnionHEN/sprx/overlay.sprx",
+      .path = "/data/MaxHEN/sprx/overlay.sprx",
       .enabled = true,
       .auto_start = true,
       .matches_current_target = true,
@@ -251,13 +251,13 @@ static int test_sprx_config_unconfigured_and_loaded(void) {
 
 extern "C" int test_plugin_sprx_pages_suite(void) {
   int fails = 0;
-  fails += onion_test_run("plugin_pages.flat_list", test_plugin_list_is_flat_links);
-  fails += onion_test_run("plugin_pages.config_order", test_plugin_config_order);
-  fails += onion_test_run("sprx_pages.flat_list_sorted",
+  fails += max_test_run("plugin_pages.flat_list", test_plugin_list_is_flat_links);
+  fails += max_test_run("plugin_pages.config_order", test_plugin_config_order);
+  fails += max_test_run("sprx_pages.flat_list_sorted",
                           test_sprx_list_is_flat_links_and_sorted);
-  fails += onion_test_run("sprx_pages.config_configured",
+  fails += max_test_run("sprx_pages.config_configured",
                           test_sprx_config_configured_layout);
-  fails += onion_test_run("sprx_pages.config_unconfigured_and_loaded",
+  fails += max_test_run("sprx_pages.config_unconfigured_and_loaded",
                           test_sprx_config_unconfigured_and_loaded);
   return fails;
 }

@@ -7,10 +7,10 @@
 
 #include "cheats/cheat_engine.h"
 
-namespace onion::cheats {
+namespace max::cheats {
 
 /**
- * Strategy: parse a single cheat-file format into onion_cheat_file_t.
+ * Strategy: parse a single cheat-file format into max_cheat_file_t.
  *
  * Implementations: JSON, SHN(XML), Illusion PS-Game-Patch XML, MC4
  * (decrypt → XML), ShnExt (C adapter).
@@ -24,7 +24,7 @@ public:
    * @return 0 on success (at least one cheat), negative on failure.
    */
   virtual int parse(const uint8_t *data, size_t size,
-                    onion_cheat_file_t &out) = 0;
+                    max_cheat_file_t &out) = 0;
 
   /** Optional context for formats scoped by the local cheat filename. */
   virtual void set_target_game(const char *title_id, const char *version) {
@@ -53,11 +53,11 @@ public:
   static std::unique_ptr<ICheatParser>
   create_by_path(const std::string &path);
 
-  static int load_file(const std::string &path, onion_cheat_file_t &out,
+  static int load_file(const std::string &path, max_cheat_file_t &out,
                       const char *target_title_id = nullptr,
                       const char *target_version = nullptr);
   static int load_buffer(const std::string &format, const uint8_t *data,
-                        size_t size, onion_cheat_file_t &out);
+                        size_t size, max_cheat_file_t &out);
 };
 
-} // namespace onion::cheats
+} // namespace max::cheats

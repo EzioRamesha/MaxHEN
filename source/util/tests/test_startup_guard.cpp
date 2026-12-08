@@ -2,7 +2,7 @@
 #include "test_harness.h"
 #include "startup_guard.hpp"
 
-using namespace onion::shellui;
+using namespace max::shellui;
 
 static int test_home_reload_with_bundle_event() {
   StartupTimingConfig cfg{};
@@ -148,13 +148,13 @@ static int test_hard_input_cap_and_force_complete_timeout() {
 
 extern "C" int test_startup_guard_suite(void) {
   int failures = 0;
-  failures += onion_test_run("startup_guard.home_reload",
+  failures += max_test_run("startup_guard.home_reload",
                              test_home_reload_with_bundle_event);
-  failures += onion_test_run("startup_guard.timeout_and_skip",
+  failures += max_test_run("startup_guard.timeout_and_skip",
                              test_reload_timeout_and_skip_without_home_reload);
-  failures += onion_test_run("startup_guard.fallback_and_failure",
+  failures += max_test_run("startup_guard.fallback_and_failure",
                              test_worker_fallback_and_failure_release_input);
-  failures += onion_test_run("startup_guard.hard_cap_and_force_complete",
+  failures += max_test_run("startup_guard.hard_cap_and_force_complete",
                              test_hard_input_cap_and_force_complete_timeout);
   return failures;
 }

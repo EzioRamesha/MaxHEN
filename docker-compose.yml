@@ -1,5 +1,5 @@
 services:
-  onionhen-build:
+  maxhen-build:
     build:
       context: .
       dockerfile: Dockerfile
@@ -14,7 +14,7 @@ services:
     volumes:
       - .:/workspace
     command: >
-      /bin/bash -lc "set -euo pipefail; rm -rf /tmp/onionhen-build; cp -a /workspace/. /tmp/onionhen-build; python3 -c \"from pathlib import Path; files=list(Path('/tmp/onionhen-build').rglob('*.sh'))+list(Path('/tmp/onionhen-build').rglob('*.bash')); [p.write_bytes(p.read_bytes().replace(bytes([13]), bytes())) for p in files]\"; cd /tmp/onionhen-build; ./scripts/build.sh --jobs $${JOBS:-8}; rm -rf /workspace/build; cp -a /tmp/onionhen-build/build /workspace/build"
+      /bin/bash -lc "set -euo pipefail; rm -rf /tmp/maxhen-build; cp -a /workspace/. /tmp/maxhen-build; python3 -c \"from pathlib import Path; files=list(Path('/tmp/maxhen-build').rglob('*.sh'))+list(Path('/tmp/maxhen-build').rglob('*.bash')); [p.write_bytes(p.read_bytes().replace(bytes([13]), bytes())) for p in files]\"; cd /tmp/maxhen-build; ./scripts/build.sh --jobs $${JOBS:-8}; rm -rf /workspace/build; cp -a /tmp/maxhen-build/build /workspace/build"
     environment:
       PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
       BUILD_TYPE: ${BUILD_TYPE:-Debug}
@@ -23,7 +23,7 @@ services:
     stdin_open: true
     tty: true
 
-  onionhen-tests:
+  maxhen-tests:
     build:
       context: .
       dockerfile: Dockerfile

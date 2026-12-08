@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-namespace onion::overlay {
+namespace max::overlay {
 
 inline constexpr float kRefFontSize = 18.0f;
 inline constexpr float kMinTextWidth = 32.0f;
@@ -41,4 +41,4 @@ inline float estimate_text_width(const char *text,
   return width < min_width ? min_width : width;
 }
 
-} // namespace onion::overlay
+} // namespace max::overlay

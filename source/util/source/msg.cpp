@@ -1,5 +1,5 @@
 
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -16,7 +16,7 @@ along with this program; see the file COPYING. If not, see
 <http://www.gnu.org/licenses/>.  */
 
 #include "ipc.hpp"
-#include <onion/ipc_server.hpp>
+#include <max/ipc_server.hpp>
 #include <msg.hpp>
 #include <signal.h>
 #include <stdint.h>
@@ -34,7 +34,7 @@ int sceKernelMprotect(void *addr, size_t len, int prot);
 
 int sceSystemServiceLoadExec(const char *path, const char *arg);
 }
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 #include "cheats/cheat_service.hpp"
 #include "cheats/runtime.h"
 #include <dirent.h>
@@ -43,22 +43,22 @@ int sceSystemServiceLoadExec(const char *path, const char *arg);
 #include <fstream>
 #include <memory>
 #include <sstream>
-#include <onion/platform.h>
+#include <max/platform.h>
 
 void reply(int sender_socket, bool error, std::string out_var = {}) {
-  onion::ipc_reply(sender_socket, BREW_UTIL_RETURN_VALUE, error, out_var);
+  max::ipc_reply(sender_socket, BREW_UTIL_RETURN_VALUE, error, out_var);
 }
 
 /* handle_ipc → ipc_handle.cpp */
 void handle_ipc(clientArgs *client, std::string &inputStr,
                 DaemonCommands command);
 
-static void handle_ipc_adapt(onion::IpcClientArgs *client, std::string &msg,
+static void handle_ipc_adapt(max::IpcClientArgs *client, std::string &msg,
                              DaemonCommands cmd) {
   handle_ipc(client, msg, cmd);
 }
 
-static onion::IpcServer g_util_ipc_server(UTIL_IPC_SOC, handle_ipc_adapt,
+static max::IpcServer g_util_ipc_server(UTIL_IPC_SOC, handle_ipc_adapt,
                                           BREW_UTIL_RETURN_VALUE, "util",
                                           /*worker_threads=*/4);
 

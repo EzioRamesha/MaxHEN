@@ -1,8 +1,8 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — OnPress system settings domain */
+/* Copyright (C) 2025 MaxHEN / LightningMods — OnPress system settings domain */
 #include "onpress.hpp"
 #include "plugin_progress.hpp"
 #include "toolbox_i18n.hpp"
-#include <onion/notify_i18n.h>
+#include <max/notify_i18n.h>
 #include <cstdlib>
 #include <utility>
 #include <vector>
@@ -11,8 +11,8 @@ static OnPressResult id_start_opt(OnPressContext &ctx) {
   char *end = nullptr;
   const long selected = std::strtol(ctx.value.c_str(), &end, 10);
   if (end == ctx.value.c_str() || *end != '\0' ||
-      (selected != onion::kStartupOpenNone &&
-       selected != onion::kStartupOpenHomeMenu)) {
+      (selected != max::kStartupOpenNone &&
+       selected != max::kStartupOpenHomeMenu)) {
     LOG_WARN("Rejected unsupported startup destination: %s",
              ctx.value.c_str());
     return OnPressResult::EarlyReturn;
@@ -25,7 +25,7 @@ static OnPressResult id_start_opt(OnPressContext &ctx) {
 
   ctx.pending.startup_open_after_load = destination;
   LOG_INFO("Startup destination: %s",
-           destination == onion::kStartupOpenHomeMenu ? "home_menu" : "none");
+           destination == max::kStartupOpenHomeMenu ? "home_menu" : "none");
   return OnPressResult::Handled;
 }
 
@@ -33,8 +33,8 @@ static OnPressResult id_log_level(OnPressContext &ctx) {
   char *end = nullptr;
   const long selected = std::strtol(ctx.value.c_str(), &end, 10);
   if (end == ctx.value.c_str() || *end != '\0' ||
-      selected < onion::kLogLevelOff ||
-      selected > static_cast<long>(ONION_LOG_COMPILE_LEVEL)) {
+      selected < max::kLogLevelOff ||
+      selected > static_cast<long>(MAX_LOG_COMPILE_LEVEL)) {
     LOG_WARN("Rejected unsupported log level: %s", ctx.value.c_str());
     return OnPressResult::EarlyReturn;
   }
@@ -45,9 +45,9 @@ static OnPressResult id_log_level(OnPressContext &ctx) {
   }
 
   LOG_INFO("Changing log level from %s to %s",
-           onion_log_level_name(
-               static_cast<onion_log_level>(ctx.pending.log_level)),
-           onion_log_level_name(static_cast<onion_log_level>(level)));
+           max_log_level_name(
+               static_cast<max_log_level>(ctx.pending.log_level)),
+           max_log_level_name(static_cast<max_log_level>(level)));
   ctx.pending.log_level = level;
   return OnPressResult::Handled;
 }
@@ -60,7 +60,7 @@ static OnPressResult id_log_max_bytes(OnPressContext &ctx) {
     return OnPressResult::EarlyReturn;
   }
 
-  const int bytes = onion::clamp_log_max_bytes(selected);
+  const int bytes = max::clamp_log_max_bytes(selected);
   if (bytes == ctx.pending.log_max_bytes) {
     return OnPressResult::EarlyReturn;
   }
@@ -68,15 +68,6 @@ static OnPressResult id_log_max_bytes(OnPressContext &ctx) {
   LOG_INFO("Log file cap: %d bytes (%d KiB per file, %d KiB retained)", bytes,
            bytes / 1024, bytes / 1024 * 4);
   ctx.pending.log_max_bytes = bytes;
-  return OnPressResult::Handled;
-}
-
-static OnPressResult id_boot_thanks(OnPressContext &ctx) {
-  const bool enabled = value_as_int(ctx);
-  if (enabled == ctx.pending.show_boot_thanks) {
-    return OnPressResult::EarlyReturn;
-  }
-  ctx.pending.show_boot_thanks = enabled;
   return OnPressResult::Handled;
 }
 
@@ -102,14 +93,14 @@ static OnPressResult id_app_jailbreak_enabled(OnPressContext &ctx) {
 }
 
 static OnPressResult id_custom_game_opts(OnPressContext &ctx) {
-  if (atoi(ctx.value.c_str()) == ctx.pending.onionhen_game_opts) {
-    LOG_WARN("OnionHEN Game Options already %s",
-             ctx.pending.onionhen_game_opts ? "Enabled" : "Disabled");
+  if (atoi(ctx.value.c_str()) == ctx.pending.maxhen_game_opts) {
+    LOG_WARN("MaxHEN Game Options already %s",
+             ctx.pending.maxhen_game_opts ? "Enabled" : "Disabled");
     return OnPressResult::EarlyReturn;
   }
-  ctx.pending.onionhen_game_opts = !ctx.pending.onionhen_game_opts;
-  LOG_DEBUG("OnionHEN Game Options: %s",
-            ctx.pending.onionhen_game_opts ? "Enabled" : "Disabled");
+  ctx.pending.maxhen_game_opts = !ctx.pending.maxhen_game_opts;
+  LOG_DEBUG("MaxHEN Game Options: %s",
+            ctx.pending.maxhen_game_opts ? "Enabled" : "Disabled");
   return OnPressResult::Handled;
 }
 
@@ -121,7 +112,7 @@ static OnPressResult id_unlock_hfr_vrr(OnPressContext &ctx) {
   ctx.dirty = false;
   ctx.pending.unlock_hfr_vrr = enabled;
 
-  const auto diff = onion::settings_diff_kv(ctx.baseline, ctx.pending);
+  const auto diff = max::settings_diff_kv(ctx.baseline, ctx.pending);
   if (diff.empty()) {
     return OnPressResult::Consumed;
   }
@@ -178,12 +169,12 @@ static OnPressResult id_force_120hz(OnPressContext &ctx) {
 
 static OnPressResult id_ui_lang(OnPressContext &ctx) {
   int v = atoi(ctx.value.c_str());
-  if (v < onion::kUiLanguageSystem || v > onion::kUiLanguageMax)
-    v = onion::kUiLanguageSystem;
+  if (v < max::kUiLanguageSystem || v > max::kUiLanguageMax)
+    v = max::kUiLanguageSystem;
   if (v == ctx.pending.ui_lang)
     return OnPressResult::EarlyReturn;
   ctx.pending.ui_lang = v;
-  LOG_DEBUG("UI language: %s", onion::language_name(v));
+  LOG_DEBUG("UI language: %s", max::language_name(v));
   toolbox_i18n::apply_system_or_ui_lang(v);
   notify("notify.lang.saved");
   return OnPressResult::Handled;
@@ -193,8 +184,8 @@ static OnPressResult id_rest_1(OnPressContext &ctx) {
   char *end = nullptr;
   const long selected = std::strtol(ctx.value.c_str(), &end, 10);
   if (end == ctx.value.c_str() || *end != '\0' ||
-      selected < onion::kRestModeDelayMinSeconds ||
-      selected > onion::kRestModeDelayMaxSeconds) {
+      selected < max::kRestModeDelayMinSeconds ||
+      selected > max::kRestModeDelayMaxSeconds) {
     LOG_WARN("Rejected Rest Mode delay: %s", ctx.value.c_str());
     return OnPressResult::EarlyReturn;
   }
@@ -238,9 +229,9 @@ static OnPressResult id_cheats_mirror(OnPressContext &ctx) {
   char *end = nullptr;
   const long selected = std::strtol(ctx.value.c_str(), &end, 10);
   if (end == ctx.value.c_str() || *end != '\0' ||
-      (selected != onion::kCheatsMirrorAuto &&
-       selected != onion::kCheatsMirrorGithub &&
-       selected != onion::kCheatsMirrorCnb)) {
+      (selected != max::kCheatsMirrorAuto &&
+       selected != max::kCheatsMirrorGithub &&
+       selected != max::kCheatsMirrorCnb)) {
     LOG_WARN("Rejected unsupported cheats mirror: %s", ctx.value.c_str());
     return OnPressResult::EarlyReturn;
   }
@@ -300,7 +291,6 @@ static const OnPressExactEntry kExact[] = {
     {"id_start_opt", id_start_opt},
     {"id_log_level", id_log_level},
     {"id_log_max_bytes", id_log_max_bytes},
-    {"id_boot_thanks", id_boot_thanks},
     {"id_app_jailbreak_enabled", id_app_jailbreak_enabled},
     {"id_debug_jb", id_debug_jb},
     {"id_custom_game_opts", id_custom_game_opts},

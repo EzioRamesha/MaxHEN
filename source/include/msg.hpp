@@ -5,12 +5,12 @@
 #include <sys/mman.h>
 #include <string>
 #include <sys/param.h>
-#include <onion/ipc_wire.hpp>
-#include <onion/system_tmp.h>
+#include <max/ipc_wire.hpp>
+#include <max/system_tmp.h>
 
 #define INVAIL -1
-#define CRIT_IPC_SOC ONION_SYSTEM_TMP_CRIT_SOCKET
-#define UTIL_IPC_SOC ONION_SYSTEM_TMP_UTIL_SOCKET
+#define CRIT_IPC_SOC MAX_SYSTEM_TMP_CRIT_SOCKET
+#define UTIL_IPC_SOC MAX_SYSTEM_TMP_UTIL_SOCKET
 
 
 enum class IPC_Ret : int {
@@ -27,7 +27,7 @@ enum DaemonCommands : unsigned int {
   BREW_RETURN_VALUE = 0x9000002u,
   BREW_REMOUNT_FOLDER,
   // Original 0x9000004. Keep the slot so released Itemzflow clients retain
-  // the numeric ABI even though OnionHEN does not bundle the legacy dumper.
+  // the numeric ABI even though MaxHEN does not bundle the legacy dumper.
   BREW_UNUSED_ACTIVATE_DUMPER,
   BREW_STAT_CMD,
   BREW_CALC_DIR_SIZE,
@@ -121,9 +121,9 @@ enum DaemonCommands : unsigned int {
   BREW_FORCE_KILL_PID = 0xDEADCAFEu,
 };
 
-/** TCP control port on crit daemon (LAN). Same wire as scripts/shutdown_onion.py. */
-#define ONION_CTRL_TCP_PORT 9048
+/** TCP control port on crit daemon (LAN). Same wire as scripts/shutdown_max.py. */
+#define MAX_CTRL_TCP_PORT 9048
 /** TCP control frame magic: ASCII 'ONIO' as BE u32. */
-#define ONION_CTRL_TCP_MAGIC 0x4F4E494Fu
+#define MAX_CTRL_TCP_MAGIC 0x4F4E494Fu
 /** TCP cmd: full stack shutdown (util + ShellUI + daemon). */
-#define ONION_CTRL_TCP_CMD_SHUTDOWN 1u
+#define MAX_CTRL_TCP_CMD_SHUTDOWN 1u

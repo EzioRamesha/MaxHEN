@@ -1,7 +1,7 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * Pure, host-testable core for the lightweight ShellUI file browser.
- * Reuses pkg_installer path helpers, usb_payload_importer, and libonion_platform
+ * Reuses pkg_installer path helpers, usb_payload_importer, and libmax_platform
  * atomic file helpers rather than duplicating parsing or I/O logic.
  */
 #pragma once
@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace onion::shellui::file_browser {
+namespace max::shellui::file_browser {
 
 inline constexpr std::string_view kRootPrefix = "id_fb_root_";
 inline constexpr std::string_view kDirPrefix = "id_fb_dir_";
@@ -51,11 +51,11 @@ struct RootLocation {
 };
 
 struct DestinationDirs {
-  std::string payloads = "/user/data/OnionHEN/payloads";
-  std::string plugins = "/user/data/OnionHEN/plugins";
-  std::string cheats = "/user/data/OnionHEN/cheats";
-  std::string patches = "/user/data/OnionHEN/patches/xml";
-  std::string sprx = "/user/data/OnionHEN/sprx";
+  std::string payloads = "/user/data/MaxHEN/payloads";
+  std::string plugins = "/user/data/MaxHEN/plugins";
+  std::string cheats = "/user/data/MaxHEN/cheats";
+  std::string patches = "/user/data/MaxHEN/patches/xml";
+  std::string sprx = "/user/data/MaxHEN/sprx";
 };
 
 struct BrowserEntry {
@@ -114,4 +114,4 @@ void fill_file_browser_dir_page(
     const ChildLinkBuilder &link_for_dir, bool select_mode = false,
     const std::function<bool(const BrowserEntry &)> &is_selected = {});
 
-} // namespace onion::shellui::file_browser
+} // namespace max::shellui::file_browser

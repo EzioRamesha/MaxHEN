@@ -3,14 +3,14 @@
 #include "dynamic_ui_runtime.hpp"
 #include "ps5_settings_ui.hpp"
 
-#include <onion/ipc_client.hpp>
+#include <max/ipc_client.hpp>
 
 #include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace onion::shellui::plugin_pages {
+namespace max::shellui::plugin_pages {
 
 inline constexpr std::string_view kPluginRunPrefix = "id_external_plugin_run_";
 inline constexpr std::string_view kPluginDeletePrefix =
@@ -56,4 +56,4 @@ void append_sprx_list_links(ps5ui::Page &page,
                             const std::vector<SprxInventoryItem> &sprx);
 void fill_sprx_config(ps5ui::Page &page, const SprxInventoryItem &entry);
 
-} // namespace onion::shellui::plugin_pages
+} // namespace max::shellui::plugin_pages

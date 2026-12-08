@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * Pure, host-testable core for the lightweight ShellUI file browser.
  */
@@ -7,9 +7,9 @@
 #include "toolbox_i18n.hpp"
 #include "usb_payload_importer.hpp"
 
-#include <onion/fs.h>
-#include <onion/plugin_manager.hpp>
-#include <onion/tree.h>
+#include <max/fs.h>
+#include <max/plugin_manager.hpp>
+#include <max/tree.h>
 
 #include <algorithm>
 #include <cctype>
@@ -20,7 +20,7 @@
 #include <sys/stat.h>
 #include <utility>
 
-namespace onion::shellui::file_browser {
+namespace max::shellui::file_browser {
 namespace {
 
 constexpr std::size_t kMaxPatchImportBytes = 4ULL * 1024ULL * 1024ULL;
@@ -116,7 +116,7 @@ bool inspect_plugin_elf(const std::string &shellui_path,
   if (!read_file_alloc(shellui_path.c_str(), kMaxPluginInspectBytes, &buffer,
                        &size))
     return false;
-  const onion::plugin::Inspection inspection = onion::plugin::inspect_elf(
+  const max::plugin::Inspection inspection = max::plugin::inspect_elf(
       std::span<const std::uint8_t>(buffer, size));
   std::free(buffer);
   if (!inspection)
@@ -455,24 +455,24 @@ namespace {
 
 const char *icon_for_root(const RootLocation &root) {
   if (root.is_usb || root.system_path.rfind("/mnt/usb", 0) == 0)
-    return "/user/data/OnionHEN/assets/icon_xml_usb.png";
-  return "/user/data/OnionHEN/assets/icon_xml_hardrive.png";
+    return "/user/data/MaxHEN/assets/icon_xml_usb.png";
+  return "/user/data/MaxHEN/assets/icon_xml_hardrive.png";
 }
 
 const char *icon_for_entry(const BrowserEntry &entry) {
   switch (entry.kind) {
   case FileKind::Directory:
-    return "/user/data/OnionHEN/assets/icon_xml_folder.png";
+    return "/user/data/MaxHEN/assets/icon_xml_folder.png";
   case FileKind::Pkg:
-    return "/user/data/OnionHEN/assets/icon_xml_package.png";
+    return "/user/data/MaxHEN/assets/icon_xml_package.png";
   case FileKind::Payload:
-    return "/user/data/OnionHEN/assets/icon_xml_plugins.png";
+    return "/user/data/MaxHEN/assets/icon_xml_plugins.png";
   case FileKind::Plugin:
   case FileKind::Sprx:
-    return "/user/data/OnionHEN/assets/icon_xml_settings.png";
+    return "/user/data/MaxHEN/assets/icon_xml_settings.png";
   case FileKind::Cheat:
   case FileKind::Patch:
-    return "/user/data/OnionHEN/assets/icon_xml_cheats.png";
+    return "/user/data/MaxHEN/assets/icon_xml_cheats.png";
   case FileKind::Other:
   default: {
     const auto dot = entry.name.rfind('.');
@@ -481,9 +481,9 @@ const char *icon_for_entry(const BrowserEntry &entry) {
       for (char &c : ext)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
       if (ext == ".zip" || ext == ".7z" || ext == ".tar" || ext == ".gz")
-        return "/user/data/OnionHEN/assets/icon_xml_zip.png";
+        return "/user/data/MaxHEN/assets/icon_xml_zip.png";
     }
-    return "/user/data/OnionHEN/assets/icon_xml_file.png";
+    return "/user/data/MaxHEN/assets/icon_xml_file.png";
   }
   }
 }
@@ -563,4 +563,4 @@ void fill_file_browser_dir_page(
   }
 }
 
-} // namespace onion::shellui::file_browser
+} // namespace max::shellui::file_browser

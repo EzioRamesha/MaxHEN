@@ -1,4 +1,4 @@
-# OnionHEN host unit tests
+# MaxHEN host unit tests
 
 Host-side unit tests for shared libraries and util cheat **file parsing**
 (no PS5 SDK). Modeled after `kylin-core/tests`.
@@ -19,11 +19,11 @@ Requirements:
 Optional:
 
 ```bash
-ONION_TEST_VERBOSE=1 make test   # extra klog-style noise on stderr
+MAX_TEST_VERBOSE=1 make test   # extra klog-style noise on stderr
 make clean && make test
 ```
 
-Binary: `source/util/build/host-tests/onion-host-tests`
+Binary: `source/util/build/host-tests/max-host-tests`
 
 Run USB regressions without Keystone with
 `make test-usb-payloads`.
@@ -40,7 +40,7 @@ These cover imports without hard links and reading the native USB access directo
 | `test_git_mirror_factory` | archive URL factory; zh-Hans → cnb |
 | `test_cheat_catalog` | registry + catalog layout/slug (no host URLs) |
 | `test_cheat_sync` | mocked HTTPS ZIP download, miniz extraction, fallback, install and cleanup |
-| `test_payload` | `libonion_payload` ELF magic, package header, pid path/file, read_file |
+| `test_payload` | `libmax_payload` ELF magic, package header, pid path/file, read_file |
 | `test_base64` | encode / decode / round-trip (MC4 codec) |
 | `test_aes_cbc` | AES-256-CBC encrypt/decrypt with MC4 key/IV |
 | `test_hde64` | x86_64 length decode (nop/ret/mov/jmp) |
@@ -55,10 +55,10 @@ These cover imports without hard links and reading the native USB access directo
 | `test_fps_formula` | broad PS4 BC classification: PPSA/PPSB/CUSA/PCAS/PCJS/PCKS/CUHJ prefix detection |
 | `test_ready` | ready markers, PID-bound process instances, path builder, name rejection, **fps_overlay / util_booted** flags, toolbox runtime-root marker |
 | `test_toolbox_injection` | same-PID skip, new-PID reinject, failure cleanup, concurrent request serialization |
-| `test_platform_fs` | `if_exists` / `touch_file` / `write_file_atomic` / `read_file_alloc` (+ `_str`) / `mkdir_tree` / `rmtree` / `rmtree_with_progress` (libonion_platform fs + tree) |
+| `test_platform_fs` | `if_exists` / `touch_file` / `write_file_atomic` / `read_file_alloc` (+ `_str`) / `mkdir_tree` / `rmtree` / `rmtree_with_progress` (libmax_platform fs + tree) |
 | `test_bootstrap_cache` | unpacker bootstrapper cache: verified load (size + SHA-1), missing / truncated / tampered / non-file rejection, commit round-trip, boot-path wrappers (`try_load` miss = NULL, `store_if_valid` size gate) |
-| `test_platform_log` | `onion_log_configure` + file sink |
-| `test_platform_notify` | `onion_notify_format` prefix/truncate + send stub |
+| `test_platform_log` | `max_log_configure` + file sink |
+| `test_platform_notify` | `max_notify_format` prefix/truncate + send stub |
 | `test_msg_protocol` | IPC paths, magic, command ordinals, `IPC_Ret`, message POD, reply JSON body |
 | `test_util_language` | system-language cache/refresh and notification language selection |
 | `test_app_jailbreak_policy` | configurable app-jailbreak exact/prefix Title ID allowlist, including the Itemzflow compatibility ID `ITEM00001` |
@@ -73,7 +73,7 @@ These cover imports without hard links and reading the native USB access directo
 | Area | Why |
 |------|-----|
 | `CheatApplier` / memory backends | needs target process / mdbg |
-| `libonion_proc` allproc / ucred | kernel_copyout |
+| `libmax_proc` allproc / ucred | kernel_copyout |
 | ShellUI Mono invocation / OnPress handlers | SceShellUI; page ownership policy is host-tested |
 | Full IPC server accept loop | device sockets + daemon world |
 | libNineS inject | ptrace |

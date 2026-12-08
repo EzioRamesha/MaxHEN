@@ -1,11 +1,11 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — OnPress payloads / auto-start */
+/* Copyright (C) 2025 MaxHEN / LightningMods — OnPress payloads / auto-start */
 #include "onpress.hpp"
 #include "shellui_payload_state.hpp"
 #include "settings_page_refresh.hpp"
 #include "toolbox_helpers.hpp"
 #include "toolbox_i18n.hpp"
 #include "toolbox_navigation.hpp"
-#include <onion/payload.h>
+#include <max/payload.h>
 #include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
@@ -47,7 +47,7 @@ bool control_enabled(const std::string &value) {
 bool payload_busy(const PayloadEntry &entry) {
   std::lock_guard lock(launching_mutex);
   return launching_payloads.contains(entry.id) ||
-      onion_payload_path_running(entry.shellui_path.c_str());
+      max_payload_path_running(entry.shellui_path.c_str());
 }
 
 void *launch_payload(void *args) {
@@ -82,7 +82,7 @@ void start_payload(const PayloadEntry &entry) {
 
 void bind_payload_delete_control(MonoObject *element, const std::string &id) {
   const PayloadEntry *entry = payload_for_control(id, kDeletePrefix);
-  if (entry && !onion::shellui::settings::set_enabled(
+  if (entry && !max::shellui::settings::set_enabled(
                    element, toolbox::has_real_payload_directory(entry->shellui_path) &&
                                 !payload_busy(*entry)))
     LOG_ERROR("Failed to bind payload removal control");
@@ -103,7 +103,7 @@ static OnPressResult prefix_id_payload_run(OnPressContext &ctx) {
     LOG_DEBUG("killing recorded payload pid: %d (%s)", pid,
               entry->tid.c_str());
     IPC_Client::get_instance(false).force_kill_pid(pid);
-    if (!onion_proc_is_alive(pid)) {
+    if (!max_proc_is_alive(pid)) {
       unlink(pid_path);
       notify("notify.process.killed", entry->name.c_str());
     }
@@ -112,7 +112,7 @@ static OnPressResult prefix_id_payload_run(OnPressContext &ctx) {
     start_payload(*entry);
   }
   if (toolbox::is_installed_payload_path(entry->shellui_path))
-    onion::shellui::settings::reset_element(
+    max::shellui::settings::reset_element(
         ctx.instance, std::string(kDeletePrefix) + entry->id);
   return OnPressResult::Consumed;
 }
@@ -147,8 +147,8 @@ static OnPressResult set_payload_schedule(OnPressContext &ctx, bool priority) {
     return OnPressResult::Consumed;
 
   OnionPayloadConfig config;
-  onion_payload_config_load(entry->shellui_path.c_str(), &config);
-  const int maximum = priority ? ONION_PAYLOAD_PRIORITY_MAX : ONION_PAYLOAD_DELAY_MAX;
+  max_payload_config_load(entry->shellui_path.c_str(), &config);
+  const int maximum = priority ? MAX_PAYLOAD_PRIORITY_MAX : MAX_PAYLOAD_DELAY_MAX;
   char *end = nullptr;
   errno = 0;
   const long value = std::strtol(ctx.value.c_str(), &end, 10);
@@ -158,18 +158,18 @@ static OnPressResult set_payload_schedule(OnPressContext &ctx, bool priority) {
     notify("notify.payload.config_invalid", maximum);
   } else {
     (priority ? config.priority : config.delay_seconds) = static_cast<int>(value);
-    if (!onion_payload_config_save(entry->shellui_path.c_str(), &config))
+    if (!max_payload_config_save(entry->shellui_path.c_str(), &config))
       notify("notify.payload.config_save_failed", entry->name.c_str());
   }
 
   // Rebind the persisted value, including after rejected input or failed writes.
-  onion_payload_config_load(entry->shellui_path.c_str(), &entry->config);
+  max_payload_config_load(entry->shellui_path.c_str(), &entry->config);
   const std::string saved = std::to_string(
       priority ? entry->config.priority : entry->config.delay_seconds);
   MonoDomain *domain = mono_domain_get ? mono_domain_get() : Root_Domain;
   if (!domain)
     domain = Root_Domain;
-  MonoMethod *set_value = onion::shellui::runtime().mono.set_value_method;
+  MonoMethod *set_value = max::shellui::runtime().mono.set_value_method;
   if (ctx.element && domain && set_value && mono_string_new && mono_runtime_invoke) {
     MonoString *text = mono_string_new(domain, saved.c_str());
     if (text) {
@@ -194,7 +194,7 @@ static OnPressResult delete_payload(OnPressContext &ctx) {
     notify("%s", toolbox_i18n::tr("payload.delete_running"));
     return OnPressResult::Consumed;
   }
-  const bool removed = onion_payload_remove(entry.shellui_path.c_str());
+  const bool removed = max_payload_remove(entry.shellui_path.c_str());
   const int error = errno;
   if (!removed && error == EBUSY) {
     notify("%s", toolbox_i18n::tr("payload.delete_running"));

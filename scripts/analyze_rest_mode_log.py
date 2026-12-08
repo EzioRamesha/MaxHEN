@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Summarize Rest Mode recovery cycles in an OnionHEN daemon log.
+"""Summarize Rest Mode recovery cycles in an MaxHEN daemon log.
 
 This is a read-only, standard-library helper for issue reports. It prints
 event counts and timings without echoing log lines, which may contain private
 paths or other identifying details.
 
-Usage from the OnionHEN repository root:
+Usage from the MaxHEN repository root:
     python scripts/analyze_rest_mode_log.py daemon_log.txt
     python scripts/analyze_rest_mode_log.py daemon_log.txt --json
 """

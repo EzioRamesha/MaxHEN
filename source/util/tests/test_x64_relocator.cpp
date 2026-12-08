@@ -1,7 +1,7 @@
 /* Host regression tests for relocation-aware x86-64 trampolines. */
 #include "test_harness.h"
 
-#include <onion/x64_relocator.h>
+#include <max/x64_relocator.h>
 
 #include <cstdint>
 #include <cstring>
@@ -22,18 +22,18 @@ int32_t read_i32(const uint8_t *p) {
 
 bool relocate(const uint8_t *source, size_t minimum, uintptr_t source_address,
               uintptr_t destination_address, uint8_t *destination,
-              onion_x64_relocate_result &result) {
-  std::memset(destination, 0xcc, ONION_X64_TRAMPOLINE_CAPACITY);
-  return onion_x64_relocate(
+              max_x64_relocate_result &result) {
+  std::memset(destination, 0xcc, MAX_X64_TRAMPOLINE_CAPACITY);
+  return max_x64_relocate(
       source, source_address, destination, destination_address, minimum,
-      ONION_X64_TRAMPOLINE_CAPACITY, &result);
+      MAX_X64_TRAMPOLINE_CAPACITY, &result);
 }
 
 int test_plain_copy_and_jump_back() {
   const uint8_t source[14] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
                               0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
-  uint8_t destination[ONION_X64_TRAMPOLINE_CAPACITY];
-  onion_x64_relocate_result result{};
+  uint8_t destination[MAX_X64_TRAMPOLINE_CAPACITY];
+  max_x64_relocate_result result{};
   TEST_ASSERT_TRUE(relocate(source, sizeof(source), 0x10000000, 0x20000000,
                             destination, result));
   TEST_ASSERT_EQ_INT(14, static_cast<int>(result.source_size));
@@ -52,8 +52,8 @@ int test_rip_relative_memory() {
   constexpr uintptr_t source_address = 0x30000000;
   constexpr uintptr_t destination_address = 0x31000000;
   const uintptr_t expected_target = source_address + 7 + 0x1234;
-  uint8_t destination[ONION_X64_TRAMPOLINE_CAPACITY];
-  onion_x64_relocate_result result{};
+  uint8_t destination[MAX_X64_TRAMPOLINE_CAPACITY];
+  max_x64_relocate_result result{};
   TEST_ASSERT_TRUE(relocate(source, sizeof(source), source_address,
                             destination_address, destination, result));
   const int32_t relocated_disp = read_i32(destination + 3);
@@ -69,8 +69,8 @@ int test_rip_relative_indirect_call() {
   constexpr uintptr_t source_address = 0x32000000;
   constexpr uintptr_t destination_address = 0x33000000;
   const uintptr_t expected_slot = source_address + 6 + 0x200;
-  uint8_t destination[ONION_X64_TRAMPOLINE_CAPACITY];
-  onion_x64_relocate_result result{};
+  uint8_t destination[MAX_X64_TRAMPOLINE_CAPACITY];
+  max_x64_relocate_result result{};
   TEST_ASSERT_TRUE(relocate(source, sizeof(source), source_address,
                             destination_address, destination, result));
   const int32_t relocated_disp = read_i32(destination + 2);
@@ -82,8 +82,8 @@ int test_rip_relative_indirect_call() {
 int test_call_rel32_external() {
   const uint8_t source[14] = {0xe8, 0x00, 0x01, 0x00, 0x00, 0x90, 0x90,
                               0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
-  uint8_t destination[ONION_X64_TRAMPOLINE_CAPACITY];
-  onion_x64_relocate_result result{};
+  uint8_t destination[MAX_X64_TRAMPOLINE_CAPACITY];
+  max_x64_relocate_result result{};
   TEST_ASSERT_TRUE(relocate(source, sizeof(source), 0x40000000, 0x50000000,
                             destination, result));
   const uint8_t absolute_call[] = {0xff, 0x15, 0x02, 0x00,
@@ -96,8 +96,8 @@ int test_call_rel32_external() {
 int test_jmp_rel8_external() {
   const uint8_t source[14] = {0xeb, 0x7e, 0x90, 0x90, 0x90, 0x90, 0x90,
                               0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
-  uint8_t destination[ONION_X64_TRAMPOLINE_CAPACITY];
-  onion_x64_relocate_result result{};
+  uint8_t destination[MAX_X64_TRAMPOLINE_CAPACITY];
+  max_x64_relocate_result result{};
   TEST_ASSERT_TRUE(relocate(source, sizeof(source), 0x60000000, 0x61000000,
                             destination, result));
   const uint8_t absolute_jump[] = {0xff, 0x25, 0, 0, 0, 0};
@@ -109,8 +109,8 @@ int test_jmp_rel8_external() {
 int test_jmp_rel32_external() {
   const uint8_t source[14] = {0xe9, 0x00, 0x10, 0x00, 0x00, 0x90, 0x90,
                               0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
-  uint8_t destination[ONION_X64_TRAMPOLINE_CAPACITY];
-  onion_x64_relocate_result result{};
+  uint8_t destination[MAX_X64_TRAMPOLINE_CAPACITY];
+  max_x64_relocate_result result{};
   TEST_ASSERT_TRUE(relocate(source, sizeof(source), 0x62000000, 0x63000000,
                             destination, result));
   TEST_ASSERT_EQ_U64(0x62001005, read_u64(destination + 6));
@@ -121,8 +121,8 @@ int test_jcc_short_internal_target() {
   const uint8_t source[14] = {0x75, 0x02, 0x90, 0x90, 0x90, 0x90, 0x90,
                               0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
   constexpr uintptr_t destination_address = 0x71000000;
-  uint8_t destination[ONION_X64_TRAMPOLINE_CAPACITY];
-  onion_x64_relocate_result result{};
+  uint8_t destination[MAX_X64_TRAMPOLINE_CAPACITY];
+  max_x64_relocate_result result{};
   TEST_ASSERT_TRUE(relocate(source, sizeof(source), 0x70000000,
                             destination_address, destination, result));
   TEST_ASSERT_EQ_INT(0x74, destination[0]); /* inverted JNE -> JE */
@@ -135,8 +135,8 @@ int test_jcc_short_internal_target() {
 int test_jcc_near_external() {
   const uint8_t source[14] = {0x0f, 0x84, 0x20, 0x00, 0x00, 0x00, 0x90,
                               0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
-  uint8_t destination[ONION_X64_TRAMPOLINE_CAPACITY];
-  onion_x64_relocate_result result{};
+  uint8_t destination[MAX_X64_TRAMPOLINE_CAPACITY];
+  max_x64_relocate_result result{};
   TEST_ASSERT_TRUE(relocate(source, sizeof(source), 0x72000000, 0x73000000,
                             destination, result));
   TEST_ASSERT_EQ_INT(0x75, destination[0]); /* inverted JE -> JNE */
@@ -148,11 +148,11 @@ int test_jcc_near_external() {
 int test_rip_relative_out_of_range_fails() {
   const uint8_t source[14] = {0x48, 0x8b, 0x05, 0x00, 0x10, 0x00, 0x00,
                               0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
-  uint8_t destination[ONION_X64_TRAMPOLINE_CAPACITY];
-  onion_x64_relocate_result result{};
+  uint8_t destination[MAX_X64_TRAMPOLINE_CAPACITY];
+  max_x64_relocate_result result{};
   TEST_ASSERT_TRUE(!relocate(source, sizeof(source), 0x10000000,
                              0x9000000000ULL, destination, result));
-  TEST_ASSERT_EQ_INT(ONION_X64_RELOCATE_RIP_DISPLACEMENT_OUT_OF_RANGE,
+  TEST_ASSERT_EQ_INT(MAX_X64_RELOCATE_RIP_DISPLACEMENT_OUT_OF_RANGE,
                      result.error);
   return 0;
 }
@@ -160,11 +160,11 @@ int test_rip_relative_out_of_range_fails() {
 int test_loop_relative_rejected() {
   const uint8_t source[14] = {0xe2, 0xfe, 0x90, 0x90, 0x90, 0x90, 0x90,
                               0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
-  uint8_t destination[ONION_X64_TRAMPOLINE_CAPACITY];
-  onion_x64_relocate_result result{};
+  uint8_t destination[MAX_X64_TRAMPOLINE_CAPACITY];
+  max_x64_relocate_result result{};
   TEST_ASSERT_TRUE(!relocate(source, sizeof(source), 0x10000000, 0x11000000,
                              destination, result));
-  TEST_ASSERT_EQ_INT(ONION_X64_RELOCATE_UNSUPPORTED_RELATIVE, result.error);
+  TEST_ASSERT_EQ_INT(MAX_X64_RELOCATE_UNSUPPORTED_RELATIVE, result.error);
   return 0;
 }
 
@@ -172,16 +172,16 @@ int test_loop_relative_rejected() {
 
 extern "C" int test_x64_relocator_suite(void) {
   int failures = 0;
-  failures += onion_test_run("x64reloc.plain", test_plain_copy_and_jump_back);
-  failures += onion_test_run("x64reloc.rip_memory", test_rip_relative_memory);
-  failures += onion_test_run("x64reloc.rip_indirect_call",
+  failures += max_test_run("x64reloc.plain", test_plain_copy_and_jump_back);
+  failures += max_test_run("x64reloc.rip_memory", test_rip_relative_memory);
+  failures += max_test_run("x64reloc.rip_indirect_call",
                              test_rip_relative_indirect_call);
-  failures += onion_test_run("x64reloc.call_rel32", test_call_rel32_external);
-  failures += onion_test_run("x64reloc.jmp_rel8", test_jmp_rel8_external);
-  failures += onion_test_run("x64reloc.jmp_rel32", test_jmp_rel32_external);
-  failures += onion_test_run("x64reloc.jcc_internal", test_jcc_short_internal_target);
-  failures += onion_test_run("x64reloc.jcc_near", test_jcc_near_external);
-  failures += onion_test_run("x64reloc.rip_range", test_rip_relative_out_of_range_fails);
-  failures += onion_test_run("x64reloc.loop_reject", test_loop_relative_rejected);
+  failures += max_test_run("x64reloc.call_rel32", test_call_rel32_external);
+  failures += max_test_run("x64reloc.jmp_rel8", test_jmp_rel8_external);
+  failures += max_test_run("x64reloc.jmp_rel32", test_jmp_rel32_external);
+  failures += max_test_run("x64reloc.jcc_internal", test_jcc_short_internal_target);
+  failures += max_test_run("x64reloc.jcc_near", test_jcc_near_external);
+  failures += max_test_run("x64reloc.rip_range", test_rip_relative_out_of_range_fails);
+  failures += max_test_run("x64reloc.loop_reject", test_loop_relative_rejected);
   return failures;
 }

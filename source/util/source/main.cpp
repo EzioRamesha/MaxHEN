@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -18,11 +18,11 @@ along with this program; see the file COPYING. If not, see
 #include "cheats/cheat_service.hpp"
 #include "util_language.h"
 #include "util_toolbox.h"
-#include <onion/settings.hpp>
-#include <onion/log_settings.hpp>
-#include <onion/platform.h>
-#include <onion/proc_query.h>
-#include <onion/ready.h>
+#include <max/settings.hpp>
+#include <max/log_settings.hpp>
+#include <max/platform.h>
+#include <max/proc_query.h>
+#include <max/ready.h>
 #include <cstdint>
 #include <csignal>
 #include <cstring>
@@ -49,7 +49,7 @@ extern "C" {
   int _sceApplicationGetAppId(int pid, uint32_t * appId);
 }
 
-onion::SettingsStore g_settings;
+max::SettingsStore g_settings;
 void poll_network_ip_change(void);
 bool shellui_patch(void);
 
@@ -75,14 +75,14 @@ void install_ipc_rebind_signal(void) {
 static void cleanup(void) {
     /* Clear readiness marker and emit lock-free toast so runtime_supervisor
      * immediately restarts util without deadlocking on logger/static locks. */
-    onion_ready_clear(ONION_READY_UTIL);
-    onion_notify_emergency(1, "notify.util.crash_recovering");
+    max_ready_clear(MAX_READY_UTIL);
+    max_notify_emergency(1, "notify.util.crash_recovering");
     _exit(1);
 }
 
 void __stack_chk_fail(void) {
-    onion_log_emergency("Stack smashing detected.");
-    onion_ready_clear(ONION_READY_UTIL);
+    max_log_emergency("Stack smashing detected.");
+    max_ready_clear(MAX_READY_UTIL);
     _exit(134);
 }
 
@@ -91,24 +91,24 @@ std::atomic<uint64_t> g_util_applied_settings_gen{0};
 } // namespace
 
 bool load_settings() {
-    onion::Settings s{};
+    max::Settings s{};
     uint64_t shm_gen = 0;
-    if (onion::settings_shm_read(&s, &shm_gen)) {
+    if (max::settings_shm_read(&s, &shm_gen)) {
         g_util_applied_settings_gen.store(shm_gen, std::memory_order_release);
         LOG_INFO("Loaded live settings snapshot (gen=%llu)",
                  static_cast<unsigned long long>(shm_gen));
-    } else if (!onion::settings_load(&s)) {
+    } else if (!max::settings_load(&s)) {
         LOG_ERROR("config.ini missing; using defaults (path=%s)",
-                     onion::kConfigPathPrimary);
+                     max::kConfigPathPrimary);
     } else {
-        LOG_INFO("Loaded settings from %s", onion::settings_last_loaded_path());
+        LOG_INFO("Loaded settings from %s", max::settings_last_loaded_path());
     }
 
-    const onion_log_level effective = onion::apply_log_settings(s);
-    if (effective != static_cast<onion_log_level>(s.log_level)) {
+    const max_log_level effective = max::apply_log_settings(s);
+    if (effective != static_cast<max_log_level>(s.log_level)) {
         LOG_WARN("log level '%s' unavailable in this build; using '%s'",
-                     onion_log_level_name(static_cast<onion_log_level>(s.log_level)),
-                     onion_log_level_name(effective));
+                     max_log_level_name(static_cast<max_log_level>(s.log_level)),
+                     max_log_level_name(effective));
     }
 
     g_settings.store(s);
@@ -120,9 +120,9 @@ bool load_settings() {
 }
 
 void sync_settings_from_shm() {
-    onion::Settings s{};
+    max::Settings s{};
     uint64_t shm_gen = 0;
-    if (!onion::settings_shm_read(&s, &shm_gen))
+    if (!max::settings_shm_read(&s, &shm_gen))
         return;
     if (shm_gen == g_util_applied_settings_gen.load(std::memory_order_acquire))
         return;
@@ -132,22 +132,22 @@ void sync_settings_from_shm() {
 /** Initializes the utility service and publishes readiness after IPC startup. */
 int main(void) {
     /* Raw elfldr uploads default to "payload.elf"; publish our stable name. */
-    (void)syscall(SYS_thr_set_name, -1, "onion_util.elf");
+    (void)syscall(SYS_thr_set_name, -1, "max_util.elf");
     (void)signal(SIGPIPE, SIG_IGN);
 
     sceNetCtlInit();
     sceUserServiceInitialize(NULL);
-    onion_log_configure(
-        "OnionHEN utils", "/data/OnionHEN/OnionHEN_util_daemon.log");
+    max_log_configure(
+        "MaxHEN utils", "/data/MaxHEN/MaxHEN_util_daemon.log");
     /* The faulthandler path writes here; without it a util crash would only
      * reach klog and the util log, never the file users are asked to attach. */
-    onion_log_configure_crash("/data/OnionHEN/OnionHEN_crash.log");
+    max_log_configure_crash("/data/MaxHEN/MaxHEN_crash.log");
     /* Real linked kernel export (not a dlsym function-pointer variable). */
-    onion_notify_set_send(reinterpret_cast<onion_notify_send_fn>(
+    max_notify_set_send(reinterpret_cast<max_notify_send_fn>(
         sceKernelSendNotificationRequest));
     LOG_INFO("util daemon entered");
 
-    const int instance_lock_fd = onion_instance_lock_acquire(ONION_READY_UTIL);
+    const int instance_lock_fd = max_instance_lock_acquire(MAX_READY_UTIL);
     if (instance_lock_fd < 0) {
         LOG_WARN("util instance lock already held; exiting duplicate pid=%d",
                  (int)getpid());
@@ -163,38 +163,38 @@ int main(void) {
      * language queries remain available for its entire lifetime. */
     (void)util_refresh_system_language();
 
-    unlink("/data/OnionHEN/OnionHEN_util_crash.log");
+    unlink("/data/MaxHEN/MaxHEN_util_crash.log");
 
-    LOG_INFO("=========== starting OnionHEN Utilities... ===========");
+    LOG_INFO("=========== starting MaxHEN Utilities... ===========");
 
     load_settings();
     poll_network_ip_change();
 
     if (!start_util_ipc_server()) {
         LOG_ERROR("failed to start utility IPC server");
-        onion_ready_clear(ONION_READY_UTIL);
+        max_ready_clear(MAX_READY_UTIL);
         return 1;
     }
     for (int attempt = 0; attempt < 40 && !util_ipc_is_listening(); ++attempt) {
         usleep(50 * 1000);
     }
     /* Publish readiness only after the Unix IPC listener is bound (or retry loop active). */
-    if (!onion_ready_signal_pid(ONION_READY_UTIL, getpid())) {
+    if (!max_ready_signal_pid(MAX_READY_UTIL, getpid())) {
         LOG_ERROR("failed to publish utility readiness pid=%d", (int)getpid());
-        onion_ready_clear(ONION_READY_UTIL);
+        max_ready_clear(MAX_READY_UTIL);
         return 1;
     }
 
-    if (onion_ready_is_set(ONION_FLAG_UTIL_BOOTED)) {
-        /* onion_util.elf restarted mid-session (crash recover / re-launch) — not rest. */
+    if (max_ready_is_set(MAX_FLAG_UTIL_BOOTED)) {
+        /* max_util.elf restarted mid-session (crash recover / re-launch) — not rest. */
         LOG_WARN("util already booted once — toolbox reinject (not rest)");
         toolbox_reinject();
     }
     /* Mark that util completed cold start (typed flag; replaces util_first_boot file). */
-    onion_ready_signal(ONION_FLAG_UTIL_BOOTED);
+    max_ready_signal(MAX_FLAG_UTIL_BOOTED);
 
     LOG_INFO("Initializing cheat engine...");
-    onion::cheats::CheatService::instance().ensure_dir();
+    max::cheats::CheatService::instance().ensure_dir();
 
     const int kq = kqueue();
     if (kq >= 0) {

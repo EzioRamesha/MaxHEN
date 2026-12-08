@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OnionHEN one-shot build pipeline
+# MaxHEN one-shot build pipeline
 #
 # Phases:
 #   1) configure (prospero-cmake / PS5 payload SDK)
@@ -7,7 +7,7 @@
 #   3) stage external dependencies (kstuff is not bundled)
 #   4) build daemon + util
 #   5) build bootstrapper  (-> bin/bootstrapper.elf + .lzma)
-#   6) build unpacker / OnionHEN.elf   (embeds bootstrapper.elf.lzma)
+#   6) build unpacker / MaxHEN.elf   (embeds bootstrapper.elf.lzma)
 #
 # Usage:
 #   export PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
@@ -25,7 +25,7 @@ source "${ROOT}/scripts/lib/toolchain.sh"
 SOURCE="${ROOT}/source"
 # CMake binary dir + final ELFs/libs: <repo>/build/{bin,lib}/
 BUILD="${BUILD_DIR:-${ROOT}/build}"
-CACHE="${ONIONHEN_CACHE_DIR:-${ROOT}/.cache/dependencies}"
+CACHE="${MAXHEN_CACHE_DIR:-${ROOT}/.cache/dependencies}"
 BIN="${BUILD}/bin"
 
 PS5_PAYLOAD_SDK="${PS5_PAYLOAD_SDK:-${PS5SDK:-}}"
@@ -33,7 +33,7 @@ DEFAULT_BUILD_TYPE="Debug"
 BUILD_TYPE="${BUILD_TYPE:-}"
 BUILD_TYPE_EXPLICIT=0
 [[ -n "${BUILD_TYPE}" ]] && BUILD_TYPE_EXPLICIT=1
-JOBS="${JOBS:-$(onion_detect_jobs)}"
+JOBS="${JOBS:-$(max_detect_jobs)}"
 CONFIGURE_ONLY=0
 STUB_MISSING=0
 SKIP_UNPACKER=0
@@ -47,7 +47,7 @@ die()  { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<EOF
-OnionHEN build pipeline
+MaxHEN build pipeline
 
 Usage: $(basename "$0") [options]
 
@@ -62,7 +62,7 @@ Options:
   --cache-dir <path>   Download cache directory (default: <repo>/.cache/dependencies)
   --stub-missing       Create tiny placeholder ELFs if external blobs are missing
                        (links, but NOT for real hardware)
-  --skip-unpacker      Stop after bootstrapper (no OnionHEN.elf unpacker)
+  --skip-unpacker      Stop after bootstrapper (no MaxHEN.elf unpacker)
   --skip-dependency-sync
                        Do not call scripts/sync_dependencies.sh
   --force-dependency-sync
@@ -71,21 +71,21 @@ Options:
 
 Environment:
   PS5_PAYLOAD_SDK   Path to ps5-payload-sdk (required)
-  ONIONHEN_CACHE_DIR Override dependency cache directory
+  MAXHEN_CACHE_DIR Override dependency cache directory
   BUILD_DIR         Override build directory
   BUILD_TYPE        Debug|Release; skips the interactive build-type prompt
 
 Third-party (pinned source under third_party/ + release fallbacks):
   See third_party/README.md and scripts/sync_dependencies.sh
 
-  kstuff is not bundled. Load the user's kstuff before OnionHEN.
+  kstuff is not bundled. Load the user's kstuff before MaxHEN.
   External elfldr @ 9021 is required for initial bootstrap but is not vendored.
-  OnionHEN embeds its private runtime loader as onion_elfldr.elf @ 9020.
+  MaxHEN embeds its private runtime loader as max_elfldr.elf @ 9020.
 
   Removed: external elfldr.elf (9021), ps5debug, app-dumper, Byepervisor/hen, Discord RPC
 
 Built-in outputs (under <repo>/build/):
-  build/bin/*.elf           final ELFs (util, daemon, bootstrapper, OnionHEN, …)
+  build/bin/*.elf           final ELFs (util, daemon, bootstrapper, MaxHEN, …)
   build/lib/*.a             first-party static libs
   build/bin/shellui.elf     daemon embed input
 EOF
@@ -159,7 +159,7 @@ select_build_type
 export PS5_PAYLOAD_SDK
 export PATH="${PS5_PAYLOAD_SDK}/bin:${PATH}"
 rc=0
-detected_llvm_config="$(onion_resolve_llvm_config)" || rc=$?
+detected_llvm_config="$(max_resolve_llvm_config)" || rc=$?
 if [[ "${rc}" -eq 0 ]]; then
   export LLVM_CONFIG="${detected_llvm_config}"
 elif [[ "${rc}" -eq 2 ]]; then
@@ -258,7 +258,7 @@ stage_dependencies() {
   if [[ ! -x "${ROOT}/scripts/sync_dependencies.sh" ]]; then
     die "missing ${ROOT}/scripts/sync_dependencies.sh"
   fi
-  ONIONHEN_CACHE_DIR="${CACHE}" \
+  MAXHEN_CACHE_DIR="${CACHE}" \
     "${ROOT}/scripts/sync_dependencies.sh" "${args[@]+"${args[@]}"}"
 }
 
@@ -307,7 +307,7 @@ build_targets() {
 # Main pipeline
 # ---------------------------------------------------------------------------
 main() {
-  log "OnionHEN build"
+  log "MaxHEN build"
   echo "  ROOT     = ${ROOT}"
   echo "  SDK      = ${PS5_PAYLOAD_SDK}"
   echo "  BUILD    = ${BUILD}"
@@ -329,19 +329,19 @@ main() {
     log "Building bootstrapper + packed payload (--skip-unpacker)"
     build_targets bootstrapper_packed
   else
-    log "Building OnionHEN (${BUILD_TYPE})"
+    log "Building MaxHEN (${BUILD_TYPE})"
     cmake --build "${BUILD}" -j"${JOBS}"
   fi
 
-  for f in shellui.elf onion_elfldr.elf daemon.elf util.elf \
+  for f in shellui.elf max_elfldr.elf daemon.elf util.elf \
            bootstrapper.elf bootstrapper.elf.lzma \
            bootstrapper.elf.lzma.size bootstrapper.elf.sha1; do
     [[ -f "${BIN}/${f}" ]] || die "missing expected artifact: ${BIN}/${f}"
   done
 
   if [[ "${SKIP_UNPACKER}" -eq 0 ]]; then
-    [[ -f "${BIN}/OnionHEN.elf" ]] || die "missing expected artifact: ${BIN}/OnionHEN.elf"
-    ok "final payload: ${BIN}/OnionHEN.elf"
+    [[ -f "${BIN}/MaxHEN.elf" ]] || die "missing expected artifact: ${BIN}/MaxHEN.elf"
+    ok "final payload: ${BIN}/MaxHEN.elf"
   fi
 
   log "Build finished"

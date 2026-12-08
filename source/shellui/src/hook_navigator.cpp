@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — P0 split. */
+/* Copyright (C) 2025 MaxHEN / LightningMods — P0 split. */
 
 
 #include "hooked_funcs.hpp"
@@ -85,7 +85,7 @@ static void navigate_legacy_debug_settings(const char *reason) {
     return;
   }
 
-  const auto &hooks = onion::shellui::runtime().hooks;
+  const auto &hooks = max::shellui::runtime().hooks;
   if (hooks.boot_3) {
     const bool ok = hooks.boot_3(uri, 0, nullptr);
     LOG_DEBUG("[DBG-NAV] BootHelper.Boot(3) → legacy (%s) ret=%d", reason, ok ? 1 : 0);
@@ -108,7 +108,7 @@ static void navigate_legacy_debug_settings(const char *reason) {
 
 void ReactNavigatorManager_UpdateNavigationState_Hook(MonoObject *instance,
                                                       MonoObject *state) {
-  const auto orig = onion::shellui::runtime().hooks.update_navigation_state;
+  const auto orig = max::shellui::runtime().hooks.update_navigation_state;
   if (!shellui_hooks_are_ready()) {
     if (orig)
       orig(instance, state);
@@ -152,7 +152,7 @@ void ReactNavigatorManager_UpdateNavigationState_Hook(MonoObject *instance,
 
 void DebugSettings_GetModel_Hook(MonoObject *instance, MonoObject *param,
                                  MonoObject *promise) {
-  const auto orig = onion::shellui::runtime().hooks.debug_settings_get_model;
+  const auto orig = max::shellui::runtime().hooks.debug_settings_get_model;
   if (!shellui_hooks_are_ready()) {
     if (orig)
       orig(instance, param, promise);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <onion/plugin_session.hpp>
+#include <max/plugin_session.hpp>
 
 #include <map>
 #include <mutex>
@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace onion::daemon::plugin_host {
+namespace max::daemon::plugin_host {
 
 /*
  * Persistent per-plugin configuration. Values are stored one `key=value` line
@@ -57,4 +57,4 @@ private:
 
 PluginHostServices &host_services();
 
-} // namespace onion::daemon::plugin_host
+} // namespace max::daemon::plugin_host

@@ -1,8 +1,8 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods */
+/* Copyright (C) 2025 MaxHEN / LightningMods */
 
 #pragma once
 
-namespace onion {
+namespace max {
 struct Settings;
 
 namespace daemon {
@@ -10,4 +10,4 @@ namespace daemon {
 void apply_startup_destination(const Settings &settings);
 
 } // namespace daemon
-} // namespace onion
+} // namespace max

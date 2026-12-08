@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  * PKG path validation, ShellUI view mapping, and AppInstUtil submission.
  */
 #pragma once

@@ -1,7 +1,7 @@
-/* Host tests for libonion_platform logging: sinks, levels, rotation. */
+/* Host tests for libmax_platform logging: sinks, levels, rotation. */
 #include "test_harness.h"
 
-#include <onion/log.h>
+#include <max/log.h>
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -22,7 +22,7 @@ static char g_crash_path[72];
 static void cleanup_log_files(void) {
   char rotated[80];
   unlink(g_path);
-  for (unsigned i = 1; i <= ONION_LOG_DEFAULT_ROTATE_COUNT + 1; ++i) {
+  for (unsigned i = 1; i <= MAX_LOG_DEFAULT_ROTATE_COUNT + 1; ++i) {
     snprintf(rotated, sizeof(rotated), "%s.%u", g_path, i);
     unlink(rotated);
   }
@@ -42,17 +42,17 @@ static void begin(const char *tag) {
   snprintf(g_path, sizeof(g_path), "/tmp/onion-log-test-%d", (int)getpid());
   snprintf(g_crash_path, sizeof(g_crash_path), "%s-crash", g_path);
   cleanup_log_files();
-  onion_log_set_max_bytes(0); /* restore default cap */
-  onion_log_set_level(ONION_LOG_TRACE);
-  onion_log_configure(tag, g_path);
+  max_log_set_max_bytes(0); /* restore default cap */
+  max_log_set_level(MAX_LOG_TRACE);
+  max_log_configure(tag, g_path);
 }
 
 static void end(void) {
-  onion_log_configure_crash(NULL);
-  onion_log_configure("OnionHEN", NULL);
+  max_log_configure_crash(NULL);
+  max_log_configure("MaxHEN", NULL);
   cleanup_log_files();
-  onion_log_set_level(ONION_LOG_INFO);
-  onion_log_set_max_bytes(0);
+  max_log_set_level(MAX_LOG_INFO);
+  max_log_set_max_bytes(0);
 }
 
 static size_t read_file(const char *path, char *out, size_t out_size) {
@@ -99,8 +99,8 @@ static int test_configure_appends_existing_log(void) {
   fputs("previous-run\n", stale);
   fclose(stale);
 
-  onion_log_set_level(ONION_LOG_INFO);
-  onion_log_configure("Append", g_path);
+  max_log_set_level(MAX_LOG_INFO);
+  max_log_configure("Append", g_path);
   LOG_INFO("current-run");
 
   TEST_ASSERT_TRUE(file_size(g_path) >= 0);
@@ -112,9 +112,9 @@ static int test_configure_appends_existing_log(void) {
 }
 
 static int test_log_configure_tag_only(void) {
-  onion_log_configure("TagOnly", NULL);
+  max_log_configure("TagOnly", NULL);
   LOG_INFO("no file sink configured"); /* must not crash */
-  onion_log_configure("OnionHEN", NULL);
+  max_log_configure("MaxHEN", NULL);
   return 0;
 }
 
@@ -123,11 +123,11 @@ static int test_runtime_level_filters(void) {
   char buf[1024];
   begin("Lvl");
 
-  onion_log_set_level(ONION_LOG_WARN);
-  onion_log_write(ONION_LOG_ERROR, "keep-error");
-  onion_log_write(ONION_LOG_WARN, "keep-warn");
-  onion_log_write(ONION_LOG_INFO, "drop-info");
-  onion_log_write(ONION_LOG_DEBUG, "drop-debug");
+  max_log_set_level(MAX_LOG_WARN);
+  max_log_write(MAX_LOG_ERROR, "keep-error");
+  max_log_write(MAX_LOG_WARN, "keep-warn");
+  max_log_write(MAX_LOG_INFO, "drop-info");
+  max_log_write(MAX_LOG_DEBUG, "drop-debug");
   LOG_INFO("drop-legacy-info");
 
   read_file(g_path, buf, sizeof(buf));
@@ -143,8 +143,8 @@ static int test_runtime_level_filters(void) {
 static int test_level_off_silences_everything(void) {
   char buf[512];
   begin("Off");
-  onion_log_set_level(ONION_LOG_OFF);
-  onion_log_write(ONION_LOG_ERROR, "must-not-appear");
+  max_log_set_level(MAX_LOG_OFF);
+  max_log_write(MAX_LOG_ERROR, "must-not-appear");
   LOG_INFO("must-not-appear-either");
 
   read_file(g_path, buf, sizeof(buf));
@@ -160,9 +160,9 @@ static int test_rotation_caps_size_and_keeps_backup(void) {
   char buf[2048];
 
   begin("Rot");
-  onion_log_set_max_bytes(512);
+  max_log_set_max_bytes(512);
   for (int i = 0; i < 60; i++) {
-    onion_log_write(ONION_LOG_ERROR, "record-%02d-padding-padding-padding", i);
+    max_log_write(MAX_LOG_ERROR, "record-%02d-padding-padding-padding", i);
   }
 
   const long live = file_size(g_path);
@@ -185,16 +185,16 @@ static int test_rotation_keeps_three_backups(void) {
   char buf[2048];
 
   begin("Rot2");
-  onion_log_set_max_bytes(256);
+  max_log_set_max_bytes(256);
   for (int i = 0; i < 200; i++) {
-    onion_log_write(ONION_LOG_ERROR, "spam-%03d-aaaaaaaaaaaaaaaaaaaa", i);
+    max_log_write(MAX_LOG_ERROR, "spam-%03d-aaaaaaaaaaaaaaaaaaaa", i);
   }
-  for (unsigned i = 1; i <= ONION_LOG_DEFAULT_ROTATE_COUNT; ++i) {
+  for (unsigned i = 1; i <= MAX_LOG_DEFAULT_ROTATE_COUNT; ++i) {
     snprintf(rotated_path, sizeof(rotated_path), "%s.%u", g_path, i);
     TEST_ASSERT_TRUE(file_size(rotated_path) > 0);
   }
   snprintf(rotated_path, sizeof(rotated_path), "%s.%u", g_path,
-           ONION_LOG_DEFAULT_ROTATE_COUNT + 1);
+           MAX_LOG_DEFAULT_ROTATE_COUNT + 1);
   TEST_ASSERT_TRUE(file_size(rotated_path) < 0);
 
   snprintf(rotated_path, sizeof(rotated_path), "%s.1", g_path);
@@ -212,14 +212,14 @@ static int test_rotation_observes_external_append(void) {
   char padding[480];
 
   begin("External");
-  onion_log_set_max_bytes(512);
+  max_log_set_max_bytes(512);
   memset(padding, 'p', sizeof(padding));
   FILE *external = fopen(g_path, "ab");
   TEST_ASSERT_TRUE(external != NULL);
   TEST_ASSERT_EQ_INT(sizeof(padding), fwrite(padding, 1, sizeof(padding), external));
   fclose(external);
 
-  onion_log_write(ONION_LOG_ERROR, "after-external-append");
+  max_log_write(MAX_LOG_ERROR, "after-external-append");
 
   snprintf(rotated_path, sizeof(rotated_path), "%s.1", g_path);
   TEST_ASSERT_TRUE(file_size(rotated_path) >= (long)sizeof(padding));
@@ -233,7 +233,7 @@ static int test_rotation_observes_external_append(void) {
 static int test_single_trailing_newline(void) {
   char buf[512];
   begin("NL");
-  onion_log_write(ONION_LOG_ERROR, "trailing-newline-supplied\n");
+  max_log_write(MAX_LOG_ERROR, "trailing-newline-supplied\n");
 
   const size_t n = read_file(g_path, buf, sizeof(buf));
   TEST_ASSERT_TRUE(n >= 2);
@@ -252,8 +252,8 @@ static int test_oversized_record_truncates(void) {
   big[sizeof(big) - 1] = '\0';
 
   begin("Big");
-  onion_log_set_max_bytes(1024u * 1024u);
-  onion_log_write(ONION_LOG_ERROR, "%s", big);
+  max_log_set_max_bytes(1024u * 1024u);
+  max_log_write(MAX_LOG_ERROR, "%s", big);
 
   const size_t n = read_file(g_path, buf, sizeof(buf));
   TEST_ASSERT_TRUE(n > 0);
@@ -264,31 +264,31 @@ static int test_oversized_record_truncates(void) {
 }
 
 static int test_level_name_roundtrip(void) {
-  onion_log_level lvl;
+  max_log_level lvl;
 
-  TEST_ASSERT_TRUE(onion_log_level_from_name("error", &lvl));
-  TEST_ASSERT_EQ_INT(ONION_LOG_ERROR, lvl);
-  TEST_ASSERT_TRUE(onion_log_level_from_name("TRACE", &lvl)); /* case-insensitive */
-  TEST_ASSERT_EQ_INT(ONION_LOG_TRACE, lvl);
-  TEST_ASSERT_TRUE(onion_log_level_from_name("Off", &lvl));
-  TEST_ASSERT_EQ_INT(ONION_LOG_OFF, lvl);
+  TEST_ASSERT_TRUE(max_log_level_from_name("error", &lvl));
+  TEST_ASSERT_EQ_INT(MAX_LOG_ERROR, lvl);
+  TEST_ASSERT_TRUE(max_log_level_from_name("TRACE", &lvl)); /* case-insensitive */
+  TEST_ASSERT_EQ_INT(MAX_LOG_TRACE, lvl);
+  TEST_ASSERT_TRUE(max_log_level_from_name("Off", &lvl));
+  TEST_ASSERT_EQ_INT(MAX_LOG_OFF, lvl);
 
-  TEST_ASSERT_TRUE(!onion_log_level_from_name("verbose", &lvl));
-  TEST_ASSERT_TRUE(!onion_log_level_from_name("inf", &lvl)); /* prefix != match */
-  TEST_ASSERT_TRUE(!onion_log_level_from_name("infoo", &lvl));
-  TEST_ASSERT_TRUE(!onion_log_level_from_name(NULL, &lvl));
+  TEST_ASSERT_TRUE(!max_log_level_from_name("verbose", &lvl));
+  TEST_ASSERT_TRUE(!max_log_level_from_name("inf", &lvl)); /* prefix != match */
+  TEST_ASSERT_TRUE(!max_log_level_from_name("infoo", &lvl));
+  TEST_ASSERT_TRUE(!max_log_level_from_name(NULL, &lvl));
 
-  TEST_ASSERT_TRUE(strcmp("warn", onion_log_level_name(ONION_LOG_WARN)) == 0);
-  TEST_ASSERT_TRUE(strcmp("?", onion_log_level_name((onion_log_level)99)) == 0);
+  TEST_ASSERT_TRUE(strcmp("warn", max_log_level_name(MAX_LOG_WARN)) == 0);
+  TEST_ASSERT_TRUE(strcmp("?", max_log_level_name((max_log_level)99)) == 0);
   return 0;
 }
 
 static int test_set_level_clamps(void) {
-  onion_log_set_level((onion_log_level)99);
-  TEST_ASSERT_EQ_INT(ONION_LOG_TRACE, onion_log_get_level());
-  onion_log_set_level((onion_log_level)-5);
-  TEST_ASSERT_EQ_INT(ONION_LOG_OFF, onion_log_get_level());
-  onion_log_set_level(ONION_LOG_INFO);
+  max_log_set_level((max_log_level)99);
+  TEST_ASSERT_EQ_INT(MAX_LOG_TRACE, max_log_get_level());
+  max_log_set_level((max_log_level)-5);
+  TEST_ASSERT_EQ_INT(MAX_LOG_OFF, max_log_get_level());
+  max_log_set_level(MAX_LOG_INFO);
   return 0;
 }
 
@@ -296,8 +296,8 @@ static int test_set_level_clamps(void) {
 static int test_emergency_bypasses_level(void) {
   char buf[512];
   begin("Emerg");
-  onion_log_set_level(ONION_LOG_OFF);
-  onion_log_emergency("crash-record %d", 7);
+  max_log_set_level(MAX_LOG_OFF);
+  max_log_emergency("crash-record %d", 7);
 
   read_file(g_path, buf, sizeof(buf));
   TEST_ASSERT_TRUE(strstr(buf, "crash-record 7") != NULL);
@@ -316,10 +316,10 @@ static int test_emergency_preserves_crash_sink(void) {
   fputs("previous-crash\n", previous);
   fclose(previous);
 
-  onion_log_configure_crash(g_crash_path);
+  max_log_configure_crash(g_crash_path);
   LOG_ERROR("ordinary-record");
-  onion_log_set_level(ONION_LOG_OFF);
-  onion_log_emergency("fatal-signal %d", 11);
+  max_log_set_level(MAX_LOG_OFF);
+  max_log_emergency("fatal-signal %d", 11);
 
   read_file(g_path, main_buf, sizeof(main_buf));
   read_file(g_crash_path, crash_buf, sizeof(crash_buf));
@@ -340,17 +340,17 @@ static int test_rotation_creates_lock_sidecar(void) {
   char buf[512];
 
   begin("Lock");
-  onion_log_set_max_bytes(512);
+  max_log_set_max_bytes(512);
   for (int i = 0; i < 60; i++) {
-    onion_log_write(ONION_LOG_ERROR, "lock-%02d-padding-padding-padding", i);
+    max_log_write(MAX_LOG_ERROR, "lock-%02d-padding-padding-padding", i);
   }
 
   snprintf(sidecar, sizeof(sidecar), "%s.lock", g_path);
   TEST_ASSERT_TRUE(file_size(sidecar) >= 0);
 
-  onion_log_configure("Lock", NULL);
-  onion_log_configure("Lock", g_path);
-  onion_log_write(ONION_LOG_ERROR, "after-reconfigure");
+  max_log_configure("Lock", NULL);
+  max_log_configure("Lock", g_path);
+  max_log_write(MAX_LOG_ERROR, "after-reconfigure");
 
   read_file(g_path, buf, sizeof(buf));
   TEST_ASSERT_TRUE(strstr(buf, "after-reconfigure") != NULL);
@@ -367,7 +367,7 @@ static int test_rotation_survives_second_writer(void) {
   char buf[2048];
 
   begin("Shared");
-  onion_log_set_max_bytes(512);
+  max_log_set_max_bytes(512);
 
   /* Stand in for the other process with its own descriptor on the same path. */
   const int peer = open(g_path, O_WRONLY | O_CREAT | O_APPEND, 0777);
@@ -379,14 +379,14 @@ static int test_rotation_survives_second_writer(void) {
    * within the retained generations. */
   snprintf(rotated_path, sizeof(rotated_path), "%s.1", g_path);
   for (int i = 0; i < 64 && file_size(rotated_path) < 0; i++) {
-    onion_log_write(ONION_LOG_ERROR, "own-%02d-padding-padding-padding", i);
+    max_log_write(MAX_LOG_ERROR, "own-%02d-padding-padding-padding", i);
   }
   TEST_ASSERT_TRUE(file_size(rotated_path) > 0);
 
   read_file(rotated_path, buf, sizeof(buf));
   TEST_ASSERT_TRUE(strstr(buf, peer_record) != NULL);
 
-  onion_log_write(ONION_LOG_ERROR, "after-rotation");
+  max_log_write(MAX_LOG_ERROR, "after-rotation");
   read_file(g_path, buf, sizeof(buf));
   TEST_ASSERT_TRUE(strstr(buf, "after-rotation") != NULL);
 
@@ -408,25 +408,25 @@ static int test_crash_sink_caps_oversized_file(void) {
   FILE *stale = fopen(g_crash_path, "w");
   TEST_ASSERT_TRUE(stale != NULL);
   memset(filler, 'c', sizeof(filler));
-  for (unsigned i = 0; i <= ONION_LOG_DEFAULT_CRASH_MAX_BYTES / sizeof(filler);
+  for (unsigned i = 0; i <= MAX_LOG_DEFAULT_CRASH_MAX_BYTES / sizeof(filler);
        ++i) {
     TEST_ASSERT_EQ_INT(sizeof(filler),
                        fwrite(filler, 1, sizeof(filler), stale));
   }
   fclose(stale);
   TEST_ASSERT_TRUE(file_size(g_crash_path) >
-                   (long)ONION_LOG_DEFAULT_CRASH_MAX_BYTES);
+                   (long)MAX_LOG_DEFAULT_CRASH_MAX_BYTES);
 
-  onion_log_configure_crash(g_crash_path);
+  max_log_configure_crash(g_crash_path);
 
   /* The old contents moved aside; the live file starts fresh. */
   snprintf(backup, sizeof(backup), "%s.1", g_crash_path);
   TEST_ASSERT_TRUE(file_size(backup) >
-                   (long)ONION_LOG_DEFAULT_CRASH_MAX_BYTES);
+                   (long)MAX_LOG_DEFAULT_CRASH_MAX_BYTES);
   TEST_ASSERT_EQ_INT(0, (int)file_size(g_crash_path));
 
-  onion_log_set_level(ONION_LOG_OFF);
-  onion_log_emergency("after-crash-cap");
+  max_log_set_level(MAX_LOG_OFF);
+  max_log_emergency("after-crash-cap");
   read_file(g_crash_path, buf, sizeof(buf));
   TEST_ASSERT_TRUE(strstr(buf, "after-crash-cap") != NULL);
   TEST_ASSERT_TRUE(strstr(buf, "cccc") == NULL); /* old bytes are not mixed in */
@@ -437,20 +437,20 @@ static int test_crash_sink_caps_oversized_file(void) {
 /* A sink whose path cannot be opened must degrade, not crash: records fall back
  * to klog/stdout and no file appears. This is the shape a process whose sandbox
  * hides the path it was handed runs into — ShellUI pointing at /data inside the
- * vsh sandbox is the live example. onion_log_configure() reports it on klog,
+ * vsh sandbox is the live example. max_log_configure() reports it on klog,
  * which is the only channel left once the file sink is closed. */
 static int test_unopenable_sink_degrades(void) {
-  const char *bad = "/nonexistent-onion-dir-xyz/OnionHEN.log";
+  const char *bad = "/nonexistent-onion-dir-xyz/MaxHEN.log";
 
-  onion_log_set_level(ONION_LOG_TRACE);
-  onion_log_configure("NoSink", bad);
+  max_log_set_level(MAX_LOG_TRACE);
+  max_log_configure("NoSink", bad);
   LOG_ERROR("record with no file sink"); /* must not crash */
-  onion_log_emergency("emergency with no file sink");
+  max_log_emergency("emergency with no file sink");
 
   TEST_ASSERT_TRUE(file_size(bad) < 0); /* nothing was created */
 
-  onion_log_configure("OnionHEN", NULL);
-  onion_log_set_level(ONION_LOG_INFO);
+  max_log_configure("MaxHEN", NULL);
+  max_log_set_level(MAX_LOG_INFO);
   return 0;
 }
 
@@ -460,7 +460,7 @@ static int test_rotation_respects_active_peer_lock(void) {
   char buf[4096];
 
   begin("PeerLock");
-  onion_log_set_max_bytes(256);
+  max_log_set_max_bytes(256);
 
   snprintf(sidecar, sizeof(sidecar), "%s.lock", g_path);
   snprintf(rotated_path, sizeof(rotated_path), "%s.1", g_path);
@@ -471,7 +471,7 @@ static int test_rotation_respects_active_peer_lock(void) {
   /* Burst > ROT_LOCK_BUSY_LIMIT (8) records while peer holds the lock:
    * must NOT prematurely break the lock within milliseconds. */
   for (int i = 0; i < 20; ++i) {
-    onion_log_write(ONION_LOG_ERROR, "burst-%02d-padding-padding-padding", i);
+    max_log_write(MAX_LOG_ERROR, "burst-%02d-padding-padding-padding", i);
   }
   TEST_ASSERT_TRUE(file_size(rotated_path) < 0);
   read_file(g_path, buf, sizeof(buf));
@@ -481,7 +481,7 @@ static int test_rotation_respects_active_peer_lock(void) {
   TEST_ASSERT_EQ_INT(0, flock(peer_lock, LOCK_UN));
   close(peer_lock);
 
-  onion_log_write(ONION_LOG_ERROR, "after-peer-unlock");
+  max_log_write(MAX_LOG_ERROR, "after-peer-unlock");
   TEST_ASSERT_TRUE(file_size(rotated_path) > 0);
   read_file(g_path, buf, sizeof(buf));
   TEST_ASSERT_TRUE(strstr(buf, "after-peer-unlock") != NULL);
@@ -491,32 +491,32 @@ static int test_rotation_respects_active_peer_lock(void) {
 
 int test_platform_log_suite(void) {
   int failures = 0;
-  failures += onion_test_run("log.file_sink", test_log_file_sink);
-  failures += onion_test_run("log.configure_appends",
+  failures += max_test_run("log.file_sink", test_log_file_sink);
+  failures += max_test_run("log.configure_appends",
                              test_configure_appends_existing_log);
-  failures += onion_test_run("log.configure_tag_only", test_log_configure_tag_only);
-  failures += onion_test_run("log.runtime_level_filters", test_runtime_level_filters);
-  failures += onion_test_run("log.level_off", test_level_off_silences_everything);
-  failures += onion_test_run("log.rotation_caps_size", test_rotation_caps_size_and_keeps_backup);
-  failures += onion_test_run("log.rotation_three_backups", test_rotation_keeps_three_backups);
-  failures += onion_test_run("log.rotation_external_append",
+  failures += max_test_run("log.configure_tag_only", test_log_configure_tag_only);
+  failures += max_test_run("log.runtime_level_filters", test_runtime_level_filters);
+  failures += max_test_run("log.level_off", test_level_off_silences_everything);
+  failures += max_test_run("log.rotation_caps_size", test_rotation_caps_size_and_keeps_backup);
+  failures += max_test_run("log.rotation_three_backups", test_rotation_keeps_three_backups);
+  failures += max_test_run("log.rotation_external_append",
                              test_rotation_observes_external_append);
-  failures += onion_test_run("log.rotation_lock_sidecar",
+  failures += max_test_run("log.rotation_lock_sidecar",
                              test_rotation_creates_lock_sidecar);
-  failures += onion_test_run("log.rotation_second_writer",
+  failures += max_test_run("log.rotation_second_writer",
                              test_rotation_survives_second_writer);
-  failures += onion_test_run("log.single_newline", test_single_trailing_newline);
-  failures += onion_test_run("log.oversized_truncates", test_oversized_record_truncates);
-  failures += onion_test_run("log.level_name_roundtrip", test_level_name_roundtrip);
-  failures += onion_test_run("log.set_level_clamps", test_set_level_clamps);
-  failures += onion_test_run("log.emergency_bypasses_level", test_emergency_bypasses_level);
-  failures += onion_test_run("log.emergency_preserves_crash_sink",
+  failures += max_test_run("log.single_newline", test_single_trailing_newline);
+  failures += max_test_run("log.oversized_truncates", test_oversized_record_truncates);
+  failures += max_test_run("log.level_name_roundtrip", test_level_name_roundtrip);
+  failures += max_test_run("log.set_level_clamps", test_set_level_clamps);
+  failures += max_test_run("log.emergency_bypasses_level", test_emergency_bypasses_level);
+  failures += max_test_run("log.emergency_preserves_crash_sink",
                              test_emergency_preserves_crash_sink);
-  failures += onion_test_run("log.crash_sink_caps_oversized",
+  failures += max_test_run("log.crash_sink_caps_oversized",
                              test_crash_sink_caps_oversized_file);
-  failures += onion_test_run("log.unopenable_sink_degrades",
+  failures += max_test_run("log.unopenable_sink_degrades",
                              test_unopenable_sink_degrades);
-  failures += onion_test_run("log.rotation_respects_active_peer_lock",
+  failures += max_test_run("log.rotation_respects_active_peer_lock",
                              test_rotation_respects_active_peer_lock);
   return failures;
 }

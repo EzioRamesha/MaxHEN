@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -66,21 +66,21 @@ static const char kLegacyOldAppErrorSource[] =
     "var h=(0,u().memo)((function(){var e=(0,m.default)().sendClientApplicationErrorEvent;return u().default.createElement(d.default,{iconId:\"download_error\",onPress:function(){var t=new Error(\"homeui ApplicationErrorEvent test\");e({errorMessage:t.message,stack:t.stack,severity:\"info\"})},title:\"Trigger AppError\",__source:{fileName:_,lineNumber:80}})}));t.ApplicationErrorEventTrigger=h;";
 /* Module 231 forwards iconId directly to PUI Button.icon. */
 static const char kLegacyNewAppErrorSourcePrefix[] =
-    "var h=(0,u().memo)((function(){var e=(0,f.useInteractivePress)({link:\"OnionHEN?NavUI=1\"});return u().default.createElement(d.default,{iconId:{uri:\"/system_ex/vsh_asset/onionhen.png\"},onPress:e,title:\"\",__source:{fileName:_,lineNumber:80}})}));t.ApplicationErrorEventTrigger=h;";
+    "var h=(0,u().memo)((function(){var e=(0,f.useInteractivePress)({link:\"MaxHEN?NavUI=1\"});return u().default.createElement(d.default,{iconId:{uri:\"/system_ex/vsh_asset/maxhen.png\"},onPress:e,title:\"\",__source:{fileName:_,lineNumber:80}})}));t.ApplicationErrorEventTrigger=h;";
 /* 2.30/2.50 predate Fps/AppError system icons; reuse a debug-only Startup slot. */
 static const unsigned char kLegacy2xOldIconOrder[] =
     "[\"StartupAnimation\",\"HiddenStartupAnimation\",\"Search\",\"Settings\",\"Profile\"]";
 static const unsigned char kLegacy2xNewIconOrder[] =
-    "[\"OnionHEN\",\"Search\",\"Settings\",\"Profile\"]"
+    "[\"MaxHEN\",\"Search\",\"Settings\",\"Profile\"]"
     "                                 ";
 static const unsigned char kLegacy2xOldExportAlias[] =
     "t.StartupAnimation=_;";
 static const unsigned char kLegacy2xNewExportAlias[] =
-    "t.OnionHEN=_        ;";
+    "t.MaxHEN=_        ;";
 static const char kLegacy2xOldButtonSource[] =
     "var _=(0,s().memo)((function(){var e=(0,s().useContext)(o().AppConfigContext).appConfig,t=(0,c.useInteractivePress)({action:\"click ani\",link:\"pshomeui:navigateToHome?intro=login\"});return e.isEnabled(\"showStartupButton\")?s().default.createElement(l.default,{iconId:\"trophy_rarity1_ultrarare\",onPress:function(){t()},title:\"Trigger Startup\",__source:{fileName:f,lineNumber:48}}):null}));";
 static const char kLegacy2xNewButtonSourcePrefix[] =
-    "var _=(0,s().memo)((function(){var e=(0,c.useInteractivePress)({link:\"OnionHEN?NavUI=1\"});return s().default.createElement(l.default,{iconId:{uri:\"/system_ex/vsh_asset/onionhen.png\"},onPress:e,title:\"\",__source:{fileName:f,lineNumber:48}})}));";
+    "var _=(0,s().memo)((function(){var e=(0,c.useInteractivePress)({link:\"MaxHEN?NavUI=1\"});return s().default.createElement(l.default,{iconId:{uri:\"/system_ex/vsh_asset/maxhen.png\"},onPress:e,title:\"\",__source:{fileName:f,lineNumber:48}})}));";
 /* 3.00 through 3.21 use different minified identifiers than 4.x. */
 static const unsigned char kLegacy3xOldExportAlias[] = {
     't', '.', 'F', 'p', 's', '=', 'S'};
@@ -89,7 +89,7 @@ static const unsigned char kLegacy3xNewExportAlias[] = {
 static const char kLegacy3xOldAppErrorSource[] =
     "var E=(0,s().memo)((function(){var e=(0,c.default)().sendClientApplicationErrorEvent;return s().default.createElement(f.default,{iconId:\"download_error\",onPress:function(){var t=new Error(\"homeui ApplicationErrorEvent test\");e({errorMessage:t.message,stack:t.stack,severity:\"info\"})},title:\"Trigger AppError\",__source:{fileName:d,lineNumber:77}})}));t.ApplicationErrorEventTrigger=E;";
 static const char kLegacy3xNewAppErrorSourcePrefix[] =
-    "var E=(0,s().memo)((function(){var e=(0,l.useInteractivePress)({link:\"OnionHEN?NavUI=1\"});return s().default.createElement(f.default,{iconId:{uri:\"/system_ex/vsh_asset/onionhen.png\"},onPress:e,title:\"\",__source:{fileName:d,lineNumber:77}})}));t.ApplicationErrorEventTrigger=E;";
+    "var E=(0,s().memo)((function(){var e=(0,l.useInteractivePress)({link:\"MaxHEN?NavUI=1\"});return s().default.createElement(f.default,{iconId:{uri:\"/system_ex/vsh_asset/maxhen.png\"},onPress:e,title:\"\",__source:{fileName:d,lineNumber:77}})}));t.ApplicationErrorEventTrigger=E;";
 /* 5.10 through 7.61 share this minified SystemIcon module shape. */
 static const unsigned char kLegacy5x7xOldExportAlias[] = {
     't', '.', 'F', 'p', 's', '=', 'h'};
@@ -98,7 +98,7 @@ static const unsigned char kLegacy5x7xNewExportAlias[] = {
 static const char kLegacy5x7xOldAppErrorSource[] =
     "var b=(0,u().memo)((function(){var e=(0,f.default)().sendClientApplicationErrorEvent;return u().default.createElement(p.default,{iconId:\"download_error\",onPress:function(){var t=new Error(\"homeui ApplicationErrorEvent test\");e({errorMessage:t.message,stack:t.stack,severity:\"info\"})},title:\"Trigger AppError\",__source:{fileName:v,lineNumber:80,columnNumber:10}})}));t.ApplicationErrorEventTrigger=b;";
 static const char kLegacy5x7xNewAppErrorSourcePrefix[] =
-    "var b=(0,u().memo)((function(){var e=(0,c.useInteractivePress)({link:\"OnionHEN?NavUI=1\"});return u().default.createElement(p.default,{iconId:{uri:\"/system_ex/vsh_asset/onionhen.png\"},onPress:e,title:\"\",__source:{fileName:v,lineNumber:80,columnNumber:10}})}));t.ApplicationErrorEventTrigger=b;";
+    "var b=(0,u().memo)((function(){var e=(0,c.useInteractivePress)({link:\"MaxHEN?NavUI=1\"});return u().default.createElement(p.default,{iconId:{uri:\"/system_ex/vsh_asset/maxhen.png\"},onPress:e,title:\"\",__source:{fileName:v,lineNumber:80,columnNumber:10}})}));t.ApplicationErrorEventTrigger=b;";
 
 static const unsigned char kPlainJsOldExportAlias[] = {
     't', '.', 'F', 'p', 's', '=', 'I'};
@@ -107,7 +107,7 @@ static const unsigned char kPlainJsNewExportAlias[] = {
 static const char kPlainJsOldAppErrorSource[] =
     "var b=(0,a.memo)((function(){var e=(0,l.default)().sendClientApplicationErrorEvent;return(0,f.jsx)(m.default,{iconId:\"download_error\",onPress:function(){var t=new Error(\"homeui ApplicationErrorEvent test\");e({errorMessage:t.message,stack:t.stack,severity:\"info\"})},title:\"Trigger AppError\"})}));t.ApplicationErrorEventTrigger=b;";
 static const char kPlainJsNewAppErrorSourcePrefix[] =
-    "var b=(0,a.memo)((function(){var e=(0,d.useInteractivePress)({link:\"OnionHEN?NavUI=1\"});return(0,f.jsx)(m.default,{iconId:{uri:\"/system_ex/vsh_asset/onionhen.png\"},onPress:e,title:\"\"})}));t.ApplicationErrorEventTrigger=b;";
+    "var b=(0,a.memo)((function(){var e=(0,d.useInteractivePress)({link:\"MaxHEN?NavUI=1\"});return(0,f.jsx)(m.default,{iconId:{uri:\"/system_ex/vsh_asset/maxhen.png\"},onPress:e,title:\"\"})}));t.ApplicationErrorEventTrigger=b;";
 
 enum class SourceBundleKind {
   LegacyRnps,
@@ -441,8 +441,8 @@ struct HomeUiPatchBytes {
   unsigned char old_fps_body_prefix[kButtonBodySize];
   /* Only some firmwares ever shipped an aliased button body. */
   bool has_legacy_button_body;
-  unsigned char legacy_onion_hen_button_body[kButtonBodySize];
-  unsigned char onion_hen_button_body[kButtonBodySize];
+  unsigned char legacy_max_hen_button_body[kButtonBodySize];
+  unsigned char max_hen_button_body[kButtonBodySize];
   unsigned char stock_app_error_body[kButtonBodySize];
   /* Older PUI Button.icon requires {uri: path}, not a raw path string. */
   bool requires_image_source_object;
@@ -1162,14 +1162,14 @@ void patch_homeui_top_nav(unsigned char *buffer, int *size_ptr,
    *
    *   top-nav order: [Search, ApplicationErrorEventTrigger, Settings, Profile]
    *   host function: ApplicationErrorEventTrigger (already a 77-byte button)
-   *   body:          full 77-byte useInteractivePress OnionHEN button
+   *   body:          full 77-byte useInteractivePress MaxHEN button
    *   Fps:           restore/leave stock showFps implementation
-   *   focus icon:    SetIconSource hook mirrors onionhen.png → invertedIcon
+   *   focus icon:    SetIconSource hook mirrors maxhen.png → invertedIcon
    *
    * Object table still retargets:
-   *   iconId string → /system_ex/vsh_asset/onionhen.png
+   *   iconId string → /system_ex/vsh_asset/maxhen.png
    *   title id      → empty
-   *   Trigger AppError string slot → OnionHEN?NavUI=1 (hook_boot → toolbox)
+   *   Trigger AppError string slot → MaxHEN?NavUI=1 (hook_boot → toolbox)
    *
    * Accept prior in-memory shapes (Fps-in-array + Fps body rewrite, factory
    * alias) and repair them toward this layout.
@@ -1177,11 +1177,11 @@ void patch_homeui_top_nav(unsigned char *buffer, int *size_ptr,
 
   const HomeUiPatchBytes &bytes = profile->bytes;
   const unsigned char *legacy_button_body =
-      bytes.has_legacy_button_body ? bytes.legacy_onion_hen_button_body
+      bytes.has_legacy_button_body ? bytes.legacy_max_hen_button_body
                                    : nullptr;
-  const unsigned char *onion_hen_button_body =
+  const unsigned char *max_hen_button_body =
       bytes.requires_image_source_object ? kImageSourceOnionHenButtonBody
-                                         : bytes.onion_hen_button_body;
+                                         : bytes.max_hen_button_body;
 
   const BytePatch kPatches[] = {
       /*
@@ -1215,14 +1215,14 @@ void patch_homeui_top_nav(unsigned char *buffer, int *size_ptr,
        * expected = onion body still sitting on Fps; replacement = stock Fps.
        */
       {"Fps body repair", profile->offsets.fps_body,
-       bytes.onion_hen_button_body, legacy_button_body,
+       bytes.max_hen_button_body, legacy_button_body,
        nullptr, bytes.old_fps_body_prefix, kButtonBodySize},
       /*
-       * Host OnionHEN on ApplicationErrorEventTrigger (exact 77-byte replace).
+       * Host MaxHEN on ApplicationErrorEventTrigger (exact 77-byte replace).
        */
-      {"AppError OnionHEN body", profile->offsets.app_error_body,
-       bytes.stock_app_error_body, bytes.onion_hen_button_body,
-       legacy_button_body, onion_hen_button_body,
+      {"AppError MaxHEN body", profile->offsets.app_error_body,
+       bytes.stock_app_error_body, bytes.max_hen_button_body,
+       legacy_button_body, max_hen_button_body,
        kButtonBodySize},
   };
 
@@ -1273,7 +1273,7 @@ void patch_homeui_top_nav(unsigned char *buffer, int *size_ptr,
   update_hbc_footer_sha1(hbc, hbc_file_length);
 
 #if SHELL_DEBUG == 1
-  LOG_DEBUG("homeui_top_nav_patch: activated OnionHEN top-nav slot "
+  LOG_DEBUG("homeui_top_nav_patch: activated MaxHEN top-nav slot "
               "profile='%s' "
               "(hbc_base=0x%llx)",
               profile->name, (unsigned long long)hbc.base_offset);

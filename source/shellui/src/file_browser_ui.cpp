@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * Thin PS5 ShellUI adapter for the lightweight file browser.
  * Uses native Settings page stacking (link -> press Circle to go back) so each
@@ -15,8 +15,8 @@
 #include "toolbox_route.hpp"
 #include "usb_storage.hpp"
 
-#include <onion/ipc_client.hpp>
-#include <onion/notify.h>
+#include <max/ipc_client.hpp>
+#include <max/notify.h>
 
 #include <arpa/inet.h>
 #include <cstdint>
@@ -33,7 +33,7 @@
 #include <utility>
 #include <vector>
 
-namespace onion::shellui::file_browser {
+namespace max::shellui::file_browser {
 namespace {
 
 struct DirTarget {
@@ -227,7 +227,7 @@ void run_async_fs_task(const std::string &title, const std::string &endpoint,
           g_fb_clip_items.clear();
           g_fb_clip_is_move = false;
         }
-        onion_notify(1, ok ? "Done: %s" : "Failed: %s", title.c_str());
+        max_notify(1, ok ? "Done: %s" : "Failed: %s", title.c_str());
         if (pinned_page)
           settings::refresh(pinned_page);
         if (page_handle != 0 && mono_gchandle_free)
@@ -236,7 +236,7 @@ void run_async_fs_task(const std::string &title, const std::string &endpoint,
   if (!started) {
     if (page_handle != 0 && mono_gchandle_free)
       mono_gchandle_free(page_handle);
-    onion_notify(1, "Busy: another task is running");
+    max_notify(1, "Busy: another task is running");
   }
 }
 
@@ -357,10 +357,10 @@ bool build_root_model(ps5ui::Node &model) {
   if (g_session_mode == FilterMode::All) {
     page.button("id_fb_saves_usb", "Backup All Saves -> USB0",
                 "Copy all user savedata to /mnt/usb0/ps5_savedata_backup",
-                std::nullopt, "/user/data/OnionHEN/assets/icon_xml_save.png")
+                std::nullopt, "/user/data/MaxHEN/assets/icon_xml_save.png")
         .button("id_fb_saves_local", "Backup All Saves -> Local",
-                "Copy all user savedata to /data/OnionHEN/backups/savedata",
-                std::nullopt, "/user/data/OnionHEN/assets/icon_xml_save.png");
+                "Copy all user savedata to /data/MaxHEN/backups/savedata",
+                std::nullopt, "/user/data/MaxHEN/assets/icon_xml_save.png");
   }
   model = page.root();
   return true;
@@ -379,10 +379,10 @@ bool build_dir_model(std::uint64_t token, ps5ui::Node &model) {
     const std::string tok_s = std::to_string(token);
     const char *mode_icon =
         (g_fb_mode == FbActionMode::Zip || g_fb_mode == FbActionMode::Unzip)
-            ? "/user/data/OnionHEN/assets/icon_xml_zip.png"
+            ? "/user/data/MaxHEN/assets/icon_xml_zip.png"
             : (g_fb_mode == FbActionMode::InjectElf
-                   ? "/user/data/OnionHEN/assets/icon_xml_plugins.png"
-                   : "/user/data/OnionHEN/assets/icon_xml_tool.png");
+                   ? "/user/data/MaxHEN/assets/icon_xml_plugins.png"
+                   : "/user/data/MaxHEN/assets/icon_xml_tool.png");
 
     const std::string sel_sub =
         g_fb_selected.empty()
@@ -391,7 +391,7 @@ bool build_dir_model(std::uint64_t token, ps5ui::Node &model) {
                   " selected • Turn OFF to browse folders";
     page.toggle("id_fb_select_mode_" + tok_s, "Multi-Select Mode",
                 g_fb_select_mode, sel_sub, std::nullopt,
-                "/user/data/OnionHEN/assets/icon_xml_tool.png");
+                "/user/data/MaxHEN/assets/icon_xml_tool.png");
 
     if (g_fb_select_mode || !g_fb_selected.empty()) {
       const std::string sel_count = std::to_string(g_fb_selected.size());
@@ -412,7 +412,7 @@ bool build_dir_model(std::uint64_t token, ps5ui::Node &model) {
                 .item("id_fb_batch_clr_" + tok_s, "Clear Selection", "clear");
           },
           "Copy, Move, Zip, or Delete all selected items", "", std::nullopt,
-          std::nullopt, "/user/data/OnionHEN/assets/icon_xml_save.png");
+          std::nullopt, "/user/data/MaxHEN/assets/icon_xml_save.png");
     }
 
     if (!g_fb_clip_items.empty()) {
@@ -424,7 +424,7 @@ bool build_dir_model(std::uint64_t token, ps5ui::Node &model) {
       if (g_fb_clip_items.size() > 1)
         clip_sub += " + " + std::to_string(g_fb_clip_items.size() - 1) + " more";
       page.button("id_fb_paste_" + tok_s, clip_title, clip_sub, std::nullopt,
-                  "/user/data/OnionHEN/assets/icon_xml_save.png");
+                  "/user/data/MaxHEN/assets/icon_xml_save.png");
     }
 
     page.list(
@@ -448,27 +448,27 @@ bool build_dir_model(std::uint64_t token, ps5ui::Node &model) {
         [&](ps5ui::Group &t) {
           t.button("id_fb_mkdir_" + tok_s, "New Folder",
                    "Create a new folder in " + title, std::nullopt,
-                   "/user/data/OnionHEN/assets/icon_xml_folder.png")
+                   "/user/data/MaxHEN/assets/icon_xml_folder.png")
               .button("id_fb_select_all_" + tok_s, "Select All in Folder",
                       "Select every item in " + title, std::nullopt,
-                      "/user/data/OnionHEN/assets/icon_xml_tool.png")
+                      "/user/data/MaxHEN/assets/icon_xml_tool.png")
               .button("id_fb_clear_sel_" + tok_s, "Clear Selection",
                       "Unselect all items", std::nullopt,
-                      "/user/data/OnionHEN/assets/icon_xml_tool.png")
+                      "/user/data/MaxHEN/assets/icon_xml_tool.png")
               .button("id_fb_curdir_" + tok_s, "Copy/Zip/Delete THIS Folder",
                       "Uses current Tap File Action on " + title, std::nullopt,
                       mode_icon)
               .button("id_fb_saves_usb", "Backup All Saves -> USB0",
                       "Copy all user savedata to /mnt/usb0/ps5_savedata_backup",
                       std::nullopt,
-                      "/user/data/OnionHEN/assets/icon_xml_save.png")
+                      "/user/data/MaxHEN/assets/icon_xml_save.png")
               .button("id_fb_saves_local", "Backup All Saves -> Local",
-                      "Copy all user savedata to /data/OnionHEN/backups/savedata",
+                      "Copy all user savedata to /data/MaxHEN/backups/savedata",
                       std::nullopt,
-                      "/user/data/OnionHEN/assets/icon_xml_save.png");
+                      "/user/data/MaxHEN/assets/icon_xml_save.png");
         },
         "New Folder, Select All, Folder Ops & Save Backups",
-        "/user/data/OnionHEN/assets/icon_xml_settings.png");
+        "/user/data/MaxHEN/assets/icon_xml_settings.png");
   }
   fill_file_browser_dir_page(
       page, token, active.listing,
@@ -542,7 +542,7 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
     if (g_fb_mode == FbActionMode::Copy || g_fb_mode == FbActionMode::Move) {
       g_fb_clip_is_move = (g_fb_mode == FbActionMode::Move);
       g_fb_clip_items = {{system_file, entry.name}};
-      onion_notify(1, "%s: %s", g_fb_clip_is_move ? "Cut" : "Copied",
+      max_notify(1, "%s: %s", g_fb_clip_is_move ? "Cut" : "Copied",
                    entry.name.c_str());
       g_fb_mode = FbActionMode::Open;
       settings::refresh(page_instance);
@@ -553,7 +553,7 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
       const bool ok = local_http_req(
           "POST", "/api/fs/delete",
           "{\"path\":\"" + json_esc(system_file) + "\"}", resp);
-      onion_notify(1, ok ? "Deleted: %s" : "Delete failed: %s",
+      max_notify(1, ok ? "Deleted: %s" : "Delete failed: %s",
                    entry.name.c_str());
       if (ok && page_instance)
         settings::refresh(page_instance);
@@ -569,7 +569,7 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
     }
     if (g_fb_mode == FbActionMode::Unzip) {
       if (!ends_with_ci(entry.name, ".zip")) {
-        onion_notify(1, "Select a .zip file to extract");
+        max_notify(1, "Select a .zip file to extract");
         return;
       }
       const std::string out_dir =
@@ -586,7 +586,7 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
       const bool ok = local_http_req(
           "POST", "/api/tools/payload",
           "{\"path\":\"" + json_esc(system_file) + "\"}", resp);
-      onion_notify(1, ok ? "Injected: %s" : "Inject failed: %s",
+      max_notify(1, ok ? "Injected: %s" : "Inject failed: %s",
                    entry.name.c_str());
       return;
     }
@@ -608,7 +608,7 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
       const bool ok = local_http_req(
           "POST", "/api/tools/payload",
           "{\"path\":\"" + json_esc(system_file) + "\"}", resp);
-      onion_notify(1, ok ? "Injected: %s" : "Inject failed: %s",
+      max_notify(1, ok ? "Injected: %s" : "Inject failed: %s",
                    entry.name.c_str());
       return;
     }
@@ -682,8 +682,8 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
         if (is_usb) {
           const std::string suffix = std::to_string(gen) + ".tmp";
           const std::string staged_system_tmp =
-              "/data/OnionHEN/.fb_import_stage_" + suffix;
-          staged_shellui_tmp = "/user/data/OnionHEN/.fb_import_stage_" + suffix;
+              "/data/MaxHEN/.fb_import_stage_" + suffix;
+          staged_shellui_tmp = "/user/data/MaxHEN/.fb_import_stage_" + suffix;
           if (IPC_Client::get_instance(false).copy_file(
                   system_file, staged_system_tmp) != IPC_Ret::NO_ERROR) {
             *status_holder = ImportStatus::ReadFailed;
@@ -785,7 +785,7 @@ OnPressResult onpress(OnPressContext &ctx) {
   if (ctx.id == "id_fb_saves_local") {
     run_async_fs_task(
         "Backup Saves -> Local", "/api/fs/backup_saves",
-        "{\"dest\":\"/data/OnionHEN/backups/savedata\"}", ctx.instance);
+        "{\"dest\":\"/data/MaxHEN/backups/savedata\"}", ctx.instance);
     return OnPressResult::Consumed;
   }
 
@@ -819,7 +819,7 @@ OnPressResult onpress(OnPressContext &ctx) {
           g_fb_selected.push_back(p);
       }
       g_fb_select_mode = true;
-      onion_notify(1, "Selected %zu item(s)", g_fb_selected.size());
+      max_notify(1, "Selected %zu item(s)", g_fb_selected.size());
       settings::refresh(ctx.instance);
     }
     return OnPressResult::Consumed;
@@ -841,13 +841,13 @@ OnPressResult onpress(OnPressContext &ctx) {
             g_fb_selected.push_back(p);
         }
         g_fb_select_mode = true;
-        onion_notify(1, "Selected %zu item(s)", g_fb_selected.size());
+        max_notify(1, "Selected %zu item(s)", g_fb_selected.size());
         settings::refresh(ctx.instance);
       } else if (ctx.value == "clear") {
         g_fb_selected.clear();
         settings::refresh(ctx.instance);
       } else if (g_fb_selected.empty()) {
-        onion_notify(1, "No items selected");
+        max_notify(1, "No items selected");
       } else if (ctx.value == "copy" || ctx.value == "move") {
         g_fb_clip_items.clear();
         for (const auto &p : g_fb_selected)
@@ -856,7 +856,7 @@ OnPressResult onpress(OnPressContext &ctx) {
         const size_t n = g_fb_clip_items.size();
         g_fb_selected.clear();
         g_fb_select_mode = false;
-        onion_notify(1, "%s %zu item(s) to clipboard",
+        max_notify(1, "%s %zu item(s) to clipboard",
                      g_fb_clip_is_move ? "Cut" : "Copied", n);
         settings::refresh(ctx.instance);
       } else if (ctx.value == "delete") {
@@ -912,7 +912,7 @@ OnPressResult onpress(OnPressContext &ctx) {
       const bool ok = local_http_req(
           "POST", "/api/fs/mkdir",
           "{\"path\":\"" + json_esc(join_path(dir, nm)) + "\"}", resp);
-      onion_notify(1, ok ? "Created: %s" : "Mkdir failed: %s", nm.c_str());
+      max_notify(1, ok ? "Created: %s" : "Mkdir failed: %s", nm.c_str());
       if (ok)
         settings::refresh(ctx.instance);
     }
@@ -950,7 +950,7 @@ OnPressResult onpress(OnPressContext &ctx) {
       if (g_fb_mode == FbActionMode::Copy || g_fb_mode == FbActionMode::Move) {
         g_fb_clip_is_move = (g_fb_mode == FbActionMode::Move);
         g_fb_clip_items = {{dir, bname}};
-        onion_notify(1, "%s folder: %s", g_fb_clip_is_move ? "Cut" : "Copied",
+        max_notify(1, "%s folder: %s", g_fb_clip_is_move ? "Cut" : "Copied",
                      bname.c_str());
         g_fb_mode = FbActionMode::Open;
         settings::refresh(ctx.instance);
@@ -959,7 +959,7 @@ OnPressResult onpress(OnPressContext &ctx) {
         const bool ok = local_http_req(
             "POST", "/api/fs/delete",
             "{\"path\":\"" + json_esc(dir) + "\"}", resp);
-        onion_notify(1, ok ? "Deleted: %s" : "Delete failed: %s", bname.c_str());
+        max_notify(1, ok ? "Deleted: %s" : "Delete failed: %s", bname.c_str());
       } else if (g_fb_mode == FbActionMode::Zip) {
         run_async_fs_task(
             bname + ".zip", "/api/fs/zip",
@@ -967,7 +967,7 @@ OnPressResult onpress(OnPressContext &ctx) {
                 json_esc(dir + ".zip") + "\"}",
             ctx.instance);
       } else {
-        onion_notify(1, "Pick Copy, Move, Zip, or Delete in Tap File Action first");
+        max_notify(1, "Pick Copy, Move, Zip, or Delete in Tap File Action first");
       }
     }
     return OnPressResult::Consumed;
@@ -999,4 +999,4 @@ OnPressResult onpress(OnPressContext &ctx) {
   return OnPressResult::Consumed;
 }
 
-} // namespace onion::shellui::file_browser
+} // namespace max::shellui::file_browser

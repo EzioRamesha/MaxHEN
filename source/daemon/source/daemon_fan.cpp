@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * Event-driven fan-threshold maintainer on the shared kqueue reactor.
  * Disarms EVFILT_TIMER completely when fan_control is automatic (0 wakeups) and
@@ -9,9 +9,9 @@
 #include "daemon_ops.hpp"
 #include "globalconf.hpp"
 
-#include <onion/log.h>
-#include <onion/notify.h>
-#include <onion/settings.hpp>
+#include <max/log.h>
+#include <max/notify.h>
+#include <max/settings.hpp>
 
 #include <atomic>
 #include <cerrno>
@@ -32,7 +32,7 @@ enum class FanWriteResult {
 };
 
 FanWriteResult write_icc_fan_threshold(int temp) {
-  temp = onion::clamp_fan_threshold(temp);
+  temp = max::clamp_fan_threshold(temp);
 
   const int fd = open("/dev/icc_fan", O_RDONLY, 0);
   if (fd < 0)
@@ -51,7 +51,7 @@ FanWriteResult write_icc_fan_threshold(int temp) {
 }
 
 struct FanMaintainer {
-  onion::lifecycle::KqueueReactor *reactor = nullptr;
+  max::lifecycle::KqueueReactor *reactor = nullptr;
   bool holding = false;
   bool timer_armed = false;
   bool logged_write_error = false;
@@ -68,7 +68,7 @@ void sync_fan_state(FanMaintainer *self) {
     return;
   }
 
-  const onion::Settings cfg = g_settings.snapshot();
+  const max::Settings cfg = g_settings.snapshot();
   if (!cfg.enable_fan_speed) {
     if (self->holding) {
       LOG_DEBUG("fan maintenance: idle (automatic; timer disarmed)");
@@ -78,7 +78,7 @@ void sync_fan_state(FanMaintainer *self) {
     }
     if (self->timer_armed) {
       self->reactor->cancel_timer(
-          onion::daemon::housekeeping::kTimerFanMaintenance);
+          max::daemon::housekeeping::kTimerFanMaintenance);
       self->timer_armed = false;
     }
     return;
@@ -100,7 +100,7 @@ void sync_fan_state(FanMaintainer *self) {
 
   if (!self->timer_armed) {
     if (self->reactor->set_periodic_timer(
-            onion::daemon::housekeeping::kTimerFanMaintenance,
+            max::daemon::housekeeping::kTimerFanMaintenance,
             kFanRewriteIntervalMs, on_fan_timer, self)) {
       self->timer_armed = true;
     }
@@ -123,32 +123,32 @@ bool set_fan_threshold(int temp) {
     return true;
   case FanWriteResult::OpenFailed:
     LOG_ERROR("fan: open /dev/icc_fan failed: %s", strerror(errno));
-    onion_notify(true, "notify.fan.open_failed");
+    max_notify(true, "notify.fan.open_failed");
     return false;
   case FanWriteResult::IoctlFailed:
     LOG_ERROR("fan: ioctl failed: %s", strerror(errno));
-    onion_notify(true, "notify.fan.set_failed");
+    max_notify(true, "notify.fan.set_failed");
     return false;
   }
   return false;
 }
 
 bool restore_automatic_fan() {
-  return set_fan_threshold(onion::kFanAutomaticThresholdCelsius);
+  return set_fan_threshold(max::kFanAutomaticThresholdCelsius);
 }
 
-void fan_maintenance_attach(onion::lifecycle::KqueueReactor &reactor) noexcept {
+void fan_maintenance_attach(max::lifecycle::KqueueReactor &reactor) noexcept {
   g_fan = {};
   g_fan.reactor = &reactor;
   LOG_INFO("fan maintenance attached (event-driven kqueue timer)");
   (void)reactor.post(on_fan_config_changed_task, &g_fan);
 }
 
-void fan_maintenance_detach(onion::lifecycle::KqueueReactor &reactor) noexcept {
-  reactor.cancel_timer(onion::daemon::housekeeping::kTimerFanMaintenance);
+void fan_maintenance_detach(max::lifecycle::KqueueReactor &reactor) noexcept {
+  reactor.cancel_timer(max::daemon::housekeeping::kTimerFanMaintenance);
   if (__atomic_load_n(&g_fan.reactor, __ATOMIC_ACQUIRE) == &reactor) {
     __atomic_store_n(&g_fan.reactor,
-                     static_cast<onion::lifecycle::KqueueReactor *>(nullptr),
+                     static_cast<max::lifecycle::KqueueReactor *>(nullptr),
                      __ATOMIC_RELEASE);
     g_fan.timer_armed = false;
   }

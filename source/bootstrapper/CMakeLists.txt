@@ -121,14 +121,14 @@ foreach(_icon_file IN LISTS _generated_icon_files)
     "\".type   ${_icon_name}_start, @object\\n\"\n"
     "\".align  16\\n\"\n"
     "\"${_icon_name}_start:\\n\"\n"
-    "\".incbin \\\"\" ONIONHEN_ICON_ASSET_DIR \"/${_icon_name}.png\\\"\\n\"\n"
+    "\".incbin \\\"\" MAXHEN_ICON_ASSET_DIR \"/${_icon_name}.png\\\"\\n\"\n"
     "\"${_icon_name}_end:\\n\"\n"
     "\".global ${_icon_name}_size\\n\"\n"
     "\".type   ${_icon_name}_size, @object\\n\"\n"
     "\".align  4\\n\"\n"
     "\"${_icon_name}_size:\\n\"\n"
     "\".int    ${_icon_name}_end - ${_icon_name}_start\\n\"\n")
-  string(APPEND _manifest_body "ONION_ICON(${_icon_name})\n")
+  string(APPEND _manifest_body "MAX_ICON(${_icon_name})\n")
 endforeach()
 file(GENERATE OUTPUT "${_icon_asm}" CONTENT "${_asm_body}")
 file(GENERATE OUTPUT "${_icon_manifest}" CONTENT "${_manifest_body}")
@@ -140,67 +140,67 @@ file(GLOB _bootstrapper_sources CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp"
 )
-# pt.c / elfldr.c live in libonion_elfldr (raise_privileges + inject primitives).
+# pt.c / elfldr.c live in libmax_elfldr (raise_privileges + inject primitives).
 list(FILTER _bootstrapper_sources EXCLUDE REGEX ".*/(pt|elfldr)\\.c$")
 
 add_executable(bootstrapper ${_bootstrapper_sources})
-onion_configure_executable(bootstrapper C_STANDARD 11 CXX_STANDARD 20 NO_STRIP)
+max_configure_executable(bootstrapper C_STANDARD 11 CXX_STANDARD 20 NO_STRIP)
 
-set(_onion_daemon_elf "${ONIONHEN_OUT_BIN}/daemon.elf")
-set(_onion_util_elf "${ONIONHEN_OUT_BIN}/util.elf")
-set(_onion_elfldr_elf "${ONIONHEN_OUT_BIN}/onion_elfldr.elf")
-set(_onion_shellui_elf "${ONIONHEN_OUT_BIN}/shellui.elf")
+set(_max_daemon_elf "${MAXHEN_OUT_BIN}/daemon.elf")
+set(_max_util_elf "${MAXHEN_OUT_BIN}/util.elf")
+set(_max_elfldr_elf "${MAXHEN_OUT_BIN}/max_elfldr.elf")
+set(_max_shellui_elf "${MAXHEN_OUT_BIN}/shellui.elf")
 set_source_files_properties(
   "${CMAKE_CURRENT_SOURCE_DIR}/source/daemon.c"
   PROPERTIES OBJECT_DEPENDS
-    "${_onion_daemon_elf};${_onion_util_elf};${_onion_elfldr_elf};${_onion_shellui_elf};${CMAKE_CURRENT_SOURCE_DIR}/assets/onionhen_sicon.png;${_generated_icon_files}"
+    "${_max_daemon_elf};${_max_util_elf};${_max_elfldr_elf};${_max_shellui_elf};${CMAKE_CURRENT_SOURCE_DIR}/assets/maxhen_sicon.png;${_generated_icon_files}"
 )
 target_compile_definitions(bootstrapper PRIVATE
-  ONIONHEN_DAEMON_ELF="${_onion_daemon_elf}"
-  ONIONHEN_UTIL_ELF="${_onion_util_elf}"
-  ONIONHEN_ELFLDR_ELF="${_onion_elfldr_elf}"
-  ONIONHEN_SHELLUI_ELF="${_onion_shellui_elf}"
-  ONIONHEN_ICON_ASSET_DIR="${_icon_output_dir}"
+  MAXHEN_DAEMON_ELF="${_max_daemon_elf}"
+  MAXHEN_UTIL_ELF="${_max_util_elf}"
+  MAXHEN_ELFLDR_ELF="${_max_elfldr_elf}"
+  MAXHEN_SHELLUI_ELF="${_max_shellui_elf}"
+  MAXHEN_ICON_ASSET_DIR="${_icon_output_dir}"
 )
 target_include_directories(bootstrapper PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
   "${_icon_output_dir}"
 )
 target_link_libraries(bootstrapper PRIVATE
-  onion_proc
-  onion_platform
-  onion_settings
-  onion_payload
-  onion_conflict
-  onion_ready
-  onion_elfldr
-  onion_elfldr_remote
+  max_proc
+  max_platform
+  max_settings
+  max_payload
+  max_conflict
+  max_ready
+  max_elfldr
+  max_elfldr_remote
   kernel_sys
   SceNotification
   SceSystemService
 )
 add_custom_target(bootstrapper_assets
   DEPENDS ${_generated_icon_files} "${_icon_asm}" "${_icon_manifest}")
-add_dependencies(bootstrapper bootstrapper_assets daemon util shellui onion_elfldr_server)
+add_dependencies(bootstrapper bootstrapper_assets daemon util shellui max_elfldr_server)
 
 # Copy unstripped bootstrapper.elf as test.elf before stripping debug info.
 add_custom_command(TARGET bootstrapper POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:bootstrapper> "${ONIONHEN_OUT_BIN}/test.elf"
+  COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:bootstrapper> "${MAXHEN_OUT_BIN}/test.elf"
   COMMENT "Copying bootstrapper.elf to test.elf"
 )
-onion_strip_debug(bootstrapper)
+max_strip_debug(bootstrapper)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 # Declare the compressed payload as a real build output for unpacker.
-set(_bootstrapper_lzma "${ONIONHEN_OUT_BIN}/bootstrapper.elf.lzma")
-set(_bootstrapper_lzma_size "${ONIONHEN_OUT_BIN}/bootstrapper.elf.lzma.size")
-set(_bootstrapper_sha1 "${ONIONHEN_OUT_BIN}/bootstrapper.elf.sha1")
+set(_bootstrapper_lzma "${MAXHEN_OUT_BIN}/bootstrapper.elf.lzma")
+set(_bootstrapper_lzma_size "${MAXHEN_OUT_BIN}/bootstrapper.elf.lzma.size")
+set(_bootstrapper_sha1 "${MAXHEN_OUT_BIN}/bootstrapper.elf.sha1")
 add_custom_command(
   OUTPUT "${_bootstrapper_lzma}" "${_bootstrapper_lzma_size}" "${_bootstrapper_sha1}"
-  COMMAND "${Python3_EXECUTABLE}" "${ONIONHEN_ROOT}/scripts/pack_bootstrapper.py"
+  COMMAND "${Python3_EXECUTABLE}" "${MAXHEN_ROOT}/scripts/pack_bootstrapper.py"
     --input "$<TARGET_FILE:bootstrapper>"
-  DEPENDS bootstrapper "${ONIONHEN_ROOT}/scripts/pack_bootstrapper.py"
+  DEPENDS bootstrapper "${MAXHEN_ROOT}/scripts/pack_bootstrapper.py"
   COMMENT "Packing bootstrapper (lzma + size + sha1 of uncompressed ELF)"
   VERBATIM
 )

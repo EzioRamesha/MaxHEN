@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -23,17 +23,17 @@ along with this program; see the file COPYING. If not, see
 #include "launch_pipeline.h"
 #include "payload_autostart.h"
 
-#include <onion/conflict.h>
-#include <onion/log.h>
+#include <max/conflict.h>
+#include <max/log.h>
 
 int main(void) {
   /*
-   * Best-effort file sink: /data/OnionHEN is only created a few lines below,
+   * Best-effort file sink: /data/MaxHEN is only created a few lines below,
    * so this first call may not open. It is re-applied once the directory
    * exists; until then records still reach klog, stdout and the remote log.
    */
-  onion_log_configure("Bootstrapper", "/data/OnionHEN/OnionHEN.log");
-  onion_log_configure_crash("/data/OnionHEN/OnionHEN_crash.log");
+  max_log_configure("Bootstrapper", "/data/MaxHEN/MaxHEN.log");
+  max_log_configure_crash("/data/MaxHEN/MaxHEN_crash.log");
 
   BootstrapConfig config{};
   if (!bootstrap_config_load(&config))
@@ -43,7 +43,7 @@ int main(void) {
     return -1;
   bootstrap_runtime_enable_remote_logging();
 
-  const char *conflict = onion_conflict_detect();
+  const char *conflict = max_conflict_detect();
   if (conflict) {
     LOG_ERROR("refusing start: %s already running", conflict);
     bootstrap_notify("notify.boot.conflict", conflict);
@@ -54,8 +54,8 @@ int main(void) {
   LOG_DEBUG("firmware=0x%08x", static_cast<unsigned>(config.firmware_version));
   bootstrap_filesystem_create_directories();
   /* The directory exists now, so this pass is the one that sticks. */
-  onion_log_configure("Bootstrapper", "/data/OnionHEN/OnionHEN.log");
-  onion_log_configure_crash("/data/OnionHEN/OnionHEN_crash.log");
+  max_log_configure("Bootstrapper", "/data/MaxHEN/MaxHEN.log");
+  max_log_configure_crash("/data/MaxHEN/MaxHEN_crash.log");
   if (!bootstrap_filesystem_mount_system())
     return -1;
 

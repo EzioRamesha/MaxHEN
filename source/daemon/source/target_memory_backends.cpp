@@ -1,5 +1,5 @@
-#include <onion/log.h>
-#include <onion/proc_dmap.h>
+#include <max/log.h>
+#include <max/proc_dmap.h>
 #include "cheats/cheat_code_cave.hpp"
 #include "cheats/i_cheat_runtime.hpp"
 #include "cheats/i_memory_backend.hpp"
@@ -12,12 +12,12 @@
 #include <ps5/kernel.h>
 #include <ps5/mdbg.h>
 
-#include <onion/pt.h>
-#include <onion/proc_query.h>
-#include <onion/target_module_info.h>
-#include <onion/ucred.h>
+#include <max/pt.h>
+#include <max/proc_query.h>
+#include <max/target_module_info.h>
+#include <max/ucred.h>
 
-#include <onion/rtld_inspector.hpp>
+#include <max/rtld_inspector.hpp>
 
 #include <cstdlib>
 #include <sys/syscall.h>
@@ -48,7 +48,7 @@ int sceKernelGetProcessName(int pid, char *name);
 int sceKernelGetAppInfo(int pid, OrbisAppInfo *info);
 }
 
-namespace onion::cheats {
+namespace max::cheats {
 namespace {
 
 uint32_t query_fw_major() {
@@ -107,7 +107,7 @@ int lookup_module_in_pid(pid_t pid, const char *module_name,
       std::strcmp(module_name, proc_name) != 0) {
     return -1;
   }
-  const auto eboot = onion::rtld::find_eboot_module(pid);
+  const auto eboot = max::rtld::find_eboot_module(pid);
   if (!eboot || eboot->image_base == 0)
     return -1;
 
@@ -124,7 +124,7 @@ int lookup_module_in_app(int32_t appid, const char *module_name,
   if (!module_name || !out || appid <= 0)
     return -1;
   std::vector<pid_t> pids;
-  if (!onion::rtld::enumerate_pids(pids))
+  if (!max::rtld::enumerate_pids(pids))
     return -1;
   for (const pid_t cand_pid : pids) {
     if (cand_pid <= 1)
@@ -144,10 +144,10 @@ int lookup_module_in_app(int32_t appid, const char *module_name,
 }
 
 int ps5_attach(pid_t pid, void *) {
-  if (!onion_ptrace_auth_acquire())
+  if (!max_ptrace_auth_acquire())
     return -1;
   if (pt_attach(pid) < 0) {
-    onion_ptrace_auth_release();
+    max_ptrace_auth_release();
     return -1;
   }
   return 0;
@@ -172,7 +172,7 @@ int ps5_munmap(pid_t pid, intptr_t addr, size_t len, void *) {
 
 int ps5_detach(pid_t pid, void *) {
   const int rc = pt_detach(pid, 0);
-  onion_ptrace_auth_release();
+  max_ptrace_auth_release();
   return rc;
 }
 
@@ -232,10 +232,10 @@ public:
 class KdirectBackend final : public IMemoryBackend {
 public:
   int read(pid_t pid, uint64_t addr, void *buf, size_t len) override {
-    return onion_proc_copyout(pid, addr, buf, len);
+    return max_proc_copyout(pid, addr, buf, len);
   }
   int write(pid_t pid, uint64_t addr, const void *buf, size_t len) override {
-    return onion_proc_copyin(pid, addr, buf, len);
+    return max_proc_copyin(pid, addr, buf, len);
   }
   int map_code_cave(pid_t pid, uint64_t addr, size_t len) override {
     return map_code_cave_common(pid, addr, len);
@@ -273,4 +273,4 @@ const ICheatRuntime &default_cheat_runtime() {
   return kRuntime;
 }
 
-} // namespace onion::cheats
+} // namespace max::cheats

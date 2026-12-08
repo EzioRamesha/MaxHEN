@@ -1,8 +1,8 @@
 #pragma once
 
-#include <onion/plugin_session.hpp>
+#include <max/plugin_session.hpp>
 
-namespace onion::daemon::plugin_ipc {
+namespace max::daemon::plugin_ipc {
 
 bool start();
 void stop();
@@ -18,4 +18,4 @@ void serve_connection(int socket, plugin_session::SessionDirectory &directory,
                       plugin_session::EventSource *events = nullptr,
                       plugin_session::HostServices *host = nullptr);
 
-} // namespace onion::daemon::plugin_ipc
+} // namespace max::daemon::plugin_ipc

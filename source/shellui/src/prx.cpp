@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -22,17 +22,17 @@ along with this program; see the file COPYING. If not, see
 #include "external_symbols.hpp"
 #include "homeui_top_nav_patch.hpp"
 #include "ipc.hpp"
-#include "onion_icon_source_hook.hpp"
+#include "max_icon_source_hook.hpp"
 #include "plugin_ui_bridge_client.hpp"
 #include "proc.h"
 #include "ps5/kernel.h"
 #include "startup_guard.hpp"
 #include "toolbox_i18n.hpp"
 
-#include <onion/log.h>
-#include <onion/notify.h>
-#include <onion/proc_query.h>
-#include <onion/ready.h>
+#include <max/log.h>
+#include <max/notify.h>
+#include <max/proc_query.h>
+#include <max/ready.h>
 
 #include <atomic>
 #include <cerrno>
@@ -86,7 +86,7 @@ constexpr useconds_t kStartupWaitPollUs = 20 * 1000;
 class ShelluiInstanceLock final {
 public:
   explicit ShelluiInstanceLock(pid_t pid) noexcept {
-    std::snprintf(path_, sizeof(path_), "/user/data/OnionHEN/.shellui.%d.lock",
+    std::snprintf(path_, sizeof(path_), "/user/data/MaxHEN/.shellui.%d.lock",
                   static_cast<int>(pid));
     fd_ = open(path_, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (fd_ < 0)
@@ -154,7 +154,7 @@ bool install_detour(const char* name, uint64_t target, void* hook, Fn& out_orig,
     return !required;
   }
 
-  onion::shellui::runtime().record_detour(name, handle);
+  max::shellui::runtime().record_detour(name, handle);
   return true;
 }
 
@@ -207,9 +207,9 @@ bool resolve_native_symbols(pid_t pid) {
   KERNEL_DLSYM(libkernelsys, sceKernelGetProcessName);
   KERNEL_DLSYM(libkernelsys, sceKernelGetCurrentFanDuty);
 
-  /* libonion_platform must not CALL sceKernelSendNotificationRequest by name —
+  /* libmax_platform must not CALL sceKernelSendNotificationRequest by name —
    * here that symbol is a dlsym'd *function pointer*. Register a trampoline. */
-  onion_notify_set_send(+[](int32_t device, void *req, size_t size,
+  max_notify_set_send(+[](int32_t device, void *req, size_t size,
                             int32_t blocking) -> int32_t {
     if (!sceKernelSendNotificationRequest)
       return -1;
@@ -345,7 +345,7 @@ bool resolve_mono_symbols(pid_t pid) {
 // ---------------------------------------------------------------------------
 
 void init_resource_names() {
-  auto& names = onion::shellui::runtime().names;
+  auto& names = max::shellui::runtime().names;
   // Manifest resource paths (used by GetManifestResourceStream hook)
   names.payloads_xml = base64_decode(
       "U2NlLlZzaC5TaGVsbFVJLkxlZ2FjeS5zcmMuU2NlLlZzaC5T"
@@ -379,14 +379,14 @@ void init_resource_names() {
 
 bool init_version_string(const OrbisKernelSwVersion& sw) {
   /* XOR with base64_decode(kXorKeyB64) == "SISTR0_I_SEE_YOU" (not the b64 text). */
-  /* XOR "OnionHEN " with SISTR0_I_SEE_YOU. Regenerate: encryptver.py "OnionHEN " */
-  const char enc_ver[] = "\x1c\x27\x3a\x3b\x3c\x78\x1a\x07\x7f"; /* "OnionHEN " */
+  /* XOR "MaxHEN " with SISTR0_I_SEE_YOU. Regenerate: encryptver.py "MaxHEN " */
+  const char enc_ver[] = "\x1c\x27\x3a\x3b\x3c\x78\x1a\x07\x7f"; /* "MaxHEN " */
   const std::string key = base64_decode(kXorKeyB64);
   auto dev_ver_bytes =
       encrypt_decrypt(reinterpret_cast<const unsigned char*>(enc_ver),
                       sizeof(enc_ver) - 1, key);
   std::string dec_ver(dev_ver_bytes.begin(), dev_ver_bytes.end());
-  dec_ver += ONIONHEN_VERSION;
+  dec_ver += MAXHEN_VERSION;
 
   std::string final_ver;
 #if PUBLIC_TEST == 1
@@ -410,7 +410,7 @@ bool init_version_string(const OrbisKernelSwVersion& sw) {
 // ---------------------------------------------------------------------------
 
 bool load_shell_images(ShellImages& out) {
-  auto& rt = onion::shellui::runtime();
+  auto& rt = max::shellui::runtime();
   out.legacy = require_dll(rt.names.legacy_dec.c_str());
   out.mscorlib = require_dll("mscorlib.dll");
   out.react_pui = require_dll("ReactNative.PUI.dll");
@@ -467,7 +467,7 @@ bool resolve_game_container(MonoImage* app_system) {
     notify("notify.hook.find_scene_exc");
     return false;
   }
-  if (!game_scene || !onion::shellui::runtime().bind_game_scene(game_scene)) {
+  if (!game_scene || !max::shellui::runtime().bind_game_scene(game_scene)) {
     notify("notify.hook.game_scene");
     return false;
   }
@@ -518,7 +518,7 @@ bool install_mono_hook(const MonoHookSpec& h, bool expected_missing = false) {
     }
     return !h.required;
   }
-  onion::shellui::runtime().record_detour(h.name, handle);
+  max::shellui::runtime().record_detour(h.name, handle);
   return true;
 }
 
@@ -537,7 +537,7 @@ bool install_optional_diag(const char* tag, MonoImage* image, const char* ns,
     LOG_WARN("%s detour unavailable (non-fatal)", tag);
     return false;
   }
-  onion::shellui::runtime().record_detour(tag, handle);
+  max::shellui::runtime().record_detour(tag, handle);
   LOG_DEBUG("%s hooked", tag);
   return true;
 }
@@ -549,7 +549,7 @@ void probe_hv_bypass() {
 }
 
 bool install_early_guard_hooks() {
-  auto& rt = onion::shellui::runtime();
+  auto& rt = max::shellui::runtime();
   /*
    * Arm the input gate (GamePad.GetData) first so controller events are
    * neutralized while remaining hooks and initial RNPS reloads run.
@@ -583,7 +583,7 @@ bool install_early_guard_hooks() {
 }
 
 bool install_hooks(const ShellImages& img) {
-  auto& rt = onion::shellui::runtime();
+  auto& rt = max::shellui::runtime();
   auto& hooks = rt.hooks;
   const char* ui3_ns = rt.names.ui3_dec.c_str();
 
@@ -656,7 +656,7 @@ bool install_hooks(const ShellImages& img) {
       reinterpret_cast<void*>(&ReactNavigatorManager_UpdateNavigationState_Hook),
       reinterpret_cast<void**>(&hooks.update_navigation_state));
 
-  install_onion_icon_source_hook(img.react_pui);
+  install_max_icon_source_hook(img.react_pui);
 
   (void)install_optional_diag(
       "[DBG-GETMODEL] GetModel", img.rn_shell, "ReactNative.Modules.ShellUI.Settings",
@@ -776,7 +776,7 @@ bool install_hooks(const ShellImages& img) {
 // ---------------------------------------------------------------------------
 
 void setup_proc_hooks() {
-  onion_proc_set_sce_hooks(
+  max_proc_set_sce_hooks(
       [](int pid, char* name) -> int {
         return sceKernelGetProcessName ? sceKernelGetProcessName(pid, name) : -1;
       },
@@ -793,7 +793,7 @@ void setup_proc_hooks() {
 }
 
 bool run_deferred_shellui_init(const char* thread_tag) {
-  auto& rt = onion::shellui::runtime();
+  auto& rt = max::shellui::runtime();
   LOG_DEBUG("Running ShellUI Mono init & hooks on %s...", thread_tag);
 
   if (!init_version_string(rt.boot_sw))
@@ -824,10 +824,10 @@ bool run_deferred_shellui_init(const char* thread_tag) {
 }
 
 void run_keep_alive() {
-  auto& rt = onion::shellui::runtime();
+  auto& rt = max::shellui::runtime();
   // Publish the initialized SceShellUI process instance. The daemon keeps
   // this marker so a restart cannot inject a second Toolbox into the same PID.
-  onion_ready_signal_pid(ONION_READY_TOOLBOX, getpid());
+  max_ready_signal_pid(MAX_READY_TOOLBOX, getpid());
 
   LOG_DEBUG("ShellUI keep-alive waiting for shutdown signal");
   rt.wait_for_shutdown();
@@ -841,7 +841,7 @@ void run_keep_alive() {
 } // namespace
 
 void shellui_startup_on_render_tick(void) {
-  using namespace onion::shellui;
+  using namespace max::shellui;
   static std::atomic<bool> in_startup_tick{false};
   if (in_startup_tick.exchange(true, std::memory_order_acq_rel))
     return;
@@ -881,7 +881,7 @@ int main(int argc, char const* argv[]) {
   (void)argc;
   (void)argv;
 
-  auto& rt = onion::shellui::runtime();
+  auto& rt = max::shellui::runtime();
   if (rt.hooked.load(std::memory_order_acquire))
     return 0;
 
@@ -898,27 +898,27 @@ int main(int argc, char const* argv[]) {
   /*
    * Open the sinks before the first record. The logger's state is per-process
    * and ShellUI runs in its own process, so without this call every LOG_*
-   * below would only reach klog and stdout — never OnionHEN.log.
+   * below would only reach klog and stdout — never MaxHEN.log.
    *
    * The path is the sandbox view on purpose. ShellUI runs inside the vsh
    * sandbox, which exposes /user/data; /data is the elevated view of the same
-   * directory and does not resolve here. Opening /data/OnionHEN/... fails and leaves
+   * directory and does not resolve here. Opening /data/MaxHEN/... fails and leaves
    * the file sink closed — silently, which is how ShellUI ended up with no
    * records in the shared log. Everything else in shellui already uses
    * /user/data (assets, payloads, cheats), so this is the same file the daemon
-   * opens as /data/OnionHEN/OnionHEN.log.
+   * opens as /data/MaxHEN/MaxHEN.log.
    *
-   * OnionHEN.log is shared with the daemon; log.c serialises rotation across
+   * MaxHEN.log is shared with the daemon; log.c serialises rotation across
    * processes and emits each record with a single O_APPEND write. The tag stays
    * distinct so records are attributable.
    *
    * The crash sink is deliberately NOT configured here: nothing in ShellUI
-   * installs a signal handler, and onion_log_emergency() is only reachable from
+   * installs a signal handler, and max_log_emergency() is only reachable from
    * one, so the sink would never be written. Wiring up a fault handler inside
    * the vsh process is its own decision — until then an unhandled fault in
    * ShellUI is simply not captured.
    */
-  onion_log_configure("ShellUI", "/user/data/OnionHEN/OnionHEN.log");
+  max_log_configure("ShellUI", "/user/data/MaxHEN/MaxHEN.log");
 
   if (!resolve_native_symbols(pid))
     return -1;
@@ -936,8 +936,8 @@ int main(int argc, char const* argv[]) {
   rt.is_3xx = (sw.version < kFw3xxMaxExclusive);
   rt.is_6xx = (sw.version >= kFw6xxMin);
   shellui_configure_debug_settings_route(sw.version);
-  onion::shellui::dynamic_ui::configure(sw.version);
-  if (!onion::shellui::plugin_ui_bridge::start())
+  max::shellui::dynamic_ui::configure(sw.version);
+  if (!max::shellui::plugin_ui_bridge::start())
     LOG_ERROR("Failed to start dynamic plugin UI bridge");
   LOG_DEBUG("System Software Version: %s is_3xx: %s debug_settings_old: %s",
               sw.version_str, rt.is_3xx ? "Yes" : "No",
@@ -968,16 +968,16 @@ int main(int argc, char const* argv[]) {
   probe_hv_bypass();
   shellui_hooks_begin_install();
 
-  auto& coordinator = onion::shellui::global_startup_coordinator();
-  const uint64_t begin_ms = onion::shellui::startup_monotonic_ms();
+  auto& coordinator = max::shellui::global_startup_coordinator();
+  const uint64_t begin_ms = max::shellui::startup_monotonic_ms();
   coordinator.begin(begin_ms);
 
   const bool render_hooked = install_early_guard_hooks();
   if (render_hooked) {
     LOG_DEBUG("Waiting for PUI main thread to run ShellUI init...");
     while (coordinator.phase() ==
-               onion::shellui::StartupPhase::WaitingForMainThread &&
-           (onion::shellui::startup_monotonic_ms() - begin_ms) <
+               max::shellui::StartupPhase::WaitingForMainThread &&
+           (max::shellui::startup_monotonic_ms() - begin_ms) <
                kMainThreadHandoffTimeoutMs) {
       usleep(kStartupWaitPollUs);
     }
@@ -1006,11 +1006,11 @@ int main(int argc, char const* argv[]) {
 
   /*
    * Wait until main-thread init and staggered RNPS reloads finish (and the
-   * input suppression gate lifts) before publishing ONION_READY_TOOLBOX.
+   * input suppression gate lifts) before publishing MAX_READY_TOOLBOX.
    */
-  const uint64_t wait_start_ms = onion::shellui::startup_monotonic_ms();
+  const uint64_t wait_start_ms = max::shellui::startup_monotonic_ms();
   while (!coordinator.is_completed() && !coordinator.is_failed()) {
-    if ((onion::shellui::startup_monotonic_ms() - wait_start_ms) >=
+    if ((max::shellui::startup_monotonic_ms() - wait_start_ms) >=
         kReloadWaitCapMs) {
       if (coordinator.force_complete_timeout()) {
         LOG_WARN("Startup RNPS reload wait hit %llu ms cap; releasing input "

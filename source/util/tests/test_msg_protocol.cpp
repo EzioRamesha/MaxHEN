@@ -3,9 +3,9 @@
 
 #include <cJSON.hpp>
 #include <msg.hpp>
-#include <onion/ipc_router.hpp>
-#include <onion/ipc_server.hpp>
-#include <onion/ipc_validation.hpp>
+#include <max/ipc_router.hpp>
+#include <max/ipc_server.hpp>
+#include <max/ipc_validation.hpp>
 
 #include <array>
 #include <cstring>
@@ -14,19 +14,19 @@
 #include <type_traits>
 
 static int test_ipc_paths_and_magic(void) {
-  TEST_ASSERT_STREQ("/tmp/onionhen/ipc/crit_service", CRIT_IPC_SOC);
-  TEST_ASSERT_STREQ("/tmp/onionhen/ipc/util_service", UTIL_IPC_SOC);
-  TEST_ASSERT_STREQ("/tmp/onionhen/ipc/plugin_service",
-                    ONION_SYSTEM_TMP_PLUGIN_SOCKET);
-  TEST_ASSERT_STREQ("/tmp/onionhen/ipc/shellui_plugin_bridge",
-                    ONION_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
+  TEST_ASSERT_STREQ("/tmp/maxhen/ipc/crit_service", CRIT_IPC_SOC);
+  TEST_ASSERT_STREQ("/tmp/maxhen/ipc/util_service", UTIL_IPC_SOC);
+  TEST_ASSERT_STREQ("/tmp/maxhen/ipc/plugin_service",
+                    MAX_SYSTEM_TMP_PLUGIN_SOCKET);
+  TEST_ASSERT_STREQ("/tmp/maxhen/ipc/shellui_plugin_bridge",
+                    MAX_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
 
-  TEST_ASSERT_EQ_U64(0x50494E4Fu, onion::wire::kMagic);
-  TEST_ASSERT_EQ_INT(1, onion::wire::kVersion);
-  TEST_ASSERT_EQ_U64(24u, onion::wire::kHeaderSize);
-  TEST_ASSERT_EQ_U64(16u * 1024u * 1024u, onion::wire::kMaxDaemonPayloadSize);
-  TEST_ASSERT_EQ_U64(512u * 1024u, onion::wire::kMaxPluginPayloadSize);
-  TEST_ASSERT_EQ_U64(16u * 1024u * 1024u, onion::wire::kMaxBridgePayloadSize);
+  TEST_ASSERT_EQ_U64(0x50494E4Fu, max::wire::kMagic);
+  TEST_ASSERT_EQ_INT(1, max::wire::kVersion);
+  TEST_ASSERT_EQ_U64(24u, max::wire::kHeaderSize);
+  TEST_ASSERT_EQ_U64(16u * 1024u * 1024u, max::wire::kMaxDaemonPayloadSize);
+  TEST_ASSERT_EQ_U64(512u * 1024u, max::wire::kMaxPluginPayloadSize);
+  TEST_ASSERT_EQ_U64(16u * 1024u * 1024u, max::wire::kMaxBridgePayloadSize);
   return 0;
 }
 
@@ -100,8 +100,8 @@ static int test_special_commands_stable(void) {
   TEST_ASSERT_EQ_U64(0xDEAD0001u, static_cast<unsigned>(BREW_KILL_DAEMON));
   TEST_ASSERT_EQ_U64(0xDEAD0002u, static_cast<unsigned>(BREW_SHUTDOWN_STACK));
   TEST_ASSERT_EQ_U64(0xDEADCAFEu, static_cast<unsigned>(BREW_FORCE_KILL_PID));
-  TEST_ASSERT_EQ_INT(9048, ONION_CTRL_TCP_PORT);
-  TEST_ASSERT_EQ_U64(0x4F4E494Fu, static_cast<unsigned>(ONION_CTRL_TCP_MAGIC));
+  TEST_ASSERT_EQ_INT(9048, MAX_CTRL_TCP_PORT);
+  TEST_ASSERT_EQ_U64(0x4F4E494Fu, static_cast<unsigned>(MAX_CTRL_TCP_MAGIC));
   return 0;
 }
 
@@ -141,47 +141,47 @@ static int test_ipc_ret_distinct(void) {
 }
 
 static int test_unified_wire_header_roundtrip(void) {
-  using onion::wire::Channel;
-  using onion::wire::FrameHeader;
+  using max::wire::Channel;
+  using max::wire::FrameHeader;
 
-  uint8_t raw[onion::wire::kHeaderSize]{};
+  uint8_t raw[max::wire::kHeaderSize]{};
   FrameHeader in{};
   in.channel = Channel::DaemonRpc;
   in.command = static_cast<uint32_t>(BREW_ENABLE_TOOLBOX);
   in.request_id = 0x12345678u;
   in.status = -12;
   in.payload_size = 262144u;
-  TEST_ASSERT_TRUE(onion::wire::encode_header(in, raw));
+  TEST_ASSERT_TRUE(max::wire::encode_header(in, raw));
 
   FrameHeader out{};
-  TEST_ASSERT_TRUE(onion::wire::decode_header(
-      raw, Channel::DaemonRpc, onion::wire::kMaxDaemonPayloadSize, out));
+  TEST_ASSERT_TRUE(max::wire::decode_header(
+      raw, Channel::DaemonRpc, max::wire::kMaxDaemonPayloadSize, out));
   TEST_ASSERT_EQ_U64(in.command, out.command);
   TEST_ASSERT_EQ_U64(in.request_id, out.request_id);
   TEST_ASSERT_EQ_INT(-12, out.status);
   TEST_ASSERT_EQ_U64(262144u, out.payload_size);
 
   /* Cross-channel confusion is rejected. */
-  TEST_ASSERT_TRUE(!onion::wire::decode_header(
-      raw, Channel::PluginSession, onion::wire::kMaxPluginPayloadSize, out));
-  TEST_ASSERT_TRUE(!onion::wire::decode_header(
-      raw, Channel::PluginBridge, onion::wire::kMaxBridgePayloadSize, out));
+  TEST_ASSERT_TRUE(!max::wire::decode_header(
+      raw, Channel::PluginSession, max::wire::kMaxPluginPayloadSize, out));
+  TEST_ASSERT_TRUE(!max::wire::decode_header(
+      raw, Channel::PluginBridge, max::wire::kMaxBridgePayloadSize, out));
 
   /* Oversize payload_size is rejected on both encode and decode. */
   FrameHeader huge = in;
-  huge.payload_size = onion::wire::kMaxDaemonPayloadSize + 1u;
-  TEST_ASSERT_TRUE(!onion::wire::encode_header(huge, raw));
-  TEST_ASSERT_TRUE(!onion::wire::decode_header(
+  huge.payload_size = max::wire::kMaxDaemonPayloadSize + 1u;
+  TEST_ASSERT_TRUE(!max::wire::encode_header(huge, raw));
+  TEST_ASSERT_TRUE(!max::wire::decode_header(
       raw, Channel::DaemonRpc, 65536u, out));
 
   /* Corrupted magic / version / channel fail closed. */
   raw[0] ^= 0xFFu;
-  TEST_ASSERT_TRUE(!onion::wire::decode_header(
-      raw, Channel::DaemonRpc, onion::wire::kMaxDaemonPayloadSize, out));
+  TEST_ASSERT_TRUE(!max::wire::decode_header(
+      raw, Channel::DaemonRpc, max::wire::kMaxDaemonPayloadSize, out));
   raw[0] ^= 0xFFu;
   raw[4] = 99u;
-  TEST_ASSERT_TRUE(!onion::wire::decode_header(
-      raw, Channel::DaemonRpc, onion::wire::kMaxDaemonPayloadSize, out));
+  TEST_ASSERT_TRUE(!max::wire::decode_header(
+      raw, Channel::DaemonRpc, max::wire::kMaxDaemonPayloadSize, out));
   return 0;
 }
 
@@ -192,39 +192,39 @@ int g_reply_error_hits = 0;
 
 void on_test_malformed_json(DaemonCommands) { ++g_malformed_json_hits; }
 void on_test_unknown_cmd(DaemonCommands) { ++g_unknown_cmd_hits; }
-void on_test_reply(onion::IpcClientArgs *, DaemonCommands,
-                   const onion::ipc::Reply &r) {
+void on_test_reply(max::IpcClientArgs *, DaemonCommands,
+                   const max::ipc::Reply &r) {
   if (r.status != IPC_Ret::NO_ERROR)
     ++g_reply_error_hits;
 }
 
-onion::ipc::Reply route_ping(const onion::ipc::RequestContext &) {
-  return onion::ipc::Reply::ok("pong");
+max::ipc::Reply route_ping(const max::ipc::RequestContext &) {
+  return max::ipc::Reply::ok("pong");
 }
 
-onion::ipc::Reply route_json_echo(const onion::ipc::RequestContext &ctx) {
+max::ipc::Reply route_json_echo(const max::ipc::RequestContext &ctx) {
   const cJSON *tid = cJSON_GetObjectItemCaseSensitive(ctx.json, "tid");
   if (!cJSON_IsString(tid) || !tid->valuestring)
-    return onion::ipc::Reply::invalid("missing tid");
-  return onion::ipc::Reply::ok(std::string("{\"tid\":\"") + tid->valuestring +
+    return max::ipc::Reply::invalid("missing tid");
+  return max::ipc::Reply::ok(std::string("{\"tid\":\"") + tid->valuestring +
                                "\"}");
 }
 
-onion::ipc::Reply route_binary_xor(const onion::ipc::RequestContext &ctx) {
+max::ipc::Reply route_binary_xor(const max::ipc::RequestContext &ctx) {
   std::array<uint8_t, 4> out{};
   if (ctx.raw_payload.size() != out.size())
-    return onion::ipc::Reply::invalid("bad len");
+    return max::ipc::Reply::invalid("bad len");
   for (std::size_t i = 0; i < out.size(); ++i)
     out[i] = static_cast<uint8_t>(ctx.raw_payload[i] ^ 0x5Au);
-  return onion::ipc::Reply::ok_binary(out);
+  return max::ipc::Reply::ok_binary(out);
 }
 } // namespace
 
 static int test_ipc_command_router_evaluation(void) {
-  using onion::ipc::CommandRouter;
-  using onion::ipc::PayloadKind;
-  using onion::ipc::RouteEntry;
-  using onion::ipc::RouterHooks;
+  using max::ipc::CommandRouter;
+  using max::ipc::PayloadKind;
+  using max::ipc::RouteEntry;
+  using max::ipc::RouterHooks;
 
   g_malformed_json_hits = 0;
   g_unknown_cmd_hits = 0;
@@ -296,24 +296,24 @@ static int test_ipc_command_router_evaluation(void) {
 }
 
 static int test_ipc_security_validators(void) {
-  using namespace onion::ipc;
+  using namespace max::ipc;
   TEST_ASSERT_TRUE(has_path_traversal_segment("/data/../etc/passwd"));
   TEST_ASSERT_TRUE(has_path_traversal_segment("/data/sub/.."));
   TEST_ASSERT_TRUE(!has_path_traversal_segment("/data/..cache/item"));
-  TEST_ASSERT_TRUE(!has_path_traversal_segment("/data/OnionHEN/config.ini"));
+  TEST_ASSERT_TRUE(!has_path_traversal_segment("/data/MaxHEN/config.ini"));
 
   TEST_ASSERT_TRUE(!is_safe_abs_path(""));
   TEST_ASSERT_TRUE(!is_safe_abs_path("relative/path"));
   TEST_ASSERT_TRUE(!is_safe_abs_path("/data/../escape"));
   TEST_ASSERT_TRUE(!is_safe_abs_path(std::string_view("/data/\0bad", 10)));
-  TEST_ASSERT_TRUE(is_safe_abs_path("/data/OnionHEN/config.ini"));
+  TEST_ASSERT_TRUE(is_safe_abs_path("/data/MaxHEN/config.ini"));
 
   TEST_ASSERT_TRUE(!is_safe_mutable_tree_path("/"));
   TEST_ASSERT_TRUE(!is_safe_mutable_tree_path("/user"));
   TEST_ASSERT_TRUE(!is_safe_mutable_tree_path("/user/"));
   TEST_ASSERT_TRUE(!is_safe_mutable_tree_path("/data"));
   TEST_ASSERT_TRUE(is_safe_mutable_tree_path("/user/temp/pkg"));
-  TEST_ASSERT_TRUE(is_safe_mutable_tree_path("/data/OnionHEN/cache"));
+  TEST_ASSERT_TRUE(is_safe_mutable_tree_path("/data/MaxHEN/cache"));
 
   TEST_ASSERT_TRUE(
       validate_remount_paths("/data/mods/CUSA00001", "/system_ex/app/CUSA00001"));
@@ -346,17 +346,17 @@ static int test_ipc_security_validators(void) {
 
 extern "C" int test_msg_protocol_suite(void) {
   int failures = 0;
-  failures += onion_test_run("ipc_paths_magic", test_ipc_paths_and_magic);
-  failures += onion_test_run("crit_cmd_base_order", test_crit_command_base_and_order);
-  failures += onion_test_run("util_cmd_base", test_util_command_base);
-  failures += onion_test_run("special_cmds_stable", test_special_commands_stable);
-  failures += onion_test_run("plugin_cmds_stable", test_plugin_commands_stable);
-  failures += onion_test_run("ipc_ret_distinct", test_ipc_ret_distinct);
-  failures += onion_test_run("unified_wire_header_roundtrip",
+  failures += max_test_run("ipc_paths_magic", test_ipc_paths_and_magic);
+  failures += max_test_run("crit_cmd_base_order", test_crit_command_base_and_order);
+  failures += max_test_run("util_cmd_base", test_util_command_base);
+  failures += max_test_run("special_cmds_stable", test_special_commands_stable);
+  failures += max_test_run("plugin_cmds_stable", test_plugin_commands_stable);
+  failures += max_test_run("ipc_ret_distinct", test_ipc_ret_distinct);
+  failures += max_test_run("unified_wire_header_roundtrip",
                              test_unified_wire_header_roundtrip);
-  failures += onion_test_run("ipc_command_router_evaluation",
+  failures += max_test_run("ipc_command_router_evaluation",
                              test_ipc_command_router_evaluation);
   failures +=
-      onion_test_run("ipc_security_validators", test_ipc_security_validators);
+      max_test_run("ipc_security_validators", test_ipc_security_validators);
   return failures;
 }

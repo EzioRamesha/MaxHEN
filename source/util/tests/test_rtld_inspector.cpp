@@ -1,7 +1,7 @@
-/* Host unit tests for onion::rtld bounds-checked metadata inspector. */
+/* Host unit tests for max::rtld bounds-checked metadata inspector. */
 #include "test_harness.h"
 
-#include <onion/rtld_inspector.hpp>
+#include <max/rtld_inspector.hpp>
 
 #include <cstdint>
 #include <cstring>
@@ -12,11 +12,11 @@
 
 namespace {
 
-using onion::rtld::IRuntimeMetaReader;
-using onion::rtld::LoadedModule;
-using onion::rtld::ModuleSection;
-using onion::rtld::SectionKind;
-using onion::rtld::SectionTailAllocator;
+using max::rtld::IRuntimeMetaReader;
+using max::rtld::LoadedModule;
+using max::rtld::ModuleSection;
+using max::rtld::SectionKind;
+using max::rtld::SectionTailAllocator;
 
 class FakeMetaReader final : public IRuntimeMetaReader {
 public:
@@ -100,17 +100,17 @@ int test_rejects_null_and_minus_one_sentinels(void) {
 
   /* Unresolved / sentinel -1 allproc must fail cleanly without reading -1. */
   reader.allproc_head = static_cast<uintptr_t>(-1);
-  TEST_ASSERT_TRUE(!onion::rtld::enumerate_pids(pids, &reader));
+  TEST_ASSERT_TRUE(!max::rtld::enumerate_pids(pids, &reader));
   TEST_ASSERT_EQ_U64(0, reader.invalid_reads);
 
   /* Proc lookup returning sentinel -1 or p_dynlib == -1 must return nullopt. */
   reader.procs[100] = static_cast<uintptr_t>(-1);
-  TEST_ASSERT_TRUE(!onion::rtld::find_eboot_module(100, &reader).has_value());
+  TEST_ASSERT_TRUE(!max::rtld::find_eboot_module(100, &reader).has_value());
 
   constexpr uintptr_t kProcAddr = 0xFFFF800000100000ULL;
   reader.procs[101] = kProcAddr;
   reader.write_val<uintptr_t>(kProcAddr + 0x3e8, static_cast<uintptr_t>(-1));
-  TEST_ASSERT_TRUE(!onion::rtld::find_eboot_module(101, &reader).has_value());
+  TEST_ASSERT_TRUE(!max::rtld::find_eboot_module(101, &reader).has_value());
   TEST_ASSERT_EQ_U64(0, reader.invalid_reads);
   return 0;
 }
@@ -130,7 +130,7 @@ int test_breaks_cycles_in_proc_and_module_lists(void) {
   reader.write_val<int32_t>(kProcB + *reader.pid_offset, 77);
 
   std::vector<pid_t> pids;
-  TEST_ASSERT_TRUE(onion::rtld::enumerate_pids(pids, &reader));
+  TEST_ASSERT_TRUE(max::rtld::enumerate_pids(pids, &reader));
   TEST_ASSERT_EQ_U64(2, pids.size());
   TEST_ASSERT_EQ_INT(42, pids[0]);
   TEST_ASSERT_EQ_INT(77, pids[1]);
@@ -161,10 +161,10 @@ int test_breaks_cycles_in_proc_and_module_lists(void) {
   reader.write_cstr(kPath1, "/system_ex/common_ex/lib/libSceVideoOut.sprx");
 
   std::vector<LoadedModule> mods;
-  TEST_ASSERT_TRUE(onion::rtld::enumerate_modules(42, mods, &reader));
+  TEST_ASSERT_TRUE(max::rtld::enumerate_modules(42, mods, &reader));
   TEST_ASSERT_EQ_U64(2, mods.size());
-  TEST_ASSERT_TRUE(!onion::rtld::find_module_by_handle(42, 999, &reader).has_value());
-  const auto by_handle = onion::rtld::find_module_by_handle(42, 9, &reader);
+  TEST_ASSERT_TRUE(!max::rtld::find_module_by_handle(42, 999, &reader).has_value());
+  const auto by_handle = max::rtld::find_module_by_handle(42, 9, &reader);
   TEST_ASSERT_TRUE(by_handle.has_value());
   /* Keep the basename alive across TEST_ASSERT_STREQ. libstdc++ SSO is 15
    * bytes, so this 19-byte name is freed before strcmp on Linux. */
@@ -219,10 +219,10 @@ int test_sections_ehframe_and_tail_allocator(void) {
   reader.write_val<size_t>(kSecArr + 0x40, 0x20u);
 
   const auto by_short =
-      onion::rtld::find_module_by_name(55, "libSceGnmDriver", false, &reader);
+      max::rtld::find_module_by_name(55, "libSceGnmDriver", false, &reader);
   TEST_ASSERT_TRUE(by_short.has_value());
   const auto by_substr =
-      onion::rtld::find_module_by_name(55, "gnmdriver", true, &reader);
+      max::rtld::find_module_by_name(55, "gnmdriver", true, &reader);
   TEST_ASSERT_TRUE(by_substr.has_value());
 
   TEST_ASSERT_EQ_U64(0x2005000ULL, by_substr->eh_frame.frame);
@@ -286,17 +286,17 @@ int test_resolves_nid_and_bounds_checks_strtab(void) {
   reader.write_val<uintptr_t>(mod.meta_addr + 0x38, kStrtab);
   reader.write_val<size_t>(mod.meta_addr + 0x40, strtab_len);
 
-  const auto exact = onion::rtld::resolve_export_by_nid(mod, "Up36PTk687E", &reader);
+  const auto exact = max::rtld::resolve_export_by_nid(mod, "Up36PTk687E", &reader);
   TEST_ASSERT_TRUE(exact.has_value());
   TEST_ASSERT_EQ_U64(0x5004440ULL, *exact);
 
   const auto bc_tagged =
-      onion::rtld::resolve_export_by_nid(mod, "Ga6r7H6Y0RI", &reader);
+      max::rtld::resolve_export_by_nid(mod, "Ga6r7H6Y0RI", &reader);
   TEST_ASSERT_TRUE(bc_tagged.has_value());
   TEST_ASSERT_EQ_U64(0x5005550ULL, *bc_tagged);
 
   TEST_ASSERT_TRUE(
-      !onion::rtld::resolve_export_by_nid(mod, "MissingNid0", &reader).has_value());
+      !max::rtld::resolve_export_by_nid(mod, "MissingNid0", &reader).has_value());
   return 0;
 }
 
@@ -304,13 +304,13 @@ int test_resolves_nid_and_bounds_checks_strtab(void) {
 
 extern "C" int test_rtld_inspector_suite(void) {
   int failures = 0;
-  failures += onion_test_run("rtld_inspector.rejects_null_and_minus_one_sentinels",
+  failures += max_test_run("rtld_inspector.rejects_null_and_minus_one_sentinels",
                              test_rejects_null_and_minus_one_sentinels);
-  failures += onion_test_run("rtld_inspector.breaks_cycles_in_proc_and_module_lists",
+  failures += max_test_run("rtld_inspector.breaks_cycles_in_proc_and_module_lists",
                              test_breaks_cycles_in_proc_and_module_lists);
-  failures += onion_test_run("rtld_inspector.sections_ehframe_and_tail_allocator",
+  failures += max_test_run("rtld_inspector.sections_ehframe_and_tail_allocator",
                              test_sections_ehframe_and_tail_allocator);
-  failures += onion_test_run("rtld_inspector.resolves_nid_and_bounds_checks_strtab",
+  failures += max_test_run("rtld_inspector.resolves_nid_and_bounds_checks_strtab",
                              test_resolves_nid_and_bounds_checks_strtab);
   return failures;
 }

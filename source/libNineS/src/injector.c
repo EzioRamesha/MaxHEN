@@ -1,4 +1,4 @@
-#include <onion/log.h>
+#include <max/log.h>
 #include <errno.h>
 #include <pthread.h>
 #include <unistd.h>
@@ -11,7 +11,7 @@ static pthread_mutex_t g_inject_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /*
  * Scoped reference-counted PTRACE_AUTHID for the inject_elf() window via
- * onion_ptrace_auth_acquire/release so concurrent ptrace users inside daemon
+ * max_ptrace_auth_acquire/release so concurrent ptrace users inside daemon
  * never clobber each other's saved authid.
  */
 
@@ -93,9 +93,9 @@ int inject_elf(pid_t pid, void* elf)
 
     pthread_mutex_lock(&g_inject_mutex);
 
-    if (!onion_ptrace_auth_acquire())
+    if (!max_ptrace_auth_acquire())
     {
-        LOG_ERROR("[-] inject: onion_ptrace_auth_acquire failed");
+        LOG_ERROR("[-] inject: max_ptrace_auth_acquire failed");
         status = false;
         goto exit;
     }
@@ -228,7 +228,7 @@ detach:
 exit:
     if (ptrace_auth_acquired)
     {
-        onion_ptrace_auth_release();
+        max_ptrace_auth_release();
         LOG_DEBUG("[+] inject: released ptrace authid [+]");
     }
     pthread_mutex_unlock(&g_inject_mutex);

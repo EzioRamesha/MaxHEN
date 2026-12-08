@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -21,8 +21,8 @@ along with this program; see the file COPYING. If not, see
 #include <sys/mman.h>
 #include <string>
 #include <msg.hpp>
-#include <onion/ipc_server.hpp>
-// clientArgs = onion::IpcClientArgs (see ipc_server.hpp)
+#include <max/ipc_server.hpp>
+// clientArgs = max::IpcClientArgs (see ipc_server.hpp)
 
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -54,5 +54,5 @@ typedef struct {
 } OrbisKernelSwVersion;
 extern "C" int sceKernelGetProsperoSystemSwVersion(OrbisKernelSwVersion *sw);
 
-// touch_file: libonion_platform (onion/fs.h)
+// touch_file: libmax_platform (onion/fs.h)
 void *ipc_loop(void *args);

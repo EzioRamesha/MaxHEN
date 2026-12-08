@@ -7,9 +7,9 @@
 #include "cheats/sync/http_transport_ps5.hpp"
 #include "util_language.h"
 
-#include <onion/log.h>
-#include <onion/notify.h>
-#include <onion/notify_i18n.h>
+#include <max/log.h>
+#include <max/notify.h>
+#include <max/notify_i18n.h>
 
 #include <dirent.h>
 #include <pthread.h>
@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 namespace {
 
 struct FlattenCancelBridge {
@@ -49,9 +49,9 @@ SyncStatus flatten_existing(const char *root,
       root ? root : "", progress, progress_user,
       should_cancel ? flatten_cancel_bridge : nullptr,
       should_cancel ? &cancel_bridge : nullptr);
-  if (result == ONION_CHEAT_FLATTEN_CANCELLED)
+  if (result == MAX_CHEAT_FLATTEN_CANCELLED)
     return SyncStatus::Cancelled;
-  return result == ONION_CHEAT_FLATTEN_OK ? SyncStatus::Ok : SyncStatus::Io;
+  return result == MAX_CHEAT_FLATTEN_OK ? SyncStatus::Ok : SyncStatus::Io;
 }
 
 bool has_xml_ext(const char *name) {
@@ -133,9 +133,9 @@ SyncStatus install_xml_patches(const char *root,
                                CheatSyncEngine::InstallProgressFn progress,
                                void *progress_user, SyncCancelFn should_cancel,
                                void *cancel_user) {
-  (void)mkdir(ONION_DATA_ROOT, 0777);
-  (void)mkdir(ONION_PATCHES_DIR, 0777);
-  (void)mkdir(ONION_PATCHES_XML_DIR, 0777);
+  (void)mkdir(MAX_DATA_ROOT, 0777);
+  (void)mkdir(MAX_PATCHES_DIR, 0777);
+  (void)mkdir(MAX_PATCHES_XML_DIR, 0777);
 
   const std::string base = root && root[0] ? root : "";
   if (base.empty())
@@ -158,14 +158,14 @@ SyncStatus install_xml_patches(const char *root,
     if (should_cancel && should_cancel(cancel_user))
       return SyncStatus::Cancelled;
     const std::string dst =
-        std::string(ONION_PATCHES_XML_DIR) + "/" + files[i].second;
+        std::string(MAX_PATCHES_XML_DIR) + "/" + files[i].second;
     if (copy_file_bytes(files[i].first, dst))
       ++copied;
     if (progress)
       progress(i + 1, total, progress_user);
   }
   LOG_INFO("[xml-patch] installed %zu/%zu patch file(s) to %s", copied, total,
-           ONION_PATCHES_XML_DIR);
+           MAX_PATCHES_XML_DIR);
   return copied > 0 ? SyncStatus::Ok : SyncStatus::Io;
 }
 
@@ -182,7 +182,7 @@ bool enough_free_space(const char *path, unsigned long long min_bytes) {
 
 struct WorkerArg {
   CheatSyncService *svc;
-  onion::Settings settings;
+  max::Settings settings;
   std::string catalog_id;
   std::string mirror_override;
   uint32_t task_id;
@@ -256,7 +256,7 @@ bool CheatSyncService::cancel(uint32_t task_id) {
     status_.phase = "cancel";
     status_.progress_percent = -1;
   }
-  onion_notify_debug(/*show_watermark=*/0, "notify.cheats.sync.cancelling");
+  max_notify_debug(/*show_watermark=*/0, "notify.cheats.sync.cancelling");
   LOG_INFO("cheat sync cancellation requested task_id=%u", task_id);
   return true;
 }
@@ -281,7 +281,7 @@ void CheatSyncService::note_progress(const char *phase, int percent,
 }
 
 CheatSyncService::StartResult
-CheatSyncService::start(const onion::Settings &settings, const char *catalog_id,
+CheatSyncService::start(const max::Settings &settings, const char *catalog_id,
                         const char *mirror_override, uint32_t *task_id) {
   std::lock_guard<std::mutex> lock(mu_);
   if (running_) {
@@ -289,7 +289,7 @@ CheatSyncService::start(const onion::Settings &settings, const char *catalog_id,
       *task_id = status_.task_id;
     return StartResult::AlreadyRunning;
   }
-  if (!enough_free_space(ONION_DATA_ROOT, 256ull * 1024ull * 1024ull)) {
+  if (!enough_free_space(MAX_DATA_ROOT, 256ull * 1024ull * 1024ull)) {
     status_ = {};
     status_.state = CheatSyncStatus::State::Error;
     status_.error = "no_space";
@@ -333,7 +333,7 @@ CheatSyncService::start(const onion::Settings &settings, const char *catalog_id,
   return StartResult::Started;
 }
 
-void CheatSyncService::worker(onion::Settings settings, std::string catalog_id,
+void CheatSyncService::worker(max::Settings settings, std::string catalog_id,
                               std::string mirror_override, uint32_t task_id) {
   const ICheatCatalog *catalog =
       CheatCatalogRegistry::find(catalog_id.empty() ? nullptr : catalog_id.c_str());
@@ -342,7 +342,7 @@ void CheatSyncService::worker(onion::Settings settings, std::string catalog_id,
   if (!catalog) {
     done.state = CheatSyncStatus::State::Error;
     done.error = "unknown_catalog";
-    onion_notify(true, "notify.cheats.sync.error", done.error.c_str());
+    max_notify(true, "notify.cheats.sync.error", done.error.c_str());
     std::lock_guard<std::mutex> lock(mu_);
     status_ = done;
     running_ = false;
@@ -365,7 +365,7 @@ void CheatSyncService::worker(onion::Settings settings, std::string catalog_id,
     pick.primary = std::move(pick.fallback);
   }
 
-  onion_notify(true, "notify.cheats.sync.start", pick.primary->name());
+  max_notify(true, "notify.cheats.sync.start", pick.primary->name());
   LOG_INFO("cheat sync started catalog=%s mirror=%s", catalog->id(),
            pick.primary->name());
   LOG_DEBUG("cheat sync config pref=%s fallback=%s url=%s",
@@ -379,7 +379,7 @@ void CheatSyncService::worker(onion::Settings settings, std::string catalog_id,
   engine.set_progress_handler(on_sync_progress, this);
   engine.set_cancel_handler(should_cancel_sync, this);
   CheatSyncEngine::Result result =
-      engine.run(*catalog, *pick.primary, pick.fallback.get(), ONION_DATA_ROOT);
+      engine.run(*catalog, *pick.primary, pick.fallback.get(), MAX_DATA_ROOT);
   engine.set_progress_handler(nullptr, nullptr);
   engine.set_cancel_handler(nullptr, nullptr);
 
@@ -406,20 +406,20 @@ void CheatSyncService::worker(onion::Settings settings, std::string catalog_id,
   }
 
   if (result.status == SyncStatus::Cancelled) {
-    onion_notify_debug(/*show_watermark=*/0, "notify.cheats.sync.cancelled");
+    max_notify_debug(/*show_watermark=*/0, "notify.cheats.sync.cancelled");
     LOG_INFO("cheat sync cancelled catalog=%s", catalog->id());
   } else if (result.status == SyncStatus::Ok) {
-    onion_notify(true, "notify.cheats.sync.ok", catalog->id());
+    max_notify(true, "notify.cheats.sync.ok", catalog->id());
     LOG_INFO("cheat sync ok catalog=%s mirror=%s", catalog->id(),
              pick.primary->name());
   } else {
     if (result.status == SyncStatus::Clock)
-      onion_notify(true, "notify.cheats.sync.clock");
+      max_notify(true, "notify.cheats.sync.clock");
     else
-      onion_notify(true, "notify.cheats.sync.error", done.error.c_str());
+      max_notify(true, "notify.cheats.sync.error", done.error.c_str());
     LOG_ERROR("cheat sync failed catalog=%s err=%s", catalog->id(),
               done.error.c_str());
   }
 }
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

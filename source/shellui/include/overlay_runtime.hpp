@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Internal ShellUI overlay runtime interface shared across widget factory,
  * OnRender tick, OnPress rebuild, and module teardown.
@@ -8,7 +8,7 @@
 #include "overlay_bar_state.hpp"
 #include "shellui_types.hpp"
 
-namespace onion::shellui {
+namespace max::shellui {
 
 /** Shared UI2 Mono adapter backed by cached compiled property setter thunks. */
 struct OverlayMonoOps {
@@ -37,4 +37,4 @@ void shellui_overlay_notify_rebuilt(const ShelluiOverlaySnapshot &snap);
 /** Remove all overlay widgets, release GCHandles, and free heap sample banks. */
 void shellui_overlay_teardown();
 
-} // namespace onion::shellui
+} // namespace max::shellui

@@ -2,12 +2,12 @@
 
 ## Intent
 
-Allow users to install an unmodified PS-Game-Patch XML file named `<TITLE_ID>.xml` from the upstream Illusion patch collection. OnionHEN must still apply only metadata whose `AppVer` matches the running game, so a filename without a version can never widen patch eligibility.
+Allow users to install an unmodified PS-Game-Patch XML file named `<TITLE_ID>.xml` from the upstream Illusion patch collection. MaxHEN must still apply only metadata whose `AppVer` matches the running game, so a filename without a version can never widen patch eligibility.
 
 ## Current behavior and evidence
 
 - The upstream `illusionyy/PS-Game-Patch` README names distributed patch files `(TitleID).xml` and documents `AppVer` inside metadata.
-- OnionHEN discovery currently accepts only `TITLE_ID_VERSION` filenames, and the XML parser obtains both its target title and version from that filename.
+- MaxHEN discovery currently accepts only `TITLE_ID_VERSION` filenames, and the XML parser obtains both its target title and version from that filename.
 - This mismatch means standard files are skipped before parsing. The parser already checks the XML `TitleID` list and metadata `AppVer` against its target context.
 
 ## Approaches

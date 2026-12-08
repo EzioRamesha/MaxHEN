@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Sync external dependencies for OnionHEN.
+# Sync external dependencies for MaxHEN.
 #
-# kstuff is not bundled. Users load their own kstuff before OnionHEN.
-# onion_elfldr.elf is built from this tree (private 9020 runtime loader).
+# kstuff is not bundled. Users load their own kstuff before MaxHEN.
+# max_elfldr.elf is built from this tree (private 9020 runtime loader).
 # Removed: external elfldr.elf (9021 service), ps5debug, ps5-app-dumper,
 # Byepervisor/hen.bin, embedded kstuff.elf, the kstuff-lite submodule
 #
@@ -10,7 +10,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TP="${ROOT}/third_party"
-CACHE="${ONIONHEN_CACHE_DIR:-${ROOT}/.cache/dependencies}"
+CACHE="${MAXHEN_CACHE_DIR:-${ROOT}/.cache/dependencies}"
 
 FROM_SOURCE=0
 STUB_MISSING=0
@@ -22,17 +22,17 @@ die()  { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<EOF
-Sync OnionHEN external dependencies.
+Sync MaxHEN external dependencies.
 
 kstuff is not downloaded or embedded. Load it with the exploit host
-before sending OnionHEN.elf. This repository has no git submodules.
+before sending MaxHEN.elf. This repository has no git submodules.
 
 Runtime-only external dependency:
   elfldr @ 9021    https://github.com/ps5-payload-dev/elfldr
-                  Required only for initial bootstrap; OnionHEN starts
-                  onion_elfldr.elf @ 9020 for runtime launches.
+                  Required only for initial bootstrap; MaxHEN starts
+                  max_elfldr.elf @ 9020 for runtime launches.
 
-Removed from OnionHEN (not synced):
+Removed from MaxHEN (not synced):
   kstuff.elf, kstuff-lite submodule, external elfldr.elf (9021 service),
   ps5debug, ps5-app-dumper, Byepervisor/hen.bin
 
@@ -55,7 +55,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 main() {
-  log "OnionHEN dependency sync"
+  log "MaxHEN dependency sync"
   echo "  third_party = ${TP}"
   echo "  cache       = ${CACHE}"
 

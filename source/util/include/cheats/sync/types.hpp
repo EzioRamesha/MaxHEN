@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 /** User-facing [cheats] mirror= token. */
 enum class CheatMirrorPref : int {
@@ -69,4 +69,4 @@ using SyncProgressFn = void (*)(const char *phase, size_t completed,
                                 size_t total, void *user);
 using SyncCancelFn = bool (*)(void *user);
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

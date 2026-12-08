@@ -11,15 +11,15 @@ static int test_escape_special_chars(void) {
   const std::string a = escape("a&b");
   const std::string b = escape("<tag>");
   const std::string c = escape("\"q\"");
-  const std::string d = escape("/user/data/OnionHEN");
+  const std::string d = escape("/user/data/MaxHEN");
   const std::string e = escape("金手指");
   TEST_ASSERT_STREQ("a&amp;b", a.c_str());
   TEST_ASSERT_STREQ("&lt;tag&gt;", b.c_str());
   TEST_ASSERT_STREQ("&quot;q&quot;", c.c_str());
   /* escape() is for icon paths: / → // ; escape_xml keeps single / for display */
-  TEST_ASSERT_STREQ("//user//data//OnionHEN", d.c_str());
-  const std::string d_xml = escape_xml("/user/data/OnionHEN");
-  TEST_ASSERT_STREQ("/user/data/OnionHEN", d_xml.c_str());
+  TEST_ASSERT_STREQ("//user//data//MaxHEN", d.c_str());
+  const std::string d_xml = escape_xml("/user/data/MaxHEN");
+  TEST_ASSERT_STREQ("/user/data/MaxHEN", d_xml.c_str());
   /* CJK unchanged */
   TEST_ASSERT_STREQ("金手指", e.c_str());
   return 0;
@@ -44,14 +44,14 @@ static int test_toggle_button_label_attrs(void) {
   const std::string xml =
       Page("id_page", "Page")
           .label("id_lbl", "Hello", Style::Center,
-                 "/user/data/OnionHEN/assets/qr.png")
+                 "/user/data/MaxHEN/assets/qr.png")
           .toggle("id_sw", "Switch", true, "second", "desc", "tex_icon")
           .button("id_btn", "Btn", "sec", "d", "icn", Style::Center)
           .build();
 
   TEST_ASSERT_TRUE(
       xml.find("<label id=\"id_lbl\" title=\"Hello\" "
-               "icon=\"//user//data//OnionHEN//assets//qr.png\" "
+               "icon=\"//user//data//MaxHEN//assets//qr.png\" "
                "style=\"center\"/>") != std::string::npos);
   TEST_ASSERT_TRUE(xml.find("<toggle_switch id=\"id_sw\" title=\"Switch\" "
                             "second_title=\"second\" description=\"desc\" "
@@ -80,7 +80,7 @@ static int test_list_and_items(void) {
                       .item("id_example_list_2", "Option B", "1");
                 },
                 std::nullopt, "1")
-          .button("id_example_btn", "Action", "to /data/OnionHEN/example/")
+          .button("id_example_btn", "Action", "to /data/MaxHEN/example/")
           .build();
 
   TEST_ASSERT_TRUE(
@@ -96,7 +96,7 @@ static int test_list_and_items(void) {
   TEST_ASSERT_TRUE(xml.find("id=\"id_example_btn\"") != std::string::npos);
   /* path second_title keeps single slashes */
   TEST_ASSERT_TRUE(
-      xml.find("second_title=\"to /data/OnionHEN/example/\"") !=
+      xml.find("second_title=\"to /data/MaxHEN/example/\"") !=
       std::string::npos);
   return 0;
 }
@@ -235,7 +235,7 @@ static int test_text_field_and_confirm(void) {
 
 static int test_toolbox_like_skeleton(void) {
   const std::string xml =
-      Page("id_debug_settings", "★OnionHEN 工具箱")
+      Page("id_debug_settings", "★MaxHEN 工具箱")
           .root_focus("id_group_pkg")
           .group(
               "id_group_pkg", "内容安装与管理",
@@ -244,7 +244,7 @@ static int test_toolbox_like_skeleton(void) {
                        "PkgInstaller/data/pkginstaller.xml");
               },
               "安装 PKG 与管理附加内容",
-              "/user/data/OnionHEN/assets/icon_xml_package.png",
+              "/user/data/MaxHEN/assets/icon_xml_package.png",
               "id_game_package_installer")
           .build();
 
@@ -254,7 +254,7 @@ static int test_toolbox_like_skeleton(void) {
   TEST_ASSERT_TRUE(xml.find("id=\"id_group_pkg\"") != std::string::npos);
   /* icon doubles slashes; file (plugin resource) keeps single / */
   TEST_ASSERT_TRUE(
-      xml.find("icon=\"//user//data//OnionHEN//assets//icon_xml_package.png\"") !=
+      xml.find("icon=\"//user//data//MaxHEN//assets//icon_xml_package.png\"") !=
       std::string::npos);
   TEST_ASSERT_TRUE(xml.find("file=\"PkgInstaller/data/pkginstaller.xml\"") !=
                    std::string::npos);
@@ -323,23 +323,23 @@ static int test_legacy_user_custom_page(void) {
 
 extern "C" int test_ps5_settings_ui_suite(void) {
   int fails = 0;
-  fails += onion_test_run("ps5ui.escape", test_escape_special_chars);
-  fails += onion_test_run("ps5ui.minimal_page", test_minimal_page_shell);
-  fails += onion_test_run("ps5ui.widgets", test_toggle_button_label_attrs);
-  fails += onion_test_run("ps5ui.toggle_off", test_toggle_off_value);
-  fails += onion_test_run("ps5ui.list", test_list_and_items);
-  fails += onion_test_run("ps5ui.nested_group", test_nested_group);
-  fails += onion_test_run("ps5ui.link_style", test_link_and_root_style);
-  fails += onion_test_run("ps5ui.link_confirm", test_link_confirm);
-  fails += onion_test_run("ps5ui.attr_escape", test_attr_escaping_in_titles);
-  fails += onion_test_run("ps5ui.account_activate_confirm",
+  fails += max_test_run("ps5ui.escape", test_escape_special_chars);
+  fails += max_test_run("ps5ui.minimal_page", test_minimal_page_shell);
+  fails += max_test_run("ps5ui.widgets", test_toggle_button_label_attrs);
+  fails += max_test_run("ps5ui.toggle_off", test_toggle_off_value);
+  fails += max_test_run("ps5ui.list", test_list_and_items);
+  fails += max_test_run("ps5ui.nested_group", test_nested_group);
+  fails += max_test_run("ps5ui.link_style", test_link_and_root_style);
+  fails += max_test_run("ps5ui.link_confirm", test_link_confirm);
+  fails += max_test_run("ps5ui.attr_escape", test_attr_escaping_in_titles);
+  fails += max_test_run("ps5ui.account_activate_confirm",
                           test_account_activate_button_confirm);
-  fails += onion_test_run("ps5ui.fluent_chain", test_fluent_returns_this);
-  fails += onion_test_run("ps5ui.text_field_confirm", test_text_field_and_confirm);
-  fails += onion_test_run("ps5ui.toolbox_skeleton", test_toolbox_like_skeleton);
-  fails += onion_test_run("ps5ui.icons_everywhere",
+  fails += max_test_run("ps5ui.fluent_chain", test_fluent_returns_this);
+  fails += max_test_run("ps5ui.text_field_confirm", test_text_field_and_confirm);
+  fails += max_test_run("ps5ui.toolbox_skeleton", test_toolbox_like_skeleton);
+  fails += max_test_run("ps5ui.icons_everywhere",
                           test_icons_on_every_entry_kind);
-  fails += onion_test_run("ps5ui.legacy_user_custom",
+  fails += max_test_run("ps5ui.legacy_user_custom",
                           test_legacy_user_custom_page);
   return fails;
 }

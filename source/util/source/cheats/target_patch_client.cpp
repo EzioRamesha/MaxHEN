@@ -1,19 +1,19 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods */
+/* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "cheats/target_patch_client.hpp"
 
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
-#include <onion/ipc_client.hpp>
-#include <onion/log.h>
+#include <max/ipc_client.hpp>
+#include <max/log.h>
 
 #include <mutex>
 
-namespace onion::cheats {
+namespace max::cheats {
 namespace {
 
 void write_target_fields(cJSON *obj,
-                         const onion::patch::TargetProcessDesc &target) {
+                         const max::patch::TargetProcessDesc &target) {
   cJSON_AddNumberToObject(obj, "pid", target.pid);
   cJSON_AddNumberToObject(obj, "appid", target.app_id);
   cJSON_AddStringToObject(obj, "tid", target.title_id.c_str());
@@ -23,7 +23,7 @@ void write_target_fields(cJSON *obj,
                           std::to_string(target.generation).c_str());
 }
 
-void write_sig_fields(cJSON *obj, const onion::patch::SourceSignature &sig) {
+void write_sig_fields(cJSON *obj, const max::patch::SourceSignature &sig) {
   cJSON_AddStringToObject(obj, "mtime_sec",
                           std::to_string(sig.mtime_sec).c_str());
   cJSON_AddStringToObject(obj, "mtime_nsec",
@@ -46,7 +46,7 @@ std::vector<bool> read_enabled_array(const cJSON *arr) {
 class DaemonIpcPatchClient final : public ITargetPatchClient {
 public:
   bool sync_sources(
-      const onion::patch::TargetProcessDesc &target,
+      const max::patch::TargetProcessDesc &target,
       const std::vector<PatchSyncSource> &sources,
       std::map<std::string, std::vector<bool>> &enabled_by_key) override {
     enabled_by_key.clear();
@@ -82,7 +82,7 @@ public:
         }
         if (need_hex) {
           const std::string hex =
-              onion::patch::encode_cheat_file_hex(*src.file);
+              max::patch::encode_cheat_file_hex(*src.file);
           if (hex.empty()) {
             cJSON_Delete(item);
             cJSON_Delete(req);
@@ -93,14 +93,14 @@ public:
         cJSON_AddItemToArray(arr, item);
       }
 
-      const std::string req_str = onion_cjson::print_owned(req);
+      const std::string req_str = max_cjson::print_owned(req);
       std::string resp_str;
       if (req_str.empty() ||
           !IPC_Client::get_instance(false).sync_target_patches(req_str,
                                                                resp_str)) {
         return false;
       }
-      onion_cjson::Root resp(resp_str);
+      max_cjson::Root resp(resp_str);
       const cJSON *resp_sources =
           resp ? cJSON_GetObjectItemCaseSensitive(resp.get(), "sources")
                : nullptr;
@@ -110,7 +110,7 @@ public:
       const int n = cJSON_GetArraySize(resp_sources);
       for (int i = 0; i < n; ++i) {
         const cJSON *entry = cJSON_GetArrayItem(resp_sources, i);
-        const std::string key = onion_cjson::string_item(entry, "key", "");
+        const std::string key = max_cjson::string_item(entry, "key", "");
         if (!key.empty()) {
           enabled_by_key[key] = read_enabled_array(
               cJSON_GetObjectItemCaseSensitive(entry, "enabled"));
@@ -133,10 +133,10 @@ public:
     return send_once(/*force_hex=*/true);
   }
 
-  int toggle_entry(const onion::patch::TargetProcessDesc &target,
+  int toggle_entry(const max::patch::TargetProcessDesc &target,
                    const std::string &key,
-                   const onion::patch::SourceSignature &signature,
-                   const onion_cheat_file_t &file, int index, bool enabled,
+                   const max::patch::SourceSignature &signature,
+                   const max_cheat_file_t &file, int index, bool enabled,
                    std::string &status,
                    std::vector<bool> *enabled_out) override {
     if (!target.valid() || key.empty() || index < 0) {
@@ -144,7 +144,7 @@ public:
       return -1;
     }
 
-    const std::string hex = onion::patch::encode_cheat_file_hex(file);
+    const std::string hex = max::patch::encode_cheat_file_hex(file);
     if (hex.empty()) {
       status = "failed to serialize patch definition";
       return -1;
@@ -158,16 +158,16 @@ public:
     cJSON_AddBoolToObject(req, "enabled", enabled);
     cJSON_AddStringToObject(req, "hex", hex.c_str());
 
-    const std::string req_str = onion_cjson::print_owned(req);
+    const std::string req_str = max_cjson::print_owned(req);
     std::string resp_str;
     const bool ok =
         !req_str.empty() &&
         IPC_Client::get_instance(false).toggle_target_patch(req_str, resp_str);
 
     if (!resp_str.empty()) {
-      onion_cjson::Root resp(resp_str);
+      max_cjson::Root resp(resp_str);
       if (resp) {
-        status = onion_cjson::string_item(resp.get(), "status", status.c_str());
+        status = max_cjson::string_item(resp.get(), "status", status.c_str());
         if (enabled_out) {
           *enabled_out = read_enabled_array(
               cJSON_GetObjectItemCaseSensitive(resp.get(), "enabled"));
@@ -205,8 +205,8 @@ public:
 
 private:
   std::mutex cache_mu_;
-  onion::patch::TargetProcessDesc cached_target_{};
-  std::map<std::string, onion::patch::SourceSignature> cached_sigs_;
+  max::patch::TargetProcessDesc cached_target_{};
+  std::map<std::string, max::patch::SourceSignature> cached_sigs_;
 };
 
 class LocalEnginePatchClient final : public ITargetPatchClient {
@@ -216,7 +216,7 @@ public:
       : engine_(runtime, std::move(pid_alive)) {}
 
   bool sync_sources(
-      const onion::patch::TargetProcessDesc &target,
+      const max::patch::TargetProcessDesc &target,
       const std::vector<PatchSyncSource> &sources,
       std::map<std::string, std::vector<bool>> &enabled_by_key) override {
     std::lock_guard<std::mutex> lock(mu_);
@@ -231,10 +231,10 @@ public:
         if (!engine_.query_enabled(target, src.key, enabled))
           return false;
       } else {
-        const std::string hex = onion::patch::encode_cheat_file_hex(*src.file);
-        onion::patch::OwnedCheatFile decoded;
+        const std::string hex = max::patch::encode_cheat_file_hex(*src.file);
+        max::patch::OwnedCheatFile decoded;
         if (hex.empty() ||
-            !onion::patch::decode_cheat_file_hex(hex, decoded.file) ||
+            !max::patch::decode_cheat_file_hex(hex, decoded.file) ||
             !engine_.upsert_source(target, src.key, src.signature,
                                    std::move(decoded), &enabled)) {
           return false;
@@ -245,18 +245,18 @@ public:
     return true;
   }
 
-  int toggle_entry(const onion::patch::TargetProcessDesc &target,
+  int toggle_entry(const max::patch::TargetProcessDesc &target,
                    const std::string &key,
-                   const onion::patch::SourceSignature &signature,
-                   const onion_cheat_file_t &file, int index, bool enabled,
+                   const max::patch::SourceSignature &signature,
+                   const max_cheat_file_t &file, int index, bool enabled,
                    std::string &status,
                    std::vector<bool> *enabled_out) override {
     std::lock_guard<std::mutex> lock(mu_);
     if (!engine_.has_source(target, key, signature)) {
-      const std::string hex = onion::patch::encode_cheat_file_hex(file);
-      onion::patch::OwnedCheatFile decoded;
+      const std::string hex = max::patch::encode_cheat_file_hex(file);
+      max::patch::OwnedCheatFile decoded;
       if (hex.empty() ||
-          !onion::patch::decode_cheat_file_hex(hex, decoded.file) ||
+          !max::patch::decode_cheat_file_hex(hex, decoded.file) ||
           !engine_.upsert_source(target, key, signature, std::move(decoded))) {
         status = "failed to load patch source";
         return -1;
@@ -273,7 +273,7 @@ public:
 
 private:
   std::mutex mu_;
-  onion::patch::TargetPatchEngine engine_;
+  max::patch::TargetPatchEngine engine_;
 };
 
 } // namespace
@@ -289,4 +289,4 @@ make_local_engine_patch_client(const ICheatRuntime *runtime,
                                                   std::move(pid_alive));
 }
 
-} // namespace onion::cheats
+} // namespace max::cheats

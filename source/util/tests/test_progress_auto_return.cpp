@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods */
+/* Copyright (C) 2025 MaxHEN / LightningMods */
 
 #include "test_harness.h"
 #include "progress_auto_return.hpp"
@@ -157,17 +157,17 @@ static int test_reset_and_cheat_progress(void) {
 
 extern "C" int test_progress_auto_return_suite(void) {
   int fails = 0;
-  fails += onion_test_run("progress_auto_return.ongoing",
+  fails += max_test_run("progress_auto_return.ongoing",
                           test_ongoing_does_not_trigger);
-  fails += onion_test_run("progress_auto_return.success_dwell",
+  fails += max_test_run("progress_auto_return.success_dwell",
                           test_success_dwell_timing);
-  fails += onion_test_run("progress_auto_return.error_dwell",
+  fails += max_test_run("progress_auto_return.error_dwell",
                           test_error_dwell_timing);
-  fails += onion_test_run("progress_auto_return.transition_deferral",
+  fails += max_test_run("progress_auto_return.transition_deferral",
                           test_transition_deferral);
-  fails += onion_test_run("progress_auto_return.page_affinity",
+  fails += max_test_run("progress_auto_return.page_affinity",
                           test_wrong_active_page_aborts);
-  fails += onion_test_run("progress_auto_return.reset_and_cheat",
+  fails += max_test_run("progress_auto_return.reset_and_cheat",
                           test_reset_and_cheat_progress);
   return fails;
 }

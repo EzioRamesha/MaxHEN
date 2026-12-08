@@ -5,8 +5,8 @@
 #include <cstring>
 #include <string>
 
-using onion::cheats::sync::CheatCatalogRegistry;
-using onion::cheats::sync::CheatMirrorId;
+using max::cheats::sync::CheatCatalogRegistry;
+using max::cheats::sync::CheatMirrorId;
 
 static int test_primary_id_and_layout(void) {
   const auto &cat = CheatCatalogRegistry::primary();
@@ -47,8 +47,8 @@ static int test_registry_find(void) {
 
 extern "C" int test_cheat_catalog_suite(void) {
   int fails = 0;
-  fails += onion_test_run("catalog.layout", test_primary_id_and_layout);
-  fails += onion_test_run("catalog.slug", test_slug_is_owner_repo);
-  fails += onion_test_run("catalog.find", test_registry_find);
+  fails += max_test_run("catalog.layout", test_primary_id_and_layout);
+  fails += max_test_run("catalog.slug", test_slug_is_owner_repo);
+  fails += max_test_run("catalog.find", test_registry_find);
   return fails;
 }

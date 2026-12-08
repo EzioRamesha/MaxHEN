@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -18,14 +18,14 @@ along with this program; see the file COPYING. If not, see
 
 /*
  * HomeUI RNPS/Hermes top-nav patch:
- * inserts the OnionHEN icon-button slot between Search and Settings by reusing
+ * inserts the MaxHEN icon-button slot between Search and Settings by reusing
  * a hidden system entry.
  *
  * Disable for A/B crash isolation (must recompile shellui):
  *   -D SHELLUI_HOMEUI_TOP_NAV_PATCH=0
- * or CMake: -DONIONHEN_SHELLUI_HOMEUI_TOP_NAV_PATCH=OFF
+ * or CMake: -DMAXHEN_SHELLUI_HOMEUI_TOP_NAV_PATCH=OFF
  *
- * The SetIconSource focus-icon mirror lives in onion_icon_source_hook.hpp.
+ * The SetIconSource focus-icon mirror lives in max_icon_source_hook.hpp.
  */
 #ifndef SHELLUI_HOMEUI_TOP_NAV_PATCH
 #define SHELLUI_HOMEUI_TOP_NAV_PATCH 1

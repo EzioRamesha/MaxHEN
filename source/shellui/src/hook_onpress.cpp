@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  * ShellUI OnPress_Hook — table-driven toolbox press dispatch.
  */
 #include "onpress.hpp"
@@ -11,7 +11,7 @@
 namespace {
 
 int call_original(MonoObject *instance, MonoObject *element, MonoObject *event) {
-  const auto orig = onion::shellui::runtime().hooks.on_press;
+  const auto orig = max::shellui::runtime().hooks.on_press;
   return orig ? orig(instance, element, event) : 0;
 }
 
@@ -91,7 +91,7 @@ OnPressResult dispatch_toolbox_press(toolbox::OnPressDomain domain,
     run_exact(onpress_network_exact);
     break;
   case toolbox::OnPressDomain::FileBrowser:
-    result = onion::shellui::file_browser::onpress(ctx);
+    result = max::shellui::file_browser::onpress(ctx);
     break;
   case toolbox::OnPressDomain::PassThrough:
   case toolbox::OnPressDomain::DynamicPlugin:
@@ -106,7 +106,7 @@ OnPressResult dispatch_toolbox_press(toolbox::OnPressDomain domain,
 int OnPress_Hook(MonoObject *Instance, MonoObject *element, MonoObject *e) {
   if (!shellui_hooks_are_ready())
     return call_original(Instance, element, e);
-  const onion::UiThreadRpcScope ui_rpc_scope;
+  const max::UiThreadRpcScope ui_rpc_scope;
 
   if (!Instance || !element) {
     LOG_DEBUG("[LM HOOK] OnPress_Hook: args are null");
@@ -129,10 +129,10 @@ int OnPress_Hook(MonoObject *Instance, MonoObject *element, MonoObject *e) {
   ctx.pending = ctx.baseline;
 
   if (domain == toolbox::OnPressDomain::DynamicPlugin) {
-    const auto dynamic_result = onion::shellui::dynamic_ui::dispatch_control(
+    const auto dynamic_result = max::shellui::dynamic_ui::dispatch_control(
         ctx.id, ctx.value);
     if (dynamic_result !=
-        onion::shellui::dynamic_ui::DispatchResult::NotOwned) {
+        max::shellui::dynamic_ui::DispatchResult::NotOwned) {
       return 0;
     }
     return call_original(Instance, element, e);
@@ -145,7 +145,7 @@ int OnPress_Hook(MonoObject *Instance, MonoObject *element, MonoObject *e) {
   const OnPressResult result = dispatch_toolbox_press(domain, ctx);
 
   if (result == OnPressResult::Consumed) {
-    // Fully owned by OnionHEN (dynamic XML). Skip stock SettingPage.OnPressed.
+    // Fully owned by MaxHEN (dynamic XML). Skip stock SettingPage.OnPressed.
     if (!ctx.dirty || settings_commit(ctx.baseline, ctx.pending)) {
       if (ctx.rebuild_overlay)
         rebuild_overlay_bar();

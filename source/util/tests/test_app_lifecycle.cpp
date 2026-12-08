@@ -1,8 +1,8 @@
 #include "test_harness.h"
 
 #include "plugin_directory_watcher.hpp"
-#include <onion/app_lifecycle.hpp>
-#include <onion/kqueue_reactor.hpp>
+#include <max/app_lifecycle.hpp>
+#include <max/kqueue_reactor.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -17,19 +17,19 @@
 namespace {
 
 struct FakeRuntime {
-  onion::lifecycle::RuntimeStartupGate startup;
+  max::lifecycle::RuntimeStartupGate startup;
 };
 
 void *fake_runtime_ready(void *context) {
   auto *runtime = static_cast<FakeRuntime *>(context);
-  runtime->startup.signal(onion::lifecycle::RuntimeStartupStatus::Ready);
+  runtime->startup.signal(max::lifecycle::RuntimeStartupStatus::Ready);
   return nullptr;
 }
 
 void *fake_runtime_slow_ready(void *context) {
   auto *runtime = static_cast<FakeRuntime *>(context);
   usleep(20 * 1000);
-  runtime->startup.signal(onion::lifecycle::RuntimeStartupStatus::Ready);
+  runtime->startup.signal(max::lifecycle::RuntimeStartupStatus::Ready);
   return nullptr;
 }
 
@@ -39,7 +39,7 @@ int test_fake_runtime_startup_handshake() {
   TEST_ASSERT_EQ_INT(0, pthread_create(&worker, nullptr, fake_runtime_ready,
                                        &runtime));
   TEST_ASSERT_TRUE(runtime.startup.wait_for(std::chrono::milliseconds(100)) ==
-                   onion::lifecycle::RuntimeStartupStatus::Ready);
+                   max::lifecycle::RuntimeStartupStatus::Ready);
   TEST_ASSERT_EQ_INT(0, pthread_join(worker, nullptr));
   return 0;
 }
@@ -50,32 +50,32 @@ int test_fake_runtime_timeout_cannot_be_revived() {
   TEST_ASSERT_EQ_INT(0, pthread_create(&worker, nullptr,
                                        fake_runtime_slow_ready, &runtime));
   TEST_ASSERT_TRUE(runtime.startup.wait_for(std::chrono::milliseconds(1)) ==
-                   onion::lifecycle::RuntimeStartupStatus::Timeout);
+                   max::lifecycle::RuntimeStartupStatus::Timeout);
   TEST_ASSERT_EQ_INT(0, pthread_join(worker, nullptr));
   TEST_ASSERT_TRUE(runtime.startup.status() ==
-                   onion::lifecycle::RuntimeStartupStatus::Timeout);
+                   max::lifecycle::RuntimeStartupStatus::Timeout);
   return 0;
 }
 
 int test_runtime_startup_gate_ready_failed_and_timeout() {
-  onion::lifecycle::RuntimeStartupGate gate;
+  max::lifecycle::RuntimeStartupGate gate;
   TEST_ASSERT_TRUE(gate.status() ==
-                   onion::lifecycle::RuntimeStartupStatus::Pending);
-  gate.signal(onion::lifecycle::RuntimeStartupStatus::Ready);
+                   max::lifecycle::RuntimeStartupStatus::Pending);
+  gate.signal(max::lifecycle::RuntimeStartupStatus::Ready);
   TEST_ASSERT_TRUE(gate.wait_for(std::chrono::milliseconds(1)) ==
-                   onion::lifecycle::RuntimeStartupStatus::Ready);
+                   max::lifecycle::RuntimeStartupStatus::Ready);
 
   gate.reset();
-  gate.signal(onion::lifecycle::RuntimeStartupStatus::Failed);
+  gate.signal(max::lifecycle::RuntimeStartupStatus::Failed);
   TEST_ASSERT_TRUE(gate.wait_for(std::chrono::milliseconds(1)) ==
-                   onion::lifecycle::RuntimeStartupStatus::Failed);
+                   max::lifecycle::RuntimeStartupStatus::Failed);
 
   gate.reset();
   TEST_ASSERT_TRUE(gate.wait_for(std::chrono::milliseconds(1)) ==
-                   onion::lifecycle::RuntimeStartupStatus::Timeout);
-  gate.signal(onion::lifecycle::RuntimeStartupStatus::Ready);
+                   max::lifecycle::RuntimeStartupStatus::Timeout);
+  gate.signal(max::lifecycle::RuntimeStartupStatus::Ready);
   TEST_ASSERT_TRUE(gate.status() ==
-                   onion::lifecycle::RuntimeStartupStatus::Timeout);
+                   max::lifecycle::RuntimeStartupStatus::Timeout);
   return 0;
 }
 
@@ -85,7 +85,7 @@ int test_fake_syscore_listener_stops_on_owner_exit_only() {
     bool running = true;
 
     void on_exit(pid_t event_pid) {
-      if (onion::lifecycle::ProcessExitPolicy::should_stop_listener(
+      if (max::lifecycle::ProcessExitPolicy::should_stop_listener(
               owner_pid, event_pid))
         running = false;
     }
@@ -95,18 +95,18 @@ int test_fake_syscore_listener_stops_on_owner_exit_only() {
   TEST_ASSERT_TRUE(listener.running);
   listener.on_exit(100);
   TEST_ASSERT_TRUE(!listener.running);
-  TEST_ASSERT_TRUE(!onion::lifecycle::ProcessExitPolicy::should_stop_listener(
+  TEST_ASSERT_TRUE(!max::lifecycle::ProcessExitPolicy::should_stop_listener(
       -1, 100));
   return 0;
 }
 
 struct Invocation {
   int subscriber_priority = 0;
-  onion::lifecycle::EventType type;
+  max::lifecycle::EventType type;
   uint64_t sequence = 0;
 };
 
-class Recorder final : public onion::lifecycle::ISubscriber {
+class Recorder final : public max::lifecycle::ISubscriber {
 public:
   explicit Recorder(int value, std::vector<Invocation> &out,
                     std::mutex &out_mutex, bool should_succeed = true)
@@ -115,7 +115,7 @@ public:
 
   int priority() const noexcept override { return value_; }
 
-  bool on_event(const onion::lifecycle::Event &event) noexcept override {
+  bool on_event(const max::lifecycle::Event &event) noexcept override {
     std::lock_guard<std::mutex> lock(out_mutex_);
     out_.push_back({value_, event.type, event.sequence});
     return should_succeed_;
@@ -146,18 +146,18 @@ int test_dispatches_fifo_by_priority() {
   std::mutex events_mutex;
   Recorder later(20, events, events_mutex);
   Recorder earlier(10, events, events_mutex);
-  onion::lifecycle::Dispatcher dispatcher;
+  max::lifecycle::Dispatcher dispatcher;
   TEST_ASSERT_TRUE(dispatcher.subscribe(later));
   TEST_ASSERT_TRUE(dispatcher.subscribe(earlier));
   TEST_ASSERT_TRUE(!dispatcher.subscribe(earlier));
   TEST_ASSERT_TRUE(dispatcher.start());
   TEST_ASSERT_TRUE(!dispatcher.subscribe(earlier));
 
-  onion::lifecycle::Event started;
-  started.type = onion::lifecycle::EventType::BigAppStarted;
+  max::lifecycle::Event started;
+  started.type = max::lifecycle::EventType::BigAppStarted;
   started.app = {123, 7, "CUSA12345"};
-  onion::lifecycle::Event exited;
-  exited.type = onion::lifecycle::EventType::BigAppExited;
+  max::lifecycle::Event exited;
+  exited.type = max::lifecycle::EventType::BigAppExited;
   exited.app = {123, 7, "CUSA12345"};
   TEST_ASSERT_TRUE(dispatcher.publish(std::move(started)));
   TEST_ASSERT_TRUE(dispatcher.publish(std::move(exited)));
@@ -170,8 +170,8 @@ int test_dispatches_fifo_by_priority() {
   TEST_ASSERT_EQ_INT(20, events[1].subscriber_priority);
   TEST_ASSERT_EQ_INT(10, events[2].subscriber_priority);
   TEST_ASSERT_EQ_INT(20, events[3].subscriber_priority);
-  TEST_ASSERT_TRUE(events[0].type == onion::lifecycle::EventType::BigAppStarted);
-  TEST_ASSERT_TRUE(events[2].type == onion::lifecycle::EventType::BigAppExited);
+  TEST_ASSERT_TRUE(events[0].type == max::lifecycle::EventType::BigAppStarted);
+  TEST_ASSERT_TRUE(events[2].type == max::lifecycle::EventType::BigAppExited);
   TEST_ASSERT_EQ_U64(1, events[0].sequence);
   TEST_ASSERT_EQ_U64(1, events[1].sequence);
   TEST_ASSERT_EQ_U64(2, events[2].sequence);
@@ -184,13 +184,13 @@ int test_stops_lower_priority_subscribers_after_failure() {
   std::mutex events_mutex;
   Recorder failing(10, events, events_mutex, false);
   Recorder blocked(100, events, events_mutex);
-  onion::lifecycle::Dispatcher dispatcher;
+  max::lifecycle::Dispatcher dispatcher;
   TEST_ASSERT_TRUE(dispatcher.subscribe(blocked));
   TEST_ASSERT_TRUE(dispatcher.subscribe(failing));
   TEST_ASSERT_TRUE(dispatcher.start());
 
-  onion::lifecycle::Event event;
-  event.type = onion::lifecycle::EventType::BigAppStarted;
+  max::lifecycle::Event event;
+  event.type = max::lifecycle::EventType::BigAppStarted;
   event.app = {123, 7, "CUSA12345"};
   TEST_ASSERT_TRUE(dispatcher.publish(std::move(event)));
   TEST_ASSERT_TRUE(wait_for_count(events, events_mutex, 1));
@@ -213,7 +213,7 @@ bool wait_atomic_at_least(const std::atomic<int> &counter, int target,
 }
 
 int test_kqueue_reactor_timers_read_vnode_and_fast_stop() {
-  using onion::lifecycle::KqueueReactor;
+  using max::lifecycle::KqueueReactor;
   KqueueReactor reactor;
   TEST_ASSERT_TRUE(reactor.start("test_reactor"));
   TEST_ASSERT_TRUE(reactor.is_running());
@@ -320,7 +320,7 @@ int test_kqueue_reactor_timers_read_vnode_and_fast_stop() {
 }
 
 int test_plugin_directory_watcher_shared_reactor_debounce() {
-  onion::lifecycle::KqueueReactor shared_reactor;
+  max::lifecycle::KqueueReactor shared_reactor;
   TEST_ASSERT_TRUE(shared_reactor.start("shared_housekeep"));
 
   char dir_path[128]{};
@@ -329,7 +329,7 @@ int test_plugin_directory_watcher_shared_reactor_debounce() {
   (void)rmdir(dir_path);
 
   std::atomic<int> reconcile_calls{0};
-  onion::daemon::PluginDirectoryWatcher watcher(
+  max::daemon::PluginDirectoryWatcher watcher(
       dir_path,
       [](void *ctx) {
         static_cast<std::atomic<int> *>(ctx)->fetch_add(1);
@@ -368,21 +368,21 @@ int test_plugin_directory_watcher_shared_reactor_debounce() {
 
 extern "C" int test_app_lifecycle_suite(void) {
   int failures = 0;
-  failures += onion_test_run("app_lifecycle.fake_runtime_handshake",
+  failures += max_test_run("app_lifecycle.fake_runtime_handshake",
                              test_fake_runtime_startup_handshake);
-  failures += onion_test_run("app_lifecycle.fake_runtime_timeout_cleanup",
+  failures += max_test_run("app_lifecycle.fake_runtime_timeout_cleanup",
                              test_fake_runtime_timeout_cannot_be_revived);
-  failures += onion_test_run("app_lifecycle.runtime_startup_gate",
+  failures += max_test_run("app_lifecycle.runtime_startup_gate",
                              test_runtime_startup_gate_ready_failed_and_timeout);
-  failures += onion_test_run("app_lifecycle.fake_syscore_owner_exit",
+  failures += max_test_run("app_lifecycle.fake_syscore_owner_exit",
                              test_fake_syscore_listener_stops_on_owner_exit_only);
-  failures += onion_test_run("app_lifecycle.serial_priority",
+  failures += max_test_run("app_lifecycle.serial_priority",
                              test_dispatches_fifo_by_priority);
-  failures += onion_test_run("app_lifecycle.failure_stops_chain",
+  failures += max_test_run("app_lifecycle.failure_stops_chain",
                              test_stops_lower_priority_subscribers_after_failure);
-  failures += onion_test_run("kqueue_reactor.timers_read_vnode_and_stop",
+  failures += max_test_run("kqueue_reactor.timers_read_vnode_and_stop",
                              test_kqueue_reactor_timers_read_vnode_and_fast_stop);
-  failures += onion_test_run("plugin_watcher.shared_reactor_debounce",
+  failures += max_test_run("plugin_watcher.shared_reactor_debounce",
                              test_plugin_directory_watcher_shared_reactor_debounce);
   return failures;
 }

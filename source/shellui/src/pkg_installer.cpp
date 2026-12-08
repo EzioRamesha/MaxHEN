@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  * PKG path validation, ShellUI view mapping, and AppInstUtil submission.
  */
 #include "pkg_installer.hpp"
@@ -55,7 +55,7 @@ struct AppInstApi {
 
 AppInstApi g_appinst;
 
-#ifndef ONION_HOST_TEST
+#ifndef MAX_HOST_TEST
 extern "C" int sceKernelLoadStartModule(const char *name, std::size_t argc,
                                         const void *argv, std::uint32_t flags,
                                         std::uint32_t opt, int *result);
@@ -78,7 +78,7 @@ bool has_pkg_suffix(std::string_view name) {
 }
 
 int resolve_appinst_api() {
-#ifdef ONION_HOST_TEST
+#ifdef MAX_HOST_TEST
   return -ENOSYS;
 #else
   if (g_appinst.initialized)

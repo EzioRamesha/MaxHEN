@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — P0 split. */
+/* Copyright (C) 2025 MaxHEN / LightningMods — P0 split. */
 
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
@@ -11,20 +11,20 @@
 #include "shellui_state.hpp"
 #include "startup_guard.hpp"
 
-#include <onion/fps_sample.h>
-#include <onion/net.h>
-#include <onion/settings.hpp>
+#include <max/fps_sample.h>
+#include <max/net.h>
+#include <max/settings.hpp>
 
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 
-using OrbisKernelTimespec = onion::overlay::KernelTimespec;
-using ProcStats = onion::overlay::ProcStats;
-using onion::overlay::calc_cpu_usage;
-using onion::overlay::kCpuCores;
-using onion::overlay::kMaxProcThreads;
-using onion::overlay::ThreadUsageBank;
+using OrbisKernelTimespec = max::overlay::KernelTimespec;
+using ProcStats = max::overlay::ProcStats;
+using max::overlay::calc_cpu_usage;
+using max::overlay::kCpuCores;
+using max::overlay::kMaxProcThreads;
+using max::overlay::ThreadUsageBank;
 
 extern "C" {
 int sceKernelGetSocSensorTemperature(int sensorId, int *soctime);
@@ -75,9 +75,9 @@ struct OverlaySessionState {
   int frames_until_update = 0;
   int frames_until_fps = 0;
   uint64_t last_gen = 0;
-  onion::Settings last_cfg{};
+  max::Settings last_cfg{};
   uint64_t built_gen = 0;
-  onion::Settings built_cfg{};
+  max::Settings built_cfg{};
   bool has_built_cfg = false;
 
   char gpu_temp[32] = {};
@@ -128,7 +128,7 @@ void discover_idle_thread_ids(CpuUsageSampler &sampler) {
   sampler.idle_discovered = true;
 }
 
-CpuUsageSampler *ensure_cpu_sampler(const onion::Settings &cfg) {
+CpuUsageSampler *ensure_cpu_sampler(const max::Settings &cfg) {
   const bool need_cpu =
       cfg.overlay_enabled && (cfg.overlay_cpu || cfg.all_cpu_usage);
   if (!need_cpu) {
@@ -143,7 +143,7 @@ CpuUsageSampler *ensure_cpu_sampler(const onion::Settings &cfg) {
 }
 
 bool init_overlay_once() {
-  auto &rt = onion::shellui::runtime();
+  auto &rt = max::shellui::runtime();
   if (!rt.mono.pui_img || !rt.game_scene())
     return false;
 
@@ -160,25 +160,25 @@ bool init_overlay_once() {
 
   apply_overlay_layout(screen_w, screen_h);
   const ShelluiOverlaySnapshot snap = shellui_overlay_snapshot();
-  const onion::Settings &cfg = snap.settings;
+  const max::Settings &cfg = snap.settings;
 
   RemoveGameWidget(REMOVE_ALL_OVERLAYS);
   (void)ensure_cpu_sampler(cfg);
 
   if (!cfg.overlay_enabled) {
-    onion::shellui::shellui_overlay_notify_rebuilt(snap);
+    max::shellui::shellui_overlay_notify_rebuilt(snap);
     return true;
   }
 
-  if (!onion::shellui::shellui_create_enabled_overlay_widgets(snap)) {
+  if (!max::shellui::shellui_create_enabled_overlay_widgets(snap)) {
     RemoveGameWidget(REMOVE_ALL_OVERLAYS);
     return false;
   }
 
   const ShelluiOverlaySnapshot built_snap = shellui_overlay_snapshot();
-  onion::shellui::shellui_overlay_notify_rebuilt(built_snap);
+  max::shellui::shellui_overlay_notify_rebuilt(built_snap);
 
-  const onion::shellui::OverlayBarMetricsInput placeholders{
+  const max::shellui::OverlayBarMetricsInput placeholders{
       .fps = cfg.overlay_fps ? "--" : nullptr,
       .cpu_temp = (cfg.overlay_cpu || cfg.all_cpu_usage) ? "--C" : nullptr,
       .cpu_usage = (cfg.overlay_cpu || cfg.all_cpu_usage) ? "--%" : nullptr,
@@ -188,13 +188,13 @@ bool init_overlay_once() {
       .ip = cfg.overlay_ip ? "---.---.---.---" : nullptr,
       .fan = cfg.overlay_fan ? "--%" : nullptr,
   };
-  onion::shellui::shellui_overlay_bar_cache().apply_frame(
+  max::shellui::shellui_overlay_bar_cache().apply_frame(
       built_snap.settings, built_snap.layout, placeholders,
-      onion::shellui::shellui_overlay_mono_ops());
+      max::shellui::shellui_overlay_mono_ops());
   return true;
 }
 
-bool sample_cpu_usage(const onion::Settings &cfg, char *cpu_usage,
+bool sample_cpu_usage(const max::Settings &cfg, char *cpu_usage,
                       size_t cpu_usage_sz) {
   CpuUsageSampler *sampler = ensure_cpu_sampler(cfg);
   if (!sampler)
@@ -240,7 +240,7 @@ void format_fps_text(char *buf, size_t buf_sz) {
   if (!buf || buf_sz == 0)
     return;
   OnionFpsSample sample{};
-  if (onion_fps_read(&sample) == 0 && sample.valid && sample.fps >= 1.0f) {
+  if (max_fps_read(&sample) == 0 && sample.valid && sample.fps >= 1.0f) {
     if (sample.fps >= 100.0f)
       std::snprintf(buf, buf_sz, "%.0f", sample.fps);
     else
@@ -250,7 +250,7 @@ void format_fps_text(char *buf, size_t buf_sz) {
   }
 }
 
-void update_overlay_metrics(const onion::Settings &cfg) {
+void update_overlay_metrics(const max::Settings &cfg) {
   if (!cfg.overlay_enabled) {
     g_overlay.cpu_sampler.reset();
     return;
@@ -285,7 +285,7 @@ void update_overlay_metrics(const onion::Settings &cfg) {
   }
 
   if (cfg.overlay_ip)
-    (void)onion_net_get_ip_address(g_overlay.ip_address,
+    (void)max_net_get_ip_address(g_overlay.ip_address,
                                    sizeof(g_overlay.ip_address));
 
   if (cfg.overlay_cpu || cfg.all_cpu_usage) {
@@ -307,8 +307,8 @@ void update_overlay_metrics(const onion::Settings &cfg) {
   }
 }
 
-bool overlay_structure_changed(const onion::Settings &a,
-                               const onion::Settings &b) {
+bool overlay_structure_changed(const max::Settings &a,
+                               const max::Settings &b) {
   return a.overlay_enabled != b.overlay_enabled ||
          a.overlay_background != b.overlay_background ||
          a.overlay_fps != b.overlay_fps || a.overlay_cpu != b.overlay_cpu ||
@@ -324,7 +324,7 @@ bool overlay_structure_changed(const onion::Settings &a,
 
 } // namespace
 
-namespace onion::shellui {
+namespace max::shellui {
 
 void shellui_overlay_notify_rebuilt(const ShelluiOverlaySnapshot &snap) {
   g_overlay.built_gen = snap.generation;
@@ -345,14 +345,14 @@ void shellui_overlay_teardown() {
   g_overlay = OverlaySessionState{};
 }
 
-} // namespace onion::shellui
+} // namespace max::shellui
 
 void OnRender_Hook(MonoObject *instance) {
-  auto &rt = onion::shellui::runtime();
+  auto &rt = max::shellui::runtime();
   shellui_startup_on_render_tick();
 
   if (!shellui_hooks_are_ready() ||
-      !onion::shellui::global_startup_coordinator().is_completed()) {
+      !max::shellui::global_startup_coordinator().is_completed()) {
     if (rt.hooks.on_render)
       rt.hooks.on_render(instance);
     return;
@@ -383,7 +383,7 @@ void OnRender_Hook(MonoObject *instance) {
     if (g_overlay.last_cfg.display_tids != snap.settings.display_tids) {
       shellui_request_home_reload();
     }
-    const onion::Settings &compare_cfg =
+    const max::Settings &compare_cfg =
         g_overlay.has_built_cfg ? g_overlay.built_cfg : g_overlay.last_cfg;
     if (!g_overlay.has_built_cfg ||
         overlay_structure_changed(compare_cfg, snap.settings)) {
@@ -397,7 +397,7 @@ void OnRender_Hook(MonoObject *instance) {
     g_overlay.last_cfg = snap.settings;
   }
 
-  const onion::Settings &cfg = snap.settings;
+  const max::Settings &cfg = snap.settings;
   if (cfg.overlay_enabled) {
     if (g_overlay.frames_until_update <= 0) {
       update_overlay_metrics(cfg);
@@ -412,7 +412,7 @@ void OnRender_Hook(MonoObject *instance) {
       else
         g_overlay.fps_str[0] = '\0';
 
-      const onion::shellui::OverlayBarMetricsInput metrics{
+      const max::shellui::OverlayBarMetricsInput metrics{
           .fps = cfg.overlay_fps ? g_overlay.fps_str : nullptr,
           .cpu_temp = (cfg.overlay_cpu || cfg.all_cpu_usage)
                           ? g_overlay.cpu_temp
@@ -426,8 +426,8 @@ void OnRender_Hook(MonoObject *instance) {
           .ip = cfg.overlay_ip ? g_overlay.ip_address : nullptr,
           .fan = cfg.overlay_fan ? g_overlay.fan_str : nullptr,
       };
-      onion::shellui::shellui_overlay_bar_cache().apply_frame(
-          cfg, snap.layout, metrics, onion::shellui::shellui_overlay_mono_ops());
+      max::shellui::shellui_overlay_bar_cache().apply_frame(
+          cfg, snap.layout, metrics, max::shellui::shellui_overlay_mono_ops());
       g_overlay.frames_until_fps = kFpsUpdateIntervalFrames;
     } else {
       --g_overlay.frames_until_fps;

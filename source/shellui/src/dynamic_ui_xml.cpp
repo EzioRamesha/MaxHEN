@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace onion::shellui::dynamic_ui {
+namespace max::shellui::dynamic_ui {
 namespace {
 
 uint64_t fnv1a(std::string_view first, std::string_view second,
@@ -135,12 +135,12 @@ FirmwareProfile FirmwareProfile::for_system_version(uint32_t system_version) {
 
 std::string resource_name(const plugin_ui::Document &document,
                           std::string_view page_id) {
-  return token("onion_ui_", document, page_id, ".xml");
+  return token("max_ui_", document, page_id, ".xml");
 }
 
 std::string control_id(const plugin_ui::Document &document,
                        std::string_view node_id) {
-  return token("id_onion_ui_", document, node_id, "");
+  return token("id_max_ui_", document, node_id, "");
 }
 
 const plugin_ui::ContributionSnapshot *resolve_resource(
@@ -203,4 +203,4 @@ RenderResult render_page(const plugin_ui::Document &document,
   return {RenderStatus::Ok, page.build(), {}};
 }
 
-} // namespace onion::shellui::dynamic_ui
+} // namespace max::shellui::dynamic_ui

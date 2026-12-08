@@ -1,8 +1,8 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Standalone PS-Game-Patch (XML Patch) subsystem:
- *   - Independent storage: /data/OnionHEN/patches/xml/ (XML files)
- *                          /data/OnionHEN/patches/state/ (per-TitleID JSON toggles)
+ *   - Independent storage: /data/MaxHEN/patches/xml/ (XML files)
+ *                          /data/MaxHEN/patches/state/ (per-TitleID JSON toggles)
  *   - Distinct lifecycle from runtime cheats:
  *       * Pre-configurable while the game is not running (Browse mode canToggle=true)
  *       * Automatically applied on game launch (BigAppStarted -> apply_on_launch)
@@ -27,7 +27,7 @@
 #include "cheats/i_cheat_runtime.hpp"
 #include "cheats/target_patch_client.hpp"
 
-namespace onion::cheats {
+namespace max::cheats {
 
 struct PsGamePatchXmlSummary {
   std::vector<std::string> title_ids;
@@ -149,11 +149,11 @@ private:
   struct LoadedXmlFile {
     std::string path;
     FileSignature signature;
-    onion_cheat_file_t file{};
+    max_cheat_file_t file{};
     std::vector<std::string> patch_keys;
 
     LoadedXmlFile() = default;
-    ~LoadedXmlFile() { onion_cheat_file_clear(&file); }
+    ~LoadedXmlFile() { max_cheat_file_clear(&file); }
     LoadedXmlFile(const LoadedXmlFile &) = delete;
     LoadedXmlFile &operator=(const LoadedXmlFile &) = delete;
   };
@@ -183,4 +183,4 @@ private:
   std::unique_ptr<RuntimeSession> runtime_;
 };
 
-} // namespace onion::cheats
+} // namespace max::cheats

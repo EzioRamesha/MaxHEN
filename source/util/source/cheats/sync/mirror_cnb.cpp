@@ -2,7 +2,7 @@
 
 #include <memory>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 namespace {
 
 class CnbCoolMirror final : public ICheatMirror {
@@ -26,4 +26,4 @@ std::unique_ptr<ICheatMirror> make_cnb_mirror() {
   return std::unique_ptr<ICheatMirror>(new CnbCoolMirror());
 }
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

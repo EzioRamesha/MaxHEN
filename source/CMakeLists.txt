@@ -1,105 +1,105 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(OnionHEN C CXX ASM)
+project(MaxHEN C CXX ASM)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-set(ONIONHEN_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-set(PROJECT_ROOT "${ONIONHEN_SOURCE_DIR}")
-get_filename_component(ONIONHEN_ROOT "${ONIONHEN_SOURCE_DIR}/.." ABSOLUTE)
+set(MAXHEN_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+set(PROJECT_ROOT "${MAXHEN_SOURCE_DIR}")
+get_filename_component(MAXHEN_ROOT "${MAXHEN_SOURCE_DIR}/.." ABSOLUTE)
 
-set(ONIONHEN_THIRD_PARTY_DIR "${ONIONHEN_ROOT}/third_party" CACHE PATH
+set(MAXHEN_THIRD_PARTY_DIR "${MAXHEN_ROOT}/third_party" CACHE PATH
 	"Third-party dependency source directory")
-set(ONIONHEN_COMMON_DIR "${ONIONHEN_SOURCE_DIR}/common")
-set(ONIONHEN_PS5_STUB_DIR "${ONIONHEN_SOURCE_DIR}/platform/ps5/stubs")
-set(ONIONHEN_GENERATED_INCLUDE_DIR "${CMAKE_BINARY_DIR}/generated/include")
-set(ONIONHEN_VERSION_HEADER
-	"${ONIONHEN_GENERATED_INCLUDE_DIR}/onion/version.h")
+set(MAXHEN_COMMON_DIR "${MAXHEN_SOURCE_DIR}/common")
+set(MAXHEN_PS5_STUB_DIR "${MAXHEN_SOURCE_DIR}/platform/ps5/stubs")
+set(MAXHEN_GENERATED_INCLUDE_DIR "${CMAKE_BINARY_DIR}/generated/include")
+set(MAXHEN_VERSION_HEADER
+	"${MAXHEN_GENERATED_INCLUDE_DIR}/max/version.h")
 
-list(APPEND CMAKE_MODULE_PATH "${ONIONHEN_SOURCE_DIR}/cmake")
-include(OnionTarget)
+list(APPEND CMAKE_MODULE_PATH "${MAXHEN_SOURCE_DIR}/cmake")
+include(MaxTarget)
 
 # ---------------------------------------------------------------------------
 # Artifact layout
-#   ${CMAKE_BINARY_DIR}/bin  — ELFs (daemon, util, bootstrapper, OnionHEN, …)
-#   ${CMAKE_BINARY_DIR}/lib  — built static libs (libonion_*, …)
+#   ${CMAKE_BINARY_DIR}/bin  — ELFs (daemon, util, bootstrapper, MaxHEN, …)
+#   ${CMAKE_BINARY_DIR}/lib  — built static libs (libmax_*, …)
 # PS5 system-library stubs stay under source/platform/ps5/stubs.
 # ---------------------------------------------------------------------------
-set(ONIONHEN_OUT_BIN "${CMAKE_BINARY_DIR}/bin" CACHE PATH "ELF output directory")
-set(ONIONHEN_OUT_LIB "${CMAKE_BINARY_DIR}/lib" CACHE PATH "Built static-lib output directory")
+set(MAXHEN_OUT_BIN "${CMAKE_BINARY_DIR}/bin" CACHE PATH "ELF output directory")
+set(MAXHEN_OUT_LIB "${CMAKE_BINARY_DIR}/lib" CACHE PATH "Built static-lib output directory")
 
-file(MAKE_DIRECTORY "${ONIONHEN_OUT_BIN}" "${ONIONHEN_OUT_LIB}")
+file(MAKE_DIRECTORY "${MAXHEN_OUT_BIN}" "${MAXHEN_OUT_LIB}")
 
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${ONIONHEN_OUT_BIN}")
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${ONIONHEN_OUT_LIB}")
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${ONIONHEN_OUT_LIB}")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${MAXHEN_OUT_BIN}")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${MAXHEN_OUT_LIB}")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${MAXHEN_OUT_LIB}")
 
-onion_define_base_targets()
+max_define_base_targets()
 
 # Re-evaluate Git state on every build. The script preserves the header mtime
 # when the version is unchanged, so incremental compilation remains cheap.
-add_custom_target(onion_version
+add_custom_target(max_version
 	COMMAND "${CMAKE_COMMAND}"
-		"-DREPO_ROOT=${ONIONHEN_ROOT}"
-		"-DOUTPUT_FILE=${ONIONHEN_VERSION_HEADER}"
-		-P "${ONIONHEN_SOURCE_DIR}/cmake/GenerateVersionHeader.cmake"
-	BYPRODUCTS "${ONIONHEN_VERSION_HEADER}"
-	COMMENT "Generating OnionHEN build version"
+		"-DREPO_ROOT=${MAXHEN_ROOT}"
+		"-DOUTPUT_FILE=${MAXHEN_VERSION_HEADER}"
+		-P "${MAXHEN_SOURCE_DIR}/cmake/GenerateVersionHeader.cmake"
+	BYPRODUCTS "${MAXHEN_VERSION_HEADER}"
+	COMMENT "Generating MaxHEN build version"
 	VERBATIM
 )
 
 # Shared vendored C/common helpers compiled once instead of per-consumer.
-set(_onion_cjson_src "${ONIONHEN_THIRD_PARTY_DIR}/cjson/cJSON.cpp")
-set_source_files_properties("${_onion_cjson_src}" PROPERTIES
+set(_max_cjson_src "${MAXHEN_THIRD_PARTY_DIR}/cjson/cJSON.cpp")
+set_source_files_properties("${_max_cjson_src}" PROPERTIES
 	LANGUAGE C
 	COMPILE_OPTIONS "-Wno-unreachable-code-generic-assoc"
 )
-add_library(onion_cjson STATIC "${_onion_cjson_src}")
-onion_configure_library(onion_cjson C_STANDARD 11)
-target_include_directories(onion_cjson PUBLIC
-	"${ONIONHEN_THIRD_PARTY_DIR}/cjson"
+add_library(max_cjson STATIC "${_max_cjson_src}")
+max_configure_library(max_cjson C_STANDARD 11)
+target_include_directories(max_cjson PUBLIC
+	"${MAXHEN_THIRD_PARTY_DIR}/cjson"
 )
 
-add_library(onion_elfldr_remote STATIC
-	"${ONIONHEN_COMMON_DIR}/elfldr_remote.c"
+add_library(max_elfldr_remote STATIC
+	"${MAXHEN_COMMON_DIR}/elfldr_remote.c"
 )
-onion_configure_library(onion_elfldr_remote C_STANDARD 11)
-target_compile_options(onion_elfldr_remote PRIVATE
+max_configure_library(max_elfldr_remote C_STANDARD 11)
+target_compile_options(max_elfldr_remote PRIVATE
 	$<$<CONFIG:Release>:-Os -DNDEBUG>
 )
 
-add_library(onion_x64_reloc STATIC
-	"${ONIONHEN_SOURCE_DIR}/libonion_detour/source/hde64.cpp"
-	"${ONIONHEN_SOURCE_DIR}/libonion_detour/source/x64_relocator.cpp"
+add_library(max_x64_reloc STATIC
+	"${MAXHEN_SOURCE_DIR}/libmax_detour/source/hde64.cpp"
+	"${MAXHEN_SOURCE_DIR}/libmax_detour/source/x64_relocator.cpp"
 )
-onion_configure_library(onion_x64_reloc C_STANDARD 11 CXX_STANDARD 20 NO_EXCEPTIONS)
-target_include_directories(onion_x64_reloc PUBLIC
-	"${ONIONHEN_SOURCE_DIR}/libonion_detour/include"
+max_configure_library(max_x64_reloc C_STANDARD 11 CXX_STANDARD 20 NO_EXCEPTIONS)
+target_include_directories(max_x64_reloc PUBLIC
+	"${MAXHEN_SOURCE_DIR}/libmax_detour/include"
 )
 
 # Core libraries
-add_subdirectory(libonion_platform)
-add_subdirectory(libonion_proc)
-add_subdirectory(libonion_ready)
-add_subdirectory(libonion_settings)
-add_subdirectory(libonion_ipc)
-add_subdirectory(libonion_conflict)
-add_subdirectory(libonion_payload)
-add_subdirectory(libonion_rtld)
-add_subdirectory(libonion_detour)
-add_subdirectory(libonion_fps)
-add_subdirectory(libonion_lifecycle)
-add_subdirectory(libonion_patch)
-add_subdirectory(libonion_plugin_ui)
-add_subdirectory(libonion_plugin_bridge)
-add_subdirectory(libonion_plugin_session)
-add_subdirectory(libonion_plugin_manager)
-add_subdirectory(libonion_elfldr)
-add_subdirectory(libonion_sprx)
+add_subdirectory(libmax_platform)
+add_subdirectory(libmax_proc)
+add_subdirectory(libmax_ready)
+add_subdirectory(libmax_settings)
+add_subdirectory(libmax_ipc)
+add_subdirectory(libmax_conflict)
+add_subdirectory(libmax_payload)
+add_subdirectory(libmax_rtld)
+add_subdirectory(libmax_detour)
+add_subdirectory(libmax_fps)
+add_subdirectory(libmax_lifecycle)
+add_subdirectory(libmax_patch)
+add_subdirectory(libmax_plugin_ui)
+add_subdirectory(libmax_plugin_bridge)
+add_subdirectory(libmax_plugin_session)
+add_subdirectory(libmax_plugin_manager)
+add_subdirectory(libmax_elfldr)
+add_subdirectory(libmax_sprx)
 add_subdirectory(libNineS)
 
 # Executables & payloads
-add_subdirectory(onion_elfldr_server)
+add_subdirectory(max_elfldr_server)
 add_subdirectory(shellui)
 add_subdirectory(util)
 add_subdirectory(daemon)

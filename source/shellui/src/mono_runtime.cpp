@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Extracted from mono_utils.cpp for module locality.
  */
@@ -49,7 +49,7 @@ MonoObject* New_Object(MonoClass* Klass)
 
 MonoObject* CreateUIColor(float r, float g, float b, float a)
 {
-    MonoImage* pui = onion::shellui::runtime().mono.pui_img;
+    MonoImage* pui = max::shellui::runtime().mono.pui_img;
     MonoClass* uIColor = mono_class_from_name(pui, "Sce.PlayStation.PUI", "UIColor");
 
     // Allocates memory for our new instance of a class.
@@ -67,7 +67,7 @@ MonoObject* CreateUIColor(float r, float g, float b, float a)
 
 MonoObject* CreateUIFont(int size, int style, int weight)
 {
-    MonoImage* pui = onion::shellui::runtime().mono.pui_img;
+    MonoImage* pui = max::shellui::runtime().mono.pui_img;
     MonoClass* uIFont = mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "UIFont");
 
     // Allocates memory for our new instance of a class.
@@ -85,7 +85,7 @@ MonoObject* CreateUIFont(int size, int style, int weight)
 
 MonoObject* CreateLabel(const char* name, float x, float y, const char* text, MonoObject* font, int horzAlign, int vertAlign, float r, float g, float b, float a)
 {
-    MonoImage* pui = onion::shellui::runtime().mono.pui_img;
+    MonoImage* pui = max::shellui::runtime().mono.pui_img;
     MonoDomain* dom = mono_domain_get ? mono_domain_get() : nullptr;
     if (!dom)
         dom = Root_Domain;
@@ -120,7 +120,7 @@ MonoObject* CreateLabel(const char* name, float x, float y, const char* text, Mo
 
 void Widget_Append_Child(MonoObject* widget, MonoObject* child)
 {
-    MonoImage* pui = onion::shellui::runtime().mono.pui_img;
+    MonoImage* pui = max::shellui::runtime().mono.pui_img;
     MonoClass* widgetClass = mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "Widget");
     MonoMethod* appendChild = mono_class_get_method_from_name(widgetClass, "AppendChild", 1);
 
@@ -297,7 +297,7 @@ void shellui_release_xml_stream_handles(void)
 
 MonoObject *New_Mono_XML_From_String(std::string xml_doc, MonoDomain *domain)
 {
-  auto &rt = onion::shellui::runtime();
+  auto &rt = max::shellui::runtime();
   if (!domain)
     domain = (mono_domain_get ? mono_domain_get() : nullptr);
   if (!domain)
@@ -357,7 +357,7 @@ MonoObject *New_Mono_XML_From_String(std::string xml_doc, MonoDomain *domain)
 
 bool SetVersionString(const char *str)
 {
-  const auto &names = onion::shellui::runtime().names;
+  const auto &names = max::shellui::runtime().names;
   MonoAssembly *Assembly = mono_domain_assembly_open(Root_Domain, names.uilib_dll.c_str());
   if (!Assembly)
   {
@@ -404,7 +404,7 @@ bool SetVersionString(const char *str)
 }
 
 void ReloadRNPSApp(const char* title_id){
-    MonoImage* react_common = onion::shellui::runtime().mono.react_common_img;
+    MonoImage* react_common = max::shellui::runtime().mono.react_common_img;
     void (*ReloadApp)(MonoString* tid) = (void(*)(MonoString*))Get_Address_of_Method(react_common, "ReactNative.Vsh.Common", "ReactApplicationSceneManager", "ReloadApp", 1);
     if (ReloadApp) {
         MonoDomain *dom = (mono_domain_get ? mono_domain_get() : nullptr);

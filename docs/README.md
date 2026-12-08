@@ -1,6 +1,6 @@
-# OnionHEN documentation
+# MaxHEN documentation
 
-This directory documents OnionHEN's runtime architecture, module contracts,
+This directory documents MaxHEN's runtime architecture, module contracts,
 and supported behavior. See the [root README](../README.md) for features,
 configuration, usage, and credits.
 

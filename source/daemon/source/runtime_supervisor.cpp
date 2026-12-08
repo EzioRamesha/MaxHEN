@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * Non-blocking kqueue EVFILT_TIMER runtime dependency supervisor:
  *   external :9021 (bootstrap/recovery) -> private :9020 -> util
@@ -13,14 +13,14 @@
 
 #include <elfldr_remote.h>
 #include <msg.hpp>
-#include <onion/elfldr.h>
-#include <onion/ipc_client.hpp>
-#include <onion/log.h>
-#include <onion/notify.h>
-#include <onion/proc_query.h>
-#include <onion/ready.h>
-#include <onion/runtime_bins.h>
-#include <onion/system_tmp.h>
+#include <max/elfldr.h>
+#include <max/ipc_client.hpp>
+#include <max/log.h>
+#include <max/notify.h>
+#include <max/proc_query.h>
+#include <max/ready.h>
+#include <max/runtime_bins.h>
+#include <max/system_tmp.h>
 
 #include <algorithm>
 #include <atomic>
@@ -83,7 +83,7 @@ uint64_t monotonic_seconds() {
 }
 
 bool process_has_name(pid_t pid, const char *expected) {
-  if (pid <= 1 || !expected || !onion_proc_is_alive(pid))
+  if (pid <= 1 || !expected || !max_proc_is_alive(pid))
     return false;
   char name[32] = {};
   return sceKernelGetProcessName(pid, name) == 0 &&
@@ -93,36 +93,36 @@ bool process_has_name(pid_t pid, const char *expected) {
 pid_t owned_ready_process_pid(const char *ready_name,
                               const char *expected_process_name) {
   pid_t pid = -1;
-  if (onion_ready_read_pid(ready_name, &pid) &&
+  if (max_ready_read_pid(ready_name, &pid) &&
       process_has_name(pid, expected_process_name))
     return pid;
-  onion_ready_clear(ready_name);
+  max_ready_clear(ready_name);
   return -1;
 }
 
 pid_t private_loader_pid() {
-  const pid_t recorded = read_pid_marker(ONION_SYSTEM_TMP_ELFLDR_STATE);
-  if (process_has_name(recorded, "onion_elfldr.elf"))
+  const pid_t recorded = read_pid_marker(MAX_SYSTEM_TMP_ELFLDR_STATE);
+  if (process_has_name(recorded, "max_elfldr.elf"))
     return recorded;
 
   if (recorded > 1)
-    unlink(ONION_SYSTEM_TMP_ELFLDR_STATE);
+    unlink(MAX_SYSTEM_TMP_ELFLDR_STATE);
   return -1;
 }
 
 bool private_loader_busy(pid_t loader_pid) {
-  const pid_t busy_pid = read_pid_marker(ONION_SYSTEM_TMP_ELFLDR_BUSY);
+  const pid_t busy_pid = read_pid_marker(MAX_SYSTEM_TMP_ELFLDR_BUSY);
   if (busy_pid <= 1)
     return false;
-  if (!process_has_name(busy_pid, "onion_elfldr.elf")) {
-    unlink(ONION_SYSTEM_TMP_ELFLDR_BUSY);
+  if (!process_has_name(busy_pid, "max_elfldr.elf")) {
+    unlink(MAX_SYSTEM_TMP_ELFLDR_BUSY);
     return false;
   }
   return loader_pid <= 1 || busy_pid == loader_pid;
 }
 
 bool util_running() {
-  return owned_ready_process_pid(ONION_READY_UTIL, "onion_util.elf") > 1;
+  return owned_ready_process_pid(MAX_READY_UTIL, "max_util.elf") > 1;
 }
 
 bool probe_util_ipc_alive() {
@@ -141,8 +141,8 @@ uint32_t recovery_backoff_ms(int failures) {
 }
 
 bool send_private_loader_to_9021() {
-  unlink(ONION_SYSTEM_TMP_ELFLDR_STATE);
-  unlink(ONION_SYSTEM_TMP_ELFLDR_BUSY);
+  unlink(MAX_SYSTEM_TMP_ELFLDR_STATE);
+  unlink(MAX_SYSTEM_TMP_ELFLDR_BUSY);
 
   if (!elfldr_remote_available()) {
     LOG_WARN("runtime supervisor: external recovery elfldr :9021 unavailable");
@@ -151,12 +151,12 @@ bool send_private_loader_to_9021() {
 
   uint8_t *loader_elf = nullptr;
   size_t loader_size = 0;
-  if (!onion_runtime_bin_load(ONION_RUNTIME_BIN_ELFLDR, &loader_elf,
+  if (!max_runtime_bin_load(MAX_RUNTIME_BIN_ELFLDR, &loader_elf,
                               &loader_size) ||
       elfldr_sanity_check(loader_elf, loader_size) != 0) {
     std::free(loader_elf);
     LOG_ERROR("runtime supervisor: verified %s unavailable for :9021 recovery",
-              ONION_RUNTIME_BIN_ELFLDR);
+              MAX_RUNTIME_BIN_ELFLDR);
     return false;
   }
 
@@ -180,7 +180,7 @@ enum class SupervisorPhase : uint8_t {
 };
 
 struct SupervisorState {
-  onion::lifecycle::KqueueReactor *reactor = nullptr;
+  max::lifecycle::KqueueReactor *reactor = nullptr;
   SupervisorPhase phase = SupervisorPhase::Monitor;
   int loader_check_failures = 0;
   int loader_recovery_failures = 0;
@@ -216,7 +216,7 @@ void schedule_next(SupervisorState *self, uint32_t delay_ms) {
     return;
   }
   (void)self->reactor->set_oneshot_timer(
-      onion::daemon::housekeeping::kTimerRuntimeSupervisor, delay_ms,
+      max::daemon::housekeeping::kTimerRuntimeSupervisor, delay_ms,
       on_supervisor_timer, self);
 }
 
@@ -228,7 +228,7 @@ void on_loader_recovery_failed(SupervisorState *self) {
   LOG_ERROR("runtime supervisor: loader recovery failed (%d)",
             self->loader_recovery_failures);
   if (self->loader_recovery_failures == 3) {
-    onion_notify(true, "notify.loader.recover_failed");
+    max_notify(true, "notify.loader.recover_failed");
   }
   schedule_next(self, recovery_backoff_ms(self->loader_recovery_failures));
 }
@@ -241,29 +241,29 @@ void on_util_recovery_failed(SupervisorState *self) {
   LOG_ERROR("runtime supervisor: util recovery failed (%d)",
             self->util_recovery_failures);
   if (self->util_recovery_failures == 3) {
-    onion_notify(true, "notify.util.restart_failed");
+    max_notify(true, "notify.util.restart_failed");
   }
   schedule_next(self, recovery_backoff_ms(self->util_recovery_failures));
 }
 
 void begin_util_spawn(SupervisorState *self) {
-  if (!elfldr_remote_onion_available()) {
+  if (!elfldr_remote_max_available()) {
     on_util_recovery_failed(self);
     return;
   }
 
   char util_path[256] = {};
-  if (!onion_runtime_bin_verify(ONION_RUNTIME_BIN_UTIL, util_path,
+  if (!max_runtime_bin_verify(MAX_RUNTIME_BIN_UTIL, util_path,
                                 sizeof(util_path))) {
     LOG_ERROR("runtime supervisor: staged %s failed integrity verification",
-              ONION_RUNTIME_BIN_UTIL);
+              MAX_RUNTIME_BIN_UTIL);
     on_util_recovery_failed(self);
     return;
   }
 
-  onion_ready_clear(ONION_READY_UTIL);
+  max_ready_clear(MAX_READY_UTIL);
   const pid_t spawned_pid =
-      elfldr_remote_onion_launch_file_get_pid(util_path, nullptr);
+      elfldr_remote_max_launch_file_get_pid(util_path, nullptr);
   if (spawned_pid <= 1) {
     LOG_ERROR("runtime supervisor: private :9020 returned invalid util pid=%d",
               static_cast<int>(spawned_pid));
@@ -299,18 +299,18 @@ void check_util_health(SupervisorState *self) {
         }
         self->util_ipc_failures = 0;
         if (!self->util_outage_notified) {
-          onion_notify(true, "notify.util.restarting");
+          max_notify(true, "notify.util.restarting");
           self->util_outage_notified = true;
         }
-        if (util_pid > 1 && onion_proc_is_alive(util_pid)) {
+        if (util_pid > 1 && max_proc_is_alive(util_pid)) {
           self->phase = SupervisorPhase::StoppingOldUtil;
           self->tracked_pid = util_pid;
           self->phase_ticks = 0;
           schedule_next(self, kPollStepMs);
           return;
         }
-        if (onion_ready_matches_pid(ONION_READY_UTIL, util_pid))
-          onion_ready_clear(ONION_READY_UTIL);
+        if (max_ready_matches_pid(MAX_READY_UTIL, util_pid))
+          max_ready_clear(MAX_READY_UTIL);
         begin_util_spawn(self);
         return;
       }
@@ -319,7 +319,7 @@ void check_util_health(SupervisorState *self) {
 
   if (!util_healthy) {
     if (!self->util_outage_notified) {
-      onion_notify(true, "notify.util.restarting");
+      max_notify(true, "notify.util.restarting");
       self->util_outage_notified = true;
     }
     const pid_t stale_pid = runtime_owned_util_pid();
@@ -327,15 +327,15 @@ void check_util_health(SupervisorState *self) {
       LOG_WARN("runtime supervisor: stopping stale util pid=%d",
                static_cast<int>(stale_pid));
       (void)kill(stale_pid, SIGKILL);
-      if (onion_proc_is_alive(stale_pid)) {
+      if (max_proc_is_alive(stale_pid)) {
         self->phase = SupervisorPhase::StoppingOldUtil;
         self->tracked_pid = stale_pid;
         self->phase_ticks = 0;
         schedule_next(self, kPollStepMs);
         return;
       }
-      if (onion_ready_matches_pid(ONION_READY_UTIL, stale_pid))
-        onion_ready_clear(ONION_READY_UTIL);
+      if (max_ready_matches_pid(MAX_READY_UTIL, stale_pid))
+        max_ready_clear(MAX_READY_UTIL);
     }
     begin_util_spawn(self);
     return;
@@ -355,7 +355,7 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
 
   switch (self->phase) {
   case SupervisorPhase::StoppingOldLoader: {
-    if (self->tracked_pid > 1 && onion_proc_is_alive(self->tracked_pid)) {
+    if (self->tracked_pid > 1 && max_proc_is_alive(self->tracked_pid)) {
       if (++self->phase_ticks < kProcessExitMaxTicks) {
         schedule_next(self, kPollStepMs);
         return;
@@ -377,12 +377,12 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
   }
 
   case SupervisorPhase::WaitingLoaderReady: {
-    if (elfldr_remote_onion_available()) {
+    if (elfldr_remote_max_available()) {
       const pid_t pid = private_loader_pid();
       if (pid > 1) {
         LOG_INFO("runtime supervisor: private elfldr ready pid=%d",
                  static_cast<int>(pid));
-        onion_notify(true, "notify.loader.recovered");
+        max_notify(true, "notify.loader.recovered");
         self->phase = SupervisorPhase::Monitor;
         self->loader_check_failures = 0;
         self->loader_recovery_failures = 0;
@@ -401,14 +401,14 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
   }
 
   case SupervisorPhase::StoppingOldUtil: {
-    if (self->tracked_pid > 1 && onion_proc_is_alive(self->tracked_pid) &&
+    if (self->tracked_pid > 1 && max_proc_is_alive(self->tracked_pid) &&
         ++self->phase_ticks < kProcessExitMaxTicks) {
       schedule_next(self, kPollStepMs);
       return;
     }
     if (self->tracked_pid > 1 &&
-        onion_ready_matches_pid(ONION_READY_UTIL, self->tracked_pid)) {
-      onion_ready_clear(ONION_READY_UTIL);
+        max_ready_matches_pid(MAX_READY_UTIL, self->tracked_pid)) {
+      max_ready_clear(MAX_READY_UTIL);
     }
     begin_util_spawn(self);
     return;
@@ -416,16 +416,16 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
 
   case SupervisorPhase::WaitingUtilReady: {
     const pid_t spawned_pid = self->tracked_pid;
-    if (spawned_pid <= 1 || !onion_proc_is_alive(spawned_pid)) {
+    if (spawned_pid <= 1 || !max_proc_is_alive(spawned_pid)) {
       LOG_WARN("runtime supervisor: spawned util pid=%d exited before ready",
                static_cast<int>(spawned_pid));
       on_util_recovery_failed(self);
       return;
     }
-    if (onion_ready_matches_pid(ONION_READY_UTIL, spawned_pid) &&
-        process_has_name(spawned_pid, "onion_util.elf")) {
+    if (max_ready_matches_pid(MAX_READY_UTIL, spawned_pid) &&
+        process_has_name(spawned_pid, "max_util.elf")) {
       LOG_INFO("runtime supervisor: util recovered through private :9020");
-      onion_notify(true, "notify.util.restarted");
+      max_notify(true, "notify.util.restarted");
       self->phase = SupervisorPhase::Monitor;
       self->tracked_pid = -1;
       self->phase_ticks = 0;
@@ -442,8 +442,8 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
     LOG_WARN("runtime supervisor: util pid=%d ready timeout; terminating",
              static_cast<int>(spawned_pid));
     (void)kill(spawned_pid, SIGKILL);
-    if (onion_ready_matches_pid(ONION_READY_UTIL, spawned_pid))
-      onion_ready_clear(ONION_READY_UTIL);
+    if (max_ready_matches_pid(MAX_READY_UTIL, spawned_pid))
+      max_ready_clear(MAX_READY_UTIL);
     on_util_recovery_failed(self);
     return;
   }
@@ -464,7 +464,7 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
     }
 
     /* Check the local .busy marker BEFORE opening a TCP probe to :9020:
-     * onion_elfldr is single-threaded during synchronous ELF spawns, so probing
+     * max_elfldr is single-threaded during synchronous ELF spawns, so probing
      * TCP while busy stalls the shared housekeeping reactor for 2s in recv()
      * and leaves dead ping sockets in :9020's listen backlog. */
     if (busy && !busy_timed_out) {
@@ -473,7 +473,7 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
       return;
     }
 
-    if (!elfldr_remote_onion_available()) {
+    if (!elfldr_remote_max_available()) {
       if (busy_timed_out) {
         LOG_INFO("runtime supervisor: private elfldr busy for >= %llu s; forcing recovery",
                  static_cast<unsigned long long>(kLoaderBusyGraceSeconds));
@@ -485,7 +485,7 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
       }
 
       if (!self->loader_outage_notified) {
-        onion_notify(true, "notify.loader.recovering");
+        max_notify(true, "notify.loader.recovering");
         self->loader_outage_notified = true;
       }
 
@@ -503,7 +503,7 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
           on_loader_recovery_failed(self);
           return;
         }
-        if (onion_proc_is_alive(pid)) {
+        if (max_proc_is_alive(pid)) {
           self->phase = SupervisorPhase::StoppingOldLoader;
           self->tracked_pid = pid;
           self->phase_ticks = 0;
@@ -524,7 +524,7 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
     }
 
     if (busy_timed_out) {
-      unlink(ONION_SYSTEM_TMP_ELFLDR_BUSY);
+      unlink(MAX_SYSTEM_TMP_ELFLDR_BUSY);
     }
     self->loader_check_failures = 0;
     self->loader_recovery_failures = 0;
@@ -539,13 +539,13 @@ void on_supervisor_timer(uintptr_t, void *opaque) {
 } // namespace
 
 pid_t runtime_owned_util_pid() {
-  return owned_ready_process_pid(ONION_READY_UTIL, "onion_util.elf");
+  return owned_ready_process_pid(MAX_READY_UTIL, "max_util.elf");
 }
 
 pid_t runtime_owned_private_loader_pid() { return private_loader_pid(); }
 
 void runtime_supervisor_attach(
-    onion::lifecycle::KqueueReactor &reactor) noexcept {
+    max::lifecycle::KqueueReactor &reactor) noexcept {
   g_sup.reset();
   g_sup.reactor = &reactor;
   LOG_INFO("runtime supervisor attached (:9021 recovery -> :9020 -> util)");
@@ -553,8 +553,8 @@ void runtime_supervisor_attach(
 }
 
 void runtime_supervisor_detach(
-    onion::lifecycle::KqueueReactor &reactor) noexcept {
-  reactor.cancel_timer(onion::daemon::housekeeping::kTimerRuntimeSupervisor);
+    max::lifecycle::KqueueReactor &reactor) noexcept {
+  reactor.cancel_timer(max::daemon::housekeeping::kTimerRuntimeSupervisor);
   if (g_sup.reactor == &reactor) {
     g_sup.reactor = nullptr;
   }

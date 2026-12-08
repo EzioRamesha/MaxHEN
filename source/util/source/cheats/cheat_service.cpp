@@ -1,9 +1,9 @@
-#include <onion/log.h>
-#include <onion/notify.h>
-#include <onion/proc_query.h>
+#include <max/log.h>
+#include <max/notify.h>
+#include <max/proc_query.h>
 
 #include "cheats/cheat_service.hpp"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
 #include <cstdarg>
 #include <cstdio>
@@ -14,7 +14,7 @@
 #include <set>
 #include <utility>
 
-namespace onion::cheats {
+namespace max::cheats {
 namespace {
 
 std::string upper_ascii(const std::string &in) {
@@ -29,7 +29,7 @@ std::string status_tr(const char *key, ...) {
   char buf[384];
   va_list ap;
   va_start(ap, key);
-  onion_notify_format(buf, sizeof(buf), 0, key, ap);
+  max_notify_format(buf, sizeof(buf), 0, key, ap);
   va_end(ap);
   return buf;
 }
@@ -62,7 +62,7 @@ bool parse_key(const std::string &serialized, CheatKey &out) {
   return !out.source_path.empty();
 }
 
-void apply_enabled_vector(onion_cheat_file_t &file,
+void apply_enabled_vector(max_cheat_file_t &file,
                           const std::vector<bool> &enabled) {
   for (size_t i = 0; i < file.cheat_count; ++i) {
     file.cheats[i].enabled = (i < enabled.size()) ? enabled[i] : false;
@@ -83,7 +83,7 @@ int load_sources(const std::vector<CheatSourceDescriptor> &sources,
     }
     const size_t slash = source.path.find_last_of('/');
     const std::string name = source.path.substr(slash + 1);
-    if (onion_cheat_parse_filename(name.c_str(), &loaded->filename) < 0 ||
+    if (max_cheat_parse_filename(name.c_str(), &loaded->filename) < 0 ||
         CheatRepository::load_file(source.path, loaded->file, game) < 0) {
       out.clear();
       return -1;
@@ -125,7 +125,7 @@ bool CheatService::is_pid_alive(pid_t pid) const {
   if (pid_alive_) {
     return pid_alive_(pid);
   }
-  return onion_proc_is_alive(pid);
+  return max_proc_is_alive(pid);
 }
 
 bool CheatService::sync_runtime_files_locked(RuntimeState &state) {
@@ -325,7 +325,7 @@ int CheatService::format_list_json(
     cJSON *group_authors = nullptr;
     cJSON *group_cheats = nullptr;
     const char *extension =
-        onion_cheat_extension_for_rank(loaded->filename.extension_rank);
+        max_cheat_extension_for_rank(loaded->filename.extension_rank);
     std::string format = extension ? extension : "";
     for (char &ch : format) {
       ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
@@ -382,7 +382,7 @@ int CheatService::format_list_json(
     }
   }
 
-  out_json = onion_cjson::print_owned(root);
+  out_json = max_cjson::print_owned(root);
   return out_json.empty() ? -1 : 0;
 }
 
@@ -488,4 +488,4 @@ int CheatService::toggle(const std::string &session_id,
   return -1;
 }
 
-} // namespace onion::cheats
+} // namespace max::cheats

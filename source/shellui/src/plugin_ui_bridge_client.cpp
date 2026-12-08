@@ -5,10 +5,10 @@
 #include "ipc.hpp"
 #include "pkg_installer.hpp"
 
-#include <onion/ipc_server.hpp>
-#include <onion/log.h>
-#include <onion/plugin_ui_bridge.hpp>
-#include <onion/system_tmp.h>
+#include <max/ipc_server.hpp>
+#include <max/log.h>
+#include <max/plugin_ui_bridge.hpp>
+#include <max/system_tmp.h>
 
 #include <atomic>
 #include <chrono>
@@ -19,7 +19,7 @@
 #include <unistd.h>
 #include <vector>
 
-namespace onion::shellui::plugin_ui_bridge {
+namespace max::shellui::plugin_ui_bridge {
 namespace {
 
 constexpr auto kReconnectBackoff = std::chrono::seconds(1);
@@ -49,13 +49,13 @@ bool send_action(plugin_ui::Handle handle, const plugin_ui::Node &node,
     return false;
 
   std::vector<uint8_t> payload;
-  if (!onion::plugin_bridge::encode_action({handle, node.id, std::string(value)},
+  if (!max::plugin_bridge::encode_action({handle, node.id, std::string(value)},
                                            payload))
     return false;
 
-  uint8_t header[onion::plugin_bridge::kFrameHeaderSize];
-  if (!onion::plugin_bridge::encode_frame_header(
-          {onion::plugin_bridge::MessageType::Action,
+  uint8_t header[max::plugin_bridge::kFrameHeaderSize];
+  if (!max::plugin_bridge::encode_frame_header(
+          {max::plugin_bridge::MessageType::Action,
            static_cast<uint32_t>(payload.size())},
           header))
     return false;
@@ -101,7 +101,7 @@ void wait_before_retry() {
 
 bool receive_snapshots(int socket) {
   while (g_running.load(std::memory_order_acquire)) {
-    uint8_t header_bytes[onion::plugin_bridge::kFrameHeaderSize];
+    uint8_t header_bytes[max::plugin_bridge::kFrameHeaderSize];
     if (ipc_network_recv_full(socket, header_bytes, sizeof(header_bytes)) !=
         static_cast<int>(sizeof(header_bytes)))
       return false;
@@ -109,10 +109,10 @@ bool receive_snapshots(int socket) {
     if (!g_running.load(std::memory_order_acquire))
       return false;
 
-    onion::plugin_bridge::FrameHeader header;
-    if (!onion::plugin_bridge::decode_frame_header(header_bytes, header) ||
-        (header.type != onion::plugin_bridge::MessageType::Snapshot &&
-         header.type != onion::plugin_bridge::MessageType::InstallPkg))
+    max::plugin_bridge::FrameHeader header;
+    if (!max::plugin_bridge::decode_frame_header(header_bytes, header) ||
+        (header.type != max::plugin_bridge::MessageType::Snapshot &&
+         header.type != max::plugin_bridge::MessageType::InstallPkg))
       return false;
 
     std::vector<uint8_t> payload(header.payload_size);
@@ -125,7 +125,7 @@ bool receive_snapshots(int socket) {
     if (!g_running.load(std::memory_order_acquire))
       return false;
 
-    if (header.type == onion::plugin_bridge::MessageType::InstallPkg) {
+    if (header.type == max::plugin_bridge::MessageType::InstallPkg) {
       std::string sys_path(payload.begin(), payload.end());
       const std::string sh_path = pkg_search_path_shellui_view(sys_path);
       const std::size_t slash = sys_path.find_last_of('/');
@@ -144,7 +144,7 @@ bool receive_snapshots(int socket) {
 
     plugin_ui::RegistrySnapshot snapshot;
     std::string error;
-    if (!onion::plugin_bridge::decode_snapshot(payload, snapshot, &error)) {
+    if (!max::plugin_bridge::decode_snapshot(payload, snapshot, &error)) {
       LOG_WARN("[plugin-bridge] rejected daemon snapshot: %s", error.c_str());
       return false;
     }
@@ -155,7 +155,7 @@ bool receive_snapshots(int socket) {
 
 void *reader_thread(void *) {
   while (g_running.load(std::memory_order_acquire)) {
-    const int socket = ipc_unix_connect(ONION_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
+    const int socket = ipc_unix_connect(MAX_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
     if (socket < 0) {
       wait_before_retry();
       continue;
@@ -227,4 +227,4 @@ void stop() {
 
 bool is_running() { return g_running.load(std::memory_order_acquire); }
 
-} // namespace onion::shellui::plugin_ui_bridge
+} // namespace max::shellui::plugin_ui_bridge

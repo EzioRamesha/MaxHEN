@@ -1,8 +1,8 @@
 /* Host tests for process-name conflict strategies. */
 #include "test_harness.h"
 
-#include <onion/conflict.h>
-#include <onion/proc_query.h>
+#include <max/conflict.h>
+#include <max/proc_query.h>
 
 #include <string.h>
 
@@ -30,7 +30,7 @@ static int assert_detect(const char *live, const char *family) {
   live_reset();
   if (live)
     live_add(live);
-  const char *got = onion_conflict_detect_with(fake_find_pid);
+  const char *got = max_conflict_detect_with(fake_find_pid);
   if (!family) {
     TEST_ASSERT_TRUE(got == NULL);
     return 0;
@@ -80,9 +80,9 @@ static int test_builtin_hits(void) {
 
 static int test_no_live_processes(void) {
   live_reset();
-  TEST_ASSERT_TRUE(onion_conflict_detect_with(fake_find_pid) == NULL);
-  TEST_ASSERT_TRUE(onion_conflict_detect_with(NULL) == NULL);
-  TEST_ASSERT_TRUE(onion_conflict_detect() == NULL);
+  TEST_ASSERT_TRUE(max_conflict_detect_with(fake_find_pid) == NULL);
+  TEST_ASSERT_TRUE(max_conflict_detect_with(NULL) == NULL);
+  TEST_ASSERT_TRUE(max_conflict_detect() == NULL);
   return 0;
 }
 
@@ -96,24 +96,24 @@ static int test_elf_suffix_ignored(void) {
 
   live_reset();
   live_add("foo");
-  TEST_ASSERT_STREQ("with", onion_conflict_scan(table, 2, fake_find_pid));
+  TEST_ASSERT_STREQ("with", max_conflict_scan(table, 2, fake_find_pid));
 
   live_reset();
   live_add("foo.elf");
-  TEST_ASSERT_STREQ("with", onion_conflict_scan(table, 2, fake_find_pid));
+  TEST_ASSERT_STREQ("with", max_conflict_scan(table, 2, fake_find_pid));
 
   live_reset();
   live_add("bar.elf");
-  TEST_ASSERT_STREQ("without", onion_conflict_scan(table, 2, fake_find_pid));
+  TEST_ASSERT_STREQ("without", max_conflict_scan(table, 2, fake_find_pid));
 
   live_reset();
   live_add("bar");
-  TEST_ASSERT_STREQ("without", onion_conflict_scan(table, 2, fake_find_pid));
+  TEST_ASSERT_STREQ("without", max_conflict_scan(table, 2, fake_find_pid));
 
   live_reset();
   live_add("foo.elf.bak");
   live_add("bar.elfx");
-  TEST_ASSERT_TRUE(onion_conflict_scan(table, 2, fake_find_pid) == NULL);
+  TEST_ASSERT_TRUE(max_conflict_scan(table, 2, fake_find_pid) == NULL);
   return 0;
 }
 
@@ -121,24 +121,24 @@ static int test_truncation_lengths(void) {
   static const char *names[] = {"etaHEN Utility Daemon", NULL};
   static const OnionConflictStrategy table[] = {{"etaHEN", names}};
 
-  TEST_ASSERT_TRUE(strlen("etaHEN Utility Daemon") > ONION_PROC_KI_COMM_LEN);
-  TEST_ASSERT_TRUE(ONION_PROC_KI_TDNAM_LEN < ONION_PROC_KI_COMM_LEN);
+  TEST_ASSERT_TRUE(strlen("etaHEN Utility Daemon") > MAX_PROC_KI_COMM_LEN);
+  TEST_ASSERT_TRUE(MAX_PROC_KI_TDNAM_LEN < MAX_PROC_KI_COMM_LEN);
 
   /* ki_comm keeps COMMLEN=19 chars. */
   live_reset();
   live_add("etaHEN Utility Daem");
-  TEST_ASSERT_STREQ("etaHEN", onion_conflict_scan(table, 1, fake_find_pid));
+  TEST_ASSERT_STREQ("etaHEN", max_conflict_scan(table, 1, fake_find_pid));
 
   /* ki_tdname keeps only TDNAMLEN=16; a thread-name-only hit must still be
    * detected, otherwise the whole family is missed. */
   live_reset();
   live_add("etaHEN Utility D");
-  TEST_ASSERT_STREQ("etaHEN", onion_conflict_scan(table, 1, fake_find_pid));
+  TEST_ASSERT_STREQ("etaHEN", max_conflict_scan(table, 1, fake_find_pid));
 
   /* A shorter truncation than either field is not a hit. */
   live_reset();
   live_add("etaHEN Utilit");
-  TEST_ASSERT_TRUE(onion_conflict_scan(table, 1, fake_find_pid) == NULL);
+  TEST_ASSERT_TRUE(max_conflict_scan(table, 1, fake_find_pid) == NULL);
   return 0;
 }
 
@@ -153,17 +153,17 @@ static int test_scan_first_family_wins(void) {
   live_reset();
   live_add("beta.elf");
   live_add("alpha.elf");
-  TEST_ASSERT_STREQ("alpha", onion_conflict_scan(table, 2, fake_find_pid));
+  TEST_ASSERT_STREQ("alpha", max_conflict_scan(table, 2, fake_find_pid));
 
   live_reset();
   live_add("beta.elf");
-  TEST_ASSERT_STREQ("beta", onion_conflict_scan(table, 2, fake_find_pid));
+  TEST_ASSERT_STREQ("beta", max_conflict_scan(table, 2, fake_find_pid));
   return 0;
 }
 
 static int expect_family_names(const char *family, const char *const *names) {
   size_t count = 0;
-  const OnionConflictStrategy *table = onion_conflict_strategies(&count);
+  const OnionConflictStrategy *table = max_conflict_strategies(&count);
   TEST_ASSERT_TRUE(table != NULL);
   TEST_ASSERT_TRUE(count >= 5);
 
@@ -225,15 +225,15 @@ static int test_builtin_table(void) {
 
 int test_conflict_suite(void) {
   int failures = 0;
-  failures += onion_test_run("conflict_builtin_hits", test_builtin_hits);
-  failures += onion_test_run("conflict_no_live_processes",
+  failures += max_test_run("conflict_builtin_hits", test_builtin_hits);
+  failures += max_test_run("conflict_no_live_processes",
                              test_no_live_processes);
-  failures += onion_test_run("conflict_elf_suffix_ignored",
+  failures += max_test_run("conflict_elf_suffix_ignored",
                              test_elf_suffix_ignored);
-  failures += onion_test_run("conflict_truncation_lengths",
+  failures += max_test_run("conflict_truncation_lengths",
                              test_truncation_lengths);
-  failures += onion_test_run("conflict_scan_first_family_wins",
+  failures += max_test_run("conflict_scan_first_family_wins",
                              test_scan_first_family_wins);
-  failures += onion_test_run("conflict_builtin_table", test_builtin_table);
+  failures += max_test_run("conflict_builtin_table", test_builtin_table);
   return failures;
 }

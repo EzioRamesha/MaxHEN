@@ -116,7 +116,7 @@ jobs:
           curl -fsSL --retry 3 -o sdk.zip \
             "https://github.com/ps5-payload-dev/sdk/releases/download/$PS5_SDK_VERSION/ps5-payload-sdk.zip"
           unzip -q sdk.zip -d sdk && mv sdk/ps5-payload-sdk "$PS5_PAYLOAD_SDK"
-          # onionHEN's util needs libcurl (+ openssl, zlib, ...) and the CA bundle from
+          # maxHEN's util needs libcurl (+ openssl, zlib, ...) and the CA bundle from
           # the prebuilt pacbrew packages in target/user/homebrew. Only headers, libs
           # and etc/ are extracted; the rest of the archive is not needed.
           hb=opt/ps5-payload-sdk/target/user/homebrew
@@ -146,7 +146,7 @@ jobs:
           cmake --install keystone-build
           rm -rf "keystone-$KEYSTONE_VERSION" keystone-build
 
-      - name: Build OnionHEN (Release)
+      - name: Build MaxHEN (Release)
         run: |
           export PATH="/usr/lib/llvm-$LLVM_VERSION/bin:$PS5_PAYLOAD_SDK/bin:$PATH"
           ./scripts/build.sh --release --jobs "$(nproc)"
@@ -158,8 +158,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: OnionHEN-nightly
-          path: build/bin/OnionHEN.elf
+          name: MaxHEN-nightly
+          path: build/bin/MaxHEN.elf
           if-no-files-found: error
           retention-days: 7
 
@@ -176,7 +176,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: OnionHEN-nightly
+          name: MaxHEN-nightly
 
       - name: Publish dated nightly pre-release
         run: |
@@ -206,7 +206,7 @@ jobs:
             if [ -n "$stable" ]; then
               echo "- Changes since $stable: [\`$stable...$short\`]($url/compare/$stable...$GITHUB_SHA)"
             fi
-            echo "- \`OnionHEN.elf\` SHA-256: \`$(sha256sum OnionHEN.elf | cut -d' ' -f1)\`"
+            echo "- \`MaxHEN.elf\` SHA-256: \`$(sha256sum MaxHEN.elf | cut -d' ' -f1)\`"
           } > notes.md
 
           if gh release view "$tag" >/dev/null 2>&1; then
@@ -216,11 +216,11 @@ jobs:
               [ -n "$asset" ] && gh release delete-asset "$tag" "$asset" --yes
             done < <(gh release view "$tag" --json assets --jq '.assets[].name')
             gh release edit "$tag" --title "Nightly build $today ($short)" --notes-file notes.md --prerelease
-            gh release upload "$tag" OnionHEN.elf
+            gh release upload "$tag" MaxHEN.elf
           else
             # First publish for today: drop any stale orphan tag, then create.
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" >/dev/null 2>&1 || true
-            gh release create "$tag" OnionHEN.elf --target "$GITHUB_SHA" --prerelease \
+            gh release create "$tag" MaxHEN.elf --target "$GITHUB_SHA" --prerelease \
               --title "Nightly build $today ($short)" --notes-file notes.md
           fi
 

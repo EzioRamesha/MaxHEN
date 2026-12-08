@@ -1,9 +1,9 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods */
+/* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "bootstrap_acquire.h"
 
-#include <onion/log.h>
-#include <onion/notify.h>
+#include <max/log.h>
+#include <max/notify.h>
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -20,14 +20,14 @@ static uint8_t *decompress_bootstrapper(size_t *out_size) {
   case BOOTSTRAP_PAYLOAD_OK:
     break;
   case BOOTSTRAP_PAYLOAD_NOMEM:
-    onion_notify(0, "notify.boot.decompress_nomem");
+    max_notify(0, "notify.boot.decompress_nomem");
     return NULL;
   case BOOTSTRAP_PAYLOAD_LZMA:
-    onion_notify(0, "notify.boot.decompress_failed");
+    max_notify(0, "notify.boot.decompress_failed");
     return NULL;
   case BOOTSTRAP_PAYLOAD_INVALID:
   default:
-    LOG_ERROR("Invalid OnionHEN payload! unable to unpack it!");
+    LOG_ERROR("Invalid MaxHEN payload! unable to unpack it!");
     return NULL;
   }
 
@@ -51,13 +51,13 @@ uint8_t *bootstrap_acquire(size_t *out_size) {
   /* The cache can only be trusted against the digest recorded at pack time, so
    * a build without one always decompresses. */
   if (have_sha1 && expected_size > 0) {
-    elf = bootstrap_cache_try_load(ONIONHEN_CACHED_ELF, expected_size,
+    elf = bootstrap_cache_try_load(MAXHEN_CACHED_ELF, expected_size,
                                    expected_sha1);
     from_cache = elf != NULL;
   }
 
   if (!elf) {
-    LOG_DEBUG("Bootstrapping OnionHEN.elf...");
+    LOG_DEBUG("Bootstrapping MaxHEN.elf...");
     elf = decompress_bootstrapper(out_size);
     if (!elf)
       return NULL;
@@ -66,7 +66,7 @@ uint8_t *bootstrap_acquire(size_t *out_size) {
   }
 
   if (!from_cache && have_sha1)
-    bootstrap_cache_store_if_valid(ONIONHEN_CACHED_ELF, elf, *out_size,
+    bootstrap_cache_store_if_valid(MAXHEN_CACHED_ELF, elf, *out_size,
                                    expected_size);
 
   return elf;

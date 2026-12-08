@@ -9,9 +9,9 @@ modules, IPC, runtime paths, or dependencies.
 ## Runtime
 
 ```
-OnionHEN.elf (unpacker)
+MaxHEN.elf (unpacker)
   → bootstrapper.elf
-    → onion_elfldr.elf :9020
+    → max_elfldr.elf :9020
       → util.elf → daemon.elf
         → inject shellui.elf into SceShellUI
 ```
@@ -19,7 +19,7 @@ OnionHEN.elf (unpacker)
 The first hop still needs an external `elfldr` on **9021**. After that,
 user payloads and internal ELFs go through the private loader on **9020**.
 Startup is serial on purpose: util, then daemon. Do not start those two in
-parallel. kstuff is loaded by the user before OnionHEN and is not part of
+parallel. kstuff is loaded by the user before MaxHEN and is not part of
 this chain.
 
 ## Where a change belongs
@@ -31,15 +31,15 @@ this chain.
 | Cheats, heavier I/O, util IPC | `source/util/` |
 | Toolbox pages, OnPress, overlay, language list | `source/shellui/` |
 | LZMA wrap of the bootstrapper | `source/unpacker/` |
-| Shared config schema | `source/libonion_settings/` |
-| Notifications, log, small FS helpers | `source/libonion_platform/` |
-| Unix IPC client / server | `source/libonion_ipc/` |
+| Shared config schema | `source/libmax_settings/` |
+| Notifications, log, small FS helpers | `source/libmax_platform/` |
+| Unix IPC client / server | `source/libmax_ipc/` |
 | User-facing strings | `source/i18n/` |
 
-Reuse `libonion_*` and `libNineS` (see [docs/arch.md](docs/arch.md) for the library map).
+Reuse `libmax_*` and `libNineS` (see [docs/arch.md](docs/arch.md) for the library map).
 Do not copy a helper into a page file because it is closer.
 
-Settings persist through `onion::Settings` and the twin `config.ini` paths.
+Settings persist through `max::Settings` and the twin `config.ini` paths.
 A Toolbox save is `settings_commit` → `BREW_RELOAD_SETTINGS` → `load_settings`.
 That rereads config in daemon and util. It does not inject ShellUI again.
 
@@ -49,7 +49,7 @@ That rereads config in daemon and util. It does not inject ShellUI again.
 - Leave third-party file names as the upstream project spelled them.
 - New Toolbox UI goes through `ps5ui::Page` in `toolbox_xml.cpp` and the
   existing OnPress tables. Do not add a second menu builder.
-- New toasts use stable `notify.*` keys via `onion_notify`. Do not pass an
+- New toasts use stable `notify.*` keys via `max_notify`. Do not pass an
   English sentence as the key.
 
 ## Strings
@@ -60,7 +60,7 @@ See [source/i18n/README.md](source/i18n/README.md).
 
 A new JSON file is compiled automatically. It is not selectable until you
 also add the settings value, Toolbox list item, and `Lang` /
-`ONION_NOTIFY_LANG_*` mappings.
+`MAX_NOTIFY_LANG_*` mappings.
 
 ## Build and tests
 

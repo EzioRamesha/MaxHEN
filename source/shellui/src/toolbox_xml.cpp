@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Extracted from mono_utils.cpp for module locality.
  * Dynamic settings pages are built via ps5ui::Page (fluent XML builder).
@@ -17,7 +17,7 @@
 #include "dynamic_ui_runtime.hpp"
 #include "external_plugin_ui.hpp"
 #include "external_sprx_ui.hpp"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
 #include <dirent.h>
 #include <algorithm>
@@ -39,20 +39,20 @@
 #include "overlay_metrics.hpp"
 #include "toolbox_route.hpp"
 
-#include <onion/net.h>
-#include <onion/payload_identity.h>
+#include <max/net.h>
+#include <max/payload_identity.h>
 
 bool get_running_app_tid(std::string& title_id, int& big_app_id);
 
 namespace {
 
 constexpr const char* kIconPlugins =
-    "/user/data/OnionHEN/assets/icon_xml_plugins.png";
+    "/user/data/MaxHEN/assets/icon_xml_plugins.png";
 
 /* Defined with the other dynamic control helpers below. */
 std::string toolbox_val(const char* id, const char* fallback);
 
-/** Payload .elf only (OnionHEN no longer supports .plugin packages). */
+/** Payload .elf only (MaxHEN no longer supports .plugin packages). */
 std::string payload_list_status(const PayloadEntry& entry) {
   const bool running = shellui_payload_is_running(entry.tid.c_str());
   const bool auto_start = if_exists((entry.shellui_path + ".auto_start").c_str());
@@ -69,13 +69,13 @@ void append_payload_entry(const std::string& directory,
                           const char* filename) {
   if (!toolbox::is_payload_elf_name(filename))
     return;
-  if (toolbox::display_path_for_ui(directory) == "/data/OnionHEN/payloads" &&
+  if (toolbox::display_path_for_ui(directory) == "/data/MaxHEN/payloads" &&
       toolbox::is_legacy_payload_staging_name(filename))
     return;
 
   const std::string path = directory + "/" + filename;
-  char identity[ONION_PAYLOAD_IDENTITY_SIZE] = {};
-  if (!onion_payload_identity_from_path(path.c_str(), identity,
+  char identity[MAX_PAYLOAD_IDENTITY_SIZE] = {};
+  if (!max_payload_identity_from_path(path.c_str(), identity,
                                         sizeof(identity))) {
     LOG_ERROR("Skipping payload with invalid path: %s", path.c_str());
     return;
@@ -90,8 +90,8 @@ void append_payload_entry(const std::string& directory,
 
   LOG_DEBUG("Found payload: %s key=%s", path.c_str(), identity);
 
-  char canonical[ONION_PAYLOAD_PATH_SIZE];
-  if (!onion_payload_canonical_path(path.c_str(), canonical, sizeof(canonical)))
+  char canonical[MAX_PAYLOAD_PATH_SIZE];
+  if (!max_payload_canonical_path(path.c_str(), canonical, sizeof(canonical)))
     return;
 
   PayloadEntry entry;
@@ -109,7 +109,7 @@ void append_payload_entry(const std::string& directory,
     return;
   }
 
-  if (!onion_payload_config_load(path.c_str(), &entry.config))
+  if (!max_payload_config_load(path.c_str(), &entry.config))
     LOG_WARN("Invalid payload config, using defaults: %s", path.c_str());
   g_ui.payloads_list.push_back(std::move(entry));
 }
@@ -118,13 +118,13 @@ std::string join_authors(cJSON* root) {
   std::unordered_set<std::string> seen;
   std::string joined;
   bool first = true;
-  cJSON* authors = onion_cjson::item(root, "authors");
+  cJSON* authors = max_cjson::item(root, "authors");
   if (!cJSON_IsArray(authors))
     return joined;
 
   cJSON* author = nullptr;
   cJSON_ArrayForEach(author, authors) {
-    const char* value = onion_cjson::string_value(author);
+    const char* value = max_cjson::string_value(author);
     if (!value || !seen.insert(value).second)
       continue;
     if (!first)
@@ -144,13 +144,13 @@ void append_cheat_array(G& page, cJSON* cheats,
 
   cJSON* entry = nullptr;
   cJSON_ArrayForEach(entry, cheats) {
-    const std::string name = onion_cjson::string_item(entry, "name", "");
+    const std::string name = max_cjson::string_item(entry, "name", "");
     std::string desc =
-        onion_cjson::string_item(entry, "description", "");
+        max_cjson::string_item(entry, "description", "");
     if (desc.empty())
       desc = toolbox_i18n::tr("cheats.on_off");
-    const bool enabled = onion_cjson::bool_item(entry, "enabled");
-    const std::string key = onion_cjson::string_item(entry, "key", "");
+    const bool enabled = max_cjson::bool_item(entry, "enabled");
+    const std::string key = max_cjson::string_item(entry, "key", "");
     if (can_toggle) {
       const std::string id_attr = "id_cheat_" + session_id + "|" + key;
       g_ui.set_cheat_toggle(id_attr, enabled);
@@ -170,9 +170,9 @@ template <typename G>
 void append_cheat_entries(G& page, cJSON* root,
                           const std::string& game_name, bool can_toggle,
                           const std::string& session_id) {
-  cJSON* groups = onion_cjson::item(root, "groups");
+  cJSON* groups = max_cjson::item(root, "groups");
   if (!cJSON_IsArray(groups) || cJSON_GetArraySize(groups) == 0) {
-    append_cheat_array(page, onion_cjson::item(root, "cheats"), game_name,
+    append_cheat_array(page, max_cjson::item(root, "cheats"), game_name,
                        can_toggle, session_id);
     return;
   }
@@ -180,9 +180,9 @@ void append_cheat_entries(G& page, cJSON* root,
   int group_index = 0;
   cJSON* group = nullptr;
   cJSON_ArrayForEach(group, groups) {
-    const std::string format = onion_cjson::string_item(group, "format", "");
+    const std::string format = max_cjson::string_item(group, "format", "");
     const std::string source_id =
-        onion_cjson::string_item(group, "sourceId", "");
+        max_cjson::string_item(group, "sourceId", "");
     const std::string authors = join_authors(group);
     std::string heading =
         format.empty() ? toolbox_i18n::tr("cheats.group.unnamed") : format;
@@ -196,7 +196,7 @@ void append_cheat_entries(G& page, cJSON* root,
                  ps5ui::Style::Center);
     page.label("id_cheat_group_" + std::to_string(group_index++), heading,
                ps5ui::Style::Center);
-    append_cheat_array(page, onion_cjson::item(group, "cheats"), game_name,
+    append_cheat_array(page, max_cjson::item(group, "cheats"), game_name,
                        can_toggle, session_id);
   }
 }
@@ -248,18 +248,18 @@ void generate_account_xml(std::string& xml_buffer) {
 
 static bool payloads_model(ps5ui::Node& model) {
   static const std::vector<std::string> kPayloadDirs = {
-      "/user/data/OnionHEN/payloads",
-      "/user/data/onionhen/payloads",
-      "/data/OnionHEN/payloads",
-      "/data/onionhen/payloads",
-      "/usb0/OnionHEN/payloads",
-      "/usb0/onionhen/payloads",
-      "/usb1/OnionHEN/payloads",
-      "/usb1/onionhen/payloads",
-      "/usb2/OnionHEN/payloads",
-      "/usb2/onionhen/payloads",
-      "/usb3/OnionHEN/payloads",
-      "/usb3/onionhen/payloads",
+      "/user/data/MaxHEN/payloads",
+      "/user/data/maxhen/payloads",
+      "/data/MaxHEN/payloads",
+      "/data/maxhen/payloads",
+      "/usb0/MaxHEN/payloads",
+      "/usb0/maxhen/payloads",
+      "/usb1/MaxHEN/payloads",
+      "/usb1/maxhen/payloads",
+      "/usb2/MaxHEN/payloads",
+      "/usb2/maxhen/payloads",
+      "/usb3/MaxHEN/payloads",
+      "/usb3/maxhen/payloads",
   };
 
   g_ui.payloads_list.clear();
@@ -278,7 +278,7 @@ static bool payloads_model(ps5ui::Node& model) {
 
   std::sort(g_ui.payloads_list.begin(), g_ui.payloads_list.end(),
             [](const PayloadEntry& a, const PayloadEntry& b) {
-              return onion_payload_compare(a.config.priority, a.path.c_str(),
+              return max_payload_compare(a.config.priority, a.path.c_str(),
                                            b.config.priority, b.path.c_str()) < 0;
             });
   for (const auto& entry : g_ui.payloads_list) {
@@ -296,7 +296,7 @@ static bool payloads_model(ps5ui::Node& model) {
 void generate_payload_xml(std::string& xml_buffer) {
   ps5ui::Node model;
   payloads_model(model);
-  xml_buffer = onion::shellui::settings::publish(model, payloads_model);
+  xml_buffer = max::shellui::settings::publish(model, payloads_model);
 }
 
 void generate_payload_config_xml(std::string& xml_buffer,
@@ -312,7 +312,7 @@ void generate_payload_config_xml(std::string& xml_buffer,
     const bool running = shellui_payload_is_running(found->tid.c_str());
     const std::string auto_path = found->shellui_path + ".auto_start";
     const bool auto_start = if_exists(auto_path.c_str());
-    onion_payload_config_load(found->shellui_path.c_str(), &found->config);
+    max_payload_config_load(found->shellui_path.c_str(), &found->config);
     ps5ui::Page page("id_payload_config", found->name);
     page.label("id_payload_path", found->path)
         .toggle("id_payload_run_" + found->id,
@@ -349,7 +349,7 @@ void generate_payload_config_xml(std::string& xml_buffer,
 
 void generate_overlay_metric_xml(std::string& xml_buffer,
                                  const std::string& metric_id) {
-  const auto *row = onion::overlay::metric_ui_by_name(metric_id);
+  const auto *row = max::overlay::metric_ui_by_name(metric_id);
   if (!row) {
     ps5ui::Page page("id_overlay_metric", toolbox_i18n::tr("overlay.group"));
     page.label("id_overlay_metric_missing",
@@ -358,10 +358,10 @@ void generate_overlay_metric_xml(std::string& xml_buffer,
     return;
   }
 
-  const onion::Settings cfg = shellui_settings();
+  const max::Settings cfg = shellui_settings();
   ps5ui::Page page("id_overlay_metric", toolbox_i18n::tr(row->title_key));
   page.toggle(row->enable_id, toolbox_i18n::tr(row->title_key),
-              onion::overlay::metric_toggle_on(cfg, row->metric),
+              max::overlay::metric_toggle_on(cfg, row->metric),
               toolbox_i18n::tr(row->desc_key))
       .list(
           row->order_id, toolbox_i18n::tr("overlay.item.order"),
@@ -375,8 +375,8 @@ void generate_overlay_metric_xml(std::string& xml_buffer,
           },
           toolbox_i18n::tr("overlay.item.order.sub"),
           std::to_string(
-              onion::overlay_metric_position(cfg.overlay_order, row->metric)));
-  if (row->metric == onion::kOverlayMetricCpu) {
+              max::overlay_metric_position(cfg.overlay_order, row->metric)));
+  if (row->metric == max::kOverlayMetricCpu) {
     page.toggle("id_all_cpu_usage", toolbox_i18n::tr("overlay.cpu_all"),
                 cfg.all_cpu_usage,
                 toolbox_i18n::tr("overlay.cpu_all.desc"));
@@ -386,17 +386,17 @@ void generate_overlay_metric_xml(std::string& xml_buffer,
 
 static bool overlay_metrics_model(ps5ui::Node &model) {
   constexpr const char *kIcon =
-      "/user/data/OnionHEN/assets/icon_xml_overlay.png";
-  const onion::Settings cfg = shellui_settings();
+      "/user/data/MaxHEN/assets/icon_xml_overlay.png";
+  const max::Settings cfg = shellui_settings();
   ps5ui::Page page("id_overlay_metrics", toolbox_i18n::tr("overlay.items"));
   auto order = cfg.overlay_order;
-  onion::overlay_normalize_order(order);
+  max::overlay_normalize_order(order);
   for (int metric : order) {
-    const auto *row = onion::overlay::metric_ui_by_metric(metric);
+    const auto *row = max::overlay::metric_ui_by_metric(metric);
     if (!row)
       continue;
-    const int pos = onion::overlay_metric_position(cfg.overlay_order, metric);
-    const bool on = onion::overlay::metric_toggle_on(cfg, metric);
+    const int pos = max::overlay_metric_position(cfg.overlay_order, metric);
+    const bool on = max::overlay::metric_toggle_on(cfg, metric);
     page.link(std::string("id_overlay_item_") + row->name,
               toolbox_i18n::tr(row->title_key),
               toolbox::overlay_metric_xml(row->name),
@@ -412,11 +412,11 @@ static bool overlay_metrics_model(ps5ui::Node &model) {
 void generate_overlay_metrics_xml(std::string &xml_buffer) {
   ps5ui::Node model;
   overlay_metrics_model(model);
-  xml_buffer = onion::shellui::settings::publish(model, overlay_metrics_model);
+  xml_buffer = max::shellui::settings::publish(model, overlay_metrics_model);
 }
 
 static bool plugins_model(ps5ui::Node &model) {
-  using namespace onion::plugins;
+  using namespace max::plugins;
 
   ps5ui::Page page("id_plugins", toolbox_i18n::tr("plugins.title"));
 
@@ -426,10 +426,10 @@ static bool plugins_model(ps5ui::Node &model) {
               toolbox_i18n::tr(d.sub_key));
   }
 
-  const auto settings = onion::shellui::dynamic_ui::plugin_settings_links();
-  const auto inventory = onion::shellui::external_plugins::append_inventory(
+  const auto settings = max::shellui::dynamic_ui::plugin_settings_links();
+  const auto inventory = max::shellui::external_plugins::append_inventory(
       page, settings);
-  onion::shellui::dynamic_ui::append_plugin_links(page, settings, inventory.matched_settings);
+  max::shellui::dynamic_ui::append_plugin_links(page, settings, inventory.matched_settings);
 
   model = page.root();
   return inventory.available;
@@ -437,7 +437,7 @@ static bool plugins_model(ps5ui::Node &model) {
 
 static bool sprx_model(ps5ui::Node &model) {
   ps5ui::Page page("id_sprx", toolbox_i18n::tr("sprx.title"));
-  const bool available = onion::shellui::external_sprx::append_inventory(page);
+  const bool available = max::shellui::external_sprx::append_inventory(page);
   model = page.root();
   return available;
 }
@@ -445,13 +445,13 @@ static bool sprx_model(ps5ui::Node &model) {
 void generate_plugins_xml(std::string &xml_buffer) {
   ps5ui::Node model;
   plugins_model(model);
-  xml_buffer = onion::shellui::settings::publish(model, plugins_model);
+  xml_buffer = max::shellui::settings::publish(model, plugins_model);
 }
 
 void generate_sprx_xml(std::string &xml_buffer) {
   ps5ui::Node model;
   sprx_model(model);
-  xml_buffer = onion::shellui::settings::publish(model, sprx_model);
+  xml_buffer = max::shellui::settings::publish(model, sprx_model);
 }
 
 static bool builtin_plugin_model(ps5ui::Node &model) {
@@ -463,7 +463,7 @@ static bool builtin_plugin_model(ps5ui::Node &model) {
 void generate_plugin_config_xml(std::string &xml_buffer) {
   ps5ui::Node model;
   builtin_plugin_model(model);
-  xml_buffer = onion::shellui::settings::publish(model, builtin_plugin_model);
+  xml_buffer = max::shellui::settings::publish(model, builtin_plugin_model);
 }
 
 void generate_cheats_xml(std::string& new_xml, std::string& not_open_tid,
@@ -490,10 +490,10 @@ void generate_cheats_xml(std::string& new_xml, std::string& not_open_tid,
       show_while_not_open ? not_open_tid : running_tid;
   IPC_Client& client = IPC_Client::get_instance(true);
 
-  onion_bigapp_process_t process{};
+  max_bigapp_process_t process{};
   int process_result = -1;
   if (g_ui.is_current_game_open) {
-    process_result = onion_resolve_running_bigapp(&process);
+    process_result = max_resolve_running_bigapp(&process);
     if (process_result == -2 && process.pid > 0) {
       LOG_WARN("[cheats] runtime process identity is ambiguous result=%d; "
                "using best match pid=%d process='%s'",
@@ -521,11 +521,11 @@ void generate_cheats_xml(std::string& new_xml, std::string& not_open_tid,
     json_string.clear();
   }
 
-  onion_cjson::Root res_json(json_string);
+  max_cjson::Root res_json(json_string);
   std::string display_ver = toolbox_i18n::tr("cheats.ver_unknown");
   if (res_json) {
     const std::string version =
-        onion_cjson::string_item(res_json.get(), "version", "");
+        max_cjson::string_item(res_json.get(), "version", "");
     if (!version.empty()) {
       display_ver = version;
     }
@@ -549,7 +549,7 @@ void generate_cheats_xml(std::string& new_xml, std::string& not_open_tid,
   }
 
   const std::string game_name =
-      onion_cjson::string_item(res_json.get(), "name", "");
+      max_cjson::string_item(res_json.get(), "name", "");
   page.label("id_cheat_title", "★ " + game_name + " ★", ps5ui::Style::Center);
 
   const std::string authors = join_authors(res_json.get());
@@ -558,8 +558,8 @@ void generate_cheats_xml(std::string& new_xml, std::string& not_open_tid,
 
   append_cheat_entries(
       page, res_json.get(), game_name,
-      onion_cjson::bool_item(res_json.get(), "canToggle"),
-      onion_cjson::string_item(res_json.get(), "sessionId", ""));
+      max_cjson::bool_item(res_json.get(), "canToggle"),
+      max_cjson::string_item(res_json.get(), "sessionId", ""));
   new_xml = page.build();
 }
 
@@ -573,10 +573,10 @@ static void render_game_patches_page(std::string& new_xml,
   const bool game_open = get_running_app_tid(running_tid, appid);
   const bool is_running_target = game_open && running_tid == target_tid;
 
-  onion_bigapp_process_t process{};
+  max_bigapp_process_t process{};
   int process_result = -1;
   if (is_running_target) {
-    process_result = onion_resolve_running_bigapp(&process);
+    process_result = max_resolve_running_bigapp(&process);
   }
   const bool have_process = process.pid > 0 &&
                             process.session_generation != 0 &&
@@ -596,11 +596,11 @@ static void render_game_patches_page(std::string& new_xml,
     json_string.clear();
   }
 
-  onion_cjson::Root res_json(json_string);
+  max_cjson::Root res_json(json_string);
   std::string display_ver = toolbox_i18n::tr("cheats.ver_unknown");
   if (res_json) {
     const std::string version =
-        onion_cjson::string_item(res_json.get(), "version", "");
+        max_cjson::string_item(res_json.get(), "version", "");
     if (!version.empty()) {
       display_ver = version;
     }
@@ -617,7 +617,7 @@ static void render_game_patches_page(std::string& new_xml,
   }
 
   const std::string game_name =
-      onion_cjson::string_item(res_json.get(), "name", target_tid.c_str());
+      max_cjson::string_item(res_json.get(), "name", target_tid.c_str());
   page.label("id_patch_game_title", "★ " + game_name + " ★",
              ps5ui::Style::Center);
 
@@ -645,14 +645,14 @@ static void render_game_patches_page(std::string& new_xml,
     cJSON* item = cJSON_GetArrayItem(patches, i);
     if (!cJSON_IsObject(item))
       continue;
-    const std::string key = onion_cjson::string_item(item, "key", "");
-    const std::string name = onion_cjson::string_item(item, "name", "");
+    const std::string key = max_cjson::string_item(item, "key", "");
+    const std::string name = max_cjson::string_item(item, "name", "");
     if (key.empty() || name.empty())
       continue;
-    const std::string desc = onion_cjson::string_item(item, "description", "");
-    const std::string module = onion_cjson::string_item(item, "module", "");
-    const bool enabled = onion_cjson::bool_item(item, "enabled");
-    const bool applied = onion_cjson::bool_item(item, "applied");
+    const std::string desc = max_cjson::string_item(item, "description", "");
+    const std::string module = max_cjson::string_item(item, "module", "");
+    const bool enabled = max_cjson::bool_item(item, "enabled");
+    const bool applied = max_cjson::bool_item(item, "applied");
 
     std::string sub;
     if (is_running_target && applied) {
@@ -698,7 +698,7 @@ void generate_patches_xml(std::string& new_xml, std::string& not_open_tid,
     return;
   }
 
-  /* No game running: list every game that has XML patches in /data/OnionHEN/patches/xml/. */
+  /* No game running: list every game that has XML patches in /data/MaxHEN/patches/xml/. */
   IPC_Client& client = IPC_Client::get_instance(true);
   std::string json_string;
   if (!client.list_patch_games(json_string)) {
@@ -706,7 +706,7 @@ void generate_patches_xml(std::string& new_xml, std::string& not_open_tid,
   }
 
   ps5ui::Page page(list_id, toolbox_i18n::tr("patches.link"));
-  onion_cjson::Root res_json(json_string);
+  max_cjson::Root res_json(json_string);
   cJSON* games = res_json ? cJSON_GetObjectItem(res_json.get(), "games") : nullptr;
   if (!cJSON_IsArray(games) || cJSON_GetArraySize(games) == 0) {
     page.label("id_patches_empty", toolbox_i18n::tr("patches.empty_dir"),
@@ -720,9 +720,9 @@ void generate_patches_xml(std::string& new_xml, std::string& not_open_tid,
     cJSON* g = cJSON_GetArrayItem(games, i);
     if (!cJSON_IsObject(g))
       continue;
-    const std::string tid = onion_cjson::string_item(g, "titleId", "");
-    const std::string title = onion_cjson::string_item(g, "name", tid.c_str());
-    const int enabled_count = onion_cjson::int_item(g, "enabledCount");
+    const std::string tid = max_cjson::string_item(g, "titleId", "");
+    const std::string title = max_cjson::string_item(g, "name", tid.c_str());
+    const int enabled_count = max_cjson::int_item(g, "enabledCount");
     if (tid.empty())
       continue;
     std::string sub = tid;
@@ -742,62 +742,62 @@ void generate_patch_game_xml(std::string& new_xml, const std::string& tid) {
 namespace {
 
 constexpr const char* kIconPkg =
-    "/user/data/OnionHEN/assets/icon_xml_package.png";
-constexpr const char* kIconGame = "/user/data/OnionHEN/assets/icon_xml_game.png";
+    "/user/data/MaxHEN/assets/icon_xml_package.png";
+constexpr const char* kIconGame = "/user/data/MaxHEN/assets/icon_xml_game.png";
 constexpr const char* kIconCheats =
-    "/user/data/OnionHEN/assets/icon_xml_cheats.png";
+    "/user/data/MaxHEN/assets/icon_xml_cheats.png";
 constexpr const char* kIconDownload =
-    "/user/data/OnionHEN/assets/icon_xml_download.png";
+    "/user/data/MaxHEN/assets/icon_xml_download.png";
 constexpr const char* kIconMonitor =
-    "/user/data/OnionHEN/assets/icon_xml_monitor.png";
+    "/user/data/MaxHEN/assets/icon_xml_monitor.png";
 constexpr const char* kIconAccount =
-    "/user/data/OnionHEN/assets/icon_xml_account.png";
+    "/user/data/MaxHEN/assets/icon_xml_account.png";
 constexpr const char* kIconSettings =
-    "/user/data/OnionHEN/assets/icon_xml_settings.png";
+    "/user/data/MaxHEN/assets/icon_xml_settings.png";
 constexpr const char* kIconShortcuts =
-    "/user/data/OnionHEN/assets/icon_xml_shortcuts.png";
+    "/user/data/MaxHEN/assets/icon_xml_shortcuts.png";
 constexpr const char* kIconDebug =
-    "/user/data/OnionHEN/assets/icon_xml_debug.png";
+    "/user/data/MaxHEN/assets/icon_xml_debug.png";
 constexpr const char* kIconAbout =
-    "/user/data/OnionHEN/assets/icon_xml_about.png";
+    "/user/data/MaxHEN/assets/icon_xml_about.png";
 constexpr const char* kIconOverlay =
-    "/user/data/OnionHEN/assets/icon_xml_overlay.png";
+    "/user/data/MaxHEN/assets/icon_xml_overlay.png";
 constexpr const char* kIconTitleId =
-    "/user/data/OnionHEN/assets/icon_xml_title_id.png";
+    "/user/data/MaxHEN/assets/icon_xml_title_id.png";
 constexpr const char* kIconMenuOption =
-    "/user/data/OnionHEN/assets/icon_xml_menu_option.png";
+    "/user/data/MaxHEN/assets/icon_xml_menu_option.png";
 constexpr const char* kIconFan =
-    "/user/data/OnionHEN/assets/icon_xml_fan.png";
+    "/user/data/MaxHEN/assets/icon_xml_fan.png";
 constexpr const char* kIconRestMode =
-    "/user/data/OnionHEN/assets/icon_xml_restmode.png";
+    "/user/data/MaxHEN/assets/icon_xml_restmode.png";
 constexpr const char* kIconHardDrive =
-    "/user/data/OnionHEN/assets/icon_xml_hardrive.png";
+    "/user/data/MaxHEN/assets/icon_xml_hardrive.png";
 constexpr const char* kIconDiscLicense =
-    "/user/data/OnionHEN/assets/icon_xml_disc_license.png";
+    "/user/data/MaxHEN/assets/icon_xml_disc_license.png";
 constexpr const char* kIconNetwork =
-    "/user/data/OnionHEN/assets/icon_xml_network.png";
+    "/user/data/MaxHEN/assets/icon_xml_network.png";
 constexpr const char* kIconSave =
-    "/user/data/OnionHEN/assets/icon_xml_save.png";
+    "/user/data/MaxHEN/assets/icon_xml_save.png";
 constexpr const char* kIconFolder =
-    "/user/data/OnionHEN/assets/icon_xml_folder.png";
+    "/user/data/MaxHEN/assets/icon_xml_folder.png";
 constexpr const char* kIconDonations =
-    "/user/data/OnionHEN/assets/icon_xml_donations.png";
+    "/user/data/MaxHEN/assets/icon_xml_donations.png";
 constexpr const char* kIconThanks =
-    "/user/data/OnionHEN/assets/icon_xml_thanks.png";
+    "/user/data/MaxHEN/assets/icon_xml_thanks.png";
 constexpr const char* kIconProject =
-    "/user/data/OnionHEN/assets/icon_xml_project.png";
+    "/user/data/MaxHEN/assets/icon_xml_project.png";
 constexpr const char* kIconAuthorAvatar =
-    "/user/data/OnionHEN/assets/icon_xml_author_avatar.png";
+    "/user/data/MaxHEN/assets/icon_xml_author_avatar.png";
 constexpr const char* kIconDonatorLjf =
-    "/user/data/OnionHEN/assets/icon_xml_donator_ljf.png";
+    "/user/data/MaxHEN/assets/icon_xml_donator_ljf.png";
 constexpr const char* kIconDonatorSzx =
-    "/user/data/OnionHEN/assets/icon_xml_donator_szx.png";
+    "/user/data/MaxHEN/assets/icon_xml_donator_szx.png";
 constexpr const char* kIconDonatorAglx =
-    "/user/data/OnionHEN/assets/icon_xml_donator_aglx.png";
+    "/user/data/MaxHEN/assets/icon_xml_donator_aglx.png";
 constexpr const char* kIconDonatorXiaomao =
-    "/user/data/OnionHEN/assets/icon_xml_donator_xiaomao.png";
+    "/user/data/MaxHEN/assets/icon_xml_donator_xiaomao.png";
 constexpr const char* kIconDonatorXie =
-    "/user/data/OnionHEN/assets/icon_xml_donator_xie.png";
+    "/user/data/MaxHEN/assets/icon_xml_donator_xie.png";
 
 bool toolbox_on(const char* id) {
   return resolve_toolbox_control_value(id) == "1";
@@ -827,9 +827,9 @@ std::string fmt_toolbox_fs(const char* path, const char* label) {
 }
 
 void append_toolbox_pkg_group(ps5ui::Group& g) {
-  char ip_buf[ONION_NET_IP_ADDRESS_SIZE] = {};
+  char ip_buf[MAX_NET_IP_ADDRESS_SIZE] = {};
   const bool ip_ok =
-      (onion_net_get_ip_address(ip_buf, sizeof(ip_buf)) == ONION_NET_IP_OK);
+      (max_net_get_ip_address(ip_buf, sizeof(ip_buf)) == MAX_NET_IP_OK);
   const std::string webui_url =
       std::string("http://") + (ip_ok ? ip_buf : "<PS5-IP>") + ":9080/";
 
@@ -1071,8 +1071,6 @@ void append_toolbox_preferences_group(ps5ui::Group& g) {
          toolbox_val("id_start_opt", "0"),
          toolbox_i18n::tr("startup.open_after_load.confirm"),
          toolbox_i18n::tr("startup.open_after_load.confirm_phrase"))
-      .toggle("id_boot_thanks", toolbox_i18n::tr("boot.thanks"),
-              toolbox_on("id_boot_thanks"), toolbox_i18n::tr("boot.thanks.sub"))
       .list("id_ui_lang", toolbox_i18n::tr("lang.list"),
          [](ps5ui::ListBuilder& L) {
            L.item("id_ui_lang_system", toolbox_i18n::tr("lang.system"), "0")
@@ -1153,10 +1151,10 @@ void append_toolbox_debug_group(ps5ui::Group& g) {
                .item("id_log_level_error", toolbox_i18n::tr("log.error"), "1")
                .item("id_log_level_warn", toolbox_i18n::tr("log.warn"), "2")
                .item("id_log_level_info", toolbox_i18n::tr("log.info"), "3");
-           if constexpr (ONION_LOG_COMPILE_LEVEL >= ONION_LOG_DEBUG) {
+           if constexpr (MAX_LOG_COMPILE_LEVEL >= MAX_LOG_DEBUG) {
              L.item("id_log_level_debug", toolbox_i18n::tr("log.debug"), "4");
            }
-           if constexpr (ONION_LOG_COMPILE_LEVEL >= ONION_LOG_TRACE) {
+           if constexpr (MAX_LOG_COMPILE_LEVEL >= MAX_LOG_TRACE) {
              L.item("id_log_level_trace", toolbox_i18n::tr("log.trace"), "5");
            }
          },
@@ -1185,130 +1183,11 @@ void append_toolbox_debug_group(ps5ui::Group& g) {
 }
 
 void append_toolbox_about_group(ps5ui::Group& g) {
-  /* About page top: same ONIONHEN_VERSION as welcome toast / beta banner. */
+  /* About page top: same MAXHEN_VERSION as welcome toast / beta banner. */
   const std::string build_line =
-      toolbox_i18n::format("about.build", ONIONHEN_VERSION);
+      toolbox_i18n::format("about.build", MAXHEN_VERSION);
 
-  g.label("id_about_build", build_line, ps5ui::Style::Center)
-      .group(
-       "id_donation_methods", toolbox_i18n::tr("about.donate"),
-       [](ps5ui::Group& d) {
-         d.label("id_method_info", toolbox_i18n::tr("about.donate.methods"),
-                    ps5ui::Style::Center)
-             .label("id_method_1",
-                    "- Ko-fi  | https://ko-fi.com/0xp0co",
-                    ps5ui::Style::Center)
-             .label("id_method_2", toolbox_i18n::tr("about.wechat"),
-                    ps5ui::Style::Center)
-             .button("id_author_0xp0co", "麒麟/0xp0co", std::nullopt, "@0xp0co",
-                     kIconAuthorAvatar)
-             .label("id_author_donor_spacer", "　", ps5ui::Style::Center)
-             .label("id_donor_info", toolbox_i18n::tr("about.donors"),
-                    ps5ui::Style::Center)
-             .button("id_donator_aglx", "爱过流星", std::nullopt,
-                     std::nullopt, kIconDonatorAglx)
-             .button("id_donator_ljf", "狂爱龙卷風", std::nullopt,
-                     std::nullopt, kIconDonatorLjf)
-             .button("id_donator_szx", "石之心", std::nullopt,
-                     std::nullopt, kIconDonatorSzx)
-             .button("id_donator_xiaomao", "小猫小子", std::nullopt,
-                     std::nullopt, kIconDonatorXiaomao)
-             .button("id_donator_xie", "B站谢锡榆", std::nullopt,
-                     std::nullopt, kIconDonatorXie);
-       },
-       toolbox_i18n::tr("about.donate.sub"), kIconDonations)
-      .group(
-          "id_onionhen_credits", toolbox_i18n::tr("about.credits"),
-          [](ps5ui::Group& c) {
-            const std::string ver =
-                std::string("★ OnionHEN ") + ONIONHEN_VERSION;
-            c.label("id_about_version", ver, ps5ui::Style::Center)
-                .label("id_about_lineage", toolbox_i18n::tr("about.lineage"),
-                       ps5ui::Style::Center)
-                .label("id_about_lineage_1",
-                       toolbox_i18n::tr("about.lineage.etahen"),
-                       ps5ui::Style::Center)
-                .label("id_about_lineage_2",
-                       toolbox_i18n::tr("about.lineage.goldhen"),
-                       ps5ui::Style::Center)
-                .label("id_about_contributor", toolbox_i18n::tr("about.contributor"),
-                       ps5ui::Style::Center)
-                .label("id_about_contributor_bobrass",
-                       "bobrass — github.com/bobrass", ps5ui::Style::Center)
-                .label("id_about_contributor_eskiell",
-                       "Eskiell — github.com/Eskiell", ps5ui::Style::Center)
-                .label("id_about_contributor_kvnhrt",
-                       "kvnhrt — github.com/kvnhrt", ps5ui::Style::Center)
-                .label("id_about_contributor_firat",
-                       "Firat17aze — github.com/Firat17aze",
-                       ps5ui::Style::Center)
-                .label("id_about_contributor_modmycon",
-                       "Modmycon — github.com/Modmycon", ps5ui::Style::Center)
-                .label("id_about_testers", toolbox_i18n::tr("about.testers"),
-                       ps5ui::Style::Center)
-                .label("id_about_testers_intro",
-                       toolbox_i18n::tr("about.testers.intro"),
-                       ps5ui::Style::Center)
-                .label("id_about_tester_1",
-                       "即食面 · 雨之声 · 大饼电玩",
-                       ps5ui::Style::Center)
-                .label("id_about_tester_2",
-                       "安定区 · 随风 · 麒麟",
-                       ps5ui::Style::Center)
-                .label("id_about_tester_3",
-                       "尼克库尔曼 · 云 · 啊烦",
-                       ps5ui::Style::Center)
-                .label("id_about_tester_4",
-                       "小小蔡 · B站谢锡榆 · 荆枫",
-                       ps5ui::Style::Center)
-                .label("id_about_tester_5",
-                       "苏打先森 · 噢 · 天天向上",
-                       ps5ui::Style::Center)
-                .label("id_about_more", toolbox_i18n::tr("about.more"),
-                       ps5ui::Style::Center);
-          },
-          toolbox_i18n::tr("about.credits.sub"), kIconThanks)
-      .group(
-          "id_inc_project", toolbox_i18n::tr("about.projects"),
-          [](ps5ui::Group& p) {
-            p.label("id_project_info", toolbox_i18n::tr("about.projects.info"),
-                    ps5ui::Style::Center)
-                .label("id_project_1",
-                       "etaHEN — https://github.com/LightningMods/etaHEN",
-                       ps5ui::Style::Center)
-                .label("id_project_2",
-                       "PS5 Payload Dev SDK — "
-                       "https://github.com/ps5-payload-dev/sdk",
-                       ps5ui::Style::Center)
-                .label("id_project_3",
-                       "PS5 Payload Dev elfldr — "
-                       "https://github.com/ps5-payload-dev/elfldr",
-                       ps5ui::Style::Center)
-                .label("id_project_4",
-                       "libhijacker (astrelsky) — "
-                       "https://github.com/astrelsky/libhijacker",
-                       ps5ui::Style::Center)
-                .label("id_project_5",
-                       "NineS (buzzer-re) — "
-                       "https://github.com/buzzer-re/NineS",
-                       ps5ui::Style::Center)
-                .label("id_project_6",
-                       "kstuff (sleirsgoevy / EchoStretch)",
-                       ps5ui::Style::Center)
-                .label("id_project_7",
-                       "cJSON — https://github.com/DaveGamble/cJSON",
-                       ps5ui::Style::Center)
-                .label("id_project_8",
-                       "7-Zip LZMA SDK — https://www.7-zip.org/sdk.html",
-                       ps5ui::Style::Center)
-                .label("id_project_9",
-                       "miniz / Keystone (cheats engine)",
-                       ps5ui::Style::Center)
-                .label("id_project_10",
-                       toolbox_i18n::tr("about.project.ps_patch_system"),
-                       ps5ui::Style::Center);
-          },
-          toolbox_i18n::tr("about.projects.sub"), kIconProject);
+  g.label("id_about_build", build_line, ps5ui::Style::Center);
 }
 
 } // namespace
@@ -1363,7 +1242,7 @@ void generate_toolbox_xml(std::string& new_xml) {
           toolbox_i18n::tr("group.debug.sub"), kIconDebug,
           "id_app_jailbreak_enabled")
       .group(
-          "id_onionhen_credit_options", toolbox_i18n::tr("group.about"),
+          "id_maxhen_credit_options", toolbox_i18n::tr("group.about"),
           [](ps5ui::Group& g) { append_toolbox_about_group(g); },
           toolbox_i18n::tr("group.about.sub"), kIconAbout, std::nullopt,
           ps5ui::Style::Center);

@@ -2,16 +2,16 @@
 
 #include "cheats/sync/zip_archive.hpp"
 
-#include <onion/fs.h>
-#include <onion/log.h>
-#include <onion/tree.h>
+#include <max/fs.h>
+#include <max/log.h>
+#include <max/tree.h>
 
 #include <cerrno>
 #include <cstdio>
 #include <string>
 #include <unistd.h>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 namespace {
 
 constexpr size_t kMaxArchiveBytes = 64ull * 1024ull * 1024ull;
@@ -106,7 +106,7 @@ SyncStatus download_archive(IHttpTransport &http, const char *url,
   HttpRequest req;
   req.url = url;
   req.method = "GET";
-  req.user_agent = "OnionHEN";
+  req.user_agent = "MaxHEN";
   req.host_allow = host;
   req.status_min = 200;
   req.status_max = 299;
@@ -254,4 +254,4 @@ CheatSyncEngine::Result CheatSyncEngine::run(const ICheatCatalog &catalog,
   return out;
 }
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

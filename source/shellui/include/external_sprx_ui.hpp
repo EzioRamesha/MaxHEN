@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace onion::shellui::external_sprx {
+namespace max::shellui::external_sprx {
 
 enum class Action {
   None,
@@ -33,4 +33,4 @@ bool append_inventory(ps5ui::Page &page);
 void generate_config_xml(std::string &xml_buffer, std::string_view id);
 DispatchResult dispatch(std::string_view control_id, std::string_view value);
 
-} // namespace onion::shellui::external_sprx
+} // namespace max::shellui::external_sprx

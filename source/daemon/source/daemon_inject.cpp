@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Toolbox injection for explicit commands and SceShellUI lifecycle recovery.
  */
@@ -8,12 +8,12 @@
 #include "daemon_power_state.hpp"
 #include "globalconf.hpp"
 #include "toolbox_injection.hpp"
-#include <onion/elfldr.h>
-#include <onion/platform.h>
-#include <onion/proc_query.h>
-#include <onion/ready.h>
-#include <onion/runtime_bins.h>
-#include <onion/settings.hpp>
+#include <max/elfldr.h>
+#include <max/platform.h>
+#include <max/proc_query.h>
+#include <max/ready.h>
+#include <max/runtime_bins.h>
+#include <max/settings.hpp>
 #include <ps5/kernel.h>
 #include <atomic>
 #include <chrono>
@@ -37,8 +37,8 @@ struct RestInjectJob {
   bool from_resume = false;
 };
 
-onion::ToolboxInject g_toolbox_inject;
-onion::ToolboxResumeTracker g_toolbox_resume_tracker;
+max::ToolboxInject g_toolbox_inject;
+max::ToolboxResumeTracker g_toolbox_resume_tracker;
 std::atomic<pid_t> g_last_shellui{0};
 std::atomic<uint32_t> g_rest_gen{0};
 std::mutex g_rest_wait_mutex;
@@ -139,8 +139,8 @@ bool toolbox_wait_shellui_sprx(pid_t pid, uint32_t gen) {
 
 bool toolbox_wait_resume_delay(pid_t pid, uint32_t gen) {
   uint64_t delay = g_settings.snapshot().rest_mode_delay_seconds;
-  if (delay > static_cast<uint64_t>(onion::kRestModeDelayMaxSeconds))
-    delay = onion::kRestModeDelayMaxSeconds;
+  if (delay > static_cast<uint64_t>(max::kRestModeDelayMaxSeconds))
+    delay = max::kRestModeDelayMaxSeconds;
   LOG_INFO("rest: resume delay %llu s after trophy sprx pid=%d",
            static_cast<unsigned long long>(delay), static_cast<int>(pid));
   if (delay == 0)
@@ -167,42 +167,42 @@ bool toolbox_wait_resume_delay(pid_t pid, uint32_t gen) {
 void toolbox_wait_kstuff() {
   /* Bootstrapper signals this without launching kstuff. The user's kstuff
    * is already loaded, and a second copy panics the kernel. */
-  if (!onion_ready_wait(ONION_READY_KSTUFF, /*timeout_ms=*/5000,
+  if (!max_ready_wait(MAX_READY_KSTUFF, /*timeout_ms=*/5000,
                         /*poll_ms=*/200))
     sleep(1);
 }
 
-void toolbox_notify_outcome(const onion::ToolboxInjectionOutcome &outcome) {
+void toolbox_notify_outcome(const max::ToolboxInjectionOutcome &outcome) {
   switch (outcome.result) {
-  case onion::ToolboxInjectionResult::AlreadyReady:
+  case max::ToolboxInjectionResult::AlreadyReady:
     LOG_WARN("Toolbox already active in SceShellUI pid=%d",
              static_cast<int>(outcome.pid));
     LOG_DEBUG("rest: skip inject, ready marker matches pid=%d",
               static_cast<int>(outcome.pid));
     break;
-  case onion::ToolboxInjectionResult::Injected:
+  case max::ToolboxInjectionResult::Injected:
     LOG_INFO("Toolbox online for SceShellUI pid=%d (ready protocol)",
              static_cast<int>(outcome.pid));
     LOG_DEBUG("rest: ensure Injected pid=%d", static_cast<int>(outcome.pid));
     break;
-  case onion::ToolboxInjectionResult::TargetNotFound:
+  case max::ToolboxInjectionResult::TargetNotFound:
     LOG_DEBUG("rest: ensure TargetNotFound");
-    onion_notify(true, "notify.toolbox.no_shellui_pid");
+    max_notify(true, "notify.toolbox.no_shellui_pid");
     break;
-  case onion::ToolboxInjectionResult::InjectFailed:
+  case max::ToolboxInjectionResult::InjectFailed:
     LOG_DEBUG("rest: ensure InjectFailed pid=%d",
               static_cast<int>(outcome.pid));
-    onion_notify(true, "notify.toolbox.inject_failed");
+    max_notify(true, "notify.toolbox.inject_failed");
     break;
-  case onion::ToolboxInjectionResult::ReadyTimeout:
+  case max::ToolboxInjectionResult::ReadyTimeout:
     LOG_DEBUG("rest: ensure ReadyTimeout pid=%d",
               static_cast<int>(outcome.pid));
-    onion_notify(true, "notify.toolbox.load_timeout");
+    max_notify(true, "notify.toolbox.load_timeout");
     break;
-  case onion::ToolboxInjectionResult::TargetChanged:
+  case max::ToolboxInjectionResult::TargetChanged:
     LOG_DEBUG("rest: ensure TargetChanged pid=%d",
               static_cast<int>(outcome.pid));
-    onion_notify(true, "notify.toolbox.shellui_restarted");
+    max_notify(true, "notify.toolbox.shellui_restarted");
     break;
   }
 }
@@ -213,7 +213,7 @@ bool toolbox_inject_immediate(pid_t expected_pid = 0) {
             static_cast<int>(observed_pid));
   if (toolbox_already_ready(observed_pid)) {
     toolbox_remember_pid(observed_pid);
-    toolbox_notify_outcome({onion::ToolboxInjectionResult::AlreadyReady,
+    toolbox_notify_outcome({max::ToolboxInjectionResult::AlreadyReady,
                             observed_pid});
     return true;
   }
@@ -221,20 +221,20 @@ bool toolbox_inject_immediate(pid_t expected_pid = 0) {
   toolbox_wait_kstuff();
   LOG_INFO("Activating toolbox...");
 
-  const onion::ToolboxInjectionOutcome outcome = g_toolbox_inject.inject(
+  const max::ToolboxInjectionOutcome outcome = g_toolbox_inject.inject(
       []() -> pid_t { return toolbox_live_pid(); },
       [](pid_t pid) -> bool {
         uint8_t *shellui_elf = nullptr;
         size_t shellui_size = 0;
-        if (!onion_runtime_bin_load(ONION_RUNTIME_BIN_SHELLUI, &shellui_elf,
+        if (!max_runtime_bin_load(MAX_RUNTIME_BIN_SHELLUI, &shellui_elf,
                                     &shellui_size)) {
           LOG_ERROR("Failed to load verified %s from %s",
-                    ONION_RUNTIME_BIN_SHELLUI, ONION_RUNTIME_BIN_DIR);
+                    MAX_RUNTIME_BIN_SHELLUI, MAX_RUNTIME_BIN_DIR);
           return false;
         }
         if (elfldr_sanity_check(shellui_elf, shellui_size) != 0) {
           LOG_ERROR("Staged %s failed ELF sanity check (%zu bytes)",
-                    ONION_RUNTIME_BIN_SHELLUI, shellui_size);
+                    MAX_RUNTIME_BIN_SHELLUI, shellui_size);
           std::free(shellui_elf);
           return false;
         }
@@ -278,7 +278,7 @@ bool toolbox_inject_rest(pid_t exec_pid, pid_t previous_pid, uint32_t gen,
     return false;
   }
   if (from_resume && replacement) {
-    onion_notify(true, "notify.rest.reactivating");
+    max_notify(true, "notify.rest.reactivating");
   }
   return toolbox_inject_immediate(exec_pid);
 }
@@ -384,7 +384,7 @@ void start_rest_inject(pid_t exec_pid, bool from_resume) {
 
 void toolbox_on_new_shellui(pid_t pid) {
   /* NOTE_EXEC denotes a new image, even when the kernel reuses the PID. */
-  onion_ready_clear(ONION_READY_TOOLBOX);
+  max_ready_clear(MAX_READY_TOOLBOX);
   if (daemon_power_state_is_sleeping()) {
     toolbox_remember_pid(pid);
     g_toolbox_resume_tracker.note_deferred();

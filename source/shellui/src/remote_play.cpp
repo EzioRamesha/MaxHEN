@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Remote Play pairing page backed by the native PS5 Remote Play service.
  */
@@ -10,8 +10,8 @@
 #include "remote_play.hpp"
 #include "toolbox_i18n.hpp"
 
-#include <onion/base64.h>
-#include <onion/notify.h>
+#include <max/base64.h>
+#include <max/notify.h>
 
 #include <atomic>
 #include <cstdint>
@@ -67,7 +67,7 @@ void *confirm_registration_loop(void *arg) {
       if (g_confirm_gen.load(std::memory_order_acquire) == gen &&
           remote_play::try_finish_pairing(
               g_pairing_state, remote_play::PairingState::Failed)) {
-        onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.unavailable");
+        max_notify_debug(/*show_watermark=*/0, "notify.remote_play.unavailable");
         invalidate_pin_registration("service_unavailable");
       }
       break;
@@ -85,7 +85,7 @@ void *confirm_registration_loop(void *arg) {
     if (error) {
       if (remote_play::try_finish_pairing(
               g_pairing_state, remote_play::PairingState::Failed)) {
-        onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_failed_fmt", error);
+        max_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_failed_fmt", error);
         invalidate_pin_registration("confirmation_failed");
       }
       break;
@@ -93,7 +93,7 @@ void *confirm_registration_loop(void *arg) {
     if (pair_status == 2) {
       if (remote_play::try_finish_pairing(
               g_pairing_state, remote_play::PairingState::Paired)) {
-        onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.paired");
+        max_notify_debug(/*show_watermark=*/0, "notify.remote_play.paired");
         invalidate_pin_registration("pairing_succeeded");
       }
       break;
@@ -135,28 +135,28 @@ uint32_t generate_pin_code() {
   if (rc != 0) {
     g_pairing_state.store(remote_play::PairingState::Failed,
                           std::memory_order_release);
-    onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_start_failed");
+    max_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_start_failed");
     invalidate_pin_registration("thread_create_failed");
     return 0;
   }
-  onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.waiting");
+  max_notify_debug(/*show_watermark=*/0, "notify.remote_play.waiting");
   return pin;
 }
 
 void initialize_remote_play() {
   if (!sceRemoteplayInitialize) {
-    onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.unavailable");
+    max_notify_debug(/*show_watermark=*/0, "notify.remote_play.unavailable");
     return;
   }
 
   int enabled = 0;
   const int read_error = sceRegMgrGetInt_hook(kRemotePlayEnableRegistry, &enabled);
   if (read_error != 0) {
-    onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.read_failed_fmt", read_error);
+    max_notify_debug(/*show_watermark=*/0, "notify.remote_play.read_failed_fmt", read_error);
   } else if (enabled != 1) {
     const int write_error = sceRegMgrSetInt(kRemotePlayEnableRegistry, 1);
     if (write_error != 0)
-      onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.enable_failed_fmt", write_error);
+      max_notify_debug(/*show_watermark=*/0, "notify.remote_play.enable_failed_fmt", write_error);
   }
 
   const int error = sceRemoteplayInitialize(nullptr, 0);
@@ -194,7 +194,7 @@ bool remote_play_handle_popping(MonoObject *outgoing) {
   const bool cancelled = remote_play::try_finish_pairing(
       g_pairing_state, remote_play::PairingState::Cancelled);
   if (cancelled) {
-    onion_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_cancelled");
+    max_notify_debug(/*show_watermark=*/0, "notify.remote_play.pairing_cancelled");
     invalidate_pin_registration("page_popped");
   }
   cancel_confirm_registration_worker();
@@ -240,7 +240,7 @@ void generate_remote_play_xml(std::string &xml_buffer) {
   for (int i = 0; i < 8; ++i)
     account_bytes[i] =
         static_cast<uint8_t>((activator.currentUser.accountID >> (i * 8)) & 0xff);
-  (void)onion_base64_encode(account_bytes, sizeof(account_bytes), account_id,
+  (void)max_base64_encode(account_bytes, sizeof(account_bytes), account_id,
                             sizeof(account_id));
   decoded_account_id = activator.currentUser.accountID;
   const uint32_t pin = generate_pin_code();

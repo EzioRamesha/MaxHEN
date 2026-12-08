@@ -7,15 +7,15 @@
 extern "C" {
 #endif
 
-typedef int (*onion_test_fn_t)(void);
+typedef int (*max_test_fn_t)(void);
 
-int onion_test_run(const char *name, onion_test_fn_t fn);
-int onion_test_fail(const char *file, int line, const char *fmt, ...);
+int max_test_run(const char *name, max_test_fn_t fn);
+int max_test_fail(const char *file, int line, const char *fmt, ...);
 
 #define TEST_ASSERT_TRUE(expr)                                                \
   do {                                                                        \
     if (!(expr)) {                                                            \
-      return onion_test_fail(__FILE__, __LINE__,                              \
+      return max_test_fail(__FILE__, __LINE__,                              \
                              "assertion failed: %s", #expr);                  \
     }                                                                         \
   } while (0)
@@ -25,7 +25,7 @@ int onion_test_fail(const char *file, int line, const char *fmt, ...);
     int expected_value__ = (expected);                                        \
     int actual_value__ = (actual);                                            \
     if (expected_value__ != actual_value__) {                                 \
-      return onion_test_fail(__FILE__, __LINE__,                              \
+      return max_test_fail(__FILE__, __LINE__,                              \
                              "expected %d, got %d", expected_value__,         \
                              actual_value__);                                 \
     }                                                                         \
@@ -38,7 +38,7 @@ int onion_test_fail(const char *file, int line, const char *fmt, ...);
     unsigned long long actual_value__ =                                       \
         (unsigned long long)(actual);                                         \
     if (expected_value__ != actual_value__) {                                 \
-      return onion_test_fail(__FILE__, __LINE__,                              \
+      return max_test_fail(__FILE__, __LINE__,                              \
                              "expected %llu, got %llu", expected_value__,     \
                              actual_value__);                                 \
     }                                                                         \
@@ -56,7 +56,7 @@ int onion_test_fail(const char *file, int line, const char *fmt, ...);
             : (actual_value__ != NULL &&                                      \
                strcmp(expected_value__, actual_value__) == 0);                \
     if (!equal__) {                                                           \
-      return onion_test_fail(__FILE__, __LINE__,                              \
+      return max_test_fail(__FILE__, __LINE__,                              \
                              "expected \"%s\", got \"%s\"",                   \
                              expected_value__ ? expected_value__ : "(null)",   \
                              actual_value__ ? actual_value__ : "(null)");     \
@@ -66,7 +66,7 @@ int onion_test_fail(const char *file, int line, const char *fmt, ...);
 #define TEST_ASSERT_MEMEQ(expected, actual, len)                              \
   do {                                                                        \
     if (memcmp((expected), (actual), (len)) != 0) {                           \
-      return onion_test_fail(__FILE__, __LINE__,                              \
+      return max_test_fail(__FILE__, __LINE__,                              \
                              "memory mismatch for %zu bytes",                 \
                              (size_t)(len));                                  \
     }                                                                         \

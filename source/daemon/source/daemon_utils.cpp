@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Shared daemon helpers (file/net/app query) — pure kernel PID/AppInfo lookup
  * (avoids blocking SceSystemService IPC that can hang during game launch/exit).
@@ -6,8 +6,8 @@
 
 #include "daemon_ops.hpp"
 
-#include <onion/proc.h>
-#include <onion/rtld_inspector.hpp>
+#include <max/proc.h>
+#include <max/rtld_inspector.hpp>
 
 #include <chrono>
 #include <cstdint>
@@ -57,7 +57,7 @@ bool get_running_app_tid(std::string &title_id, int &big_app_id) {
   int found_appid = -1;
   std::string found_tid;
 
-  if (onion::rtld::enumerate_pids(pids)) {
+  if (max::rtld::enumerate_pids(pids)) {
     for (const pid_t pid : pids) {
       if (pid <= 1)
         continue;

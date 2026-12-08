@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Forced 120Hz output runtime:
  *   1. SceShellCore getAppInfoFromDB hook enabling ATTRIBUTE3.kHFR and
@@ -15,12 +15,12 @@
 #include "force_120hz.hpp"
 #include "globalconf.hpp"
 
-#include <onion/log.h>
-#include <onion/notify.h>
-#include <onion/proc_dmap.h>
-#include <onion/proc_query.h>
+#include <max/log.h>
+#include <max/notify.h>
+#include <max/proc_dmap.h>
+#include <max/proc_query.h>
 
-#include <onion/rtld_inspector.hpp>
+#include <max/rtld_inspector.hpp>
 
 extern "C" {
 #include <ps5/kernel.h>
@@ -47,7 +47,7 @@ extern "C" {
 #include <unordered_map>
 #include <vector>
 
-namespace onion::daemon::force_120hz {
+namespace max::daemon::force_120hz {
 namespace {
 
 constexpr int kProtRx = PROT_READ | PROT_EXEC;
@@ -215,14 +215,14 @@ bool ranges_overlap(uintptr_t a_start, size_t a_len, uintptr_t b_start,
 bool va_mapped_range(pid_t pid, uintptr_t va, size_t len) {
   if (va == 0 || len == 0)
     return false;
-  struct onion_proc_dmap_ctx ctx {};
-  if (onion_proc_dmap_init(pid, &ctx) != 0)
+  struct max_proc_dmap_ctx ctx {};
+  if (max_proc_dmap_init(pid, &ctx) != 0)
     return false;
   const uintptr_t first_page = page_align_down(va);
   const uintptr_t last_page = page_align_down(va + len - 1);
   for (uintptr_t page = first_page;; page += kPageSize) {
     uint64_t phys = 0;
-    if (onion_proc_translate(&ctx, page, &phys, nullptr) != 0)
+    if (max_proc_translate(&ctx, page, &phys, nullptr) != 0)
       return false;
     if (page >= last_page)
       break;
@@ -233,7 +233,7 @@ bool va_mapped_range(pid_t pid, uintptr_t va, size_t len) {
 bool read_proc_mem(pid_t pid, uintptr_t va, void *dst, size_t len) {
   if (len == 0)
     return true;
-  if (onion_proc_copyout(pid, va, dst, len) == 0)
+  if (max_proc_copyout(pid, va, dst, len) == 0)
     return true;
   return mdbg_copyout(pid, static_cast<intptr_t>(va), dst, len) == 0;
 }
@@ -241,7 +241,7 @@ bool read_proc_mem(pid_t pid, uintptr_t va, void *dst, size_t len) {
 bool write_proc_mem(pid_t pid, uintptr_t va, const void *src, size_t len) {
   if (len == 0)
     return true;
-  if (onion_proc_copyin(pid, va, src, len) == 0)
+  if (max_proc_copyin(pid, va, src, len) == 0)
     return true;
   return mdbg_copyin(pid, src, static_cast<intptr_t>(va), len) == 0;
 }
@@ -257,7 +257,7 @@ int mprotect_range(pid_t pid, uintptr_t va, size_t len, int prot) {
 class CachedDmapReader {
 public:
   explicit CachedDmapReader(pid_t pid) : pid_(pid) {
-    dmap_ok_ = (onion_proc_dmap_init(pid, &ctx_) == 0);
+    dmap_ok_ = (max_proc_dmap_init(pid, &ctx_) == 0);
   }
 
   bool read_contiguous(uintptr_t va, void *dst, size_t max_len,
@@ -270,12 +270,12 @@ public:
     if (dmap_ok_) {
       uint64_t phys = 0;
       uint64_t phys_limit = 0;
-      if (onion_proc_translate(&ctx_, va, &phys, &phys_limit) != 0)
+      if (max_proc_translate(&ctx_, va, &phys, &phys_limit) != 0)
         return false;
       const uint64_t avail = phys_limit > phys ? (phys_limit - phys) : 0;
       const size_t chunk = std::min(max_len, static_cast<size_t>(avail));
       if (chunk == 0 ||
-          onion_proc_copyout_phys(&ctx_, phys, dst, chunk) != 0) {
+          max_proc_copyout_phys(&ctx_, phys, dst, chunk) != 0) {
         return false;
       }
       read_out = chunk;
@@ -290,7 +290,7 @@ public:
 
 private:
   pid_t pid_ = -1;
-  onion_proc_dmap_ctx ctx_{};
+  max_proc_dmap_ctx ctx_{};
   bool dmap_ok_ = false;
 };
 
@@ -386,7 +386,7 @@ bool scan_shellcore_patterns(pid_t pid, uintptr_t start, size_t size,
 }
 
 uintptr_t resolve_module_export(pid_t pid, uint32_t handle,
-                                const onion::rtld::LoadedModule *mod,
+                                const max::rtld::LoadedModule *mod,
                                 const char *sym_name, const char *nid) {
   if (handle != 0 && sym_name != nullptr) {
     const intptr_t resolved = kernel_dynlib_dlsym(pid, handle, sym_name);
@@ -399,7 +399,7 @@ uintptr_t resolve_module_export(pid_t pid, uint32_t handle,
       return static_cast<uintptr_t>(resolved);
   }
   if (mod != nullptr && nid != nullptr) {
-    if (const auto addr = onion::rtld::resolve_export_by_nid(*mod, nid))
+    if (const auto addr = max::rtld::resolve_export_by_nid(*mod, nid))
       return *addr;
   }
   return 0;
@@ -429,9 +429,9 @@ uint32_t shellcore_attr3_offset_for_fw(uint32_t fw_major) {
 }
 
 pid_t find_shellcore_pid() {
-  pid_t pid = onion_find_pid("SceShellCore");
+  pid_t pid = max_find_pid("SceShellCore");
   if (pid <= 1)
-    pid = onion_find_pid("SceShellCore.elf");
+    pid = max_find_pid("SceShellCore.elf");
   return pid;
 }
 
@@ -493,7 +493,7 @@ size_t scan_section_range_for_targets(
 }
 
 size_t collect_got_slots_batch(
-    pid_t pid, std::vector<onion::rtld::LoadedModule> &all_modules,
+    pid_t pid, std::vector<max::rtld::LoadedModule> &all_modules,
     bool &modules_loaded, uint32_t exclude_handle,
     const std::vector<GotSlotTarget> &targets,
     std::vector<GotSlotPatch> &slots_out, int64_t *enum_ms_out = nullptr) {
@@ -507,7 +507,7 @@ size_t collect_got_slots_batch(
     return 0;
   if (!modules_loaded) {
     const auto enum_t0 = std::chrono::steady_clock::now();
-    (void)onion::rtld::enumerate_modules(pid, all_modules);
+    (void)max::rtld::enumerate_modules(pid, all_modules);
     if (enum_ms_out != nullptr) {
       *enum_ms_out = std::chrono::duration_cast<std::chrono::milliseconds>(
                          std::chrono::steady_clock::now() - enum_t0)
@@ -525,10 +525,10 @@ size_t collect_got_slots_batch(
     if (mod.handle == exclude_handle)
       continue;
     for (const auto &sec : mod.sections) {
-      if (sec.kind == onion::rtld::SectionKind::RelRo) {
+      if (sec.kind == max::rtld::SectionKind::RelRo) {
         hits += scan_section_range_for_targets(reader, sec.start, sec.length,
                                                active, buf, false, slots_out);
-      } else if (sec.kind == onion::rtld::SectionKind::Data) {
+      } else if (sec.kind == max::rtld::SectionKind::Data) {
         const size_t head_len = std::min(sec.length, kDataHeadScanLimit);
         hits += scan_section_range_for_targets(reader, sec.start, head_len,
                                                active, buf, true, slots_out);
@@ -543,7 +543,7 @@ size_t collect_got_slots_batch(
     if (mod.handle == exclude_handle)
       continue;
     for (const auto &sec : mod.sections) {
-      if (sec.kind == onion::rtld::SectionKind::Data &&
+      if (sec.kind == max::rtld::SectionKind::Data &&
           sec.length > kDataHeadScanLimit) {
         hits += scan_section_range_for_targets(
             reader, sec.start + kDataHeadScanLimit,
@@ -570,8 +570,8 @@ size_t collect_got_slots_batch(
 
 class ModuleSpace {
 public:
-  ModuleSpace(pid_t pid, const onion::rtld::LoadedModule &mod) : pid_(pid) {
-    const onion::rtld::EhFrameRange &eh = mod.eh_frame;
+  ModuleSpace(pid_t pid, const max::rtld::LoadedModule &mod) : pid_(pid) {
+    const max::rtld::EhFrameRange &eh = mod.eh_frame;
     if (eh.frame != 0 && eh.frame_size >= 256) {
       eh_base_ = (eh.frame + 15u) & ~15ull;
       const uintptr_t eh_end = eh.frame + eh.frame_size;
@@ -579,7 +579,7 @@ public:
         eh_avail_ = static_cast<size_t>(eh_end - eh_base_);
       eh_cursor_ = eh_base_;
     }
-    text_alloc_ = onion::rtld::SectionTailAllocator(mod.find_text_section());
+    text_alloc_ = max::rtld::SectionTailAllocator(mod.find_text_section());
   }
 
   uintptr_t allocate(size_t bytes) {
@@ -633,7 +633,7 @@ private:
   uintptr_t eh_base_ = 0;
   uintptr_t eh_cursor_ = 0;
   size_t eh_avail_ = 0;
-  onion::rtld::SectionTailAllocator text_alloc_{};
+  max::rtld::SectionTailAllocator text_alloc_{};
   std::vector<std::pair<uintptr_t, size_t>> ranges_;
 };
 
@@ -660,7 +660,7 @@ void notify_shellcore_failure_once(const char *reason) {
   if (g_shellcore_fail_notified)
     return;
   g_shellcore_fail_notified = true;
-  onion_notify_debug(/*show_watermark=*/1,
+  max_notify_debug(/*show_watermark=*/1,
                      "[120hz] SceShellCore patch failed (%s)", reason);
 }
 
@@ -694,7 +694,7 @@ bool ensure_shellcore_patch_locked(bool enabled) {
         LOG_INFO("[120hz] SceShellCore HFR/VRR %s",
                  enabled ? "enabled" : "disabled");
         if (!g_shellcore_has_state || g_shellcore_enabled != enabled) {
-          onion_notify_debug(/*show_watermark=*/1,
+          max_notify_debug(/*show_watermark=*/1,
                              "[120hz] SceShellCore HFR/VRR %s",
                              enabled ? "enabled" : "disabled");
         }
@@ -707,7 +707,7 @@ bool ensure_shellcore_patch_locked(bool enabled) {
     g_shellcore_stub_va = 0;
   }
 
-  const auto eboot = onion::rtld::find_eboot_module(pid);
+  const auto eboot = max::rtld::find_eboot_module(pid);
   if (!eboot) {
     LOG_WARN("[120hz] SceShellCore eboot missing for pid=%d",
              static_cast<int>(pid));
@@ -716,8 +716,8 @@ bool ensure_shellcore_patch_locked(bool enabled) {
     return false;
   }
 
-  // Check if an earlier OnionHEN instance already placed the stub in eh_frame.
-  const onion::rtld::EhFrameRange &eh = eboot->eh_frame;
+  // Check if an earlier MaxHEN instance already placed the stub in eh_frame.
+  const max::rtld::EhFrameRange &eh = eboot->eh_frame;
   const uintptr_t aligned_eh = eh.frame != 0 ? ((eh.frame + 15u) & ~15ull) : 0;
   if (aligned_eh != 0 && eh.frame_size >= sizeof(kShellCoreStubTemplate) + 16) {
     uint32_t existing_magic = 0;
@@ -732,7 +732,7 @@ bool ensure_shellcore_patch_locked(bool enabled) {
         LOG_INFO("[120hz] reused SceShellCore HFR/VRR hook (%s)",
                  enabled ? "enabled" : "disabled");
         if (!g_shellcore_has_state || g_shellcore_enabled != enabled) {
-          onion_notify_debug(/*show_watermark=*/1,
+          max_notify_debug(/*show_watermark=*/1,
                              "[120hz] SceShellCore HFR/VRR %s (reused)",
                              enabled ? "enabled" : "disabled");
         }
@@ -751,7 +751,7 @@ bool ensure_shellcore_patch_locked(bool enabled) {
   if (!enabled)
     return true;
 
-  const onion::rtld::ModuleSection *text = eboot->find_text_section();
+  const max::rtld::ModuleSection *text = eboot->find_text_section();
   if (text == nullptr || text->start == 0 || text->length == 0) {
     LOG_WARN("[120hz] SceShellCore text section unavailable");
     notify_shellcore_failure_once("text unavailable");
@@ -853,7 +853,7 @@ bool ensure_shellcore_patch_locked(bool enabled) {
            static_cast<int>(pid), static_cast<unsigned long long>(call_site),
            static_cast<unsigned long long>(stub_va), attr3_off,
            is_4arg ? 1 : 0, static_cast<long long>(scan_ms));
-  onion_notify_debug(/*show_watermark=*/1,
+  max_notify_debug(/*show_watermark=*/1,
                      "[120hz] SceShellCore patched attr3=0x%x 4arg=%d (%lldms)",
                      attr3_off, is_4arg ? 1 : 0,
                      static_cast<long long>(scan_ms));
@@ -869,7 +869,7 @@ enum class GamePatchAttemptResult {
 GamePatchAttemptResult try_hook_game_process(pid_t pid,
                                              const std::string &title_id,
                                              GameHookState &state) {
-  if (pid <= 1 || !onion_proc_is_alive(pid))
+  if (pid <= 1 || !max_proc_is_alive(pid))
     return GamePatchAttemptResult::Failed;
 
   uint32_t vo_handle = 0;
@@ -888,9 +888,9 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
     return ucc ? GamePatchAttemptResult::WaitingForModules
                : GamePatchAttemptResult::Done;
 
-  auto vo_mod = onion::rtld::find_module_by_handle(pid, vo_handle);
+  auto vo_mod = max::rtld::find_module_by_handle(pid, vo_handle);
   if (!vo_mod)
-    vo_mod = onion::rtld::find_module_by_name(pid, "libSceVideoOut.sprx");
+    vo_mod = max::rtld::find_module_by_name(pid, "libSceVideoOut.sprx");
   if (!vo_mod)
     return GamePatchAttemptResult::WaitingForModules;
 
@@ -916,7 +916,7 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
       supported_va == 0 || configure_va == 0) {
     LOG_WARN("[120hz] missing libSceVideoOut exports in pid=%d tid=%s",
              static_cast<int>(pid), title_id.c_str());
-    onion_notify_debug(/*show_watermark=*/1,
+    max_notify_debug(/*show_watermark=*/1,
                        "[120hz] %s: missing libSceVideoOut exports (pid=%d)",
                        title_id.c_str(), static_cast<int>(pid));
     return GamePatchAttemptResult::Failed;
@@ -929,7 +929,7 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
   if (stub_va == 0) {
     LOG_WARN("[120hz] failed allocating VideoOut stub space in pid=%d",
              static_cast<int>(pid));
-    onion_notify_debug(/*show_watermark=*/1,
+    max_notify_debug(/*show_watermark=*/1,
                        "[120hz] %s: VideoOut stub alloc failed (pid=%d)",
                        title_id.c_str(), static_cast<int>(pid));
     return GamePatchAttemptResult::Failed;
@@ -937,13 +937,13 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
 
   if (!state.vo_hooked && !state.notified_searching) {
     state.notified_searching = true;
-    onion_notify_debug(/*show_watermark=*/1,
+    max_notify_debug(/*show_watermark=*/1,
                        "[120hz] %s: searching VideoOut GOT (pid=%d)...",
                        title_id.c_str(), static_cast<int>(pid));
   }
 
   const auto got_t0 = std::chrono::steady_clock::now();
-  std::vector<onion::rtld::LoadedModule> all_modules;
+  std::vector<max::rtld::LoadedModule> all_modules;
   bool modules_loaded = false;
   int64_t enum_ms = 0;
   std::vector<GotSlotPatch> vo_got_patches;
@@ -966,7 +966,7 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
     if (!vo_space.ensure_rwx_all()) {
       LOG_WARN("[120hz] VideoOut cave mprotect failed in pid=%d",
                static_cast<int>(pid));
-      onion_notify_debug(/*show_watermark=*/1,
+      max_notify_debug(/*show_watermark=*/1,
                          "[120hz] %s: VideoOut cave mprotect failed (pid=%d)",
                          title_id.c_str(), static_cast<int>(pid));
       return GamePatchAttemptResult::Failed;
@@ -975,7 +975,7 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
                             kProtRwx) != 0) {
     LOG_WARN("[120hz] VideoOut existing stub mprotect failed in pid=%d",
              static_cast<int>(pid));
-    onion_notify_debug(/*show_watermark=*/1,
+    max_notify_debug(/*show_watermark=*/1,
                        "[120hz] %s: VideoOut stub mprotect failed (pid=%d)",
                        title_id.c_str(), static_cast<int>(pid));
     return GamePatchAttemptResult::Failed;
@@ -985,9 +985,9 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
   uintptr_t create_va = 0;
   uintptr_t delete_va = 0;
   if (ucc && vdec2_handle != 0 && fliprate_va != 0 && !state.vdec2_hooked) {
-    auto vdec2_mod = onion::rtld::find_module_by_handle(pid, vdec2_handle);
+    auto vdec2_mod = max::rtld::find_module_by_handle(pid, vdec2_handle);
     if (!vdec2_mod)
-      vdec2_mod = onion::rtld::find_module_by_name(pid, "libSceVideodec2.sprx");
+      vdec2_mod = max::rtld::find_module_by_name(pid, "libSceVideodec2.sprx");
     if (vdec2_mod) {
       create_va = resolve_module_export(
           pid, vdec2_handle, &(*vdec2_mod), "sceVideodec2CreateDecoder",
@@ -1065,7 +1065,7 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
   if (!ok) {
     LOG_WARN("[120hz] failed installing VideoOut GOT hooks in pid=%d tid=%s",
              static_cast<int>(pid), title_id.c_str());
-    onion_notify_debug(/*show_watermark=*/1,
+    max_notify_debug(/*show_watermark=*/1,
                        "[120hz] %s: failed writing GOT hooks (pid=%d)",
                        title_id.c_str(), static_cast<int>(pid));
     return GamePatchAttemptResult::Failed;
@@ -1079,7 +1079,7 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
            regbuf2_hits, vdec2_got_patches.size(),
            static_cast<long long>(enum_ms), static_cast<long long>(got_ms));
   if (!was_vo_hooked) {
-    onion_notify_debug(/*show_watermark=*/1,
+    max_notify_debug(/*show_watermark=*/1,
                        "[120hz] %s: installed open=%zu regbuf=%zu regbuf2=%zu "
                        "vdec2=%zu (enum=%lldms scan=%lldms)",
                        title_id.c_str(), open_hits, regbuf_hits, regbuf2_hits,
@@ -1087,7 +1087,7 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
                        static_cast<long long>(enum_ms),
                        static_cast<long long>(got_ms));
   } else if (!vdec2_got_patches.empty()) {
-    onion_notify_debug(/*show_watermark=*/1,
+    max_notify_debug(/*show_watermark=*/1,
                        "[120hz] %s: installed videodec2=%zu (%lldms)",
                        title_id.c_str(), vdec2_got_patches.size(),
                        static_cast<long long>(got_ms));
@@ -1132,19 +1132,19 @@ bool is_videoout_mapped(pid_t pid) {
          vo_handle != 0;
 }
 
-onion::target::Force120HzStageResult
+max::target::Force120HzStageResult
 apply_game_hooks_locked(pid_t pid, const std::string &title_id,
                         uint64_t generation) {
   if (pid <= 1 || !want_game_hooks(title_id))
-    return onion::target::Force120HzStageResult::Done;
+    return max::target::Force120HzStageResult::Done;
 
   const uint64_t live_gen =
-      generation != 0 ? generation : onion_proc_generation(pid);
+      generation != 0 ? generation : max_proc_generation(pid);
   GameHookState state{};
   {
     std::lock_guard<std::mutex> lock(g_state_mutex);
     for (auto it = g_game_hooks.begin(); it != g_game_hooks.end();) {
-      if (it->first != pid && !onion_proc_is_alive(it->first)) {
+      if (it->first != pid && !max_proc_is_alive(it->first)) {
         it = g_game_hooks.erase(it);
       } else {
         ++it;
@@ -1155,7 +1155,7 @@ apply_game_hooks_locked(pid_t pid, const std::string &title_id,
           it->second.generation != live_gen) {
         g_game_hooks.erase(it);
       } else if (it->second.done) {
-        return onion::target::Force120HzStageResult::Done;
+        return max::target::Force120HzStageResult::Done;
       } else {
         state = it->second;
       }
@@ -1178,12 +1178,12 @@ apply_game_hooks_locked(pid_t pid, const std::string &title_id,
     }
   }
   if (res == GamePatchAttemptResult::Done)
-    return onion::target::Force120HzStageResult::Done;
+    return max::target::Force120HzStageResult::Done;
   if (res == GamePatchAttemptResult::Failed)
-    return onion::target::Force120HzStageResult::Failed;
+    return max::target::Force120HzStageResult::Failed;
   if (state.vo_hooked && is_nathan_drake_collection(title_id))
-    return onion::target::Force120HzStageResult::WaitingForLateModule;
-  return onion::target::Force120HzStageResult::WaitingForVideoOut;
+    return max::target::Force120HzStageResult::WaitingForLateModule;
+  return max::target::Force120HzStageResult::WaitingForVideoOut;
 }
 
 void on_big_app_exited(pid_t pid) {
@@ -1191,4 +1191,4 @@ void on_big_app_exited(pid_t pid) {
   g_game_hooks.erase(pid);
 }
 
-} // namespace onion::daemon::force_120hz
+} // namespace max::daemon::force_120hz

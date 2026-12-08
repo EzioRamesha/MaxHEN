@@ -1,8 +1,8 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — OnPress misc (account, credits) */
+/* Copyright (C) 2025 MaxHEN / LightningMods — OnPress misc (account, credits) */
 #include "onpress.hpp"
 #include "account_activator.h"
 #include "progress_dialog.hpp"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
 #include <cstring>
 
@@ -15,15 +15,15 @@ static OnPressResult start_catalog_sync(OnPressContext &ctx,
     notify("notify.cheats.sync.error", "ipc");
     return OnPressResult::Consumed;
   }
-  onion_cjson::Root response(reply);
+  max_cjson::Root response(reply);
   const char *state = response && cJSON_IsObject(response.get())
-                          ? onion_cjson::string_item(response.get(), "state")
+                          ? max_cjson::string_item(response.get(), "state")
                           : nullptr;
   if (!state) {
     notify("notify.cheats.sync.error", "ipc_response");
     return OnPressResult::Consumed;
   }
-  const int task_id = onion_cjson::int_item(response.get(), "task_id", 0);
+  const int task_id = max_cjson::int_item(response.get(), "task_id", 0);
   if (std::strcmp(state, "already_running") == 0) {
     notify("notify.cheats.sync.busy");
   }
@@ -68,28 +68,10 @@ static OnPressResult id_lm_test(OnPressContext &ctx) {
   return OnPressResult::Handled;
 }
 
-static OnPressResult id_onionhen_credits(OnPressContext &ctx) {
-  (void)ctx;
-  return OnPressResult::EarlyReturn;
-}
-
-static OnPressResult id_presentation_card(OnPressContext &ctx) {
-  // Author and donator cards in the dynamic Toolbox XML are display-only.
-  ctx.dirty = false;
-  return OnPressResult::Consumed;
-}
-
 static const OnPressExactEntry kRootExact[] = {
     {"id_download_cheats", id_download_cheats},
     {"id_download_patches", id_download_patches},
     {"id_lm_test", id_lm_test},
-    {"id_onionhen_credits", id_onionhen_credits},
-    {"id_author_0xp0co", id_presentation_card},
-    {"id_donator_aglx", id_presentation_card},
-    {"id_donator_ljf", id_presentation_card},
-    {"id_donator_szx", id_presentation_card},
-    {"id_donator_xiaomao", id_presentation_card},
-    {"id_donator_xie", id_presentation_card},
 };
 
 const OnPressExactEntry *onpress_misc_root_exact(size_t *count) {

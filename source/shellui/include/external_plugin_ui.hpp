@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace onion::shellui::external_plugins {
+namespace max::shellui::external_plugins {
 
 enum class Action {
   None,
@@ -36,4 +36,4 @@ InventoryResult append_inventory(
 void generate_config_xml(std::string &xml_buffer, std::string_view plugin_id);
 DispatchResult dispatch(std::string_view control_id, std::string_view value);
 
-} // namespace onion::shellui::external_plugins
+} // namespace max::shellui::external_plugins

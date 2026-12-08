@@ -1,15 +1,15 @@
 # util 守护进程架构
 
-`util.elf` 是 OnionHEN 的 **Utility 守护进程**：与 `daemon.elf`（critical）分离，承载网络 IO、金手指和 Toolbox 相关服务。
+`util.elf` 是 MaxHEN 的 **Utility 守护进程**：与 `daemon.elf`（critical）分离，承载网络 IO、金手指和 Toolbox 相关服务。
 
 | 项 | 值 |
 |----|-----|
 | 产物 | `build/bin/util.elf` |
 | 源码根 | `source/util/` |
-| Unix IPC | `/system_tmp/onionhen/ipc/util_service` |
+| Unix IPC | `/system_tmp/maxhen/ipc/util_service` |
 | IPC 命令前缀 | `0x8000000`（`BREW_UTIL_*`） |
-| 日志 | `OnionHEN_log` → stdout + klog + `/data/OnionHEN/OnionHEN_util_daemon.log` |
-| 崩溃日志 | `/data/OnionHEN/OnionHEN_util_crash.log` |
+| 日志 | `MaxHEN_log` → stdout + klog + `/data/MaxHEN/MaxHEN_util_daemon.log` |
+| 崩溃日志 | `/data/MaxHEN/MaxHEN_util_crash.log` |
 
 全局架构见 [arch.md](../arch.md)。  
 金手指 **C++ 设计**见 [cheats_cpp.md](cheats_cpp.md)；格式细节见 `source/util/source/cheats/README.md`。
@@ -21,7 +21,7 @@
 ```text
 ┌─────────────┐     spawn/load      ┌──────────────┐
 │ bootstrapper│ ──────────────────► │  daemon.elf  │  critical IPC
-└─────────────┘                     │  (main)      │  /system_tmp/onionhen/ipc/crit_service
+└─────────────┘                     │  (main)      │  /system_tmp/maxhen/ipc/crit_service
                                     └──────┬───────┘
                                            │ 也可拉起
                                            ▼
@@ -45,7 +45,7 @@
 ```text
 main()
  │
- ├─ 1. 设置稳定线程名 onion_util.elf
+ ├─ 1. 设置稳定线程名 max_util.elf
  ├─ 2. sceNetCtlInit / sceUserServiceInitialize / 日志与通知初始化
  ├─ 3. setjmp + fault_handler_init(cleanup)
  ├─ 4. payload_get_args() → kernel_base
@@ -125,7 +125,7 @@ CheatService ──► Repository / ParserFactory / Applier ──► util_platf
 |------|----------|----------|------|
 | main | `main` | 进程 | 保活 |
 | IPC accept | `IPC_loop` | 常驻 | accept Unix 连接 |
-| IPC client | `ipc_client`（每连接一个，detach） | 连接级 | 读 `onion::wire::FrameHeader` + 变长载荷 → `handle_ipc` |
+| IPC client | `ipc_client`（每连接一个，detach） | 连接级 | 读 `max::wire::FrameHeader` + 变长载荷 → `handle_ipc` |
 | IP poll | `start_ip_thread` | 常驻 | 刷新本机 IP 字符串 |
 | Cheat sync | `CheatSyncService::start` | 单次任务 | HTTPS 下载、解压与安装 catalog |
 
@@ -137,7 +137,7 @@ CheatService ──► Repository / ParserFactory / Applier ──► util_platf
 
 ### 5.1 报文
 
-定义见 `source/include/onion/ipc_wire.hpp` 与 `source/include/msg.hpp`：
+定义见 `source/include/max/ipc_wire.hpp` 与 `source/include/msg.hpp`：
 
 ```text
 24B FrameHeader ('ONIP', version=1, Channel::DaemonRpc, command, request_id, status, payload_size)
@@ -162,7 +162,7 @@ CheatService ──► Repository / ParserFactory / Applier ──► util_platf
 | `DOWNLOAD_CHEATS` | 后台 HTTPS ZIP 下载 → 定向解压 → flatten | `CheatSyncService` + 现有 flatten |
 | `CHEAT_SYNC_STATUS` | 上次/正在进行的同步快照 | `CheatSyncService::status` |
 | `CANCEL_CHEAT_SYNC` | 请求取消指定同步任务 | `CheatSyncService::cancel` |
-| `LAUNCH_PAYLOAD` | 加载 payload `.elf` | `load_payload` → `onion_payload_load`（有效 PID 已存在时保持现有实例；新实例仅使用私有 9020 并要求精确 PID） |
+| `LAUNCH_PAYLOAD` | 加载 payload `.elf` | `load_payload` → `max_payload_load`（有效 PID 已存在时保持现有实例；新实例仅使用私有 9020 并要求精确 PID） |
 | `BREW_KILL_DAEMON` / `BREW_RELOAD_SETTINGS` | 结束 util / 重载 ini | main 侧状态 |
 
 以下稳定 ABI 命令返回错误且不产生副作用：
@@ -192,7 +192,7 @@ ShellUI 直接解析响应 JSON；只有 Runtime 响应可切换
   │ TOGGLE_CHEAT(session_id, cheat_key, enabled)
   ▼
 cheat_service_toggle
-  │  校验 session_id、稳定 CheatKey 和文件签名 → onion_toggle_cheat
+  │  校验 session_id、稳定 CheatKey 和文件签名 → max_toggle_cheat
   ▼
 cheat_engine_runtime
   │  util_find_module → base
@@ -207,12 +207,12 @@ cheat_engine_runtime
 
 ### 6.1 `common_utils` / 日志
 
-- **`OnionHEN_log`**：格式化 → 追加 `\n` → `printf` + `klog_printf` + append 日志文件。
+- **`MaxHEN_log`**：格式化 → 追加 `\n` → `printf` + `klog_printf` + append 日志文件。
 - **`notify`**：系统通知气泡。
 - **`pt_attach_proc` / `pt_detach_proc`**：提权 authid 后 `ptrace`（code cave mmap 用）。
 - 其它：HTTP 初始化封装声明、`download` 相关声明等。
 
-全模块日志统一走 `OnionHEN_log`。
+全模块日志统一走 `MaxHEN_log`。
 
 ### 6.2 `util_platform`（共享平台）
 
@@ -232,7 +232,7 @@ cheat_engine_runtime
 - **`start_ip_thread`**（`cpp_service.cpp`）：维护全局 IP 字符串，供 notify 文案使用。
 - **`toolbox_reinject` / `enable_toolbox`**（`util_toolbox.cpp`）：util 崩溃/重拉后经 crit daemon 请求注入；休息恢复不在 util。
 
-### 6.6 金手指（C++：`onion::cheats`）
+### 6.6 金手指（C++：`max::cheats`）
 
 编排与格式解析均为 C++（Facade / Strategy / Factory）；ShnExt crypto 经 Adapter 调 C。详见 [cheats_cpp.md](cheats_cpp.md)。
 
@@ -258,9 +258,9 @@ cheat_engine_runtime
 #### 路径与格式
 
 ```text
-/data/OnionHEN/cheats/<TITLE_ID>_<VERSION>[_<PROCESS>][_<SOURCE_ID>].{json,shn,mc4,ShnExt}
-/data/OnionHEN/cheats/<TITLE_ID>_<VERSION>.xml
-/data/OnionHEN/cheats/<TITLE_ID>.xml
+/data/MaxHEN/cheats/<TITLE_ID>_<VERSION>[_<PROCESS>][_<SOURCE_ID>].{json,shn,mc4,ShnExt}
+/data/MaxHEN/cheats/<TITLE_ID>_<VERSION>.xml
+/data/MaxHEN/cheats/<TITLE_ID>.xml
 ```
 
 `PROCESS` 与 8 位十六进制 `SOURCE_ID` 均可省略。Illusion XML 可保留上游 `<TITLE_ID>.xml` 文件名，或使用带版本的本地 `<TITLE_ID>_<VERSION>.xml` 名称；加载时仍按 XML 内的 `TitleID` 和 `AppVer` 匹配当前游戏。`SOURCE_ID` 只标识物理来源。同步安装把 catalog 的 `json/`、`shn/`、`mc4/` 文件按原名拷到该目录。Repository 返回所有兼容来源，进程限定来源只匹配对应进程。
@@ -287,7 +287,7 @@ cheat_engine_runtime
 
 #### 下载 flatten
 
-在线 `DOWNLOAD_CHEATS` 走 `onion::cheats::sync`：Catalog（仓库身份）+ Mirror（github / cnb.cool）生成 archive URL，使用 HTTPS 下载 ZIP 到临时目录，miniz 只提取 catalog 声明的 `flattenRoots`（HEN 集合为 `cheats/`），再把 `json/`、`shn/`、`mc4/` 顶层文件按原名拷到 `/data/OnionHEN/cheats/`，完成后清理临时文件。`[cheats] mirror=auto|github|cnb`；`auto` 时简体中文走 cnb.cool，其它地区走 GitHub。进度经 `CHEAT_SYNC_STATUS.progress` 回传 Toolbox。
+在线 `DOWNLOAD_CHEATS` 走 `max::cheats::sync`：Catalog（仓库身份）+ Mirror（github / cnb.cool）生成 archive URL，使用 HTTPS 下载 ZIP 到临时目录，miniz 只提取 catalog 声明的 `flattenRoots`（HEN 集合为 `cheats/`），再把 `json/`、`shn/`、`mc4/` 顶层文件按原名拷到 `/data/MaxHEN/cheats/`，完成后清理临时文件。`[cheats] mirror=auto|github|cnb`；`auto` 时简体中文走 cnb.cool，其它地区走 GitHub。进度经 `CHEAT_SYNC_STATUS.progress` 回传 Toolbox。
 
 ---
 
@@ -296,7 +296,7 @@ cheat_engine_runtime
 | 依赖 | 用途 |
 |------|------|
 | libhijacker | 内核原语、偏移（shellcore / 注入路径） |
-| libonion_elfldr | ptrace / mmap 注入原语；内置 9020 loader 复用其 spawn/read 实现 |
+| libmax_elfldr | ptrace / mmap 注入原语；内置 9020 loader 复用其 spawn/read 实现 |
 | keystone | ShnExt 汇编（`third_party/keystone/`）；C++ runtime 由 PS5 SDK 提供 |
 | cJSON | IPC 与配置载荷 JSON 解析 |
 | AES/base64 third_party | MC4 / ShnExt 解密 |
@@ -309,14 +309,14 @@ cheat_engine_runtime
 
 | 路径 | 用途 |
 |------|------|
-| `/data/OnionHEN/config.ini` | toolbox 与守护进程配置 |
-| `/data/OnionHEN/cheats/` | 金手指 flat 文件 |
-| `/data/OnionHEN/cheats_staging/` | 下载解压临时区 |
-| `/user/data/OnionHEN/<tid>_cheats` | ShellUI 消费的列表 JSON |
-| `/data/OnionHEN/OnionHEN_util_daemon.log` | 运行日志 |
-| `ONION_FLAG_UTIL_BOOTED` | util 是否已完成过冷启动（typed ready flag） |
+| `/data/MaxHEN/config.ini` | toolbox 与守护进程配置 |
+| `/data/MaxHEN/cheats/` | 金手指 flat 文件 |
+| `/data/MaxHEN/cheats_staging/` | 下载解压临时区 |
+| `/user/data/MaxHEN/<tid>_cheats` | ShellUI 消费的列表 JSON |
+| `/data/MaxHEN/MaxHEN_util_daemon.log` | 运行日志 |
+| `MAX_FLAG_UTIL_BOOTED` | util 是否已完成过冷启动（typed ready flag） |
 
-`LoadSettings` 读取统一的 `config.ini` schema（`onion::Settings`），缺失键使用默认值。
+`LoadSettings` 读取统一的 `config.ini` schema（`max::Settings`），缺失键使用默认值。
 
 ---
 
@@ -332,7 +332,7 @@ cheat_engine_runtime
 | 版本/模块/固件 | `util_platform.c` |
 | IP 线程 | `cpp_service.cpp` |
 | 下载/zip | `cheats/sync/http_transport_ps5.cpp` / `zip_archive.cpp` |
-| 日志 | `common_utils.c` → `OnionHEN_log` |
+| 日志 | `common_utils.c` → `MaxHEN_log` |
 
 ---
 
@@ -340,7 +340,7 @@ cheat_engine_runtime
 
 1. **业务进 util，不进 critical daemon**（稳定性边界）。
 2. **平台能力放 `util_platform`**，避免功能目录再复制一份进程/固件逻辑。
-3. **日志统一 `OnionHEN_log`**（klog 仅作底层 sink，不是第二套业务 logger）。
+3. **日志统一 `MaxHEN_log`**（klog 仅作底层 sink，不是第二套业务 logger）。
 4. **金手指路径 flat、无 txt 索引、无扩展名子目录**。
 5. **高固件写内存优先 kdirect**，避免无必要 `PT_ATTACH` 停进程；code cave 仍可短时 ptrace mmap。
 6. **C++ 单元勿 include NineS `freebsd-helper`**（与 SDK 头冲突）；模块信息用 `util_module_info_t` ABI 对齐。

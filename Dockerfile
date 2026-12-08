@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       xz-utils \
     && ln -sf "/usr/lib/llvm-${LLVM_VERSION}/bin/llvm-config" /usr/local/bin/llvm-config \
     && git config --system --add safe.directory /workspace \
-    && git config --system --add safe.directory /tmp/onionhen-build \
+    && git config --system --add safe.directory /tmp/maxhen-build \
     && rm -rf /var/lib/apt/lists/*
 
 COPY scripts/install-libkqueue.sh /tmp/install-libkqueue.sh
@@ -100,4 +100,4 @@ RUN find /workspace -type f \( -name "*.sh" -o -name "*.bash" \) -print0 | xargs
     chown -R builder:"${builder_group}" /workspace
 
 USER builder
-CMD ["/bin/bash", "-lc", "set -euo pipefail; rm -rf /tmp/onionhen-build; cp -a /workspace/. /tmp/onionhen-build; python3 -c \"from pathlib import Path; files=list(Path('/tmp/onionhen-build').rglob('*.sh'))+list(Path('/tmp/onionhen-build').rglob('*.bash')); [p.write_bytes(p.read_bytes().replace(bytes([13]), bytes())) for p in files]\"; cd /tmp/onionhen-build; ./scripts/build.sh --jobs 8; rm -rf /workspace/build; cp -a /tmp/onionhen-build/build /workspace/build"]
+CMD ["/bin/bash", "-lc", "set -euo pipefail; rm -rf /tmp/maxhen-build; cp -a /workspace/. /tmp/maxhen-build; python3 -c \"from pathlib import Path; files=list(Path('/tmp/maxhen-build').rglob('*.sh'))+list(Path('/tmp/maxhen-build').rglob('*.bash')); [p.write_bytes(p.read_bytes().replace(bytes([13]), bytes())) for p in files]\"; cd /tmp/maxhen-build; ./scripts/build.sh --jobs 8; rm -rf /workspace/build; cp -a /tmp/maxhen-build/build /workspace/build"]

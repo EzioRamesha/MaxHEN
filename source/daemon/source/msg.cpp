@@ -1,4 +1,4 @@
-/* Copyright (C) 2025-2026 OnionHEN / LightningMods
+/* Copyright (C) 2025-2026 MaxHEN / LightningMods
  *
  * Crit Unix IPC server lifecycle (joinable IpcServer) + kqueue EVFILT_READ LAN
  * control TCP :9048 listener + stack shutdown wakeup latch.
@@ -8,8 +8,8 @@
 #include "daemon_ops.hpp"
 
 #include <msg.hpp>
-#include <onion/ipc_server.hpp>
-#include <onion/platform.h>
+#include <max/ipc_server.hpp>
+#include <max/platform.h>
 
 #include <arpa/inet.h>
 #include <atomic>
@@ -37,12 +37,12 @@ std::atomic_bool g_stack_shutting_down{false};
 
 namespace {
 
-void handle_ipc_adapt(onion::IpcClientArgs *client, std::string &msg,
+void handle_ipc_adapt(max::IpcClientArgs *client, std::string &msg,
                       DaemonCommands cmd) {
   handle_ipc(client, msg, cmd);
 }
 
-onion::IpcServer g_crit_ipc_server(CRIT_IPC_SOC, handle_ipc_adapt,
+max::IpcServer g_crit_ipc_server(CRIT_IPC_SOC, handle_ipc_adapt,
                                    BREW_RETURN_VALUE, "crit",
                                    /*worker_threads=*/4);
 
@@ -54,7 +54,7 @@ constexpr uint32_t kControlTcpRetryMs = 500;
 constexpr int kControlTcpRecvTimeoutMs = 500;
 
 struct ControlTcpState {
-  onion::lifecycle::KqueueReactor *reactor = nullptr;
+  max::lifecycle::KqueueReactor *reactor = nullptr;
   std::atomic<int> listen_fd{-1};
 };
 
@@ -101,7 +101,7 @@ void close_control_listener_on_reactor(ControlTcpState *self) {
       self->reactor->remove_read_watch(old_fd);
     }
     (void)shutdown(old_fd, SHUT_RDWR);
-    onion::ipc_network_close(old_fd);
+    max::ipc_network_close(old_fd);
   }
 }
 
@@ -122,7 +122,7 @@ void try_bind_control_tcp(ControlTcpState *self) {
   if (s < 0) {
     LOG_ERROR("control_tcp: socket failed: %s", strerror(errno));
     (void)self->reactor->set_oneshot_timer(
-        onion::daemon::housekeeping::kTimerControlTcpRetry, kControlTcpRetryMs,
+        max::daemon::housekeeping::kTimerControlTcpRetry, kControlTcpRetryMs,
         on_control_tcp_retry_timer, self);
     return;
   }
@@ -133,14 +133,14 @@ void try_bind_control_tcp(ControlTcpState *self) {
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_ANY);
-  addr.sin_port = htons(ONION_CTRL_TCP_PORT);
+  addr.sin_port = htons(MAX_CTRL_TCP_PORT);
   if (bind(s, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0 ||
       listen(s, 2) < 0) {
-    LOG_ERROR("control_tcp: bind/listen :%d failed: %s", ONION_CTRL_TCP_PORT,
+    LOG_ERROR("control_tcp: bind/listen :%d failed: %s", MAX_CTRL_TCP_PORT,
               strerror(errno));
     close(s);
     (void)self->reactor->set_oneshot_timer(
-        onion::daemon::housekeeping::kTimerControlTcpRetry, kControlTcpRetryMs,
+        max::daemon::housekeeping::kTimerControlTcpRetry, kControlTcpRetryMs,
         on_control_tcp_retry_timer, self);
     return;
   }
@@ -148,14 +148,14 @@ void try_bind_control_tcp(ControlTcpState *self) {
   if (!self->reactor->set_read_watch(s, on_control_tcp_readable, self)) {
     close(s);
     (void)self->reactor->set_oneshot_timer(
-        onion::daemon::housekeeping::kTimerControlTcpRetry, kControlTcpRetryMs,
+        max::daemon::housekeeping::kTimerControlTcpRetry, kControlTcpRetryMs,
         on_control_tcp_retry_timer, self);
     return;
   }
 
   self->listen_fd.store(s, std::memory_order_release);
   LOG_INFO("control_tcp: listening on 0.0.0.0:%d (PC shutdown)",
-           ONION_CTRL_TCP_PORT);
+           MAX_CTRL_TCP_PORT);
 }
 
 void on_control_tcp_retry_timer(uintptr_t, void *opaque) {
@@ -171,7 +171,7 @@ void on_control_tcp_readable(int fd, int64_t, uint16_t flags, void *opaque) {
     close_control_listener_on_reactor(self);
     if (self->reactor && is_handler_enabled.load(std::memory_order_acquire)) {
       (void)self->reactor->set_oneshot_timer(
-          onion::daemon::housekeeping::kTimerControlTcpRetry,
+          max::daemon::housekeeping::kTimerControlTcpRetry,
           kControlTcpRetryMs, on_control_tcp_retry_timer, self);
     }
     return;
@@ -188,7 +188,7 @@ void on_control_tcp_readable(int fd, int64_t, uint16_t flags, void *opaque) {
       close_control_listener_on_reactor(self);
       if (self->reactor && is_handler_enabled.load(std::memory_order_acquire)) {
         (void)self->reactor->set_oneshot_timer(
-            onion::daemon::housekeeping::kTimerControlTcpRetry,
+            max::daemon::housekeeping::kTimerControlTcpRetry,
             kControlTcpRetryMs, on_control_tcp_retry_timer, self);
       }
       return;
@@ -202,12 +202,12 @@ void on_control_tcp_readable(int fd, int64_t, uint16_t flags, void *opaque) {
     uint32_t frame[2] = {0, 0};
     if (read_exact_bounded(client, frame, sizeof(frame),
                            kControlTcpRecvTimeoutMs) &&
-        frame[0] == ONION_CTRL_TCP_MAGIC &&
-        frame[1] == ONION_CTRL_TCP_CMD_SHUTDOWN) {
+        frame[0] == MAX_CTRL_TCP_MAGIC &&
+        frame[1] == MAX_CTRL_TCP_CMD_SHUTDOWN) {
       const uint8_t ok = 0;
       (void)send(client, &ok, 1, MSG_NOSIGNAL);
       (void)shutdown(client, SHUT_RDWR);
-      onion::ipc_network_close(client);
+      max::ipc_network_close(client);
       close_control_listener_on_reactor(self);
       LOG_INFO("control_tcp: SHUTDOWN from LAN client");
       daemon_request_stack_shutdown();
@@ -217,7 +217,7 @@ void on_control_tcp_readable(int fd, int64_t, uint16_t flags, void *opaque) {
     const uint8_t err = 1;
     (void)send(client, &err, 1, MSG_NOSIGNAL);
     (void)shutdown(client, SHUT_RDWR);
-    onion::ipc_network_close(client);
+    max::ipc_network_close(client);
   }
 }
 
@@ -239,13 +239,13 @@ void stop_crit_ipc_server() { g_crit_ipc_server.stop(); }
 
 bool crit_ipc_is_listening() { return g_crit_ipc_server.is_listening(); }
 
-void control_tcp_attach(onion::lifecycle::KqueueReactor &reactor) noexcept {
+void control_tcp_attach(max::lifecycle::KqueueReactor &reactor) noexcept {
   g_ctrl_tcp.reactor = &reactor;
   (void)reactor.post(on_control_tcp_restart_task, &g_ctrl_tcp);
 }
 
-void control_tcp_detach(onion::lifecycle::KqueueReactor &reactor) noexcept {
-  reactor.cancel_timer(onion::daemon::housekeeping::kTimerControlTcpRetry);
+void control_tcp_detach(max::lifecycle::KqueueReactor &reactor) noexcept {
+  reactor.cancel_timer(max::daemon::housekeeping::kTimerControlTcpRetry);
   close_control_listener_on_reactor(&g_ctrl_tcp);
   if (g_ctrl_tcp.reactor == &reactor) {
     g_ctrl_tcp.reactor = nullptr;

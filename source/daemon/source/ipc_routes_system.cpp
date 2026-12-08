@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Crit daemon IPC routes: system probes, settings, fan control, toolbox
  * injection, process teardown, and legacy compatibility ordinals.
@@ -6,12 +6,12 @@
 #include "daemon_ipc_routes.hpp"
 
 #include "daemon_ops.hpp"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
-#include <onion/ipc_validation.hpp>
-#include <onion/platform.h>
-#include <onion/ready.h>
-#include <onion/settings.hpp>
+#include <max/ipc_validation.hpp>
+#include <max/platform.h>
+#include <max/ready.h>
+#include <max/settings.hpp>
 
 #include <atomic>
 #include <cstdio>
@@ -19,13 +19,13 @@
 #include <unistd.h>
 #include <vector>
 
-namespace onion::daemon::ipc_routes {
+namespace max::daemon::ipc_routes {
 namespace {
 
-using onion::ipc::PayloadKind;
-using onion::ipc::Reply;
-using onion::ipc::RequestContext;
-using onion::ipc::RouteEntry;
+using max::ipc::PayloadKind;
+using max::ipc::Reply;
+using max::ipc::RequestContext;
+using max::ipc::RouteEntry;
 
 Reply handle_test_connection(const RequestContext &) { return Reply::ok(); }
 
@@ -50,7 +50,7 @@ Reply handle_enable_toolbox(const RequestContext &) {
 
 Reply handle_reload_settings(const RequestContext &) {
   const bool ok = load_settings(/*force=*/true);
-  onion_notify(true, "notify.settings.reloaded");
+  max_notify(true, "notify.settings.reloaded");
   return ok ? Reply::ok() : Reply::failed("reload settings failed");
 }
 
@@ -61,7 +61,7 @@ Reply handle_update_settings(const RequestContext &ctx) {
     return Reply::invalid("missing changes object");
   }
 
-  std::vector<onion::SettingsKeyValue> changes;
+  std::vector<max::SettingsKeyValue> changes;
   const cJSON *item = nullptr;
   cJSON_ArrayForEach(item, ch) {
     if (!cJSON_IsString(item) || !item->string || !item->valuestring) {
@@ -69,7 +69,7 @@ Reply handle_update_settings(const RequestContext &ctx) {
       break;
     }
     changes.push_back(
-        onion::SettingsKeyValue{item->string, item->valuestring});
+        max::SettingsKeyValue{item->string, item->valuestring});
   }
   if (changes.empty()) {
     LOG_ERROR("BREW_UPDATE_SETTINGS: invalid or empty changes payload");
@@ -81,36 +81,36 @@ Reply handle_update_settings(const RequestContext &ctx) {
 }
 
 Reply handle_adjust_fan_speed(const RequestContext &ctx) {
-  const int speed = onion_cjson::int_item(ctx.json, "speed");
-  const int enabled = onion_cjson::int_item(ctx.json, "enabled");
+  const int speed = max_cjson::int_item(ctx.json, "speed");
+  const int enabled = max_cjson::int_item(ctx.json, "enabled");
   LOG_DEBUG("Adjusting Fan Speed to: %d (enabled=%d)", speed, enabled);
 
-  if (speed < onion::kFanThresholdMinCelsius ||
-      speed > onion::kFanThresholdMaxCelsius) {
-    onion_notify(true, "notify.fan.invalid_speed", speed);
+  if (speed < max::kFanThresholdMinCelsius ||
+      speed > max::kFanThresholdMaxCelsius) {
+    max_notify(true, "notify.fan.invalid_speed", speed);
     return Reply::invalid("invalid fan threshold");
   }
 
   if (!enabled) {
-    onion_notify(true, "notify.fan.disabled");
+    max_notify(true, "notify.fan.disabled");
     restore_automatic_fan();
     (void)commit_fan_settings(false, speed);
     return Reply::ok();
   }
 
   if (set_fan_threshold(speed)) {
-    onion_notify(true, "notify.fan.adjusted", speed);
+    max_notify(true, "notify.fan.adjusted", speed);
     (void)commit_fan_settings(true, speed);
     return Reply::ok();
   }
 
-  onion_notify(true, "notify.fan.adjust_failed");
+  max_notify(true, "notify.fan.adjust_failed");
   return Reply::failed("fan threshold update failed");
 }
 
 Reply handle_force_kill_pid(const RequestContext &ctx) {
-  const int pid = onion_cjson::int_item(ctx.json, "pid");
-  if (!onion::ipc::is_valid_user_target_pid(pid)) {
+  const int pid = max_cjson::int_item(ctx.json, "pid");
+  if (!max::ipc::is_valid_user_target_pid(pid)) {
     LOG_ERROR("Invalid/system PID for FORCE_KILL: %d", pid);
     return Reply::invalid("invalid target pid");
   }
@@ -121,7 +121,7 @@ Reply handle_force_kill_pid(const RequestContext &ctx) {
 Reply handle_kill_daemon(const RequestContext &ctx) {
   g_stack_shutting_down.store(true, std::memory_order_release);
   is_handler_enabled.store(false, std::memory_order_release);
-  onion_ready_clear(ONION_READY_DAEMON);
+  max_ready_clear(MAX_READY_DAEMON);
   ctx.flush_reply(Reply::ok());
   usleep(50 * 1000);
   _exit(1337);
@@ -136,7 +136,7 @@ Reply handle_shutdown_stack(const RequestContext &ctx) {
 
 Reply handle_retired_command(const RequestContext &ctx) {
   if (ctx.command == BREW_UNUSED_1) {
-    onion_notify(true, "notify.ipc.unused");
+    max_notify(true, "notify.ipc.unused");
   } else {
     LOG_WARN("Crit IPC retired command 0x%X: unsupported",
              static_cast<unsigned>(ctx.command));
@@ -176,8 +176,8 @@ constexpr RouteEntry kSystemRoutes[] = {
 
 } // namespace
 
-void register_system_routes(onion::ipc::CommandRouter &router) {
+void register_system_routes(max::ipc::CommandRouter &router) {
   (void)router.register_routes(kSystemRoutes);
 }
 
-} // namespace onion::daemon::ipc_routes
+} // namespace max::daemon::ipc_routes

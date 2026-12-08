@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN — OnPress standalone XML Game Patch domain */
+/* Copyright (C) 2026 MaxHEN — OnPress standalone XML Game Patch domain */
 #include "onpress.hpp"
 #include "plugin_progress.hpp"
 #include "shellui_state.hpp"
@@ -34,8 +34,8 @@ static OnPressResult prefix_id_patch(OnPressContext &ctx) {
   std::string process_name;
   uint64_t generation = 0;
   if (is_running_target) {
-    onion_bigapp_process_t proc{};
-    const int rc = onion_resolve_running_bigapp(&proc);
+    max_bigapp_process_t proc{};
+    const int rc = max_resolve_running_bigapp(&proc);
     if ((rc == 0 || rc == -2) && proc.pid > 0 && proc.process_name[0] != '\0') {
       pid = proc.pid;
       appid = proc.appid;
@@ -66,7 +66,7 @@ static OnPressResult prefix_id_patch(OnPressContext &ctx) {
           if (ok) {
             g_ui.set_patch_toggle(ctrl_id, enabled);
             notify("notify.patches.toggle_live", ctrl_title.c_str(),
-                   onion_notify_tr(enabled ? "notify.common.on"
+                   max_notify_tr(enabled ? "notify.common.on"
                                            : "notify.common.off"));
           } else {
             g_ui.set_patch_toggle(ctrl_id, !enabled);
@@ -97,7 +97,7 @@ static OnPressResult prefix_id_patch(OnPressContext &ctx) {
         !ctx.title.empty() ? ctx.title.c_str() : patch_key.c_str();
     if (is_running_target && pid > 0) {
       notify("notify.patches.toggle_live", name,
-             onion_notify_tr(enabled ? "notify.common.on" : "notify.common.off"));
+             max_notify_tr(enabled ? "notify.common.on" : "notify.common.off"));
     } else if (enabled) {
       notify("notify.patches.toggle_next_launch", name);
     } else {

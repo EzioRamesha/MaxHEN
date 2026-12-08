@@ -1,9 +1,9 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — P0 split. */
+/* Copyright (C) 2025 MaxHEN / LightningMods — P0 split. */
 
 
-#include <onion/platform.h>
-#include <onion/ready.h>
-#include <onion/ipc_client.hpp>
+#include <max/platform.h>
+#include <max/ready.h>
+#include <max/ipc_client.hpp>
 #include <msg.hpp>
 #include "common_utils.h"
 #include "util_toolbox.h"
@@ -13,7 +13,7 @@ bool enable_toolbox() {
     // Single client path into crit daemon (replaces hand-rolled Unix socket).
     // Wait briefly for crit socket / ready — bootstrap order is util then daemon.
     for (int wait = 0; wait <= 20; ++wait) {
-      const bool daemon_ready = onion_ready_is_set(ONION_READY_DAEMON);
+      const bool daemon_ready = max_ready_is_set(MAX_READY_DAEMON);
       const bool sock_exists = if_exists(CRIT_IPC_SOC);
       if (daemon_ready || sock_exists) {
         LOG_DEBUG("rest: crit reachable wait=%d ready=%d sock=%d", wait,
@@ -22,7 +22,7 @@ bool enable_toolbox() {
       }
       if (wait == 20) {
         LOG_ERROR("rest: crit daemon not reachable after 20s");
-        onion_notify(true, "notify.toolbox.load_failed");
+        max_notify(true, "notify.toolbox.load_failed");
         return false;
       }
       if (wait == 0 || wait % 5 == 0) {
@@ -41,7 +41,7 @@ bool toolbox_reinject() {
     LOG_DEBUG("toolbox reinject (util restart)");
     if (!enable_toolbox()) {
         LOG_ERROR("toolbox reinject failed");
-        onion_notify(true, "notify.toolbox.inject_failed");
+        max_notify(true, "notify.toolbox.inject_failed");
         return false;
     }
     LOG_DEBUG("toolbox reinject succeeded");

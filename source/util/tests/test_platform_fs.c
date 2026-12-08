@@ -1,9 +1,9 @@
-/* Host tests for libonion_platform fs helpers. */
+/* Host tests for libmax_platform fs helpers. */
 #include "test_harness.h"
 
 #include <ini.h>
-#include <onion/fs.h>
-#include <onion/tree.h>
+#include <max/fs.h>
+#include <max/tree.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -307,15 +307,15 @@ static int test_ini_parser_bounds_and_long_lines(void) {
 
 int test_platform_fs_suite(void) {
   int failures = 0;
-  failures += onion_test_run("fs_if_exists_null_missing", test_if_exists_null_and_missing);
-  failures += onion_test_run("fs_touch_and_exists", test_touch_and_exists);
-  failures += onion_test_run("fs_write_file_atomic", test_write_file_atomic);
-  failures += onion_test_run("fs_read_file_alloc", test_read_file_alloc);
-  failures += onion_test_run("fs_read_file_alloc_str", test_read_file_alloc_str);
-  failures += onion_test_run("fs_mkdir_tree", test_mkdir_tree);
-  failures += onion_test_run("fs_rmtree_nested", test_rmtree_nested);
-  failures += onion_test_run("fs_rmtree_progress", test_rmtree_progress);
-  failures += onion_test_run("ini_parser_bounds_and_long_lines",
+  failures += max_test_run("fs_if_exists_null_missing", test_if_exists_null_and_missing);
+  failures += max_test_run("fs_touch_and_exists", test_touch_and_exists);
+  failures += max_test_run("fs_write_file_atomic", test_write_file_atomic);
+  failures += max_test_run("fs_read_file_alloc", test_read_file_alloc);
+  failures += max_test_run("fs_read_file_alloc_str", test_read_file_alloc_str);
+  failures += max_test_run("fs_mkdir_tree", test_mkdir_tree);
+  failures += max_test_run("fs_rmtree_nested", test_rmtree_nested);
+  failures += max_test_run("fs_rmtree_progress", test_rmtree_progress);
+  failures += max_test_run("ini_parser_bounds_and_long_lines",
                              test_ini_parser_bounds_and_long_lines);
   return failures;
 }

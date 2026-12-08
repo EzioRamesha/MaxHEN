@@ -1,10 +1,10 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods */
+/* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "bootstrap_filesystem.h"
 
 #include "bootstrap_notify.h"
 
-#include <onion/log.h>
+#include <max/log.h>
 
 #include <stddef.h>
 #include <stdio.h>
@@ -36,16 +36,16 @@ static bool remount(const char *device, const char *path) {
 }
 
 void bootstrap_filesystem_create_directories(void) {
-  mkdir("/data/OnionHEN", 0777);
-  mkdir("/data/OnionHEN/bin", 0755);
-  mkdir("/data/OnionHEN/payloads", 0777);
-  mkdir("/data/OnionHEN/plugins", 0777);
-  mkdir("/data/OnionHEN/plugins/config", 0777);
-  mkdir("/data/OnionHEN/assets", 0777);
-  mkdir("/data/OnionHEN/games", 0777);
-  mkdir("/data/OnionHEN/patches", 0777);
-  mkdir("/data/OnionHEN/patches/xml", 0777);
-  mkdir("/data/OnionHEN/patches/state", 0777);
+  mkdir("/data/MaxHEN", 0777);
+  mkdir("/data/MaxHEN/bin", 0755);
+  mkdir("/data/MaxHEN/payloads", 0777);
+  mkdir("/data/MaxHEN/plugins", 0777);
+  mkdir("/data/MaxHEN/plugins/config", 0777);
+  mkdir("/data/MaxHEN/assets", 0777);
+  mkdir("/data/MaxHEN/games", 0777);
+  mkdir("/data/MaxHEN/patches", 0777);
+  mkdir("/data/MaxHEN/patches/xml", 0777);
+  mkdir("/data/MaxHEN/patches/state", 0777);
 }
 
 bool bootstrap_filesystem_mount_system(void) {

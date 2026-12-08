@@ -6,7 +6,7 @@
 #include "cheats/sync/i_cheat_mirror.hpp"
 #include "cheats/sync/i_http_transport.hpp"
 
-#include <onion/notify.h>
+#include <max/notify.h>
 
 #include <miniz.h>
 
@@ -22,16 +22,16 @@
 #include <thread>
 #include <vector>
 
-using onion::cheats::sync::CheatMirrorId;
-using onion::cheats::sync::CheatSyncEngine;
-using onion::cheats::sync::CheatSyncService;
-using onion::cheats::sync::CheatSyncStatus;
-using onion::cheats::sync::HttpRequest;
-using onion::cheats::sync::ICheatCatalog;
-using onion::cheats::sync::ICheatMirror;
-using onion::cheats::sync::IHttpTransport;
-using onion::cheats::sync::SyncCancelFn;
-using onion::cheats::sync::SyncStatus;
+using max::cheats::sync::CheatMirrorId;
+using max::cheats::sync::CheatSyncEngine;
+using max::cheats::sync::CheatSyncService;
+using max::cheats::sync::CheatSyncStatus;
+using max::cheats::sync::HttpRequest;
+using max::cheats::sync::ICheatCatalog;
+using max::cheats::sync::ICheatMirror;
+using max::cheats::sync::IHttpTransport;
+using max::cheats::sync::SyncCancelFn;
+using max::cheats::sync::SyncStatus;
 
 namespace {
 
@@ -75,7 +75,7 @@ bool phase_cancel_requested(void *user) {
 
 const std::filesystem::path &test_root() {
   static const std::filesystem::path root =
-      std::filesystem::path(ONION_DATA_ROOT) / "sync-engine";
+      std::filesystem::path(MAX_DATA_ROOT) / "sync-engine";
   return root;
 }
 
@@ -267,8 +267,8 @@ public:
       std::lock_guard<std::mutex> lock(g_notification_mu);
       g_notifications.clear();
     }
-    onion_notify_set_language(ONION_NOTIFY_LANG_ZH_HANS);
-    onion_notify_set_send(capture_notification);
+    max_notify_set_language(MAX_NOTIFY_LANG_ZH_HANS);
+    max_notify_set_send(capture_notification);
     service_.set_http_transport_for_test(&http_);
   }
 
@@ -280,8 +280,8 @@ public:
     http_.release();
     (void)wait_until_not_running(service_);
     service_.set_http_transport_for_test(nullptr);
-    onion_notify_set_send(sceKernelSendNotificationRequest);
-    onion_notify_set_language(ONION_NOTIFY_LANG_EN);
+    max_notify_set_send(sceKernelSendNotificationRequest);
+    max_notify_set_language(MAX_NOTIFY_LANG_EN);
   }
 
 private:
@@ -572,21 +572,21 @@ static int test_cancel_during_install_cleans_temp(void) {
 
 static int test_service_cancel_lifecycle(void) {
   const std::filesystem::path service_temp =
-      std::filesystem::path(ONION_DATA_ROOT) / "cheats_tmp";
+      std::filesystem::path(MAX_DATA_ROOT) / "cheats_tmp";
   std::error_code error;
   std::filesystem::remove_all(service_temp, error);
 
   CheatSyncService &service = CheatSyncService::instance();
   BlockingCancelHttp http;
   ServiceTestScope scope(service, http);
-  onion::Settings settings;
-  settings.ui_lang = onion::kUiLanguageZhHans;
+  max::Settings settings;
+  settings.ui_lang = max::kUiLanguageZhHans;
 
   const char *const cancelling_key = "notify.cheats.sync.cancelling";
-  const std::string cancelling_text = onion_notify_tr(cancelling_key);
+  const std::string cancelling_text = max_notify_tr(cancelling_key);
   TEST_ASSERT_TRUE(cancelling_text != cancelling_key);
   const char *const cancelled_key = "notify.cheats.sync.cancelled";
-  const std::string cancelled_text = onion_notify_tr(cancelled_key);
+  const std::string cancelled_text = max_notify_tr(cancelled_key);
   TEST_ASSERT_TRUE(cancelled_text != cancelled_key);
 
   uint32_t first_task = 0;
@@ -661,23 +661,23 @@ static int test_service_cancel_lifecycle(void) {
 
 extern "C" int test_cheat_sync_suite(void) {
   int fails = 0;
-  fails += onion_test_run("sync.archive_install",
+  fails += max_test_run("sync.archive_install",
                           test_download_extract_install_cleanup);
-  fails += onion_test_run("sync.fallback", test_network_failure_uses_fallback);
-  fails += onion_test_run("sync.no_fallback",
+  fails += max_test_run("sync.fallback", test_network_failure_uses_fallback);
+  fails += max_test_run("sync.no_fallback",
                           test_explicit_source_failure_does_not_fallback);
-  fails += onion_test_run("sync.install_no_switch",
+  fails += max_test_run("sync.install_no_switch",
                           test_install_failure_does_not_switch_source);
-  fails += onion_test_run("sync.reject_http", test_non_https_archive_is_rejected);
-  fails += onion_test_run("sync.tls_fallback", test_tls_failure_uses_fallback);
-  fails += onion_test_run("sync.clock_error", test_clock_failure_sets_specific_error);
-  fails += onion_test_run("sync.cancel_download",
+  fails += max_test_run("sync.reject_http", test_non_https_archive_is_rejected);
+  fails += max_test_run("sync.tls_fallback", test_tls_failure_uses_fallback);
+  fails += max_test_run("sync.clock_error", test_clock_failure_sets_specific_error);
+  fails += max_test_run("sync.cancel_download",
                           test_cancel_during_download_cleans_temp);
-  fails += onion_test_run("sync.cancel_extract",
+  fails += max_test_run("sync.cancel_extract",
                           test_cancel_during_extract_cleans_temp);
-  fails += onion_test_run("sync.cancel_install",
+  fails += max_test_run("sync.cancel_install",
                           test_cancel_during_install_cleans_temp);
-  fails += onion_test_run("sync.service_cancel_lifecycle",
+  fails += max_test_run("sync.service_cancel_lifecycle",
                           test_service_cancel_lifecycle);
   return fails;
 }

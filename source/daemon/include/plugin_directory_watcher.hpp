@@ -3,10 +3,10 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
-#include <onion/kqueue_reactor.hpp>
+#include <max/kqueue_reactor.hpp>
 #include <string>
 
-namespace onion::daemon {
+namespace max::daemon {
 
 class PluginDirectoryWatcher {
 public:
@@ -14,7 +14,7 @@ public:
 
   PluginDirectoryWatcher(
       std::string path, Callback callback, void *context,
-      onion::lifecycle::KqueueReactor *shared_reactor = nullptr,
+      max::lifecycle::KqueueReactor *shared_reactor = nullptr,
       uintptr_t vnode_id = 1, uintptr_t debounce_timer_id = 10,
       uintptr_t fallback_timer_id = 11);
   ~PluginDirectoryWatcher();
@@ -32,15 +32,15 @@ private:
   static void on_debounce_timer(uintptr_t timer_id, void *context);
   static void on_fallback_timer(uintptr_t timer_id, void *context);
 
-  onion::lifecycle::KqueueReactor &active_reactor() noexcept {
+  max::lifecycle::KqueueReactor &active_reactor() noexcept {
     return shared_reactor_ ? *shared_reactor_ : owned_reactor_;
   }
 
   std::string path_;
   Callback callback_ = nullptr;
   void *context_ = nullptr;
-  onion::lifecycle::KqueueReactor *shared_reactor_ = nullptr;
-  onion::lifecycle::KqueueReactor owned_reactor_;
+  max::lifecycle::KqueueReactor *shared_reactor_ = nullptr;
+  max::lifecycle::KqueueReactor owned_reactor_;
   uintptr_t vnode_id_ = 1;
   uintptr_t debounce_timer_id_ = 10;
   uintptr_t fallback_timer_id_ = 11;
@@ -48,4 +48,4 @@ private:
   mutable std::mutex control_mutex_;
 };
 
-} // namespace onion::daemon
+} // namespace max::daemon

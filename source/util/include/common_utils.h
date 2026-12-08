@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -53,21 +53,21 @@ along with this program; see the file COPYING. If not, see
 /*================== Networking =================*/
 
 /*================ SETTINGS ==============*/
-/* Persisted keys: onion::SettingsStore. Concurrent CMD flags stay atomic.
+/* Persisted keys: max::SettingsStore. Concurrent CMD flags stay atomic.
  * Always C++ linkage even when this header is included under extern "C". */
 #ifdef __cplusplus
 extern "C++" {
-#include <onion/settings.hpp>
-extern onion::SettingsStore g_settings;
-/** Reload live settings from shared memory (or /data/OnionHEN/config.ini fallback). */
+#include <max/settings.hpp>
+extern max::SettingsStore g_settings;
+/** Reload live settings from shared memory (or /data/MaxHEN/config.ini fallback). */
 bool load_settings();
-/** Fast generation-gated sync against /system_tmp/onionhen/settings_snapshot. */
+/** Fast generation-gated sync against /system_tmp/maxhen/settings_snapshot. */
 void sync_settings_from_shm();
 } /* extern "C++" */
 #endif
 /*================ SETTINGS ==============*/
-/* Payload load helpers (shared onion_payload). */
-#include <onion/payload.h>
+/* Payload load helpers (shared max_payload). */
+#include <max/payload.h>
 
 /* load_payload: see extern "C" block below */
 
@@ -101,13 +101,13 @@ extern "C" {
 /**
  * Read the console IP.
  *
- * @param size must be >= ONION_NET_IP_ADDRESS_SIZE
+ * @param size must be >= MAX_NET_IP_ADDRESS_SIZE
  * @return 0 on success, -1 otherwise (the buffer still receives a value)
  */
 int get_ip_address(char *ip_address, size_t size);
-#include <onion/net.h>
-#include <onion/platform.h>
-#include <onion/proc_query.h>
+#include <max/net.h>
+#include <max/platform.h>
+#include <max/proc_query.h>
 int sceNetCtlInit(void);
 int sceUserServiceInitialize(void *ptr);
 bool load_payload(const char *path);

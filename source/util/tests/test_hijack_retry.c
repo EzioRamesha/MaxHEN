@@ -1,21 +1,21 @@
 /* Host tests: jailbreak hijack retry stop condition. */
 #include "test_harness.h"
 
-#include <onion/hijack_retry.h>
+#include <max/hijack_retry.h>
 
 static int test_alive_retries_until_max(void) {
   /* Process alive → keep retrying until attempt reaches max. */
-  TEST_ASSERT_TRUE(!onion_hijack_retry_should_stop(true, 1, 30));
-  TEST_ASSERT_TRUE(!onion_hijack_retry_should_stop(true, 29, 30));
-  TEST_ASSERT_TRUE(onion_hijack_retry_should_stop(true, 30, 30));
-  TEST_ASSERT_TRUE(onion_hijack_retry_should_stop(true, 31, 30));
+  TEST_ASSERT_TRUE(!max_hijack_retry_should_stop(true, 1, 30));
+  TEST_ASSERT_TRUE(!max_hijack_retry_should_stop(true, 29, 30));
+  TEST_ASSERT_TRUE(max_hijack_retry_should_stop(true, 30, 30));
+  TEST_ASSERT_TRUE(max_hijack_retry_should_stop(true, 31, 30));
   return 0;
 }
 
 static int test_dead_process_stops_immediately(void) {
   /* Dead process → stop even on first attempt. */
-  TEST_ASSERT_TRUE(onion_hijack_retry_should_stop(false, 1, 30));
-  TEST_ASSERT_TRUE(onion_hijack_retry_should_stop(false, 5, 30));
+  TEST_ASSERT_TRUE(max_hijack_retry_should_stop(false, 1, 30));
+  TEST_ASSERT_TRUE(max_hijack_retry_should_stop(false, 5, 30));
   return 0;
 }
 
@@ -27,17 +27,17 @@ static int test_inverted_legacy_bug_regression(void) {
   const bool process_alive = true;
   const int attempt = 1;
   TEST_ASSERT_TRUE(
-      !onion_hijack_retry_should_stop(process_alive, attempt, 30));
+      !max_hijack_retry_should_stop(process_alive, attempt, 30));
   return 0;
 }
 
 int test_hijack_retry_suite(void) {
   int failures = 0;
   failures +=
-      onion_test_run("hijack_retry.alive_until_max", test_alive_retries_until_max);
+      max_test_run("hijack_retry.alive_until_max", test_alive_retries_until_max);
   failures +=
-      onion_test_run("hijack_retry.dead_stops", test_dead_process_stops_immediately);
-  failures += onion_test_run("hijack_retry.alive_not_abort",
+      max_test_run("hijack_retry.dead_stops", test_dead_process_stops_immediately);
+  failures += max_test_run("hijack_retry.alive_not_abort",
                              test_inverted_legacy_bug_regression);
   return failures;
 }

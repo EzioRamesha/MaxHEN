@@ -1,6 +1,6 @@
 #pragma once
 
-namespace onion::shellui::plugin_ui_bridge {
+namespace max::shellui::plugin_ui_bridge {
 
 /* Starts the reconnecting daemon bridge and installs the dynamic UI action sink. */
 bool start();
@@ -11,4 +11,4 @@ void stop();
 /* Returns true while the bridge reader loop is active. */
 bool is_running();
 
-} // namespace onion::shellui::plugin_ui_bridge
+} // namespace max::shellui::plugin_ui_bridge

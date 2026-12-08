@@ -1,4 +1,4 @@
-#include <onion/log.h>
+#include <max/log.h>
 #include "cheats/i_cheat_parser.hpp"
 
 #include <cerrno>
@@ -16,7 +16,7 @@
 #include "cheats/cheat_engine_internal.h"
 #include "cheats/xml_patch_service.hpp"
 
-namespace onion::cheats {
+namespace max::cheats {
 namespace {
 
 struct XmlAttribute {
@@ -575,14 +575,14 @@ int hex_nibble(char c) {
   return -1;
 }
 
-bool decode_pattern(std::string_view value, onion_patch_t &patch) {
+bool decode_pattern(std::string_view value, max_patch_t &patch) {
   size_t fixed_bytes = 0;
   for (size_t i = 0; i < value.size();) {
     if (is_space(value[i])) {
       ++i;
       continue;
     }
-    if (patch.pattern_len >= ONION_MAX_PATTERN_BYTES) {
+    if (patch.pattern_len >= MAX_MAX_PATTERN_BYTES) {
       return false;
     }
     if (value[i] == '?') {
@@ -619,7 +619,7 @@ bool parse_jump_size(std::string_view value, uint16_t &out) {
   }
   uint64_t parsed = 0;
   if (!parse_unsigned_digits(value, 10, parsed) || parsed < 5 ||
-      parsed > ONION_MAX_PATCH_BYTES) {
+      parsed > MAX_MAX_PATCH_BYTES) {
     return false;
   }
   out = static_cast<uint16_t>(parsed);
@@ -787,7 +787,7 @@ bool parse_string_escape(std::string_view input, size_t &position,
   }
 }
 
-bool append_utf8_value(std::string_view value, onion_patch_t &patch) {
+bool append_utf8_value(std::string_view value, max_patch_t &patch) {
   for (size_t position = 0; position < value.size();) {
     if (value[position] == '\\') {
       uint32_t cp = 0;
@@ -837,7 +837,7 @@ bool decode_string_codepoints(std::string_view value,
 }
 
 bool decode_value(std::string_view type, std::string_view value,
-                 onion_patch_t &patch) {
+                 max_patch_t &patch) {
   if (type == "bytes") {
     return decode_bytes(value, patch.on, sizeof(patch.on), patch.on_len);
   }
@@ -959,7 +959,7 @@ bool has_node_field(const std::vector<XmlNode> &nodes, const XmlNode &node,
 }
 
 bool build_metadata(const std::vector<XmlNode> &nodes, const XmlNode &metadata,
-                   uint64_t image_base, onion_cheat_entry_t &entry,
+                   uint64_t image_base, max_cheat_entry_t &entry,
                    std::string &reason) {
   std::string_view name;
   std::string_view app_elf;
@@ -998,7 +998,7 @@ bool build_metadata(const std::vector<XmlNode> &nodes, const XmlNode &metadata,
       return false;
     }
   }
-  std::vector<onion_patch_t> patches;
+  std::vector<max_patch_t> patches;
   patches.reserve(lines.size());
   for (const XmlNode *line : lines) {
     if (!trim(line->text).empty()) {
@@ -1019,7 +1019,7 @@ bool build_metadata(const std::vector<XmlNode> &nodes, const XmlNode &metadata,
         return false;
       }
     }
-    onion_patch_t patch{};
+    max_patch_t patch{};
     std::string_view type;
     std::string_view address;
     std::string_view value;
@@ -1048,8 +1048,8 @@ bool build_metadata(const std::vector<XmlNode> &nodes, const XmlNode &metadata,
 
     bool is_direct = false;
     if (type == "mask" || type == "mask_jump32") {
-      patch.kind = type == "mask" ? ONION_PATCH_MASK
-                                  : ONION_PATCH_MASK_JUMP32;
+      patch.kind = type == "mask" ? MAX_PATCH_MASK
+                                  : MAX_PATCH_MASK_JUMP32;
       if (address.empty() || value.empty() ||
           (has_offset && offset_text.empty()) ||
           !decode_pattern(address, patch) ||
@@ -1062,7 +1062,7 @@ bool build_metadata(const std::vector<XmlNode> &nodes, const XmlNode &metadata,
         size_t target_len = 0;
         if (!decode_bytes(target_text, patch.target, sizeof(patch.target),
                          target_len) ||
-            target_len > ONION_MAX_PATTERN_BYTES ||
+            target_len > MAX_MAX_PATTERN_BYTES ||
             (has_size && size_text.empty()) ||
             !parse_jump_size(size_text, patch.jump_size)) {
           reason = "mask_jump32 requires valid Target bytes and Size >= 5";
@@ -1071,7 +1071,7 @@ bool build_metadata(const std::vector<XmlNode> &nodes, const XmlNode &metadata,
         patch.target_len = static_cast<uint16_t>(target_len);
       }
     } else {
-      patch.kind = ONION_PATCH_DIRECT;
+      patch.kind = MAX_PATCH_DIRECT;
       uint64_t parsed_address = 0;
       if (type.empty() || address.empty() || value.empty() ||
           !parse_address_number(address, parsed_address) ||
@@ -1089,8 +1089,8 @@ bool build_metadata(const std::vector<XmlNode> &nodes, const XmlNode &metadata,
     }
 
     if (is_direct) {
-      for (const onion_patch_t &previous : patches) {
-        if (previous.kind != ONION_PATCH_DIRECT) {
+      for (const max_patch_t &previous : patches) {
+        if (previous.kind != MAX_PATCH_DIRECT) {
           continue;
         }
         const uint64_t previous_end = previous.offset + previous.on_len;
@@ -1106,8 +1106,8 @@ bool build_metadata(const std::vector<XmlNode> &nodes, const XmlNode &metadata,
   }
   entry.patch_count = patches.size();
   entry.patch_capacity = patches.size();
-  entry.patches = static_cast<onion_patch_t *>(
-      std::calloc(patches.size(), sizeof(onion_patch_t)));
+  entry.patches = static_cast<max_patch_t *>(
+      std::calloc(patches.size(), sizeof(max_patch_t)));
   if (entry.patches == nullptr) {
     entry.patch_count = 0;
     entry.patch_capacity = 0;
@@ -1129,8 +1129,8 @@ public:
     target_version_ = version ? version : "";
   }
 
-  int parse(const uint8_t *data, size_t size, onion_cheat_file_t &out) override {
-    onion_cheat_file_clear(&out);
+  int parse(const uint8_t *data, size_t size, max_cheat_file_t &out) override {
+    max_cheat_file_clear(&out);
     if (target_title_id_.empty() || target_version_.empty()) {
       LOG_WARN("[cheats] Illusion XML requires title and version context");
       return -1;
@@ -1188,7 +1188,7 @@ public:
         LOG_WARN("[cheats] Illusion metadata has invalid or ambiguous ImageBase");
         continue;
       }
-      onion_cheat_entry_t entry{};
+      max_cheat_entry_t entry{};
       std::string reason;
       if (!build_metadata(nodes, *metadata, image_base, entry, reason)) {
         std::string metadata_name(node_value(nodes, *metadata, "Name"));
@@ -1198,18 +1198,18 @@ public:
         LOG_WARN("[cheats] skip Illusion metadata '%s': %s",
                  metadata_name.c_str(), reason.c_str());
         if (entry.patches != nullptr) {
-          onion_cheat_secure_zero(entry.patches,
-                                  entry.patch_capacity * sizeof(onion_patch_t));
+          max_cheat_secure_zero(entry.patches,
+                                  entry.patch_capacity * sizeof(max_patch_t));
           std::free(entry.patches);
         }
         continue;
       }
       if (entry.patch_count > 4096 - total_patches) {
-        onion_cheat_secure_zero(entry.patches,
-                                entry.patch_capacity * sizeof(onion_patch_t));
+        max_cheat_secure_zero(entry.patches,
+                                entry.patch_capacity * sizeof(max_patch_t));
         std::free(entry.patches);
         LOG_WARN("[cheats] Illusion XML exceeds total patch limit");
-        onion_cheat_file_clear(&out);
+        max_cheat_file_clear(&out);
         return -1;
       }
       if (!title_populated) {
@@ -1227,7 +1227,7 @@ public:
           const std::string_view part = trim(remaining.substr(0, sep));
           if (!part.empty()) {
             std::string author_str(part);
-            (void)onion_cheat_file_add_author(&out, author_str.c_str());
+            (void)max_cheat_file_add_author(&out, author_str.c_str());
           }
           if (sep == std::string_view::npos) {
             break;
@@ -1238,11 +1238,11 @@ public:
       if (out.process[0] == '\0') {
         std::snprintf(out.process, sizeof(out.process), "%s", entry.module_name);
       }
-      if (onion_cheat_file_ensure_cheat(&out) != 0) {
-        onion_cheat_secure_zero(entry.patches,
-                                entry.patch_capacity * sizeof(onion_patch_t));
+      if (max_cheat_file_ensure_cheat(&out) != 0) {
+        max_cheat_secure_zero(entry.patches,
+                                entry.patch_capacity * sizeof(max_patch_t));
         std::free(entry.patches);
-        onion_cheat_file_clear(&out);
+        max_cheat_file_clear(&out);
         return -1;
       }
       out.cheats[out.cheat_count++] = entry;
@@ -1299,4 +1299,4 @@ std::unique_ptr<ICheatParser> make_ps_game_patch_xml_parser() {
   return std::make_unique<PsGamePatchXmlParser>();
 }
 
-} // namespace onion::cheats
+} // namespace max::cheats

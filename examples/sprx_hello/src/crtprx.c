@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN Contributors
+/* Copyright (C) 2026 MaxHEN Contributors
  * Minimal PS5 PRX runtime entry and PT_SCE_MODULE_PARAM metadata.
  */
 

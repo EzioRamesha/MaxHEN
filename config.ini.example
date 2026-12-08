@@ -1,4 +1,4 @@
-# OnionHEN configuration
+# MaxHEN configuration
 #
 # This file uses semantic schema version 1.
 # Boolean fields accept true or false.
@@ -18,20 +18,20 @@ language=system
 
 [pkg]
 # Comma-separated absolute /data or /mnt directories scanned for local PS4 PKG files (up to 8).
-search_paths=/data/OnionHEN/pkgs
+search_paths=/data/MaxHEN/pkgs
 # Comma-separated preset directories offered as one-click shortcuts in Search folders (up to 8).
-quick_paths=/data/OnionHEN/pkgs,/data/pkg,/data,/data/downloads
+quick_paths=/data/MaxHEN/pkgs,/data/pkg,/data,/data/downloads
 
 [startup]
-# open_after_load chooses which page opens after OnionHEN finishes loading.
+# open_after_load chooses which page opens after MaxHEN finishes loading.
 # Available values: none, home_menu
 open_after_load=none
-# show_thanks shows the contributor thanks toast when OnionHEN starts.
+# show_thanks shows the contributor thanks toast when MaxHEN starts.
 # Available values: true, false
 show_thanks=true
 
 [logging]
-# level controls how much OnionHEN records to its log files.
+# level controls how much MaxHEN records to its log files.
 # Available values: off, error, warn, info, debug, trace
 # With this line absent the build's default applies: trace in a debug build
 # (so a payload built for log collection is verbose out of the box) and info
@@ -54,9 +54,9 @@ max_bytes=786432
 show_title_ids=false
 
 [game_menu]
-# show_onionhen_options adds OnionHEN entries to the game options menu.
+# show_maxhen_options adds MaxHEN entries to the game options menu.
 # Available values: true, false
-show_onionhen_options=true
+show_maxhen_options=true
 
 [rest_mode]
 # resume_reinject_delay_seconds waits after trophy SPRX are ready,
@@ -72,10 +72,10 @@ mirror=auto
 
 [app_jailbreak]
 # enabled controls the App lifecycle and sandbox event listeners. When false,
-# OnionHEN does not register either listener.
+# MaxHEN does not register either listener.
 # Available values: true, false
 enabled=true
-# debug_notifications shows a notification when OnionHEN jailbreaks an app.
+# debug_notifications shows a notification when MaxHEN jailbreaks an app.
 # Available values: true, false
 debug_notifications=false
 # exact_title_ids is a comma-separated list of exact 9-character Title IDs.
@@ -138,6 +138,6 @@ order=fps,cpu,gpu,memory,ip,fan
 # cheats_menu controls the shortcut that opens the cheats menu.
 # Available values: off, r3_l3, l2_triangle, long_options, long_share, share
 cheats_menu=off
-# toolbox controls the shortcut that opens the OnionHEN Toolbox.
+# toolbox controls the shortcut that opens the MaxHEN Toolbox.
 # Available values: off, l2_r3, long_share, share
 toolbox=off

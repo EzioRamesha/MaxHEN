@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Legacy Settings passes the actual UI3 ListPanelItem to
  * UserCustomElementUI.Reset. Sony later stores that same Widget in
@@ -16,7 +16,7 @@
 namespace {
 
 void call_original(MonoObject *instance, MonoObject *item) {
-  const auto orig = onion::shellui::runtime().hooks.user_custom_element_reset;
+  const auto orig = max::shellui::runtime().hooks.user_custom_element_reset;
   if (orig)
     orig(instance, item);
 }
@@ -28,7 +28,7 @@ MonoObject *get_setting_element(MonoObject *instance) {
     return nullptr;
   }
 
-  const auto &names = onion::shellui::runtime().names;
+  const auto &names = max::shellui::runtime().names;
   MonoImage *legacy_image = getDLLimage(names.legacy_dec.c_str());
   MonoClass *base_class =
       legacy_image ? mono_class_from_name(legacy_image, names.ui3_dec.c_str(),

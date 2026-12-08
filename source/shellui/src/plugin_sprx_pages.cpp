@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace onion::shellui::plugin_pages {
+namespace max::shellui::plugin_pages {
 namespace {
 
 int sprx_sort_rank(const SprxInventoryItem &entry) {
@@ -218,4 +218,4 @@ void fill_sprx_config(ps5ui::Page &page, const SprxInventoryItem &entry) {
   }
 }
 
-} // namespace onion::shellui::plugin_pages
+} // namespace max::shellui::plugin_pages

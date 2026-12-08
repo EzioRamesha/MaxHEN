@@ -3,9 +3,9 @@
 
 #include <cJSON.hpp>
 #include <msg.hpp>
-#include <onion/ipc_client.hpp>
-#include <onion/ipc_router.hpp>
-#include <onion/ipc_server.hpp>
+#include <max/ipc_client.hpp>
+#include <max/ipc_router.hpp>
+#include <max/ipc_server.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -18,9 +18,9 @@
 #include <vector>
 
 static int test_json_escape_quotes_and_slash(void) {
-  std::string e = onion::ipc_json_escape(R"(a"b\c)");
+  std::string e = max::ipc_json_escape(R"(a"b\c)");
   TEST_ASSERT_STREQ(R"(a\"b\\c)", e.c_str());
-  std::string nl = onion::ipc_json_escape("x\ny");
+  std::string nl = max::ipc_json_escape("x\ny");
   TEST_ASSERT_STREQ(R"(x\ny)", nl.c_str());
   return 0;
 }
@@ -30,18 +30,18 @@ static int test_null_path_policy(void) {
   auto missing = [](const char *p) -> bool { return !p || !*p; };
   TEST_ASSERT_TRUE(missing(nullptr));
   TEST_ASSERT_TRUE(missing(""));
-  TEST_ASSERT_TRUE(!missing("/data/OnionHEN"));
+  TEST_ASSERT_TRUE(!missing("/data/MaxHEN"));
   return 0;
 }
 
 static std::atomic<int> g_echo_seq{0};
 
-static void echo_ipc_handler(onion::IpcClientArgs *client, std::string &msg,
+static void echo_ipc_handler(max::IpcClientArgs *client, std::string &msg,
                              DaemonCommands cmd) {
   (void)msg;
   if (cmd == BREW_UTIL_TEST_CONNECTION) {
     const int seq = g_echo_seq.fetch_add(1) + 1;
-    onion::ipc_reply(client->socket, BREW_UTIL_RETURN_VALUE, false,
+    max::ipc_reply(client->socket, BREW_UTIL_RETURN_VALUE, false,
                      "pong:" + std::to_string(seq));
     return;
   }
@@ -50,10 +50,10 @@ static void echo_ipc_handler(onion::IpcClientArgs *client, std::string &msg,
     std::string large_json = "{\"mode\":\"browse\",\"items\":\"";
     large_json.append(200 * 1024, 'C');
     large_json.append("\"}");
-    onion::ipc_reply(client->socket, BREW_UTIL_RETURN_VALUE, false, large_json);
+    max::ipc_reply(client->socket, BREW_UTIL_RETURN_VALUE, false, large_json);
     return;
   }
-  onion::ipc_reply(client->socket, BREW_UTIL_RETURN_VALUE, true, "unsupported");
+  max::ipc_reply(client->socket, BREW_UTIL_RETURN_VALUE, true, "unsupported");
 }
 
 static int test_ipc_large_variable_payload_and_reconnect(void) {
@@ -65,7 +65,7 @@ static int test_ipc_large_variable_payload_and_reconnect(void) {
 
   std::atomic_bool running{true};
   std::atomic<int> server_fd{-1};
-  onion::IpcServerOptions opts{};
+  max::IpcServerOptions opts{};
   opts.socket_path = sock_path;
   opts.handler = echo_ipc_handler;
   opts.reply_cmd = BREW_UTIL_RETURN_VALUE;
@@ -76,20 +76,20 @@ static int test_ipc_large_variable_payload_and_reconnect(void) {
 
   struct ServerStop {
     pthread_t thread{};
-    onion::IpcServerOptions *opts = nullptr;
+    max::IpcServerOptions *opts = nullptr;
     bool armed = false;
     void finish() {
       if (!armed)
         return;
       armed = false;
-      onion::ipc_server_stop(opts);
+      max::ipc_server_stop(opts);
       (void)pthread_join(thread, nullptr);
     }
     ~ServerStop() { finish(); }
   } server_stop;
 
   TEST_ASSERT_EQ_INT(0, pthread_create(&server_stop.thread, nullptr,
-                                       onion::ipc_server_loop, &opts));
+                                       max::ipc_server_loop, &opts));
   server_stop.opts = &opts;
   server_stop.armed = true;
 
@@ -111,7 +111,7 @@ static int test_ipc_large_variable_payload_and_reconnect(void) {
   TEST_ASSERT_TRUE(large_reply.find("\"mode\":\"browse\"") != std::string::npos);
 
   /* Simulate Rest Mode resume rebind: shuts down active client FDs and re-listens. */
-  onion::ipc_server_restart(&opts);
+  max::ipc_server_restart(&opts);
   for (int i = 0; i < 100; ++i) {
     struct stat st {};
     if (server_fd.load(std::memory_order_acquire) >= 0 &&
@@ -142,49 +142,49 @@ struct MismatchServerCtx {
 void *mismatch_server_main(void *arg) {
   auto *ctx = static_cast<MismatchServerCtx *>(arg);
   /* 1st connection: reply with wrong request_id to simulate late/desynced frame. */
-  const int c1 = onion::ipc_network_accept(ctx->listen_fd);
+  const int c1 = max::ipc_network_accept(ctx->listen_fd);
   if (c1 >= 0) {
-    onion::wire::FrameHeader req{};
+    max::wire::FrameHeader req{};
     std::vector<uint8_t> payload;
-    if (onion::ipc_recv_frame(c1, onion::wire::Channel::DaemonRpc,
-                              onion::wire::kMaxDaemonPayloadSize, req,
+    if (max::ipc_recv_frame(c1, max::wire::Channel::DaemonRpc,
+                              max::wire::kMaxDaemonPayloadSize, req,
                               payload)) {
       const std::string body = "stale_reply";
-      onion::wire::FrameHeader bad_resp{};
-      bad_resp.channel = onion::wire::Channel::DaemonRpc;
+      max::wire::FrameHeader bad_resp{};
+      bad_resp.channel = max::wire::Channel::DaemonRpc;
       bad_resp.command = static_cast<uint32_t>(BREW_UTIL_RETURN_VALUE);
       bad_resp.request_id = req.request_id + 99u;
       bad_resp.status = static_cast<int32_t>(IPC_Ret::NO_ERROR);
       bad_resp.payload_size = static_cast<uint32_t>(body.size());
-      (void)onion::ipc_send_frame(
+      (void)max::ipc_send_frame(
           c1, bad_resp,
           std::span<const uint8_t>(
               reinterpret_cast<const uint8_t *>(body.data()), body.size()));
     }
-    onion::ipc_network_close(c1);
+    max::ipc_network_close(c1);
   }
 
   /* 2nd connection: echo matching request_id cleanly. */
-  const int c2 = onion::ipc_network_accept(ctx->listen_fd);
+  const int c2 = max::ipc_network_accept(ctx->listen_fd);
   if (c2 >= 0) {
-    onion::wire::FrameHeader req{};
+    max::wire::FrameHeader req{};
     std::vector<uint8_t> payload;
-    if (onion::ipc_recv_frame(c2, onion::wire::Channel::DaemonRpc,
-                              onion::wire::kMaxDaemonPayloadSize, req,
+    if (max::ipc_recv_frame(c2, max::wire::Channel::DaemonRpc,
+                              max::wire::kMaxDaemonPayloadSize, req,
                               payload)) {
       const std::string body = "recovered_after_mismatch";
-      onion::wire::FrameHeader ok_resp{};
-      ok_resp.channel = onion::wire::Channel::DaemonRpc;
+      max::wire::FrameHeader ok_resp{};
+      ok_resp.channel = max::wire::Channel::DaemonRpc;
       ok_resp.command = static_cast<uint32_t>(BREW_UTIL_RETURN_VALUE);
       ok_resp.request_id = req.request_id;
       ok_resp.status = static_cast<int32_t>(IPC_Ret::NO_ERROR);
       ok_resp.payload_size = static_cast<uint32_t>(body.size());
-      (void)onion::ipc_send_frame(
+      (void)max::ipc_send_frame(
           c2, ok_resp,
           std::span<const uint8_t>(
               reinterpret_cast<const uint8_t *>(body.data()), body.size()));
     }
-    onion::ipc_network_close(c2);
+    max::ipc_network_close(c2);
   }
   return nullptr;
 }
@@ -197,7 +197,7 @@ static int test_ipc_request_id_mismatch_drops_socket_and_recovers(void) {
   (void)unlink(sock_path);
 
   MismatchServerCtx ctx{};
-  ctx.listen_fd = onion::ipc_network_listen(sock_path);
+  ctx.listen_fd = max::ipc_network_listen(sock_path);
   TEST_ASSERT_TRUE(ctx.listen_fd >= 0);
 
   pthread_t server_thread{};
@@ -213,7 +213,7 @@ static int test_ipc_request_id_mismatch_drops_socket_and_recovers(void) {
   TEST_ASSERT_STREQ("recovered_after_mismatch", reply.c_str());
 
   TEST_ASSERT_EQ_INT(0, pthread_join(server_thread, nullptr));
-  onion::ipc_network_close(ctx.listen_fd);
+  max::ipc_network_close(ctx.listen_fd);
   (void)unlink(sock_path);
   return 0;
 }
@@ -226,31 +226,31 @@ struct BinaryProbeFrame {
   uint64_t address;
 };
 
-onion::ipc::Reply routed_json_handler(const onion::ipc::RequestContext &ctx) {
+max::ipc::Reply routed_json_handler(const max::ipc::RequestContext &ctx) {
   const cJSON *mode = cJSON_GetObjectItemCaseSensitive(ctx.json, "mode");
   if (!cJSON_IsString(mode) || !mode->valuestring)
-    return onion::ipc::Reply::invalid("missing_mode");
+    return max::ipc::Reply::invalid("missing_mode");
   if (std::strcmp(mode->valuestring, "fail") == 0)
-    return onion::ipc::Reply::failed("engine_busy");
-  return onion::ipc::Reply::ok("{\"ok\":true,\"title\":\"PPSA01234\"}");
+    return max::ipc::Reply::failed("engine_busy");
+  return max::ipc::Reply::ok("{\"ok\":true,\"title\":\"PPSA01234\"}");
 }
 
-onion::ipc::Reply routed_binary_handler(const onion::ipc::RequestContext &ctx) {
+max::ipc::Reply routed_binary_handler(const max::ipc::RequestContext &ctx) {
   if (ctx.raw_payload.size() != sizeof(BinaryProbeFrame))
-    return onion::ipc::Reply::invalid("bad_binary_size");
+    return max::ipc::Reply::invalid("bad_binary_size");
   BinaryProbeFrame frame{};
   std::memcpy(&frame, ctx.raw_payload.data(), sizeof(frame));
   frame.flags = static_cast<uint16_t>(frame.flags | 0x8000u);
   frame.address ^= 0x00FF00FF00FF00FFull;
-  return onion::ipc::Reply::ok_binary(std::span<const uint8_t>(
+  return max::ipc::Reply::ok_binary(std::span<const uint8_t>(
       reinterpret_cast<const uint8_t *>(&frame), sizeof(frame)));
 }
 
-void routed_ipc_server_handler(onion::IpcClientArgs *client, std::string &msg,
+void routed_ipc_server_handler(max::IpcClientArgs *client, std::string &msg,
                                DaemonCommands cmd) {
-  using onion::ipc::CommandRouter;
-  using onion::ipc::PayloadKind;
-  using onion::ipc::RouteEntry;
+  using max::ipc::CommandRouter;
+  using max::ipc::PayloadKind;
+  using max::ipc::RouteEntry;
 
   static const CommandRouter router = [] {
     CommandRouter r(BREW_RETURN_VALUE);
@@ -278,7 +278,7 @@ static int test_ipc_single_layer_wire_and_binary_roundtrip(void) {
 
   std::atomic_bool running{true};
   std::atomic<int> server_fd{-1};
-  onion::IpcServerOptions opts{};
+  max::IpcServerOptions opts{};
   opts.socket_path = sock_path;
   opts.handler = routed_ipc_server_handler;
   opts.reply_cmd = BREW_RETURN_VALUE;
@@ -289,32 +289,32 @@ static int test_ipc_single_layer_wire_and_binary_roundtrip(void) {
 
   pthread_t server_thread{};
   TEST_ASSERT_EQ_INT(0, pthread_create(&server_thread, nullptr,
-                                       onion::ipc_server_loop, &opts));
+                                       max::ipc_server_loop, &opts));
   for (int i = 0; i < 100 && server_fd.load(std::memory_order_acquire) < 0; ++i)
     usleep(10 * 1000);
   TEST_ASSERT_TRUE(server_fd.load(std::memory_order_acquire) >= 0);
 
   /* 1. Verify raw wire frame has NO outer {"res":..,"var":..} wrapper. */
-  const int raw_fd = onion::ipc_unix_connect(sock_path);
+  const int raw_fd = max::ipc_unix_connect(sock_path);
   TEST_ASSERT_TRUE(raw_fd >= 0);
   const std::string req_json = "{\"mode\":\"ok\"}";
-  onion::wire::FrameHeader raw_req{};
-  raw_req.channel = onion::wire::Channel::DaemonRpc;
+  max::wire::FrameHeader raw_req{};
+  raw_req.channel = max::wire::Channel::DaemonRpc;
   raw_req.command = static_cast<uint32_t>(BREW_STAT_CMD);
   raw_req.request_id = 77u;
   raw_req.status = 0;
   raw_req.payload_size = static_cast<uint32_t>(req_json.size());
-  TEST_ASSERT_TRUE(onion::ipc_send_frame(
+  TEST_ASSERT_TRUE(max::ipc_send_frame(
       raw_fd, raw_req,
       std::span<const uint8_t>(
           reinterpret_cast<const uint8_t *>(req_json.data()), req_json.size())));
 
-  onion::wire::FrameHeader raw_resp{};
+  max::wire::FrameHeader raw_resp{};
   std::vector<uint8_t> raw_payload;
-  TEST_ASSERT_TRUE(onion::ipc_recv_frame(
-      raw_fd, onion::wire::Channel::DaemonRpc,
-      onion::wire::kMaxDaemonPayloadSize, raw_resp, raw_payload));
-  onion::ipc_network_close(raw_fd);
+  TEST_ASSERT_TRUE(max::ipc_recv_frame(
+      raw_fd, max::wire::Channel::DaemonRpc,
+      max::wire::kMaxDaemonPayloadSize, raw_resp, raw_payload));
+  max::ipc_network_close(raw_fd);
   TEST_ASSERT_EQ_U64(77u, raw_resp.request_id);
   TEST_ASSERT_EQ_INT(static_cast<int>(IPC_Ret::NO_ERROR), raw_resp.status);
   const std::string wire_text(
@@ -366,44 +366,44 @@ static int test_ipc_single_layer_wire_and_binary_roundtrip(void) {
   TEST_ASSERT_EQ_INT(0x8007, out_bin.flags);
   TEST_ASSERT_EQ_U64(in_bin.address ^ 0x00FF00FF00FF00FFull, out_bin.address);
 
-  onion::ipc_server_stop(&opts);
+  max::ipc_server_stop(&opts);
   TEST_ASSERT_EQ_INT(0, pthread_join(server_thread, nullptr));
   return 0;
 }
 
 namespace {
-void record_per_client_last_ret(onion::IpcClientArgs *client, DaemonCommands cmd,
-                                const onion::ipc::Reply &reply) {
+void record_per_client_last_ret(max::IpcClientArgs *client, DaemonCommands cmd,
+                                const max::ipc::Reply &reply) {
   if (client && cmd != BREW_LAST_RET) {
     client->last_error = (reply.status != IPC_Ret::NO_ERROR) ? -1 : 0;
   }
 }
 
-onion::ipc::Reply last_ret_probe_ping(const onion::ipc::RequestContext &) {
-  return onion::ipc::Reply::ok("pong");
+max::ipc::Reply last_ret_probe_ping(const max::ipc::RequestContext &) {
+  return max::ipc::Reply::ok("pong");
 }
 
-onion::ipc::Reply last_ret_probe_op(const onion::ipc::RequestContext &ctx) {
+max::ipc::Reply last_ret_probe_op(const max::ipc::RequestContext &ctx) {
   const cJSON *fail = cJSON_GetObjectItemCaseSensitive(ctx.json, "fail");
   if (cJSON_IsTrue(fail))
-    return onion::ipc::Reply::failed("op_failed");
+    return max::ipc::Reply::failed("op_failed");
   const cJSON *sleep_ms = cJSON_GetObjectItemCaseSensitive(ctx.json, "sleep_ms");
   if (cJSON_IsNumber(sleep_ms) && sleep_ms->valueint > 0)
     usleep(static_cast<useconds_t>(sleep_ms->valueint) * 1000u);
-  return onion::ipc::Reply::ok("op_ok");
+  return max::ipc::Reply::ok("op_ok");
 }
 
-onion::ipc::Reply last_ret_probe_query(const onion::ipc::RequestContext &ctx) {
+max::ipc::Reply last_ret_probe_query(const max::ipc::RequestContext &ctx) {
   const int last = ctx.client ? ctx.client->last_error : 0;
-  return last != 0 ? onion::ipc::Reply::failed("1")
-                   : onion::ipc::Reply::ok("0");
+  return last != 0 ? max::ipc::Reply::failed("1")
+                   : max::ipc::Reply::ok("0");
 }
 
-void isolated_last_ret_handler(onion::IpcClientArgs *client, std::string &msg,
+void isolated_last_ret_handler(max::IpcClientArgs *client, std::string &msg,
                                DaemonCommands cmd) {
-  using onion::ipc::CommandRouter;
-  using onion::ipc::PayloadKind;
-  using onion::ipc::RouteEntry;
+  using max::ipc::CommandRouter;
+  using max::ipc::PayloadKind;
+  using max::ipc::RouteEntry;
 
   static const CommandRouter router = [] {
     CommandRouter r(BREW_RETURN_VALUE,
@@ -432,7 +432,7 @@ static int test_ipc_per_connection_last_ret_and_worker_concurrency(void) {
                 static_cast<int>(getpid()));
   (void)unlink(sock_path);
 
-  onion::IpcServer server(sock_path, isolated_last_ret_handler,
+  max::IpcServer server(sock_path, isolated_last_ret_handler,
                           BREW_RETURN_VALUE, "test-crit-kq",
                           /*worker_threads=*/2);
   TEST_ASSERT_TRUE(server.start());
@@ -502,7 +502,7 @@ static int test_ipc_client_pooled_lanes_eliminate_head_of_line_blocking(void) {
                 static_cast<int>(getpid()));
   (void)unlink(sock_path);
 
-  onion::IpcServer server(sock_path, isolated_last_ret_handler,
+  max::IpcServer server(sock_path, isolated_last_ret_handler,
                           BREW_RETURN_VALUE, "test-hol-kq",
                           /*worker_threads=*/4);
   TEST_ASSERT_TRUE(server.start());
@@ -538,7 +538,7 @@ static int test_ipc_client_pooled_lanes_eliminate_head_of_line_blocking(void) {
   /* Simulated UI thread with 250ms hard ceiling must NOT block behind bg! */
   const auto ui_t0 = std::chrono::steady_clock::now();
   {
-    const onion::UiThreadRpcScope ui_guard(250);
+    const max::UiThreadRpcScope ui_guard(250);
     for (int i = 0; i < 5; ++i) {
       std::string pong;
       TEST_ASSERT_TRUE(
@@ -562,27 +562,27 @@ static int test_ipc_client_pooled_lanes_eliminate_head_of_line_blocking(void) {
 }
 
 static int test_ui_thread_rpc_scope_enforces_hard_timeout_ceiling(void) {
-  TEST_ASSERT_EQ_INT(-1, onion::UiThreadRpcScope::current_max_timeout_ms());
+  TEST_ASSERT_EQ_INT(-1, max::UiThreadRpcScope::current_max_timeout_ms());
   {
-    const onion::UiThreadRpcScope outer(800);
-    TEST_ASSERT_EQ_INT(800, onion::UiThreadRpcScope::current_max_timeout_ms());
+    const max::UiThreadRpcScope outer(800);
+    TEST_ASSERT_EQ_INT(800, max::UiThreadRpcScope::current_max_timeout_ms());
     {
-      const onion::UiThreadRpcScope inner_tighter(150);
-      TEST_ASSERT_EQ_INT(150, onion::UiThreadRpcScope::current_max_timeout_ms());
-      const onion::UiThreadRpcScope inner_looser(1200);
+      const max::UiThreadRpcScope inner_tighter(150);
+      TEST_ASSERT_EQ_INT(150, max::UiThreadRpcScope::current_max_timeout_ms());
+      const max::UiThreadRpcScope inner_looser(1200);
       /* Nested scope never loosens an outer tighter UI timeout cap. */
-      TEST_ASSERT_EQ_INT(150, onion::UiThreadRpcScope::current_max_timeout_ms());
+      TEST_ASSERT_EQ_INT(150, max::UiThreadRpcScope::current_max_timeout_ms());
     }
-    TEST_ASSERT_EQ_INT(800, onion::UiThreadRpcScope::current_max_timeout_ms());
+    TEST_ASSERT_EQ_INT(800, max::UiThreadRpcScope::current_max_timeout_ms());
   }
-  TEST_ASSERT_EQ_INT(-1, onion::UiThreadRpcScope::current_max_timeout_ms());
+  TEST_ASSERT_EQ_INT(-1, max::UiThreadRpcScope::current_max_timeout_ms());
 
   char sock_path[96] = {};
   std::snprintf(sock_path, sizeof(sock_path), "/tmp/oh_uicap_%d.sock",
                 static_cast<int>(getpid()));
   (void)unlink(sock_path);
 
-  onion::IpcServer server(sock_path, isolated_last_ret_handler,
+  max::IpcServer server(sock_path, isolated_last_ret_handler,
                           BREW_RETURN_VALUE, "test-uicap-kq",
                           /*worker_threads=*/4);
   TEST_ASSERT_TRUE(server.start());
@@ -594,7 +594,7 @@ static int test_ui_thread_rpc_scope_enforces_hard_timeout_ceiling(void) {
 
   const auto t0 = std::chrono::steady_clock::now();
   {
-    const onion::UiThreadRpcScope ui_guard(120);
+    const max::UiThreadRpcScope ui_guard(120);
     std::string slow_out = "unchanged";
     TEST_ASSERT_TRUE(!client.ipc_send_command(BREW_STAT_CMD, slow_out,
                                               "{\"sleep_ms\":700}"));
@@ -615,18 +615,18 @@ static int test_ui_thread_rpc_scope_enforces_hard_timeout_ceiling(void) {
 }
 
 namespace {
-onion::IpcServer *g_worker_self_stop_server = nullptr;
+max::IpcServer *g_worker_self_stop_server = nullptr;
 
-void worker_self_stop_handler(onion::IpcClientArgs *client, std::string &,
+void worker_self_stop_handler(max::IpcClientArgs *client, std::string &,
                               DaemonCommands cmd) {
   if (cmd == BREW_KILL_DAEMON) {
-    onion::ipc_reply(client->socket, BREW_RETURN_VALUE, false, "stopping");
+    max::ipc_reply(client->socket, BREW_RETURN_VALUE, false, "stopping");
     if (g_worker_self_stop_server) {
       g_worker_self_stop_server->stop();
     }
     return;
   }
-  onion::ipc_reply(client->socket, BREW_RETURN_VALUE, false, "pong");
+  max::ipc_reply(client->socket, BREW_RETURN_VALUE, false, "pong");
 }
 } // namespace
 
@@ -636,7 +636,7 @@ static int test_ipc_server_stop_from_worker_handler_does_not_deadlock(void) {
                 static_cast<int>(getpid()));
   (void)unlink(sock_path);
 
-  onion::IpcServer server(sock_path, worker_self_stop_handler,
+  max::IpcServer server(sock_path, worker_self_stop_handler,
                           BREW_RETURN_VALUE, "test-wstop-kq",
                           /*worker_threads=*/4);
   g_worker_self_stop_server = &server;
@@ -665,24 +665,24 @@ static int test_ipc_server_stop_from_worker_handler_does_not_deadlock(void) {
 
 extern "C" int test_ipc_harden_suite(void) {
   int failures = 0;
-  failures += onion_test_run("ipc_json_escape", test_json_escape_quotes_and_slash);
-  failures += onion_test_run("ipc_null_path_policy", test_null_path_policy);
-  failures += onion_test_run("ipc_large_variable_payload_and_reconnect",
+  failures += max_test_run("ipc_json_escape", test_json_escape_quotes_and_slash);
+  failures += max_test_run("ipc_null_path_policy", test_null_path_policy);
+  failures += max_test_run("ipc_large_variable_payload_and_reconnect",
                              test_ipc_large_variable_payload_and_reconnect);
-  failures += onion_test_run("ipc_request_id_mismatch_recovery",
+  failures += max_test_run("ipc_request_id_mismatch_recovery",
                              test_ipc_request_id_mismatch_drops_socket_and_recovers);
-  failures += onion_test_run("ipc_single_layer_wire_and_binary_roundtrip",
+  failures += max_test_run("ipc_single_layer_wire_and_binary_roundtrip",
                              test_ipc_single_layer_wire_and_binary_roundtrip);
-  failures += onion_test_run(
+  failures += max_test_run(
       "ipc_per_connection_last_ret_and_worker_concurrency",
       test_ipc_per_connection_last_ret_and_worker_concurrency);
-  failures += onion_test_run(
+  failures += max_test_run(
       "ipc_client_pooled_lanes_no_hol_blocking",
       test_ipc_client_pooled_lanes_eliminate_head_of_line_blocking);
-  failures += onion_test_run(
+  failures += max_test_run(
       "ipc_ui_thread_rpc_scope_timeout_ceiling",
       test_ui_thread_rpc_scope_enforces_hard_timeout_ceiling);
-  failures += onion_test_run(
+  failures += max_test_run(
       "ipc_server_stop_from_worker_no_deadlock",
       test_ipc_server_stop_from_worker_handler_does_not_deadlock);
   return failures;

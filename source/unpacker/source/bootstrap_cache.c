@@ -1,21 +1,21 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods */
+/* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "bootstrap_cache.h"
 
 #include "sha1.h"
 
-#include <onion/fs.h>
-#include <onion/log.h>
-#include <onion/tree.h>
+#include <max/fs.h>
+#include <max/log.h>
+#include <max/tree.h>
 
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
 bool bootstrap_cache_prepare_dir(void) {
-  if (mkdir_tree(ONIONHEN_USER_DATA_DIR))
+  if (mkdir_tree(MAXHEN_USER_DATA_DIR))
     return true;
-  LOG_WARN("bootstrap cache: cannot create %s (%s)", ONIONHEN_USER_DATA_DIR,
+  LOG_WARN("bootstrap cache: cannot create %s (%s)", MAXHEN_USER_DATA_DIR,
            strerror(errno));
   return false;
 }

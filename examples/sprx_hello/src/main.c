@@ -1,12 +1,12 @@
-/* Copyright (C) 2026 OnionHEN Contributors
+/* Copyright (C) 2026 MaxHEN Contributors
  *
- * OnionHEN PS5 PRX Example Plugin
+ * MaxHEN PS5 PRX Example Plugin
  *
- * Demonstrates a minimal, game-agnostic PS5 PRX loaded via OnionHEN's
+ * Demonstrates a minimal, game-agnostic PS5 PRX loaded via MaxHEN's
  * SprxLoader (sceKernelLoadStartModule):
  *   1. Shows a PS5 system toast notification when module_start() runs.
  *   2. Logs diagnostics to PS5 klog (sceKernelDebugOutText) and optionally
- *      appends to /data/OnionHEN/sprx/onion_example.log if accessible.
+ *      appends to /data/MaxHEN/sprx/max_example.log if accessible.
  *   3. Spawns a lightweight background thread via scePthreadCreate() that
  *      emits 3 periodic heartbeats (every 5 s) without touching game rendering
  *      or hooking any game functions.
@@ -107,7 +107,7 @@ static size_t append_i64(char *dst, size_t pos, size_t cap, int64_t val) {
 
 /* ---- Notification and logging helpers ---- */
 
-static const char kLogPath[] = "/data/OnionHEN/sprx/onion_example.log";
+static const char kLogPath[] = "/data/MaxHEN/sprx/max_example.log";
 
 static void send_notification(const char *msg) {
   struct SceNotificationRequest req;
@@ -122,7 +122,7 @@ static void log_line(const char *msg) {
   size_t len = 0;
   uint64_t now_us = sceKernelGetProcessTime();
 
-  len = append_str(line, len, sizeof(line), "[onion_example t=");
+  len = append_str(line, len, sizeof(line), "[max_example t=");
   len = append_u64(line, len, sizeof(line), now_us / 1000ULL);
   len = append_str(line, len, sizeof(line), "ms] ");
   len = append_str(line, len, sizeof(line), msg);
@@ -178,7 +178,7 @@ int module_start(size_t argc, const void *argp) {
 
   char msg[192];
   size_t pos = 0;
-  pos = append_str(msg, pos, sizeof(msg), "OnionHEN Example PRX loaded!\nPID: ");
+  pos = append_str(msg, pos, sizeof(msg), "MaxHEN Example PRX loaded!\nPID: ");
   pos = append_i64(msg, pos, sizeof(msg), pid);
   send_notification(msg);
 

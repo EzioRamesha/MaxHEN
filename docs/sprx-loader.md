@@ -1,6 +1,6 @@
-# OnionHEN SPRX Loader
+# MaxHEN SPRX Loader
 
-`libonion_sprx` provides a reusable, synchronous use-case for loading a
+`libmax_sprx` provides a reusable, synchronous use-case for loading a
 `.sprx`/`.prx` module into an already-running PS5 process. It is intentionally
 separate from the FPS sampler and from the ELF plugin manager.
 
@@ -19,7 +19,7 @@ production adapter and contains the PS5-specific details:
 4. Start a short remote thread thunk. The thunk calls
    `sceKernelLoadStartModule(path, 0, 0, 0, 0, 0)` and records its return code.
 5. Detach while the module initializes and poll `RemoteContext::result` via
-   `onion_proc_copyout` (with `kernel_proc_copyout` fallback) until the call
+   `max_proc_copyout` (with `kernel_proc_copyout` fallback) until the call
    returns either a handle or a negative SCE error code.
 6. Reattach only after the thunk completed, then unmap temporary pages.
 
@@ -29,13 +29,13 @@ custom SPRX resident beyond the module requested by the caller.
 ## Usage
 
 ```cpp
-#include <onion/sprx_loader.hpp>
+#include <max/sprx_loader.hpp>
 
-onion::sprx::PtraceSprxRuntime runtime;
-onion::sprx::NoopTargetAccessPolicy access;
-onion::sprx::TitleIdAllowlist allowlist;
+max::sprx::PtraceSprxRuntime runtime;
+max::sprx::NoopTargetAccessPolicy access;
+max::sprx::TitleIdAllowlist allowlist;
 allowlist.add_exact("CUSA12345");
-onion::sprx::SprxLoader loader(runtime, access, allowlist);
+max::sprx::SprxLoader loader(runtime, access, allowlist);
 
 const auto result = loader.load({
     .pid = game_pid,
@@ -50,7 +50,7 @@ if (!result.succeeded()) {
 
 The target must be able to resolve the two NIDs and access the requested path.
 For a sandboxed game, the daemon's `PreparedTargetAccess` stages the module into
-the game's own sandbox (`/download0/.onion_sprx/...`) so `fd_rdir`/`fd_jdir` and
+the game's own sandbox (`/download0/.max_sprx/...`) so `fd_rdir`/`fd_jdir` and
 `/app0` are never disrupted for concurrent game threads, temporarily elevates
 the target `ucred`, and restores the exact saved `ucred` snapshot once loading
 finishes. The core `SprxLoader` library itself remains policy-driven and does

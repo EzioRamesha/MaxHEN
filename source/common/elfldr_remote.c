@@ -1,4 +1,4 @@
-/* OnionHEN: elfldr socket launch helpers */
+/* MaxHEN: elfldr socket launch helpers */
 
 #include "elfldr_remote.h"
 
@@ -100,8 +100,8 @@ bool elfldr_remote_available_on(uint16_t port) {
   return true;
 }
 
-bool elfldr_remote_onion_available(void) {
-  int fd = connect_port(ONION_ELFLDR_PORT);
+bool elfldr_remote_max_available(void) {
+  int fd = connect_port(MAX_ELFLDR_PORT);
   if (fd < 0)
     return false;
 
@@ -110,7 +110,7 @@ bool elfldr_remote_onion_available(void) {
   timeout.tv_usec = 0;
   (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 
-  const char ping[] = ONION_ELFLDR_PING "\n";
+  const char ping[] = MAX_ELFLDR_PING "\n";
   if (!send_all(fd, ping, sizeof(ping) - 1)) {
     close(fd);
     return false;
@@ -133,9 +133,9 @@ bool elfldr_remote_onion_available(void) {
   }
   close(fd);
 
-  const size_t expected = strlen(ONION_ELFLDR_PONG);
+  const size_t expected = strlen(MAX_ELFLDR_PONG);
   return complete && used == expected &&
-         memcmp(buf, ONION_ELFLDR_PONG, expected) == 0;
+         memcmp(buf, MAX_ELFLDR_PONG, expected) == 0;
 }
 
 bool elfldr_remote_available(void) {
@@ -255,12 +255,12 @@ static pid_t read_pid_response(int fd) {
   return (pid_t)pid;
 }
 
-pid_t elfldr_remote_onion_launch_file_get_pid(const char *abs_path,
+pid_t elfldr_remote_max_launch_file_get_pid(const char *abs_path,
                                               const char *args) {
   if (!abs_path || abs_path[0] != '/')
     return -1;
 
-  int fd = send_file_uri(ONION_ELFLDR_PORT, abs_path, args);
+  int fd = send_file_uri(MAX_ELFLDR_PORT, abs_path, args);
   if (fd < 0)
     return -1;
 

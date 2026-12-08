@@ -3,19 +3,19 @@
 #include "cheats/sync/cheat_catalog_registry.hpp"
 #include "cheats/sync/cheat_mirror_factory.hpp"
 
-#include <onion/settings.hpp>
+#include <max/settings.hpp>
 
 #include <string>
 
-using onion::cheats::sync::CheatCatalogRegistry;
-using onion::cheats::sync::CheatMirrorId;
-using onion::cheats::sync::CheatMirrorPref;
-using onion::cheats::sync::CheatMirrorFactory;
+using max::cheats::sync::CheatCatalogRegistry;
+using max::cheats::sync::CheatMirrorId;
+using max::cheats::sync::CheatMirrorPref;
+using max::cheats::sync::CheatMirrorFactory;
 
 static int test_auto_zh_hans_prefers_cnb(void) {
   const auto &cat = CheatCatalogRegistry::primary();
   auto pick = CheatMirrorFactory::create(CheatMirrorPref::Auto,
-                                         onion::kUiLanguageZhHans, 1);
+                                         max::kUiLanguageZhHans, 1);
   TEST_ASSERT_TRUE(pick.primary != nullptr);
   TEST_ASSERT_TRUE(pick.fallback != nullptr);
   TEST_ASSERT_STREQ("cnb", pick.primary->name());
@@ -31,7 +31,7 @@ static int test_auto_zh_hans_prefers_cnb(void) {
 static int test_auto_english_prefers_github(void) {
   const auto &cat = CheatCatalogRegistry::primary();
   auto pick =
-      CheatMirrorFactory::create(CheatMirrorPref::Auto, onion::kUiLanguageEn, 1);
+      CheatMirrorFactory::create(CheatMirrorPref::Auto, max::kUiLanguageEn, 1);
   TEST_ASSERT_TRUE(pick.primary != nullptr);
   TEST_ASSERT_TRUE(pick.fallback != nullptr);
   TEST_ASSERT_STREQ("github", pick.primary->name());
@@ -46,7 +46,7 @@ static int test_auto_english_prefers_github(void) {
 
 static int test_auto_zh_hant_uses_github(void) {
   auto pick = CheatMirrorFactory::create(CheatMirrorPref::Auto,
-                                         onion::kUiLanguageZhHant, 10);
+                                         max::kUiLanguageZhHant, 10);
   TEST_ASSERT_STREQ("github", pick.primary->name());
   TEST_ASSERT_TRUE(pick.fallback != nullptr);
   return 0;
@@ -54,12 +54,12 @@ static int test_auto_zh_hant_uses_github(void) {
 
 static int test_explicit_has_no_fallback(void) {
   auto gh = CheatMirrorFactory::create(CheatMirrorPref::Github,
-                                       onion::kUiLanguageZhHans, 11);
+                                       max::kUiLanguageZhHans, 11);
   TEST_ASSERT_STREQ("github", gh.primary->name());
   TEST_ASSERT_TRUE(gh.fallback == nullptr);
 
   auto cnb = CheatMirrorFactory::create(CheatMirrorPref::Cnb,
-                                        onion::kUiLanguageEn, 1);
+                                        max::kUiLanguageEn, 1);
   TEST_ASSERT_STREQ("cnb", cnb.primary->name());
   TEST_ASSERT_TRUE(cnb.fallback == nullptr);
   return 0;
@@ -80,10 +80,10 @@ static int test_parse_pref_tokens(void) {
 
 extern "C" int test_git_mirror_factory_suite(void) {
   int fails = 0;
-  fails += onion_test_run("mirror.auto_zh_hans", test_auto_zh_hans_prefers_cnb);
-  fails += onion_test_run("mirror.auto_en", test_auto_english_prefers_github);
-  fails += onion_test_run("mirror.auto_zh_hant", test_auto_zh_hant_uses_github);
-  fails += onion_test_run("mirror.explicit", test_explicit_has_no_fallback);
-  fails += onion_test_run("mirror.parse", test_parse_pref_tokens);
+  fails += max_test_run("mirror.auto_zh_hans", test_auto_zh_hans_prefers_cnb);
+  fails += max_test_run("mirror.auto_en", test_auto_english_prefers_github);
+  fails += max_test_run("mirror.auto_zh_hant", test_auto_zh_hant_uses_github);
+  fails += max_test_run("mirror.explicit", test_explicit_has_no_fallback);
+  fails += max_test_run("mirror.parse", test_parse_pref_tokens);
   return fails;
 }

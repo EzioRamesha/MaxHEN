@@ -12,16 +12,16 @@
 #include "cheats/cheat_types.hpp"
 #include "cheats/target_patch_client.hpp"
 
-namespace onion::cheats {
+namespace max::cheats {
 
 struct LoadedCheatFile {
   std::string path;
   FileSignature signature;
-  onion_cheat_filename_t filename{};
-  onion_cheat_file_t file{};
+  max_cheat_filename_t filename{};
+  max_cheat_file_t file{};
 
   LoadedCheatFile() { file.master_code_id = -1; }
-  ~LoadedCheatFile() { onion_cheat_file_clear(&file); }
+  ~LoadedCheatFile() { max_cheat_file_clear(&file); }
   LoadedCheatFile(const LoadedCheatFile &) = delete;
   LoadedCheatFile &operator=(const LoadedCheatFile &) = delete;
 };
@@ -76,4 +76,4 @@ private:
   uint64_t next_session_id_ = 1;
 };
 
-} // namespace onion::cheats
+} // namespace max::cheats

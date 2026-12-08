@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -16,7 +16,7 @@ along with this program; see the file COPYING. If not, see
 
 #pragma once
 
-#include <onion/version.h>
+#include <max/version.h>
 
 #define PUBLIC_TEST 0
 #define PRE_RELEASE 0

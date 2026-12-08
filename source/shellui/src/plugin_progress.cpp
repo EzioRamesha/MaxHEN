@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * External plugin start/stop progress page backed by a Legacy Settings user_custom Panel.
  * Uses MorpheusUpdateUI3.UpdateProgressPanel for native PS5 visual presentation.
@@ -17,8 +17,8 @@
 #include "progress_auto_return.hpp"
 #include "dynamic_ui_runtime.hpp"
 
-#include <onion/ipc_client.hpp>
-#include <onion/platform.h>
+#include <max/ipc_client.hpp>
+#include <max/platform.h>
 
 #include <algorithm>
 #include <atomic>
@@ -235,7 +235,7 @@ Presentation presentation_locked() {
 }
 
 MonoMethod *ui3_property_setter(const char *class_name, const char *name) {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui || !class_name || !name || !mono_class_from_name ||
       !mono_class_get_property_from_name || !mono_property_get_set_method) {
     return nullptr;
@@ -249,7 +249,7 @@ MonoMethod *ui3_property_setter(const char *class_name, const char *name) {
 }
 
 MonoMethod *ui3_property_getter(const char *class_name, const char *name) {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui || !class_name || !name || !mono_class_from_name ||
       !mono_class_get_property_from_name || !mono_property_get_get_method) {
     return nullptr;
@@ -389,7 +389,7 @@ void ensure_track_color(MonoObject *bar) {
 
 void layout_progress_bar(MonoObject *object) {
   static MonoMethod *method = nullptr;
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui) {
     method = nullptr;
     return;
@@ -439,7 +439,7 @@ MonoObject *new_update_progress_panel() {
   }
 
   MonoImage *legacy_image =
-      getDLLimage(onion::shellui::runtime().names.legacy_dec.c_str());
+      getDLLimage(max::shellui::runtime().names.legacy_dec.c_str());
   MonoClass *klass =
       legacy_image ? mono_class_from_name(legacy_image, kUpdatePanelNamespace,
                                           kUpdatePanelClass)
@@ -459,7 +459,7 @@ MonoObject *new_update_progress_panel() {
 }
 
 MonoObject *widget_child_at(MonoObject *root, int index) {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui || !root || index < 0 || !mono_class_from_name ||
       !mono_class_get_method_from_name || !mono_runtime_invoke) {
     return nullptr;
@@ -487,7 +487,7 @@ MonoObject *widget_child_at(MonoObject *root, int index) {
 }
 
 int widget_children_count(MonoObject *widget) {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui || !widget || !mono_class_from_name ||
       !mono_class_get_property_from_name || !mono_property_get_get_method ||
       !mono_runtime_invoke || !mono_object_unbox) {
@@ -525,7 +525,7 @@ bool pin_widget(BoundWidget &bound, MonoObject *object, const char *name) {
 
 MonoMethod *widget_append_child_method() {
   static MonoMethod *method = nullptr;
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui) {
     method = nullptr;
     return nullptr;
@@ -766,7 +766,7 @@ void *plugin_progress_worker(void *raw) {
       usleep(kWaitStepMs * 1000);
       if (!session_is_current(generation)) return nullptr;
 
-      const auto links = onion::shellui::dynamic_ui::plugin_settings_links();
+      const auto links = max::shellui::dynamic_ui::plugin_settings_links();
       const bool found = std::ranges::any_of(links, [&](const auto &link) {
         return link.plugin_id == plugin_id;
       });

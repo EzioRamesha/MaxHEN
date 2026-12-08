@@ -14,8 +14,8 @@ OnPressResult external_sprx_control(OnPressContext &ctx) {
 
   /* BREW_SPRX_LOAD retries up to 3 x 5s = 15s in daemon; always run off UI thread. */
   std::string load_sprx_id;
-  if (onion::shellui::plugin_pages::split_control_id(
-          ctx.id, onion::shellui::plugin_pages::kSprxLoadPrefix, load_sprx_id,
+  if (max::shellui::plugin_pages::split_control_id(
+          ctx.id, max::shellui::plugin_pages::kSprxLoadPrefix, load_sprx_id,
           1, 31)) {
     auto shared_inventory =
         std::make_shared<std::vector<SprxInventoryItem>>();
@@ -60,14 +60,14 @@ OnPressResult external_sprx_control(OnPressContext &ctx) {
     return OnPressResult::Consumed;
   }
 
-  const onion::shellui::external_sprx::DispatchResult result =
-      onion::shellui::external_sprx::dispatch(ctx.id, ctx.value);
+  const max::shellui::external_sprx::DispatchResult result =
+      max::shellui::external_sprx::dispatch(ctx.id, ctx.value);
   if (!result.owned)
     return OnPressResult::NotMine;
 
-  onion::shellui::settings::refresh(ctx.instance);
+  max::shellui::settings::refresh(ctx.instance);
 
-  using onion::shellui::external_sprx::Action;
+  using max::shellui::external_sprx::Action;
   if (!result.success) {
     const std::string target = result.id.empty() ? std::string("catalog")
                                                  : result.id;

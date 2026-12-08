@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — P0 split. */
+/* Copyright (C) 2025 MaxHEN / LightningMods — P0 split. */
 
 
 #include "hooked_funcs.hpp"

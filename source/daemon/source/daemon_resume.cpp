@@ -1,4 +1,4 @@
-/* Copyright (C) 2025-2026 OnionHEN / LightningMods
+/* Copyright (C) 2025-2026 MaxHEN / LightningMods
  *
  * kqueue EVFILT_TIMER power-state & resume coordinator (zero 100ms usleep
  * polling thread). Uses 1000ms cadence while awake, 250ms while in standby, and
@@ -12,7 +12,7 @@
 #include "plugin_manager_runtime.hpp"
 #include "sprx_plugin_manager_runtime.hpp"
 
-#include <onion/platform.h>
+#include <max/platform.h>
 
 #include <atomic>
 #include <csignal>
@@ -33,7 +33,7 @@ enum class ResumePhase : uint8_t {
 };
 
 struct ResumeCoordinator {
-  onion::lifecycle::KqueueReactor *reactor = nullptr;
+  max::lifecycle::KqueueReactor *reactor = nullptr;
   ResumePhase phase = ResumePhase::Monitoring;
   int listener_wait_ticks = 0;
 };
@@ -42,21 +42,21 @@ ResumeCoordinator g_resume;
 
 bool listeners_ready() {
   return control_tcp_is_listening() && crit_ipc_is_listening() &&
-         onion::daemon::plugin_ipc::is_listening();
+         max::daemon::plugin_ipc::is_listening();
 }
 
 void finish_listener_recovery(bool ready) {
   LOG_INFO("rest: listener recovery %s (tcp9048=%d crit_ipc=%d plugin_ipc=%d)",
            ready ? "ready" : "pending", control_tcp_is_listening() ? 1 : 0,
            crit_ipc_is_listening() ? 1 : 0,
-           onion::daemon::plugin_ipc::is_listening() ? 1 : 0);
+           max::daemon::plugin_ipc::is_listening() ? 1 : 0);
 
-  if (onion::daemon::plugin_ipc::is_listening()) {
+  if (max::daemon::plugin_ipc::is_listening()) {
     /* plugin_ipc restart closes every stream; restart managed processes so
      * their SDK clients perform HELLO again on a fresh connection. */
-    onion::daemon::plugins::stop();
-    onion::daemon::plugins::start();
-    onion::daemon::sprx_plugins::reconcile();
+    max::daemon::plugins::stop();
+    max::daemon::plugins::start();
+    max::daemon::sprx_plugins::reconcile();
   }
 
   /* NOTE_EXEC remains authoritative; this is only compensation. */
@@ -79,13 +79,13 @@ void on_resume_timer(uintptr_t, void *opaque) {
       LOG_INFO("rest: WORKING transition; starting recovery transaction");
       self->phase = ResumePhase::Settling;
       (void)self->reactor->set_oneshot_timer(
-          onion::daemon::housekeeping::kTimerPowerResume, kSettleDelayMs,
+          max::daemon::housekeeping::kTimerPowerResume, kSettleDelayMs,
           on_resume_timer, self);
       return;
     }
     const uint32_t next_ms = sleeping ? kStandbyCheckMs : kAwakeCheckMs;
     (void)self->reactor->set_oneshot_timer(
-        onion::daemon::housekeeping::kTimerPowerResume, next_ms,
+        max::daemon::housekeeping::kTimerPowerResume, next_ms,
         on_resume_timer, self);
     return;
   }
@@ -93,7 +93,7 @@ void on_resume_timer(uintptr_t, void *opaque) {
   case ResumePhase::Settling: {
     restart_crit_ipc_server();
     control_tcp_restart();
-    onion::daemon::plugin_ipc::restart();
+    max::daemon::plugin_ipc::restart();
     const pid_t util_pid = runtime_owned_util_pid();
     if (util_pid > 1) {
       LOG_INFO("rest: signaling util pid=%d (SIGUSR1) to rebind IPC socket",
@@ -104,14 +104,14 @@ void on_resume_timer(uintptr_t, void *opaque) {
       finish_listener_recovery(true);
       self->phase = ResumePhase::Monitoring;
       (void)self->reactor->set_oneshot_timer(
-          onion::daemon::housekeeping::kTimerPowerResume, kAwakeCheckMs,
+          max::daemon::housekeeping::kTimerPowerResume, kAwakeCheckMs,
           on_resume_timer, self);
       return;
     }
     self->phase = ResumePhase::WaitingListeners;
     self->listener_wait_ticks = 0;
     (void)self->reactor->set_oneshot_timer(
-        onion::daemon::housekeeping::kTimerPowerResume, kListenerPollMs,
+        max::daemon::housekeeping::kTimerPowerResume, kListenerPollMs,
         on_resume_timer, self);
     return;
   }
@@ -120,14 +120,14 @@ void on_resume_timer(uintptr_t, void *opaque) {
     const bool ready = listeners_ready();
     if (!ready && ++self->listener_wait_ticks < kMaxListenerWaitTicks) {
       (void)self->reactor->set_oneshot_timer(
-          onion::daemon::housekeeping::kTimerPowerResume, kListenerPollMs,
+          max::daemon::housekeeping::kTimerPowerResume, kListenerPollMs,
           on_resume_timer, self);
       return;
     }
     finish_listener_recovery(ready);
     self->phase = ResumePhase::Monitoring;
     (void)self->reactor->set_oneshot_timer(
-        onion::daemon::housekeeping::kTimerPowerResume, kAwakeCheckMs,
+        max::daemon::housekeeping::kTimerPowerResume, kAwakeCheckMs,
         on_resume_timer, self);
     return;
   }
@@ -141,26 +141,26 @@ void on_notify_deferred_task(void *opaque) {
     return;
   }
   (void)self->reactor->set_oneshot_timer(
-      onion::daemon::housekeeping::kTimerPowerResume, kStandbyCheckMs,
+      max::daemon::housekeeping::kTimerPowerResume, kStandbyCheckMs,
       on_resume_timer, self);
 }
 
 } // namespace
 
-void resume_recovery_attach(onion::lifecycle::KqueueReactor &reactor) noexcept {
+void resume_recovery_attach(max::lifecycle::KqueueReactor &reactor) noexcept {
   g_resume.reactor = &reactor;
   g_resume.phase = ResumePhase::Monitoring;
   g_resume.listener_wait_ticks = 0;
   (void)reactor.set_oneshot_timer(
-      onion::daemon::housekeeping::kTimerPowerResume, kAwakeCheckMs,
+      max::daemon::housekeeping::kTimerPowerResume, kAwakeCheckMs,
       on_resume_timer, &g_resume);
 }
 
-void resume_recovery_detach(onion::lifecycle::KqueueReactor &reactor) noexcept {
-  reactor.cancel_timer(onion::daemon::housekeeping::kTimerPowerResume);
+void resume_recovery_detach(max::lifecycle::KqueueReactor &reactor) noexcept {
+  reactor.cancel_timer(max::daemon::housekeeping::kTimerPowerResume);
   if (__atomic_load_n(&g_resume.reactor, __ATOMIC_ACQUIRE) == &reactor) {
     __atomic_store_n(&g_resume.reactor,
-                     static_cast<onion::lifecycle::KqueueReactor *>(nullptr),
+                     static_cast<max::lifecycle::KqueueReactor *>(nullptr),
                      __ATOMIC_RELEASE);
   }
 }

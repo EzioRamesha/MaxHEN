@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Util daemon IPC routes: game cheat enumeration, live toggling, and catalog
  * sync orchestration.
@@ -9,20 +9,20 @@
 #include "cheats/runtime.h"
 #include "cheats/sync/cheat_sync_service.hpp"
 #include "common_utils.h"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
-#include <onion/ipc_validation.hpp>
-#include <onion/platform.h>
+#include <max/ipc_validation.hpp>
+#include <max/platform.h>
 
 #include <string>
 
-namespace onion::util::ipc_routes {
+namespace max::util::ipc_routes {
 namespace {
 
-using onion::ipc::PayloadKind;
-using onion::ipc::Reply;
-using onion::ipc::RequestContext;
-using onion::ipc::RouteEntry;
+using max::ipc::PayloadKind;
+using max::ipc::Reply;
+using max::ipc::RequestContext;
+using max::ipc::RouteEntry;
 
 std::string make_state_json(const char *state, uint32_t task_id = 0) {
   cJSON *root = cJSON_CreateObject();
@@ -31,13 +31,13 @@ std::string make_state_json(const char *state, uint32_t task_id = 0) {
     cJSON_Delete(root);
     return {};
   }
-  return onion_cjson::print_owned(root);
+  return max_cjson::print_owned(root);
 }
 
 std::string make_sync_status_json(
-    const onion::cheats::sync::CheatSyncStatus &status, const char *state) {
+    const max::cheats::sync::CheatSyncStatus &status, const char *state) {
   cJSON *root = cJSON_CreateObject();
-  const char *mirror = status.mirror == onion::cheats::sync::CheatMirrorId::Cnb
+  const char *mirror = status.mirror == max::cheats::sync::CheatMirrorId::Cnb
                            ? "cnb"
                            : "github";
   if (!root || !cJSON_AddStringToObject(root, "state", state) ||
@@ -52,14 +52,14 @@ std::string make_sync_status_json(
     cJSON_Delete(root);
     return {};
   }
-  return onion_cjson::print_owned(root);
+  return max_cjson::print_owned(root);
 }
 
 Reply handle_get_game_cheat(const RequestContext &ctx) {
-  const std::string title_id = onion_cjson::string_item(ctx.json, "tid", "");
-  const char *mode = onion_cjson::string_item(ctx.json, "mode", "browse");
-  if (!onion::ipc::is_safe_title_id(title_id) ||
-      !onion::ipc::is_valid_cheat_view_mode(mode)) {
+  const std::string title_id = max_cjson::string_item(ctx.json, "tid", "");
+  const char *mode = max_cjson::string_item(ctx.json, "mode", "browse");
+  if (!max::ipc::is_safe_title_id(title_id) ||
+      !max::ipc::is_valid_cheat_view_mode(mode)) {
     LOG_ERROR("[cheats] invalid request tid='%s' mode='%s'", title_id.c_str(),
               mode);
     return Reply::invalid("invalid cheat request");
@@ -73,12 +73,12 @@ Reply handle_get_game_cheat(const RequestContext &ctx) {
     return Reply::failed("version unavailable");
   }
 
-  onion::cheats::CheatRequest request;
+  max::cheats::CheatRequest request;
   request.mode = std::string_view(mode) == "runtime"
-                     ? onion::cheats::CheatViewMode::Runtime
-                     : onion::cheats::CheatViewMode::Browse;
+                     ? max::cheats::CheatViewMode::Runtime
+                     : max::cheats::CheatViewMode::Browse;
   request.game = {title_id, resolved_version};
-  if (request.mode == onion::cheats::CheatViewMode::Runtime) {
+  if (request.mode == max::cheats::CheatViewMode::Runtime) {
     const auto proc =
         resolve_runtime_process_identity(ctx.json, /*fallback_gen_one=*/false);
     if (!proc)
@@ -86,25 +86,25 @@ Reply handle_get_game_cheat(const RequestContext &ctx) {
     request.process = *proc;
   }
 
-  auto &cheats = onion::cheats::CheatService::instance();
+  auto &cheats = max::cheats::CheatService::instance();
   cheats.ensure_dir();
   std::string json_out;
   if (cheats.serialize_list(request, json_out) == 0)
     return Reply::ok(std::move(json_out));
 
-  onion_notify(true, "notify.cheats.none", title_id.c_str(), resolved_version);
+  max_notify(true, "notify.cheats.none", title_id.c_str(), resolved_version);
   return Reply::failed("no cheats available");
 }
 
 Reply handle_toggle_cheat(const RequestContext &ctx) {
   const std::string session_id =
-      onion_cjson::string_item(ctx.json, "session_id", "");
+      max_cjson::string_item(ctx.json, "session_id", "");
   const std::string cheat_key =
-      onion_cjson::string_item(ctx.json, "cheat_key", "");
-  const bool enabled = onion_cjson::bool_item(ctx.json, "enabled");
+      max_cjson::string_item(ctx.json, "cheat_key", "");
+  const bool enabled = max_cjson::bool_item(ctx.json, "enabled");
   std::string status;
 
-  auto &cheats = onion::cheats::CheatService::instance();
+  auto &cheats = max::cheats::CheatService::instance();
   if (cheats.toggle(session_id, cheat_key, enabled, status) == 0) {
     LOG_DEBUG("Cheat toggle reply: %s", status.c_str());
     return Reply::ok(std::move(status));
@@ -115,9 +115,9 @@ Reply handle_toggle_cheat(const RequestContext &ctx) {
 }
 
 Reply handle_download_cheats(const RequestContext &ctx) {
-  const char *catalog = onion_cjson::string_item(ctx.json, "catalog", "");
-  const char *mirror = onion_cjson::string_item(ctx.json, "mirror", "");
-  using onion::cheats::sync::CheatSyncService;
+  const char *catalog = max_cjson::string_item(ctx.json, "catalog", "");
+  const char *mirror = max_cjson::string_item(ctx.json, "mirror", "");
+  using max::cheats::sync::CheatSyncService;
 
   uint32_t task_id = 0;
   const auto started = CheatSyncService::instance().start(
@@ -125,7 +125,7 @@ Reply handle_download_cheats(const RequestContext &ctx) {
       (mirror && mirror[0]) ? mirror : nullptr, &task_id);
 
   if (started == CheatSyncService::StartResult::AlreadyRunning) {
-    onion_notify(true, "notify.cheats.sync.busy");
+    max_notify(true, "notify.cheats.sync.busy");
     std::string body = make_state_json("already_running", task_id);
     return body.empty() ? Reply::failed() : Reply::ok(std::move(body));
   }
@@ -138,19 +138,19 @@ Reply handle_download_cheats(const RequestContext &ctx) {
 }
 
 Reply handle_cheat_sync_status(const RequestContext &) {
-  const auto st = onion::cheats::sync::CheatSyncService::instance().status();
+  const auto st = max::cheats::sync::CheatSyncService::instance().status();
   const char *state = "idle";
   switch (st.state) {
-  case onion::cheats::sync::CheatSyncStatus::State::Running:
+  case max::cheats::sync::CheatSyncStatus::State::Running:
     state = "running";
     break;
-  case onion::cheats::sync::CheatSyncStatus::State::Ok:
+  case max::cheats::sync::CheatSyncStatus::State::Ok:
     state = "ok";
     break;
-  case onion::cheats::sync::CheatSyncStatus::State::Error:
+  case max::cheats::sync::CheatSyncStatus::State::Error:
     state = "error";
     break;
-  case onion::cheats::sync::CheatSyncStatus::State::Idle:
+  case max::cheats::sync::CheatSyncStatus::State::Idle:
   default:
     state = "idle";
     break;
@@ -160,10 +160,10 @@ Reply handle_cheat_sync_status(const RequestContext &) {
 }
 
 Reply handle_cancel_cheat_sync(const RequestContext &ctx) {
-  const int requested_task_id = onion_cjson::int_item(ctx.json, "task_id", 0);
+  const int requested_task_id = max_cjson::int_item(ctx.json, "task_id", 0);
   const bool requested =
       requested_task_id > 0 &&
-      onion::cheats::sync::CheatSyncService::instance().cancel(
+      max::cheats::sync::CheatSyncService::instance().cancel(
           static_cast<uint32_t>(requested_task_id));
   std::string body = make_state_json(
       requested ? "cancel_requested" : "cancel_ignored",
@@ -186,8 +186,8 @@ constexpr RouteEntry kCheatRoutes[] = {
 
 } // namespace
 
-void register_cheat_routes(onion::ipc::CommandRouter &router) {
+void register_cheat_routes(max::ipc::CommandRouter &router) {
   (void)router.register_routes(kCheatRoutes);
 }
 
-} // namespace onion::util::ipc_routes
+} // namespace max::util::ipc_routes

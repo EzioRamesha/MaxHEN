@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Centralized ShellUI module state, GCHandle-pinned scene references, detour
  * registry, and cooperative shutdown/uninject coordination.
@@ -8,7 +8,7 @@
 #include "overlay_bar_state.hpp"
 #include "shellui_types.hpp"
 
-#include <onion/detour.h>
+#include <max/detour.h>
 
 #include <atomic>
 #include <condition_variable>
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace onion::shellui {
+namespace max::shellui {
 
 struct ResourceNames {
   std::string ui3_dec;
@@ -133,4 +133,4 @@ ShelluiRuntime &runtime();
 /** Signal the injected ShellUI keep-alive loop to tear down and exit cleanly. */
 void request_shutdown();
 
-} // namespace onion::shellui
+} // namespace max::shellui

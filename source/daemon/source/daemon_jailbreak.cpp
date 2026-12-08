@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Event-driven app jailbreak listener.
  *
@@ -8,7 +8,7 @@
  *        /mnt/sandbox/<TID>_<000-050>/download0/<name>
  *      Accepted names:
  *        - etahen_jailbreak
- *        - onionhen_jailbreak
+ *        - maxhen_jailbreak
  *   3. SceSysCore process events identify app lifetime. NOTE_TRACK does
  *      deliver the game child's NOTE_EXEC, and GetAppInfo is often already
  *      filled from SysCore appParam. sceSystemServiceGetAppIdOfRunningBigApp
@@ -28,13 +28,13 @@
 #include "globalconf.hpp"
 #include "target_patch_runtime.hpp"
 
-#include <onion/app_jailbreak_policy.hpp>
-#include <onion/app_lifecycle.hpp>
-#include <onion/big_app_collect_policy.hpp>
-#include <onion/platform.h>
-#include <onion/proc_query.h>
-#include <onion/settings.hpp>
-#include "onion_cjson.hpp"
+#include <max/app_jailbreak_policy.hpp>
+#include <max/app_lifecycle.hpp>
+#include <max/big_app_collect_policy.hpp>
+#include <max/platform.h>
+#include <max/proc_query.h>
+#include <max/settings.hpp>
+#include "max_cjson.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -118,7 +118,7 @@ std::deque<std::shared_ptr<AppJailbreakCommand>> app_jailbreak_commands;
 constexpr auto kAppJailbreakCommandTimeout = std::chrono::seconds(2);
 constexpr auto kAppJailbreakStartupTimeout = std::chrono::seconds(2);
 
-onion::lifecycle::RuntimeStartupGate app_jailbreak_startup;
+max::lifecycle::RuntimeStartupGate app_jailbreak_startup;
 std::atomic_bool app_jailbreak_start_cancelled{false};
 
 bool has_pending_app_jailbreak_commands() {
@@ -135,7 +135,7 @@ constexpr const char *kMountRoot = "/mnt";
 constexpr const char *kSandboxRoot = "/mnt/sandbox";
 constexpr const char *kJailbreakReqNames[] = {
     "etahen_jailbreak",
-    "onionhen_jailbreak",
+    "maxhen_jailbreak",
 };
 constexpr const char *kShellUiTitleId = "NPXS40087";
 constexpr const char *kShellUiProcessName = "SceShellUI";
@@ -172,8 +172,8 @@ bool identity_is_shellui(const ExecIdentity &id) {
 }
 
 bool is_whitelisted_app(const std::string &tid,
-                        const onion::AppJailbreakAllowlist &allowlist) {
-  return onion::app_jailbreak::is_whitelisted(tid, allowlist);
+                        const max::AppJailbreakAllowlist &allowlist) {
+  return max::app_jailbreak::is_whitelisted(tid, allowlist);
 }
 
 int jb_read_uid(pid_t pid) {
@@ -340,7 +340,7 @@ public:
     const bool query_ok = get_running_app_tid(current_title_id, current_app_id);
     const pid_t running_pid = query_ok ? get_game_pid() : -1;
 
-    onion::lifecycle::ExecSnapshot exec;
+    max::lifecycle::ExecSnapshot exec;
     exec.pid = exec_pid;
     if (id != nullptr) {
       exec.app_info_rc = id->app_info_rc;
@@ -349,36 +349,36 @@ public:
       exec.already_tracked = tracker_.contains(exec_pid);
     }
 
-    onion::lifecycle::RunningBigAppSnapshot running;
+    max::lifecycle::RunningBigAppSnapshot running;
     running.query_ok = query_ok;
     running.pid = running_pid;
     running.app_id = current_app_id;
     running.title_id = current_title_id;
     const bool running_tracked = tracker_.contains(running_pid);
 
-    const onion::lifecycle::BigAppCollectDecision decision =
-        onion::lifecycle::decide_big_app_started(exec, running,
+    const max::lifecycle::BigAppCollectDecision decision =
+        max::lifecycle::decide_big_app_started(exec, running,
                                                  running_tracked);
     if (decision.action !=
-        onion::lifecycle::BigAppCollectAction::PublishStarted) {
+        max::lifecycle::BigAppCollectAction::PublishStarted) {
       const bool quiet =
           std::strcmp(source, "timer") == 0 &&
           (decision.reason ==
-               onion::lifecycle::BigAppCollectReason::RunningQueryNotReady ||
+               max::lifecycle::BigAppCollectReason::RunningQueryNotReady ||
            decision.reason ==
-               onion::lifecycle::BigAppCollectReason::AlreadyTracked);
+               max::lifecycle::BigAppCollectReason::AlreadyTracked);
       if (quiet) {
         LOG_TRACE("[lifecycle] collect skip source=%s reason=%s exec_pid=%d "
                   "running_pid=%d",
                   source,
-                  onion::lifecycle::big_app_collect_reason_name(
+                  max::lifecycle::big_app_collect_reason_name(
                       decision.reason),
                   static_cast<int>(exec_pid), static_cast<int>(running_pid));
       } else {
         LOG_DEBUG("[lifecycle] collect skip source=%s reason=%s exec_pid=%d "
                   "exec_tid=%s running_pid=%d running_tid=%s query_ok=%d",
                   source,
-                  onion::lifecycle::big_app_collect_reason_name(
+                  max::lifecycle::big_app_collect_reason_name(
                       decision.reason),
                   static_cast<int>(exec_pid),
                   id != nullptr ? id->tid.c_str() : "-",
@@ -389,7 +389,7 @@ public:
       return false;
     }
 
-    if (!onion::daemon::app_lifecycle::publish_big_app_started(
+    if (!max::daemon::app_lifecycle::publish_big_app_started(
             decision.pid, decision.app_id, decision.title_id))
       return false;
 
@@ -401,17 +401,17 @@ public:
              "source=%s",
              static_cast<int>(decision.pid), decision.app_id,
              started_tid.c_str(),
-             onion::lifecycle::big_app_collect_reason_name(decision.reason),
+             max::lifecycle::big_app_collect_reason_name(decision.reason),
              source);
     return true;
   }
 
   bool on_exit(pid_t pid) {
-    onion::lifecycle::TrackedBigApp app;
+    max::lifecycle::TrackedBigApp app;
     if (!tracker_.take_exited(pid, &app))
       return false;
 
-    if (!onion::daemon::app_lifecycle::publish_big_app_exited(
+    if (!max::daemon::app_lifecycle::publish_big_app_exited(
             pid, app.app_id, app.title_id))
       return false;
 
@@ -422,9 +422,9 @@ public:
 
   void prune_dead_apps() {
     const auto dead = tracker_.prune_dead(
-        [](pid_t pid) { return onion_proc_is_alive(pid); });
+        [](pid_t pid) { return max_proc_is_alive(pid); });
     for (const auto &[pid, app] : dead) {
-      if (onion::daemon::app_lifecycle::publish_big_app_exited(
+      if (max::daemon::app_lifecycle::publish_big_app_exited(
               pid, app.app_id, app.title_id)) {
         LOG_INFO("[lifecycle] Big App exited (pruned) pid=%d appid=%u tid=%s",
                  static_cast<int>(pid), app.app_id, app.title_id.c_str());
@@ -433,7 +433,7 @@ public:
   }
 
 private:
-  onion::lifecycle::BigAppTracker tracker_;
+  max::lifecycle::BigAppTracker tracker_;
 };
 
 /** The sole owner of SceSysCore NOTE_EXEC/NOTE_EXIT subscription. */
@@ -504,7 +504,7 @@ private:
       return false;
     }
 
-    syscore_pid_ = onion_find_pid("SceSysCore.elf");
+    syscore_pid_ = max_find_pid("SceSysCore.elf");
     if (syscore_pid_ <= 0) {
       LOG_ERROR("[lifecycle] cannot find SceSysCore.elf; listener inactive");
       return false;
@@ -512,7 +512,7 @@ private:
 
     EV_SET(&event, static_cast<uintptr_t>(syscore_pid_), EVFILT_PROC,
            EV_ADD | EV_ENABLE | EV_CLEAR,
-           onion::lifecycle::syscore_proc_watch_fflags(
+           max::lifecycle::syscore_proc_watch_fflags(
                NOTE_FORK, NOTE_EXEC, NOTE_EXIT, NOTE_TRACK),
            0, nullptr);
     if (kevent(kq_, &event, 1, nullptr, 0, nullptr) != 0) {
@@ -525,7 +525,7 @@ private:
              static_cast<int>(syscore_pid_));
 
     EV_SET(&event, kReconcileFallbackTimerIdent, EVFILT_TIMER,
-           EV_ADD | EV_ENABLE, 0, onion::lifecycle::kBigAppReconcileFallbackMs,
+           EV_ADD | EV_ENABLE, 0, max::lifecycle::kBigAppReconcileFallbackMs,
            nullptr);
     if (kevent(kq_, &event, 1, nullptr, 0, nullptr) != 0) {
       LOG_WARN("[lifecycle] Big App fallback timer failed: %s",
@@ -546,7 +546,7 @@ private:
     struct kevent watch {};
     EV_SET(&watch, static_cast<uintptr_t>(pid), EVFILT_PROC,
            EV_ADD | EV_ENABLE | EV_CLEAR,
-           onion::lifecycle::syscore_proc_watch_fflags(
+           max::lifecycle::syscore_proc_watch_fflags(
                NOTE_FORK, NOTE_EXEC, NOTE_EXIT, NOTE_TRACK),
            0, nullptr);
     if (kevent(kq_, &watch, 1, nullptr, 0, nullptr) != 0) {
@@ -588,9 +588,9 @@ private:
       }
     }
 
-    if (onion::lifecycle::proc_event_indicates_exit(
+    if (max::lifecycle::proc_event_indicates_exit(
             event.fflags, NOTE_EXIT, event.flags, EV_EOF)) {
-      if (onion::lifecycle::ProcessExitPolicy::should_stop_listener(
+      if (max::lifecycle::ProcessExitPolicy::should_stop_listener(
               syscore_pid_, pid)) {
         LOG_ERROR("[lifecycle] SceSysCore exited; listener stopped");
         return false;
@@ -620,13 +620,13 @@ private:
       return;
     if (restart)
       burst_index_ = 0;
-    if (burst_index_ >= onion::lifecycle::kBigAppReconcileBurstCount)
+    if (burst_index_ >= max::lifecycle::kBigAppReconcileBurstCount)
       return;
 
     struct kevent event;
     EV_SET(&event, kReconcileBurstTimerIdent, EVFILT_TIMER,
            EV_ADD | EV_ENABLE | EV_ONESHOT, 0,
-           onion::lifecycle::kBigAppReconcileBurstMs[burst_index_], nullptr);
+           max::lifecycle::kBigAppReconcileBurstMs[burst_index_], nullptr);
     if (kevent(kq_, &event, 1, nullptr, 0, nullptr) != 0) {
       LOG_WARN("[lifecycle] Big App burst timer failed: %s", strerror(errno));
       return;
@@ -635,7 +635,7 @@ private:
   }
 
   void disarm_burst_timer() {
-    burst_index_ = onion::lifecycle::kBigAppReconcileBurstCount;
+    burst_index_ = max::lifecycle::kBigAppReconcileBurstCount;
     if (kq_ < 0)
       return;
     struct kevent event;
@@ -647,7 +647,7 @@ private:
   int control_read_fd_ = -1;
   int kq_ = -1;
   pid_t syscore_pid_ = -1;
-  int burst_index_ = onion::lifecycle::kBigAppReconcileBurstCount;
+  int burst_index_ = max::lifecycle::kBigAppReconcileBurstCount;
   SceSysCoreAppLifecycleCollector collector_;
 };
 
@@ -774,22 +774,22 @@ private:
   }
 
   void sync_settings() {
-    const onion::Settings next = g_settings.snapshot();
+    const max::Settings next = g_settings.snapshot();
     const bool prev_enabled = active_jb_enabled_;
     const bool next_enabled =
         jb_listener_enabled.load(std::memory_order_acquire) &&
         next.app_jailbreak_enabled;
-    const auto action = onion::app_jailbreak::decide_settings_sync(
+    const auto action = max::app_jailbreak::decide_settings_sync(
         prev_enabled, settings_.app_jailbreak_allowlist, next_enabled,
         next.app_jailbreak_allowlist);
 
     settings_ = next;
     active_jb_enabled_ = next_enabled;
 
-    if (action == onion::app_jailbreak::SettingsSyncAction::ClearAll) {
+    if (action == max::app_jailbreak::SettingsSyncAction::ClearAll) {
       clear_all_tracking();
     } else if (action ==
-               onion::app_jailbreak::SettingsSyncAction::UpdateInPlace) {
+               max::app_jailbreak::SettingsSyncAction::UpdateInPlace) {
       std::vector<pid_t> unwhitelisted_pids;
       for (const auto &entry : pid_to_tid_) {
         if (!is_whitelisted_app(entry.second,
@@ -809,7 +809,7 @@ private:
     }
 
     if (prev_enabled != next_enabled ||
-        action != onion::app_jailbreak::SettingsSyncAction::None) {
+        action != max::app_jailbreak::SettingsSyncAction::None) {
       LOG_INFO("[JB] settings synced: jailbreak=%s tracked_apps=%zu",
                next_enabled ? "on" : "off", active_apps_.size());
     }
@@ -914,7 +914,7 @@ private:
               "tid='%s' whitelist=%s",
               source, static_cast<int>(pid), id.name_rc, id.process_name,
               id.info.app_id, tid.c_str(),
-              onion::app_jailbreak::whitelist_reason(
+              max::app_jailbreak::whitelist_reason(
                   tid, settings_.app_jailbreak_allowlist));
     if (!whitelisted) {
       return true;
@@ -937,7 +937,7 @@ private:
 
     LOG_INFO("[JB] allowed App %s pid=%d tid=%s appid=%u whitelist=%s",
              source, static_cast<int>(pid), tid.c_str(), id.info.app_id,
-             onion::app_jailbreak::whitelist_reason(
+             max::app_jailbreak::whitelist_reason(
                  tid, settings_.app_jailbreak_allowlist));
 
     if (first_process) {
@@ -1246,7 +1246,7 @@ private:
   }
 
   pid_t parse_request_pid(const cJSON *root) const {
-    const cJSON *value = onion_cjson::item(root, "PID");
+    const cJSON *value = max_cjson::item(root, "PID");
     if (cJSON_IsNumber(value)) {
       if (value->valuedouble != static_cast<double>(value->valueint) ||
           value->valueint <= 1) {
@@ -1298,7 +1298,7 @@ private:
       return false;
     }
 
-    onion_cjson::Root json(body);
+    max_cjson::Root json(body);
     if (!json) {
       if (event_flags & NOTE_CLOSE_WRITE) {
         LOG_ERROR("[JB] incomplete/invalid request JSON retained for retry: %s",
@@ -1313,7 +1313,7 @@ private:
       return clear_request(path);
     }
 
-    const onion::Settings current = g_settings.snapshot();
+    const max::Settings current = g_settings.snapshot();
     if (!jb_listener_enabled.load(std::memory_order_acquire) ||
         !current.app_jailbreak_enabled ||
         active_apps_.find(tid) == active_apps_.end() ||
@@ -1358,7 +1358,7 @@ private:
                   path.c_str());
         return false;
       }
-      ok = onion::daemon::target_runtime::cred_manager()
+      ok = max::daemon::target_runtime::cred_manager()
                .apply_permanent_jailbreak(target_pid, /*escape_sandbox=*/true);
       break;
     }
@@ -1373,7 +1373,7 @@ private:
 
     if (ok && uid_after == 0) {
       if (current.debug_app_jb_msg) {
-        onion_notify(true, "notify.jailbreak.granted",
+        max_notify(true, "notify.jailbreak.granted",
                      static_cast<int>(target_pid));
       }
       LOG_INFO("[JB] OK: pid=%d tid=%s fully jailbroken",
@@ -1389,7 +1389,7 @@ private:
   int control_read_fd_ = -1;
   int kq_ = -1;
   bool active_jb_enabled_ = false;
-  onion::Settings settings_ {};
+  max::Settings settings_ {};
   std::map<int, VnodeWatch> vnode_watches_;
   std::map<std::string, int> path_to_fd_;
   std::map<pid_t, std::string> pid_to_tid_;
@@ -1571,7 +1571,7 @@ void app_jailbreak_set_enabled(bool enabled) {
 }
 
 bool target_kernel_is_alive(pid_t pid) noexcept {
-  return pid > 1 && onion_proc_is_alive(pid) && kernel_get_proc(pid) != 0;
+  return pid > 1 && max_proc_is_alive(pid) && kernel_get_proc(pid) != 0;
 }
 
 bool target_kernel_apply_elevated(pid_t pid, bool clear_ngroups) noexcept {
@@ -1586,10 +1586,10 @@ bool app_jailbreak_expects_target(std::string_view title_id) noexcept {
   if (!jb_listener_enabled.load(std::memory_order_acquire) || title_id.empty())
     return false;
   (void)load_settings();
-  const onion::Settings current = g_settings.snapshot();
+  const max::Settings current = g_settings.snapshot();
   if (!current.app_jailbreak_enabled)
     return false;
-  return onion::app_jailbreak::is_whitelisted(
+  return max::app_jailbreak::is_whitelisted(
       std::string(title_id), current.app_jailbreak_allowlist);
 }
 
@@ -1620,7 +1620,7 @@ void *app_jailbreak_thread_entry(void *args) noexcept {
       close(control_pipe[1]);
     }
     app_jailbreak_startup.signal(
-        onion::lifecycle::RuntimeStartupStatus::Failed);
+        max::lifecycle::RuntimeStartupStatus::Failed);
     return nullptr;
   }
 
@@ -1630,7 +1630,7 @@ void *app_jailbreak_thread_entry(void *args) noexcept {
 
   if (app_jailbreak_start_cancelled.load(std::memory_order_acquire)) {
     app_jailbreak_startup.signal(
-        onion::lifecycle::RuntimeStartupStatus::Failed);
+        max::lifecycle::RuntimeStartupStatus::Failed);
   }
 
   LOG_INFO("[JB] runtime started (PID + sandbox vnode monitoring)");
@@ -1644,11 +1644,11 @@ void *app_jailbreak_thread_entry(void *args) noexcept {
     if (initialized &&
         !app_jailbreak_start_cancelled.load(std::memory_order_acquire)) {
       app_jailbreak_startup.signal(
-          onion::lifecycle::RuntimeStartupStatus::Ready);
+          max::lifecycle::RuntimeStartupStatus::Ready);
       runtime.run();
     } else {
       app_jailbreak_startup.signal(
-          onion::lifecycle::RuntimeStartupStatus::Failed);
+          max::lifecycle::RuntimeStartupStatus::Failed);
     }
   }
   cancel_pending_app_jailbreak_commands();
@@ -1680,8 +1680,8 @@ bool app_jailbreak_runtime_start() noexcept {
   const auto startup_status = app_jailbreak_startup.wait_for(
       std::chrono::duration_cast<std::chrono::milliseconds>(
           kAppJailbreakStartupTimeout));
-  if (startup_status != onion::lifecycle::RuntimeStartupStatus::Ready) {
-    if (startup_status == onion::lifecycle::RuntimeStartupStatus::Timeout)
+  if (startup_status != max::lifecycle::RuntimeStartupStatus::Ready) {
+    if (startup_status == max::lifecycle::RuntimeStartupStatus::Timeout)
       LOG_ERROR("[JB] runtime startup timed out");
     app_jailbreak_start_cancelled.store(true, std::memory_order_release);
     pthread_mutex_lock(&jb_control_lock);

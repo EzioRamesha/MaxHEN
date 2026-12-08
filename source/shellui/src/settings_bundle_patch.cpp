@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -13,8 +13,8 @@ General Public License for more details. */
 #include "settings_bundle_patch.hpp"
 
 #include "defs.h"
-#include <onion/debug_settings_route_policy.hpp>
-#include <onion/platform.h>
+#include <max/debug_settings_route_policy.hpp>
+#include <max/platform.h>
 #include <sha1.hpp>
 
 #include <atomic>
@@ -234,14 +234,14 @@ static bool validate_hermes_settings(const BundleView &hbc,
   static constexpr char kDebugSettingsFunction[] = "debug_settings";
   if (!range_contains(hbc.size, kHbcFileLengthOffset, sizeof(uint32_t)) ||
       !range_contains(hbc.size, kHbcSourceHashOffset,
-                      onion::debug_settings_route::kSourceHashLength)) {
+                      max::debug_settings_route::kSourceHashLength)) {
     return false;
   }
 
   const uint32_t declared_length =
       read_u32le(hbc.data + kHbcFileLengthOffset);
   if (declared_length < kHbcFooterSha1Size || declared_length > hbc.size ||
-      !onion::debug_settings_route::settings_bundle_is_supported(
+      !max::debug_settings_route::settings_bundle_is_supported(
           declared_length, hbc.data + kHbcSourceHashOffset) ||
       !contains(hbc, kSettingsUriPrefix, sizeof(kSettingsUriPrefix) - 1) ||
       !contains(hbc, kDebugSettingsFunction,

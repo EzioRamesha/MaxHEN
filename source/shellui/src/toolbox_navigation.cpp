@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Shared Legacy Settings navigation (UIManager.Instance.Push).
  */
@@ -9,7 +9,7 @@
 #include "hooked_funcs.hpp"
 #include "monodef.h"
 
-#include <onion/platform.h>
+#include <max/platform.h>
 
 namespace {
 
@@ -36,7 +36,7 @@ UiManager resolve_manager() {
     return out;
 
   MonoImage *legacy_image =
-      getDLLimage(onion::shellui::runtime().names.legacy_dec.c_str());
+      getDLLimage(max::shellui::runtime().names.legacy_dec.c_str());
   if (!legacy_image)
     return out;
 

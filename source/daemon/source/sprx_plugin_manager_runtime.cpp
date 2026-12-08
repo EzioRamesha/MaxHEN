@@ -3,10 +3,10 @@
 #include "daemon_ops.hpp"
 #include "target_patch_runtime.hpp"
 
-#include <onion/log.h>
-#include <onion/proc_query.h>
-#include <onion/pt.h>
-#include <onion/sprx_plugin_manager.hpp>
+#include <max/log.h>
+#include <max/proc_query.h>
+#include <max/pt.h>
+#include <max/sprx_plugin_manager.hpp>
 
 #include <ps5/kernel.h>
 
@@ -21,12 +21,12 @@
 #include <unistd.h>
 #include <vector>
 
-namespace onion::daemon::sprx_plugins {
+namespace max::daemon::sprx_plugins {
 namespace {
 
-class CurrentGameTarget final : public onion::sprx::ISprxTargetProvider {
+class CurrentGameTarget final : public max::sprx::ISprxTargetProvider {
 public:
-  bool current(onion::sprx::SprxTarget *out) noexcept override {
+  bool current(max::sprx::SprxTarget *out) noexcept override {
     if (!out)
       return false;
     std::string title_id;
@@ -45,7 +45,7 @@ constexpr char kPthreadCreateNid[] = "OxhIB8LB-PQ";
 constexpr uint32_t kBigAppReadyPollMs = 100;
 constexpr uint32_t kBigAppRegisterWaitMs = 2000;
 constexpr const char *kSandboxRoot = "/mnt/sandbox";
-constexpr const char *kStageSubdir = ".onion_sprx";
+constexpr const char *kStageSubdir = ".max_sprx";
 
 bool is_directory(const std::string &path) noexcept {
   struct stat st {};
@@ -167,7 +167,7 @@ bool copy_file_for_sandbox(const std::string &src_path,
 }
 
 bool read_ucred_snapshot(pid_t pid,
-                         onion::target::TargetCredSnapshot &snap) noexcept {
+                         max::target::TargetCredSnapshot &snap) noexcept {
   if (pid <= 1 || kernel_get_proc(pid) == 0)
     return false;
   snap = {};
@@ -182,7 +182,7 @@ bool read_ucred_snapshot(pid_t pid,
 }
 
 bool write_ucred_snapshot(
-    pid_t pid, const onion::target::TargetCredSnapshot &snap) noexcept {
+    pid_t pid, const max::target::TargetCredSnapshot &snap) noexcept {
   if (pid <= 1 || kernel_get_proc(pid) == 0)
     return false;
   bool ok = true;
@@ -229,40 +229,40 @@ bool write_ucred_snapshot(
   return ok;
 }
 
-class PreparedTargetAccess final : public onion::sprx::ITargetAccessPolicy {
+class PreparedTargetAccess final : public max::sprx::ITargetAccessPolicy {
 public:
-  onion::sprx::AccessResult prepare(pid_t pid,
+  max::sprx::AccessResult prepare(pid_t pid,
                                      std::string_view title_id) noexcept override {
     return prepare_for_module(pid, title_id, {});
   }
 
-  onion::sprx::AccessResult
+  max::sprx::AccessResult
   prepare_for_module(pid_t pid, std::string_view title_id,
                      std::string_view host_path) noexcept override {
     if (guard_ || active_pid_ != -1) {
       LOG_ERROR("[sprx-manager] active target lease still pending pid=%d",
                 static_cast<int>(active_pid_));
-      return {onion::sprx::AccessStatus::PrepareFailed, {}};
+      return {max::sprx::AccessStatus::PrepareFailed, {}};
     }
 
     auto guard =
-        onion::daemon::target_runtime::cred_manager().acquire_exclusive_target(
+        max::daemon::target_runtime::cred_manager().acquire_exclusive_target(
             pid);
     if (!guard)
-      return {onion::sprx::AccessStatus::PrepareFailed, {}};
+      return {max::sprx::AccessStatus::PrepareFailed, {}};
 
     const intptr_t root_vnode = kernel_get_root_vnode();
     if (root_vnode == 0) {
       LOG_ERROR("[sprx-manager] kernel_get_root_vnode()=0 pid=%d",
                 static_cast<int>(pid));
-      return {onion::sprx::AccessStatus::PrepareFailed, {}};
+      return {max::sprx::AccessStatus::PrepareFailed, {}};
     }
 
     const intptr_t rootdir = kernel_get_proc_rootdir(pid);
     if (rootdir == 0) {
       LOG_ERROR("[sprx-manager] kernel_get_proc_rootdir()=0 pid=%d",
                 static_cast<int>(pid));
-      return {onion::sprx::AccessStatus::PrepareFailed, {}};
+      return {max::sprx::AccessStatus::PrepareFailed, {}};
     }
 
     const bool sandboxed = (rootdir != root_vnode);
@@ -284,7 +284,7 @@ public:
         LOG_ERROR("[sprx-manager] sandbox directory not found pid=%d tid=%.*s",
                   static_cast<int>(pid), static_cast<int>(title_id.size()),
                   title_id.data());
-        return {onion::sprx::AccessStatus::PrepareFailed, {}};
+        return {max::sprx::AccessStatus::PrepareFailed, {}};
       }
 
       const std::string direct_in_sandbox = slot_path + std::string(host_path);
@@ -298,7 +298,7 @@ public:
         if (!find_sandbox_stage_dir(slot_path, &host_stage_dir, &guest_stage_dir)) {
           LOG_ERROR("[sprx-manager] no stage dir in sandbox pid=%d slot=%s",
                     static_cast<int>(pid), slot_path.c_str());
-          return {onion::sprx::AccessStatus::PrepareFailed, {}};
+          return {max::sprx::AccessStatus::PrepareFailed, {}};
         }
         const size_t slash = host_path.find_last_of('/');
         const std::string_view base =
@@ -311,7 +311,7 @@ public:
           LOG_ERROR("[sprx-manager] failed to stage %.*s into %s errno=%d",
                     static_cast<int>(host_path.size()), host_path.data(),
                     host_stage_path.c_str(), errno);
-          return {onion::sprx::AccessStatus::PrepareFailed, {}};
+          return {max::sprx::AccessStatus::PrepareFailed, {}};
         }
         target_path = guest_stage_dir + "/" + std::string(base);
         LOG_DEBUG("[sprx-manager] staged module for pid=%d host=%s guest=%s",
@@ -320,51 +320,51 @@ public:
       }
     }
 
-    if (!onion::daemon::target_runtime::cred_manager()
+    if (!max::daemon::target_runtime::cred_manager()
              .acquire_transient_elevation_locked(pid)) {
       LOG_ERROR("[sprx-manager] failed to acquire target elevation lease pid=%d tid=%.*s",
                 static_cast<int>(pid), static_cast<int>(title_id.size()),
                 title_id.data());
-      return {onion::sprx::AccessStatus::PrepareFailed, {}};
+      return {max::sprx::AccessStatus::PrepareFailed, {}};
     }
 
     guard_ = std::move(guard);
     active_pid_ = pid;
-    return {onion::sprx::AccessStatus::Allowed, std::move(target_path)};
+    return {max::sprx::AccessStatus::Allowed, std::move(target_path)};
   }
 
-  onion::sprx::AccessResult restore(pid_t pid,
+  max::sprx::AccessResult restore(pid_t pid,
                                      std::string_view title_id) noexcept override {
     if (!guard_ || active_pid_ != pid) {
       LOG_WARN("[sprx-manager] restore called without matching target lease pid=%d",
                static_cast<int>(pid));
-      return {onion::sprx::AccessStatus::RestoreFailed, {}};
+      return {max::sprx::AccessStatus::RestoreFailed, {}};
     }
 
     auto guard = std::move(guard_);
     active_pid_ = -1;
-    if (!onion::daemon::target_runtime::cred_manager()
+    if (!max::daemon::target_runtime::cred_manager()
              .release_transient_elevation_locked(pid)) {
       LOG_ERROR("[sprx-manager] target lease restore failed pid=%d tid=%.*s",
                 static_cast<int>(pid), static_cast<int>(title_id.size()),
                 title_id.data());
-      return {onion::sprx::AccessStatus::RestoreFailed, {}};
+      return {max::sprx::AccessStatus::RestoreFailed, {}};
     }
     (void)guard;
-    return {onion::sprx::AccessStatus::Allowed, {}};
+    return {max::sprx::AccessStatus::Allowed, {}};
   }
 
 private:
-  onion::target::TargetCredManager::ExclusiveTargetGuard guard_{};
+  max::target::TargetCredManager::ExclusiveTargetGuard guard_{};
   pid_t active_pid_ = -1;
 };
 
 struct Runtime {
   std::mutex mutex;
-  onion::sprx::PtraceSprxRuntime transport;
+  max::sprx::PtraceSprxRuntime transport;
   PreparedTargetAccess access;
   CurrentGameTarget target;
-  onion::sprx::SprxPluginManager manager;
+  max::sprx::SprxPluginManager manager;
 
   Runtime() : manager(transport, access, target) {
     manager.set_scan_directory(kSprxDir);
@@ -377,7 +377,7 @@ Runtime &runtime() {
 }
 
 void log_report(const char *operation,
-                const onion::sprx::SprxStartupReport &report) {
+                const max::sprx::SprxStartupReport &report) {
   for (const auto &issue : report.issues)
     LOG_WARN("[sprx-manager] line=%zu plugin=%s: %s", issue.line,
              issue.plugin_id.empty() ? "-" : issue.plugin_id.c_str(),
@@ -392,7 +392,7 @@ void log_report(const char *operation,
       ++loaded;
     else {
       ++failed;
-      const std::string detail = onion::sprx::format_load_error(item.load);
+      const std::string detail = max::sprx::format_load_error(item.load);
       LOG_WARN("[sprx-manager] %s plugin=%s failed: %s (pid=%d remote=0x%08x)",
                operation, item.id.c_str(), detail.c_str(),
                static_cast<int>(item.load.pid),
@@ -409,7 +409,7 @@ void run(const char *operation, bool reload) {
   Runtime &current = runtime();
   std::lock_guard<std::mutex> lock(current.mutex);
   if (reload) {
-    std::vector<onion::sprx::SprxCatalogIssue> issues;
+    std::vector<max::sprx::SprxCatalogIssue> issues;
     if (!current.manager.load_catalog(kCatalogPath, &issues)) {
       for (const auto &issue : issues)
         LOG_WARN("[sprx-manager] line=%zu: %s", issue.line, issue.message.c_str());
@@ -420,15 +420,15 @@ void run(const char *operation, bool reload) {
   log_report(operation, report);
 }
 
-onion::sprx::LifecycleTargetCheck check_lifecycle_target(
+max::sprx::LifecycleTargetCheck check_lifecycle_target(
     Runtime &current, pid_t pid, std::string_view title_id,
-    onion::sprx::SprxTarget *observed_out = nullptr) {
-  onion::sprx::SprxTarget target;
+    max::sprx::SprxTarget *observed_out = nullptr) {
+  max::sprx::SprxTarget target;
   const bool has_current = current.target.current(&target);
   if (observed_out != nullptr && has_current)
     *observed_out = target;
-  return onion::sprx::classify_lifecycle_target(
-      pid, title_id, onion_proc_is_alive(pid), has_current, target);
+  return max::sprx::classify_lifecycle_target(
+      pid, title_id, max_proc_is_alive(pid), has_current, target);
 }
 
 } // namespace
@@ -436,16 +436,16 @@ onion::sprx::LifecycleTargetCheck check_lifecycle_target(
 void start() { run("startup", true); }
 void reconcile() { run("reconcile", false); }
 
-std::vector<onion::sprx::SprxInventoryEntry> inventory() {
+std::vector<max::sprx::SprxInventoryEntry> inventory() {
   Runtime &current = runtime();
   std::lock_guard<std::mutex> lock(current.mutex);
   return current.manager.inventory();
 }
 
-onion::sprx::SprxOperationResult reload_catalog() {
+max::sprx::SprxOperationResult reload_catalog() {
   Runtime &current = runtime();
   std::lock_guard<std::mutex> lock(current.mutex);
-  std::vector<onion::sprx::SprxCatalogIssue> issues;
+  std::vector<max::sprx::SprxCatalogIssue> issues;
   const auto result = current.manager.reload_catalog(&issues);
   for (const auto &issue : issues)
     LOG_WARN("[sprx-manager] line=%zu plugin=%s: %s", issue.line,
@@ -454,34 +454,34 @@ onion::sprx::SprxOperationResult reload_catalog() {
   return result;
 }
 
-onion::sprx::SprxOperationResult load_now(std::string_view id) {
+max::sprx::SprxOperationResult load_now(std::string_view id) {
   Runtime &current = runtime();
   std::lock_guard<std::mutex> lock(current.mutex);
   return current.manager.load_now(id);
 }
 
-onion::sprx::SprxOperationResult set_enabled(std::string_view id,
+max::sprx::SprxOperationResult set_enabled(std::string_view id,
                                              bool enabled) {
   Runtime &current = runtime();
   std::lock_guard<std::mutex> lock(current.mutex);
   return current.manager.set_enabled(id, enabled);
 }
 
-onion::sprx::SprxOperationResult set_auto_start(std::string_view id,
+max::sprx::SprxOperationResult set_auto_start(std::string_view id,
                                                 bool auto_start) {
   Runtime &current = runtime();
   std::lock_guard<std::mutex> lock(current.mutex);
   return current.manager.set_auto_start(id, auto_start);
 }
 
-onion::sprx::SprxOperationResult bind_target(
-    std::string_view id, onion::sprx::SprxTargetScope scope) {
+max::sprx::SprxOperationResult bind_target(
+    std::string_view id, max::sprx::SprxTargetScope scope) {
   Runtime &current = runtime();
   std::lock_guard<std::mutex> lock(current.mutex);
   return current.manager.bind_target(id, scope);
 }
 
-onion::sprx::SprxOperationResult remove(std::string_view id) {
+max::sprx::SprxOperationResult remove(std::string_view id) {
   Runtime &current = runtime();
   std::lock_guard<std::mutex> lock(current.mutex);
   return current.manager.remove(id);
@@ -490,11 +490,11 @@ onion::sprx::SprxOperationResult remove(std::string_view id) {
 bool has_auto_start_for(pid_t pid, std::string_view title_id) {
   Runtime &current = runtime();
   std::lock_guard<std::mutex> lock(current.mutex);
-  onion::sprx::SprxTarget observed;
+  max::sprx::SprxTarget observed;
   const auto pre_check =
       check_lifecycle_target(current, pid, title_id, &observed);
-  if (pre_check == onion::sprx::LifecycleTargetCheck::Dead ||
-      pre_check == onion::sprx::LifecycleTargetCheck::Superseded) {
+  if (pre_check == max::sprx::LifecycleTargetCheck::Dead ||
+      pre_check == max::sprx::LifecycleTargetCheck::Superseded) {
     return false;
   }
   (void)current.manager.reload_catalog();
@@ -503,14 +503,14 @@ bool has_auto_start_for(pid_t pid, std::string_view title_id) {
 }
 
 bool are_nids_ready(pid_t pid) {
-  if (pid <= 1 || !onion_proc_is_alive(pid))
+  if (pid <= 1 || !max_proc_is_alive(pid))
     return false;
   return pt_resolve(pid, kLoadStartModuleNid) != 0 &&
          pt_resolve(pid, kPthreadCreateNid) != 0;
 }
 
 void reconcile_for_session(pid_t pid, std::string_view title_id,
-                           const onion::target::SessionCancelToken &token) {
+                           const max::target::SessionCancelToken &token) {
   Runtime &current = runtime();
   for (uint32_t waited = 0; waited <= kBigAppRegisterWaitMs;
        waited += kBigAppReadyPollMs) {
@@ -521,15 +521,15 @@ void reconcile_for_session(pid_t pid, std::string_view title_id,
       std::lock_guard<std::mutex> lock(current.mutex);
       if (token.cancelled())
         return;
-      onion::sprx::SprxTarget observed;
+      max::sprx::SprxTarget observed;
       const auto check =
           check_lifecycle_target(current, pid, title_id, &observed);
-      if (check == onion::sprx::LifecycleTargetCheck::MatchesCurrent) {
+      if (check == max::sprx::LifecycleTargetCheck::MatchesCurrent) {
         log_report("big-app-start", current.manager.reconcile());
         return;
       }
-      if (check == onion::sprx::LifecycleTargetCheck::Dead ||
-          check == onion::sprx::LifecycleTargetCheck::Superseded) {
+      if (check == max::sprx::LifecycleTargetCheck::Dead ||
+          check == max::sprx::LifecycleTargetCheck::Superseded) {
         LOG_DEBUG("[sprx-manager] skipping SPRX reconcile pid=%d tid=%.*s "
                   "current_pid=%d current_tid=%s",
                   static_cast<int>(pid), static_cast<int>(title_id.size()),
@@ -562,14 +562,14 @@ void stop() {
   LOG_INFO("[sprx-manager] stopped target-bound modules");
 }
 
-} // namespace onion::daemon::sprx_plugins
+} // namespace max::daemon::sprx_plugins
 
 bool target_kernel_read_ucred(
-    pid_t pid, onion::target::TargetCredSnapshot &out) noexcept {
-  return onion::daemon::sprx_plugins::read_ucred_snapshot(pid, out);
+    pid_t pid, max::target::TargetCredSnapshot &out) noexcept {
+  return max::daemon::sprx_plugins::read_ucred_snapshot(pid, out);
 }
 
 bool target_kernel_write_ucred(
-    pid_t pid, const onion::target::TargetCredSnapshot &in) noexcept {
-  return onion::daemon::sprx_plugins::write_ucred_snapshot(pid, in);
+    pid_t pid, const max::target::TargetCredSnapshot &in) noexcept {
+  return max::daemon::sprx_plugins::write_ucred_snapshot(pid, in);
 }

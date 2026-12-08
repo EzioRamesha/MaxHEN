@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace onion::shellui::dynamic_ui {
+namespace max::shellui::dynamic_ui {
 namespace {
 
 struct RuntimeState {
@@ -189,4 +189,4 @@ bool leave_active_page() {
   return !runtime.page_stack.empty();
 }
 
-} // namespace onion::shellui::dynamic_ui
+} // namespace max::shellui::dynamic_ui

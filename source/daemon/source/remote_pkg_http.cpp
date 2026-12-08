@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Lightweight HTTP server (:9080) for Remote PKG Upload/Install and Web UI
  * customization from any phone or PC browser on the local network.
@@ -9,18 +9,18 @@
 #include "elfldr_remote.h"
 #include "globalconf.hpp"
 #include "miniz.h"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 #include "plugin_manager_runtime.hpp"
 #include "plugin_ui_bridge_server.hpp"
 #include "remote_audio.hpp"
 #include "sprx_plugin_manager_runtime.hpp"
 
-#include <onion/fps_sample.h>
-#include <onion/ipc_client.hpp>
-#include <onion/log.h>
-#include <onion/notify.h>
-#include <onion/settings.hpp>
-#include <onion/version.h>
+#include <max/fps_sample.h>
+#include <max/ipc_client.hpp>
+#include <max/log.h>
+#include <max/notify.h>
+#include <max/settings.hpp>
+#include <max/version.h>
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -68,10 +68,10 @@ int launch_app_by_tid(const char *tid) {
   return sceLncUtilLaunchApp(tid, nullptr, &param);
 }
 
-namespace onion::daemon::remote_pkg_http {
+namespace max::daemon::remote_pkg_http {
 namespace {
 
-constexpr const char *kPkgStageDir = "/data/OnionHEN/pkgs";
+constexpr const char *kPkgStageDir = "/data/MaxHEN/pkgs";
 constexpr size_t kIoBufBytes = 2 * 1024 * 1024;
 constexpr size_t kCopyBufBytes = 4 * 1024 * 1024;
 constexpr size_t kMaxHeaderBytes = 16 * 1024;
@@ -107,7 +107,7 @@ const char kIndexHtmlHead[] = R"HTML(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>OnionHEN Studio • Remote PKG &amp; Control</title>
+<title>MaxHEN Studio • Remote PKG &amp; Control</title>
 <style>
 :root{
   --bg:#070b14;--panel:rgba(16,22,36,.84);--panel2:rgba(24,33,54,.72);--input:rgba(8,12,20,.8);
@@ -275,7 +275,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
     <div class="brand">
       <div class="logo">O</div>
       <div>
-        <div class="title">OnionHEN Studio</div>
+        <div class="title">MaxHEN Studio</div>
         <div class="sub" id="subInfo">PS5 Remote PKG Installer &amp; Live Customizer</div>
       </div>
     </div>
@@ -324,7 +324,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <label style="font-size:12px;display:flex;align-items:center;gap:6px">
           Save to:
           <select id="pkgTargetDir" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px">
-            <option value="/data/OnionHEN/pkgs">/data/OnionHEN/pkgs</option>
+            <option value="/data/MaxHEN/pkgs">/data/MaxHEN/pkgs</option>
           </select>
         </label>
         <label style="font-size:13px;display:flex;align-items:center;gap:6px">
@@ -379,7 +379,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <span>📂 PS5 File Manager <span class="sub" id="fmClipStat">Clipboard empty</span></span>
         <span class="row">
           <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmBackupSavesBtn" title="Copy PS5 savedata folders to USB">💾 Saves → USB</button>
-          <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmBackupLocalBtn" title="Backup PS5 savedata to /data/OnionHEN/backups/savedata">📁 Saves → Local</button>
+          <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmBackupLocalBtn" title="Backup PS5 savedata to /data/MaxHEN/backups/savedata">📁 Saves → Local</button>
           <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmRefreshDrivesBtn" title="Rescan USB & internal drives">🔄 Refresh Drives</button>
           <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmDualBtn" title="Show two folders side-by-side for easy USB transfers">⇄ Dual Pane (USB ↔ PS5)</button>
         </span>
@@ -519,7 +519,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       <h2>XML Game Patches</h2>
       <div class="list" id="patchList" style="margin-bottom:14px"></div>
       <h2>
-        <span>📁 Local Cheat Files <span class="sub">(/data/OnionHEN/cheats)</span></span>
+        <span>📁 Local Cheat Files <span class="sub">(/data/MaxHEN/cheats)</span></span>
         <span class="row">
           <button class="btn sec" style="padding:4px 9px;font-size:11px" id="cheatFileUpBtn">📤 Upload</button>
           <input id="cheatFileUpIn" type="file" accept=".json,.shn,.mc4,.zip" multiple class="hidden">
@@ -655,7 +655,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       <div class="row" style="margin-bottom:14px">
         <input id="notifyMsgInput" type="text" placeholder="Send PS5 on-screen notification..." style="padding:6px 10px;font-size:12px">
         <button class="btn sec" style="font-size:12px" id="notifySendBtn">🔔 Notify TV</button>
-        <button class="btn danger" style="font-size:12px" id="shutdownStackBtn">⏻ Stop OnionHEN</button>
+        <button class="btn danger" style="font-size:12px" id="shutdownStackBtn">⏻ Stop MaxHEN</button>
       </div>
       <div id="elfDropZone" class="drop" style="padding:14px;margin-bottom:8px">
         ⚡ Drop any <b>.elf</b> / <b>.bin</b> payload here to upload &amp; inject immediately
@@ -702,7 +702,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
 
   <div id="tab-cfg" class="grid hidden">
     <div class="card">
-      <h2>Live OnionHEN Settings (config.ini)</h2>
+      <h2>Live MaxHEN Settings (config.ini)</h2>
       <div class="switch">
         <span>Manual Fan Control</span>
         <input type="checkbox" id="cfgFanEn">
@@ -940,7 +940,7 @@ $("uploadBtn").onclick=()=>{
   if(!chosenFile)return;
   const xhr=new XMLHttpRequest();
   const auto=$("autoInstall").checked?1:0;
-  const dir=$("pkgTargetDir").value||"/data/OnionHEN/pkgs";
+  const dir=$("pkgTargetDir").value||"/data/MaxHEN/pkgs";
   const t0=Date.now();
   xhr.open("POST","/api/upload?name="+encodeURIComponent(chosenFile.name)+"&dir="+encodeURIComponent(dir)+"&install="+auto);
   xhr.upload.onprogress=e=>{
@@ -1001,7 +1001,7 @@ $("saveCfgBtn").onclick=async()=>{
 async function installPkg(path){
   const res=await fetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
   const d=await res.json();toast(d.message||(d.ok?"Install started":"Install failed"));
-  if(d.ok && $("pkgAutoDel") && $("pkgAutoDel").checked && path.startsWith("/data/OnionHEN/pkgs/")){
+  if(d.ok && $("pkgAutoDel") && $("pkgAutoDel").checked && path.startsWith("/data/MaxHEN/pkgs/")){
     setTimeout(async()=>{await fetch("/api/pkgs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});refresh();},1500);
   }
 }
@@ -1025,7 +1025,7 @@ async function refresh(){
   try{
     const res=await fetch("/api/info");const d=await res.json();
     const up=d.uptimeSec||0;const upStr=Math.floor(up/3600)+"h "+Math.floor((up%3600)/60)+"m";
-    $("subInfo").textContent=`OnionHEN ${d.version} • FW ${d.fw} • Up ${upStr} • PID ${d.daemonPid||"--"}`;
+    $("subInfo").textContent=`MaxHEN ${d.version} • FW ${d.fw} • Up ${upStr} • PID ${d.daemonPid||"--"}`;
     $("gameState").textContent=d.gameTid?(d.gameTid+(d.fpsValid?` • ${d.fps} FPS`:"")):"Home";
     $("procMetaLine").textContent=d.gameTid?`Active Game: ${d.gameTid} (PID ${d.gamePid})`:"Active Game: Home / None";
     $("tempState").textContent=(d.cpuTemp||d.socTemp)?`${d.cpuTemp}°C / ${d.socTemp}°C`:"--";
@@ -1057,7 +1057,7 @@ async function refresh(){
     pkgSel.clear();$("pkgInstallSelBtn").disabled=true;
     fetch("/api/fs/list?path=%2Fdata").then(r=>r.json()).then(fd=>{
       const sel=$("pkgTargetDir"),prev=sel.value;
-      sel.innerHTML='<option value="/data/OnionHEN/pkgs">/data/OnionHEN/pkgs</option>';
+      sel.innerHTML='<option value="/data/MaxHEN/pkgs">/data/MaxHEN/pkgs</option>';
       for(const rt of (fd.root_info||[])){
         if(rt.path.startsWith("/mnt/usb")||rt.path.startsWith("/mnt/ext")){
           const opt=document.createElement("option");opt.value=rt.path;
@@ -1067,7 +1067,7 @@ async function refresh(){
       }
       if([...sel.options].some(o=>o.value===prev))sel.value=prev;
     }).catch(()=>{});
-    if(!d.pkgs.length){list.innerHTML='<div class="sub">No staged .pkg files in /data/OnionHEN/pkgs</div>';return;}
+    if(!d.pkgs.length){list.innerHTML='<div class="sub">No staged .pkg files in /data/MaxHEN/pkgs</div>';return;}
     for(const p of d.pkgs){
       const el=document.createElement("div");el.className="item";
       const chk=document.createElement("input");chk.type="checkbox";
@@ -1170,7 +1170,7 @@ function fmRenderRoots(){
     const isUsb=rt.path.startsWith("/mnt/usb");
     const isExt=rt.path.startsWith("/mnt/ext");
     b.className="chip"+((isUsb||isExt)?" usb":"")+(cur===rt.path?" cur":"");
-    const ico=isUsb?"🔌 ":isExt?"💿 ":rt.path==="/data"||rt.path==="/data/OnionHEN"?"💾 ":rt.path==="/user"?"🗂️ ":"🖥️ ";
+    const ico=isUsb?"🔌 ":isExt?"💿 ":rt.path==="/data"||rt.path==="/data/MaxHEN"?"💾 ":rt.path==="/user"?"🗂️ ":"🖥️ ";
     const freeTxt=rt.total_bytes?(" • "+fmtBytes(rt.free_bytes)+" free"):"";
     b.textContent=ico+rt.label+freeTxt;
     b.onclick=()=>fmLoad(fmActive,rt.path);
@@ -1418,7 +1418,7 @@ $("fmBackupSavesBtn").onclick=async()=>{
   fmStartTaskPoll();
 };
 $("fmBackupLocalBtn").onclick=async()=>{
-  const dest="/data/OnionHEN/backups/savedata";
+  const dest="/data/MaxHEN/backups/savedata";
   if(!confirm("Backup all /user/home/*/savedata locally to "+dest+"?"))return;
   const r=await fetch("/api/fs/backup_saves",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({dest})});
   const d=await r.json();if(!d.ok)return toast(d.message||"Backup failed");
@@ -1539,7 +1539,7 @@ async function toolsLoad(){
     el.appendChild(b);pl.appendChild(el);
   }
   const py=$("payloadList");py.innerHTML="";
-  if(!d.payloads.length)py.innerHTML='<div class="sub">No .elf payloads in /data/OnionHEN/payloads or /data/payloads</div>';
+  if(!d.payloads.length)py.innerHTML='<div class="sub">No .elf payloads in /data/MaxHEN/payloads or /data/payloads</div>';
   for(const p of d.payloads){
     const el=document.createElement("div");el.className="item";
     el.innerHTML=`<div><div class="name">🚀 ${p.name}</div><div class="meta">${p.path}</div></div>`;
@@ -1677,7 +1677,7 @@ function gamesRender(){
     };
     const locBtn=document.createElement("button");locBtn.className="btn sec";locBtn.style.cssText="padding:6px 9px;font-size:11px";locBtn.textContent="📁 Save→Local";
     locBtn.onclick=async()=>{
-      const r=await fetch("/api/fs/backup_saves",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid:g.tid,dest:"/data/OnionHEN/backups/savedata"})});
+      const r=await fetch("/api/fs/backup_saves",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid:g.tid,dest:"/data/MaxHEN/backups/savedata"})});
       const d=await r.json();if(!d.ok)return toast(d.message||"No savedata");
       document.querySelector('.tab[data-tab="fm"]').click();fmStartTaskPoll();
     };
@@ -1738,15 +1738,15 @@ async function setFanPreset(temp){
 }
 async function backupDb(where){
   const usb=(fmRootsInfo.find(x=>x.path.startsWith("/mnt/usb"))||{}).path||"/mnt/usb0";
-  const dest=where==="usb"?usb+"/OnionHEN/backups/db":"/data/OnionHEN/backups/db";
+  const dest=where==="usb"?usb+"/MaxHEN/backups/db":"/data/MaxHEN/backups/db";
   const r=await fetch("/api/system/backup_db",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({dest})});
   const d=await r.json();if(!d.ok)return toast(d.message||"DB backup failed");
   document.querySelector('.tab[data-tab="fm"]').click();fmStartTaskPoll();
 }
 async function restoreDb(){
   const usb=(fmRootsInfo.find(x=>x.path.startsWith("/mnt/usb"))||{}).path||"/mnt/usb0";
-  const useUsb=confirm("Restore PS5 DB from USB ("+usb+"/OnionHEN/backups/db)?\nClick Cancel to restore from Local (/data/OnionHEN/backups/db).");
-  const src=useUsb?(usb+"/OnionHEN/backups/db"):"/data/OnionHEN/backups/db";
+  const useUsb=confirm("Restore PS5 DB from USB ("+usb+"/MaxHEN/backups/db)?\nClick Cancel to restore from Local (/data/MaxHEN/backups/db).");
+  const src=useUsb?(usb+"/MaxHEN/backups/db"):"/data/MaxHEN/backups/db";
   const r=await fetch("/api/system/restore_db",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({src})});
   const d=await r.json();if(!d.ok)return toast(d.message||"DB restore failed");
   document.querySelector('.tab[data-tab="fm"]').click();fmStartTaskPoll();
@@ -1789,7 +1789,7 @@ async function rawCfgLoad(){
   if(d.ok)$("rawCfgArea").value=d.content||"";
 }
 $("rawCfgLoadBtn").onclick=rawCfgLoad;
-$("rawCfgDlBtn").onclick=()=>location.href="/api/fs/download?path=%2Fdata%2FOnionHEN%2Fconfig.ini";
+$("rawCfgDlBtn").onclick=()=>location.href="/api/fs/download?path=%2Fdata%2FMaxHEN%2Fconfig.ini";
 $("rawCfgSaveBtn").onclick=async()=>{
   const r=await fetch("/api/config/raw",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({content:$("rawCfgArea").value})});
   const d=await r.json();toast(d.ok?"config.ini saved & reloaded":"Save failed");if(d.ok)refresh();
@@ -1850,7 +1850,7 @@ gamesRender=function(){
     const title=g.title||g.tid;const ver=g.ver?("v"+g.ver+" • "):"";
     const mkSave=(tid,where)=>async()=>{
       const usb=(fmRootsInfo.find(x=>x.path.startsWith("/mnt/usb"))||{}).path||"/mnt/usb0";
-      const dest=where==="usb"?(usb+"/ps5_savedata_backup"):"/data/OnionHEN/backups/savedata";
+      const dest=where==="usb"?(usb+"/ps5_savedata_backup"):"/data/MaxHEN/backups/savedata";
       const r=await fetch("/api/fs/backup_saves",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid,dest})});
       const d=await r.json();if(!d.ok)return toast(d.message||"No savedata");
       document.querySelector('.tab[data-tab="fm"]').click();fmStartTaskPoll();
@@ -1907,7 +1907,7 @@ async function trophiesLoad(){
 }
 async function backupTrophies(where){
   const usb=(fmRootsInfo.find(x=>x.path.startsWith("/mnt/usb"))||{}).path||"/mnt/usb0";
-  const dest=where==="usb"?(usb+"/OnionHEN/backups/trophies"):"/data/OnionHEN/backups/trophies";
+  const dest=where==="usb"?(usb+"/MaxHEN/backups/trophies"):"/data/MaxHEN/backups/trophies";
   const r=await fetch("/api/trophies/backup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({dest})});
   const d=await r.json();if(!d.ok)return toast(d.message||"Trophy backup failed");
   document.querySelector('.tab[data-tab="fm"]').click();fmStartTaskPoll();
@@ -2053,14 +2053,14 @@ async function runDroppedElfs(files){
     const t0=Date.now();
     await new Promise(resolve=>{
       const xhr=new XMLHttpRequest();
-      xhr.open("POST","/api/fs/upload?dir="+encodeURIComponent("/data/OnionHEN/tmp")+"&name="+encodeURIComponent(file.name));
+      xhr.open("POST","/api/fs/upload?dir="+encodeURIComponent("/data/MaxHEN/tmp")+"&name="+encodeURIComponent(file.name));
       xhr.upload.onprogress=e=>{if(e.lengthComputable){
         const pct=(e.loaded*100/e.total).toFixed(0),spd=fmtBytes(e.loaded/Math.max(.1,(Date.now()-t0)/1000))+"/s";
         $("elfDropBar").style.width=pct+"%";$("elfDropStat").textContent=`${file.name}: ${pct}% (${spd})`;
       }};
       xhr.onload=resolve;xhr.onerror=resolve;xhr.send(file);
     });
-    const dst="/data/OnionHEN/tmp/"+file.name;
+    const dst="/data/MaxHEN/tmp/"+file.name;
     const r=await fetch("/api/tools/payload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:dst})});
     const d=await r.json();toast(d.message||(d.ok?("Executed "+file.name):"Inject failed"));
     if(d.ok){
@@ -2091,7 +2091,7 @@ document.addEventListener("keydown",e=>{
 });
 
 $("shutdownStackBtn").onclick=async()=>{
-  if(!confirm("Stop OnionHEN daemon and restart ShellUI?"))return;
+  if(!confirm("Stop MaxHEN daemon and restart ShellUI?"))return;
   const r=await fetch("/api/system/shutdown_stack",{method:"POST"});const d=await r.json();
   toast(d.message||"Shutting down...");
 };
@@ -2767,7 +2767,7 @@ cheatsLoad=async function(){
     const r=await fetch("/api/cheats/list");const d=await r.json();
     const fl=$("cheatFilesList");fl.innerHTML="";
     const arr=d.files||[];
-    if(!arr.length){fl.innerHTML='<div class="sub">No files in /data/OnionHEN/cheats</div>';return;}
+    if(!arr.length){fl.innerHTML='<div class="sub">No files in /data/MaxHEN/cheats</div>';return;}
     for(const f of arr){
       const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
       el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(f.name)}</div><div class="meta">${fmtBytes(f.size)}</div></div>`;
@@ -2784,9 +2784,9 @@ $("cheatFileUpBtn").onclick=()=>$("cheatFileUpIn").click();
 $("cheatFileUpIn").onchange=async e=>{
   const files=e.target.files;if(!files||!files.length)return;
   for(const f of files){
-    await fetch("/api/fs/upload?dir="+encodeURIComponent("/data/OnionHEN/cheats")+"&name="+encodeURIComponent(f.name),{method:"POST",body:f});
+    await fetch("/api/fs/upload?dir="+encodeURIComponent("/data/MaxHEN/cheats")+"&name="+encodeURIComponent(f.name),{method:"POST",body:f});
     if(f.name.toLowerCase().endsWith(".zip")){
-      await fetch("/api/cheats/import_file",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:"/data/OnionHEN/cheats/"+f.name})});
+      await fetch("/api/cheats/import_file",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:"/data/MaxHEN/cheats/"+f.name})});
     }
   }
   $("cheatFileUpIn").value="";toast("Uploaded "+files.length+" cheat file(s)");cheatsLoad();
@@ -3733,9 +3733,9 @@ void handle_info(int fd) {
     usb_free = static_cast<uint64_t>(sv.f_bavail) * sv.f_frsize;
     usb_total = static_cast<uint64_t>(sv.f_blocks) * sv.f_frsize;
   }
-  const onion::Settings cfg = g_settings.snapshot();
+  const max::Settings cfg = g_settings.snapshot();
   std::string json = "{";
-  json += "\"ok\":true,\"version\":\"" + json_escape(ONIONHEN_VERSION) +
+  json += "\"ok\":true,\"version\":\"" + json_escape(MAXHEN_VERSION) +
           "\",";
   json += "\"fw\":\"PS5\",";
   json += "\"uptimeSec\":" + std::to_string(g_start_time > 0 ? static_cast<long long>(std::time(nullptr) - g_start_time) : 0LL) + ",";
@@ -3753,7 +3753,7 @@ void handle_info(int fd) {
   const bool has_game = get_running_app_tid(gtid, gappid);
   const int gpid = has_game ? get_game_pid() : -1;
   OnionFpsSample fps_s{};
-  const bool fps_ok = (onion_fps_read(&fps_s) == 0 && fps_s.valid != 0);
+  const bool fps_ok = (max_fps_read(&fps_s) == 0 && fps_s.valid != 0);
   json += "\"gameTid\":\"" + json_escape(gtid) + "\",";
   json += "\"gamePid\":" + std::to_string(gpid) + ",";
   json += "\"fpsValid\":" + std::string(fps_ok ? "true" : "false") + ",";
@@ -4112,7 +4112,7 @@ void handle_fs_list(int fd, std::string dir_path) {
   };
   add_root("/", "/");
   add_root("/data", "/data");
-  add_root("/data/OnionHEN", "OnionHEN");
+  add_root("/data/MaxHEN", "MaxHEN");
   add_root("/user", "/user");
   for (int i = 0; i <= 7; ++i)
     add_root("/mnt/usb" + std::to_string(i), "USB" + std::to_string(i));
@@ -4739,8 +4739,8 @@ bool proxy_local_http(uint16_t port, const std::string &method,
 
 void handle_system_diag_zip(int fd) {
   static std::atomic<uint64_t> g_diag_seq{0};
-  (void)::mkdir("/data/OnionHEN/tmp", 0777);
-  const std::string zip_path = "/data/OnionHEN/tmp/onionhen_diag_" +
+  (void)::mkdir("/data/MaxHEN/tmp", 0777);
+  const std::string zip_path = "/data/MaxHEN/tmp/maxhen_diag_" +
                                std::to_string(g_diag_seq.fetch_add(1, std::memory_order_relaxed)) + ".zip";
   (void)::unlink(zip_path.c_str());
 
@@ -4760,7 +4760,7 @@ void handle_system_diag_zip(int fd) {
   std::string gtid;
   int gappid = 0;
   const bool has_game = get_running_app_tid(gtid, gappid);
-  std::string summary = std::string("OnionHEN Diagnostics\nVersion: ") + ONIONHEN_VERSION +
+  std::string summary = std::string("MaxHEN Diagnostics\nVersion: ") + MAXHEN_VERSION +
                         "\nCPU Temp: " + std::to_string(cpu_t) + " C\n" +
                         "SoC Temp: " + std::to_string(soc_t) + " C\n" +
                         "Game TID: " + (has_game ? gtid : "none") + "\n" +
@@ -4771,7 +4771,7 @@ void handle_system_diag_zip(int fd) {
                         "/mnt/usb0 free: " + std::to_string(usbf) + "\n";
   (void)mz_zip_writer_add_mem(&za, "summary.txt", summary.data(), summary.size(), MZ_DEFAULT_COMPRESSION);
 
-  const char *single_files[] = {"/data/OnionHEN/config.ini", "/data/OnionHEN/daemon.log", "/data/OnionHEN/shellui.log"};
+  const char *single_files[] = {"/data/MaxHEN/config.ini", "/data/MaxHEN/daemon.log", "/data/MaxHEN/shellui.log"};
   for (const char *fp : single_files) {
     struct stat st {};
     if (::stat(fp, &st) == 0 && S_ISREG(st.st_mode)) {
@@ -4868,7 +4868,7 @@ void handle_client(int fd) {
     return;
   }
   if (method == "GET" && path == "/api/audio/status") {
-    const auto st = onion::daemon::remote_audio::status();
+    const auto st = max::daemon::remote_audio::status();
     std::string j = "{\"ok\":true,\"ready\":";
     j += st.ready ? "true" : "false";
     j += ",\"playing\":";
@@ -4995,7 +4995,7 @@ void handle_client(int fd) {
               ",\"hasIcon\":" + (has_icon ? "true" : "false") + "}";
     }
     json += "],\"sprx\":[";
-    const auto sprxs = onion::daemon::sprx_plugins::inventory();
+    const auto sprxs = max::daemon::sprx_plugins::inventory();
     for (size_t i = 0; i < sprxs.size(); ++i) {
       if (i > 0)
         json += ",";
@@ -5011,7 +5011,7 @@ void handle_client(int fd) {
     return;
   }
   if (method == "GET" && path == "/api/config/raw") {
-    handle_fs_read(fd, "/data/OnionHEN/config.ini");
+    handle_fs_read(fd, "/data/MaxHEN/config.ini");
     return;
   }
   if (method == "GET" && path == "/api/fs/read") {
@@ -5053,7 +5053,7 @@ void handle_client(int fd) {
   }
   if (method == "GET" && path == "/api/logs/list") {
     std::vector<std::string> logs;
-    const char *dirs[] = {"/data/OnionHEN/logs", "/data/OnionHEN"};
+    const char *dirs[] = {"/data/MaxHEN/logs", "/data/MaxHEN"};
     for (const char *ld : dirs) {
       DIR *d = ::opendir(ld);
       if (!d)
@@ -5077,7 +5077,7 @@ void handle_client(int fd) {
       json += "{\"path\":\"" + json_escape(logs[i]) + "\",\"size\":" + std::to_string(sz) + "}";
     }
     json += "],\"sprx\":[";
-    const auto sprxs = onion::daemon::sprx_plugins::inventory();
+    const auto sprxs = max::daemon::sprx_plugins::inventory();
     for (size_t i = 0; i < sprxs.size(); ++i) {
       if (i > 0)
         json += ",";
@@ -5127,12 +5127,12 @@ void handle_client(int fd) {
   if (method == "GET" && path == "/api/cheats/list") {
     std::string files_json = "[";
     bool ffirst = true;
-    DIR *cd = ::opendir("/data/OnionHEN/cheats");
+    DIR *cd = ::opendir("/data/MaxHEN/cheats");
     if (cd) {
       struct dirent *cde = nullptr;
       while ((cde = ::readdir(cd)) != nullptr) {
         if (cde->d_name[0] == '.') continue;
-        const std::string fp = std::string("/data/OnionHEN/cheats/") + cde->d_name;
+        const std::string fp = std::string("/data/MaxHEN/cheats/") + cde->d_name;
         struct stat st {};
         if (::stat(fp.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
         if (!ffirst) files_json += ",";
@@ -5167,9 +5167,9 @@ void handle_client(int fd) {
     return;
   }
   if (method == "GET" && path == "/api/tools/status") {
-    const auto plugins = onion::daemon::plugins::inventory();
+    const auto plugins = max::daemon::plugins::inventory();
     std::vector<std::string> payloads;
-    const char *pdirs[] = {"/data/OnionHEN/payloads", "/data/payloads"};
+    const char *pdirs[] = {"/data/MaxHEN/payloads", "/data/payloads"};
     for (const char *pd : pdirs) {
       DIR *d = ::opendir(pd);
       if (!d)
@@ -5201,7 +5201,7 @@ void handle_client(int fd) {
       json += "{\"path\":\"" + json_escape(payloads[i]) + "\",\"name\":\"" + json_escape(nm) + "\"}";
     }
     json += "],\"sprx\":[";
-    const auto sprxs = onion::daemon::sprx_plugins::inventory();
+    const auto sprxs = max::daemon::sprx_plugins::inventory();
     for (size_t i = 0; i < sprxs.size(); ++i) {
       if (i > 0)
         json += ",";
@@ -5235,7 +5235,7 @@ void handle_client(int fd) {
       got += static_cast<size_t>(n);
     }
     const bool ok = (got == pcm.size()) &&
-                    onion::daemon::remote_audio::push_pcm(gen, pcm.data(), pcm.size());
+                    max::daemon::remote_audio::push_pcm(gen, pcm.data(), pcm.size());
     send_json(fd, 200, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
   }
@@ -5414,20 +5414,20 @@ void handle_client(int fd) {
       uint64_t gen = 1;
       if (const size_t gp = body.find("\"gen\":"); gp != std::string::npos)
         gen = std::strtoull(body.c_str() + gp + 6, nullptr, 10);
-      onion::daemon::remote_audio::start(gen, title);
+      max::daemon::remote_audio::start(gen, title);
     } else if (cmd == "pause") {
-      onion::daemon::remote_audio::pause();
+      max::daemon::remote_audio::pause();
     } else if (cmd == "resume") {
-      onion::daemon::remote_audio::resume();
+      max::daemon::remote_audio::resume();
     } else if (cmd == "stop") {
-      onion::daemon::remote_audio::stop();
+      max::daemon::remote_audio::stop();
     } else if (cmd == "volume") {
       int vol = 85;
       if (const size_t vp = body.find("\"volume\":"); vp != std::string::npos)
         vol = std::atoi(body.c_str() + vp + 9);
-      onion::daemon::remote_audio::set_volume(vol);
+      max::daemon::remote_audio::set_volume(vol);
     }
-    const auto st = onion::daemon::remote_audio::status();
+    const auto st = max::daemon::remote_audio::status();
     send_json(fd, 200,
               std::string("{\"ok\":") + (st.ready ? "true" : "false") +
                   ",\"error\":\"" + json_escape(st.error) + "\"}");
@@ -5442,7 +5442,7 @@ void handle_client(int fd) {
         extract_json_int(body, "fan_threshold", fan_t)) {
       fan_ok = commit_fan_settings(fan_en, fan_t);
     }
-    std::vector<onion::SettingsKeyValue> kvs;
+    std::vector<max::SettingsKeyValue> kvs;
     bool b = false;
     if (extract_json_bool(body, "force_120hz", b))
       kvs.push_back({"force_120hz", b ? "1" : "0"});
@@ -5537,8 +5537,8 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid JSON\"}");
       return;
     }
-    const char *op_c = onion_cjson::string_item(root, "op");
-    const char *conf_c = onion_cjson::string_item(root, "conflict");
+    const char *op_c = max_cjson::string_item(root, "op");
+    const char *conf_c = max_cjson::string_item(root, "conflict");
     const std::string op = op_c ? op_c : "";
     const std::string conflict = conf_c ? conf_c : "ask";
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "items");
@@ -5552,8 +5552,8 @@ void handle_client(int fd) {
     std::vector<std::string> conflicts;
     const cJSON *el = nullptr;
     cJSON_ArrayForEach(el, arr) {
-      const char *fc = onion_cjson::string_item(el, "from");
-      const char *tc = onion_cjson::string_item(el, "to");
+      const char *fc = max_cjson::string_item(el, "from");
+      const char *tc = max_cjson::string_item(el, "to");
       const std::string from = fc ? fc : "";
       const std::string to = tc ? tc : "";
       if (!is_safe_abs_path(from) ||
@@ -5716,7 +5716,7 @@ void handle_client(int fd) {
   if (method == "POST" && path == "/api/fs/backup_saves") {
     std::string dest_root, tid;
     if (!extract_json_string(body, "dest", dest_root) || !is_safe_abs_path(dest_root))
-      dest_root = "/data/OnionHEN/backups/savedata";
+      dest_root = "/data/MaxHEN/backups/savedata";
     (void)extract_json_string(body, "tid", tid);
     if (!tid.empty() && !is_valid_tid(tid)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid Title ID\"}");
@@ -5777,8 +5777,8 @@ void handle_client(int fd) {
       return;
     }
     const auto res = (action == "stop")
-                         ? onion::daemon::plugins::stop_plugin(pid_str)
-                         : onion::daemon::plugins::start_plugin(pid_str);
+                         ? max::daemon::plugins::stop_plugin(pid_str)
+                         : max::daemon::plugins::start_plugin(pid_str);
     send_json(fd, res.success ? 200 : 500,
               res.success ? "{\"ok\":true}"
                           : ("{\"ok\":false,\"message\":\"" + json_escape(res.error) + "\"}"));
@@ -5790,7 +5790,7 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid payload path\"}");
       return;
     }
-    const pid_t pid = elfldr_remote_onion_launch_file_get_pid(ppath.c_str(), nullptr);
+    const pid_t pid = elfldr_remote_max_launch_file_get_pid(ppath.c_str(), nullptr);
     send_json(fd, pid > 0 ? 200 : 500,
               pid > 0 ? ("{\"ok\":true,\"pid\":" + std::to_string(pid) + "}")
                       : "{\"ok\":false,\"message\":\"Failed to launch payload\"}");
@@ -5878,13 +5878,13 @@ void handle_client(int fd) {
       return;
     }
     (void)extract_json_bool(body, "value", val);
-    onion::sprx::SprxOperationResult res{};
+    max::sprx::SprxOperationResult res{};
     if (action == "enable")
-      res = onion::daemon::sprx_plugins::set_enabled(id, val);
+      res = max::daemon::sprx_plugins::set_enabled(id, val);
     else if (action == "auto")
-      res = onion::daemon::sprx_plugins::set_auto_start(id, val);
+      res = max::daemon::sprx_plugins::set_auto_start(id, val);
     else
-      res = onion::daemon::sprx_plugins::load_now(id);
+      res = max::daemon::sprx_plugins::load_now(id);
     send_json(fd, res.success ? 200 : 500,
               res.success ? "{\"ok\":true}"
                           : ("{\"ok\":false,\"message\":\"" + json_escape(res.error) + "\"}"));
@@ -5896,7 +5896,7 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing content\"}");
       return;
     }
-    const int out_fd = ::open("/data/OnionHEN/config.ini", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    const int out_fd = ::open("/data/MaxHEN/config.ini", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     bool ok = out_fd >= 0 && write_all_fd(out_fd, content.data(), content.size());
     if (out_fd >= 0 && ::close(out_fd) != 0)
       ok = false;
@@ -5910,9 +5910,9 @@ void handle_client(int fd) {
     bool first = true;
     struct BackupRoot { const char *root; const char *source; };
     const BackupRoot roots[] = {
-      {"/mnt/usb0/OnionHEN/backups/savedata", "usb"},
+      {"/mnt/usb0/MaxHEN/backups/savedata", "usb"},
       {"/mnt/usb0/ps5_savedata_backup", "usb"},
-      {"/data/OnionHEN/backups/savedata", "local"},
+      {"/data/MaxHEN/backups/savedata", "local"},
     };
     for (const auto &br : roots) {
       DIR *ud = ::opendir(br.root);
@@ -5964,7 +5964,7 @@ void handle_client(int fd) {
     const std::string dst_md = "/user/home/" + uid + "/savedata_meta/" + tid;
     struct stat st {};
     if (::stat(dst_sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
-      const std::string snap = "/data/OnionHEN/backups/savedata/.pre_restore/" + uid + "/savedata/" + tid;
+      const std::string snap = "/data/MaxHEN/backups/savedata/.pre_restore/" + uid + "/savedata/" + tid;
       mkdirs_for_parent(snap);
       (void)copy_recursive(dst_sd, snap, true, false);
     }
@@ -6018,7 +6018,7 @@ void handle_client(int fd) {
   if (method == "POST" && path == "/api/system/backup_db") {
     std::string dest_root;
     if (!extract_json_string(body, "dest", dest_root) || !is_safe_abs_path(dest_root))
-      dest_root = "/data/OnionHEN/backups/db";
+      dest_root = "/data/MaxHEN/backups/db";
     std::vector<FsTaskItem> items;
     const char *dbs[] = {"/system_data/priv/mms/app.db", "/system_data/priv/mms/addcont.db"};
     for (const char *dbp : dbs) {
@@ -6059,9 +6059,9 @@ void handle_client(int fd) {
     if (qm != std::string::npos) fname.resize(qm);
     if (fname.empty() || !is_safe_segment(fname)) fname = "cheat_pack.zip";
     const bool is_zip = (fname.size() > 4 && fname.substr(fname.size() - 4) == ".zip");
-    (void)::mkdir("/data/OnionHEN/cheats", 0777);
-    (void)::mkdir("/data/OnionHEN/tmp", 0777);
-    const std::string dl_path = is_zip ? "/data/OnionHEN/tmp/cheat_pack.zip" : ("/data/OnionHEN/cheats/" + fname);
+    (void)::mkdir("/data/MaxHEN/cheats", 0777);
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string dl_path = is_zip ? "/data/MaxHEN/tmp/cheat_pack.zip" : ("/data/MaxHEN/cheats/" + fname);
     std::string err;
     if (!download_http_pkg(url, dl_path, err, false)) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
@@ -6069,7 +6069,7 @@ void handle_client(int fd) {
     }
     if (is_zip) {
       int cnt = 0;
-      const bool uok = unzip_archive(dl_path, "/data/OnionHEN/cheats", cnt, err, false);
+      const bool uok = unzip_archive(dl_path, "/data/MaxHEN/cheats", cnt, err, false);
       (void)::unlink(dl_path.c_str());
       if (!uok) {
         send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
@@ -6087,12 +6087,12 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
       return;
     }
-    (void)::mkdir("/data/OnionHEN/cheats", 0777);
+    (void)::mkdir("/data/MaxHEN/cheats", 0777);
     const bool is_zip = (src_path.size() > 4 && src_path.substr(src_path.size() - 4) == ".zip");
     std::string err;
     if (is_zip) {
       int cnt = 0;
-      if (!unzip_archive(src_path, "/data/OnionHEN/cheats", cnt, err, false)) {
+      if (!unzip_archive(src_path, "/data/MaxHEN/cheats", cnt, err, false)) {
         send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
         return;
       }
@@ -6105,7 +6105,7 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid filename\"}");
       return;
     }
-    const std::string dst = "/data/OnionHEN/cheats/" + fname;
+    const std::string dst = "/data/MaxHEN/cheats/" + fname;
     if (!copy_recursive(src_path, dst, true, false)) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to copy cheat file\"}");
       return;
@@ -6116,7 +6116,7 @@ void handle_client(int fd) {
   if (method == "POST" && path == "/api/system/restore_db") {
     std::string src_dir;
     if (!extract_json_string(body, "src", src_dir) || !is_safe_abs_path(src_dir))
-      src_dir = "/data/OnionHEN/backups/db";
+      src_dir = "/data/MaxHEN/backups/db";
     std::vector<FsTaskItem> items;
     const char *dbs[] = {"app.db", "addcont.db"};
     for (const char *name : dbs) {
@@ -6141,7 +6141,7 @@ void handle_client(int fd) {
   }
   if (method == "POST" && path == "/api/system/clean_tmp") {
     uint64_t freed = 0;
-    const char *dirs[] = {"/data/OnionHEN/tmp"};
+    const char *dirs[] = {"/data/MaxHEN/tmp"};
     for (const char *dpath : dirs) {
       DIR *d = ::opendir(dpath);
       if (!d) continue;
@@ -6167,7 +6167,7 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing message\"}");
       return;
     }
-    onion_notify(true, "%s", msg.c_str());
+    max_notify(true, "%s", msg.c_str());
     send_json(fd, 200, "{\"ok\":true}");
     return;
   }
@@ -6235,8 +6235,8 @@ void handle_client(int fd) {
       return;
     }
     static std::atomic<uint64_t> g_mzip_seq{0};
-    (void)::mkdir("/data/OnionHEN/tmp", 0777);
-    const std::string zpath = "/data/OnionHEN/tmp/media_" +
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string zpath = "/data/MaxHEN/tmp/media_" +
                               std::to_string(g_mzip_seq.fetch_add(1, std::memory_order_relaxed)) + ".zip";
     mz_zip_archive za{};
     if (!mz_zip_writer_init_file(&za, zpath.c_str(), 0)) {
@@ -6344,7 +6344,7 @@ void handle_client(int fd) {
   if (method == "POST" && path == "/api/trophies/backup") {
     std::string dest_root;
     if (!extract_json_string(body, "dest", dest_root) || !is_safe_abs_path(dest_root))
-      dest_root = "/data/OnionHEN/backups/trophies";
+      dest_root = "/data/MaxHEN/backups/trophies";
     std::vector<FsTaskItem> items;
     DIR *hd = ::opendir("/user/home");
     if (hd) {
@@ -6378,7 +6378,7 @@ void handle_client(int fd) {
     return;
   }
   if (method == "POST" && path == "/api/system/shutdown_stack") {
-    send_json(fd, 200, "{\"ok\":true,\"message\":\"Stopping OnionHEN stack...\"}");
+    send_json(fd, 200, "{\"ok\":true,\"message\":\"Stopping MaxHEN stack...\"}");
     daemon_request_stack_shutdown();
     return;
   }
@@ -6394,7 +6394,7 @@ void handle_client(int fd) {
     int gappid = 0;
     const bool has_game = get_running_app_tid(gtid, gappid);
     OnionFpsSample fps_s{};
-    const int fps_v = (onion_fps_read(&fps_s) == 0 && fps_s.valid != 0)
+    const int fps_v = (max_fps_read(&fps_s) == 0 && fps_s.valid != 0)
                           ? static_cast<int>(fps_s.fps + 0.5f)
                           : 0;
     struct statvfs sv_d {}, sv_u {};
@@ -6402,14 +6402,14 @@ void handle_client(int fd) {
     const uint64_t uf = (::statvfs("/user", &sv_u) == 0) ? static_cast<uint64_t>(sv_u.f_bavail) * sv_u.f_frsize : 0;
     const long long up = g_start_time > 0 ? static_cast<long long>(std::time(nullptr) - g_start_time) : 0LL;
     std::string out =
-        "# TYPE onionhen_cpu_temp_celsius gauge\nonionhen_cpu_temp_celsius " + std::to_string(cpu_t) + "\n"
-        "# TYPE onionhen_soc_temp_celsius gauge\nonionhen_soc_temp_celsius " + std::to_string(soc_t) + "\n"
-        "# TYPE onionhen_fps gauge\nonionhen_fps " + std::to_string(fps_v) + "\n"
-        "# TYPE onionhen_game_running gauge\nonionhen_game_running " + std::string(has_game ? "1" : "0") + "\n"
-        "# TYPE onionhen_data_free_bytes gauge\nonionhen_data_free_bytes " + std::to_string(df) + "\n"
-        "# TYPE onionhen_user_free_bytes gauge\nonionhen_user_free_bytes " + std::to_string(uf) + "\n"
-        "# TYPE onionhen_uptime_seconds counter\nonionhen_uptime_seconds " + std::to_string(up) + "\n"
-        "# TYPE onionhen_ps4mount_active gauge\nonionhen_ps4mount_active " + std::string(is_port_open_local(8770) ? "1" : "0") + "\n";
+        "# TYPE maxhen_cpu_temp_celsius gauge\nmaxhen_cpu_temp_celsius " + std::to_string(cpu_t) + "\n"
+        "# TYPE maxhen_soc_temp_celsius gauge\nmaxhen_soc_temp_celsius " + std::to_string(soc_t) + "\n"
+        "# TYPE maxhen_fps gauge\nmaxhen_fps " + std::to_string(fps_v) + "\n"
+        "# TYPE maxhen_game_running gauge\nmaxhen_game_running " + std::string(has_game ? "1" : "0") + "\n"
+        "# TYPE maxhen_data_free_bytes gauge\nmaxhen_data_free_bytes " + std::to_string(df) + "\n"
+        "# TYPE maxhen_user_free_bytes gauge\nmaxhen_user_free_bytes " + std::to_string(uf) + "\n"
+        "# TYPE maxhen_uptime_seconds counter\nmaxhen_uptime_seconds " + std::to_string(up) + "\n"
+        "# TYPE maxhen_ps4mount_active gauge\nmaxhen_ps4mount_active " + std::string(is_port_open_local(8770) ? "1" : "0") + "\n";
     send_response(fd, 200, "OK", "text/plain; version=0.0.4; charset=utf-8", out.data(), out.size());
     return;
   }
@@ -6525,8 +6525,8 @@ void handle_client(int fd) {
       return;
     }
     static std::atomic<uint64_t> g_feed_seq{0};
-    (void)::mkdir("/data/OnionHEN/tmp", 0777);
-    const std::string tmp_p = "/data/OnionHEN/tmp/feed_" +
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string tmp_p = "/data/MaxHEN/tmp/feed_" +
                               std::to_string(g_feed_seq.fetch_add(1, std::memory_order_relaxed)) + ".json";
     std::string err;
     if (!download_http_pkg(url, tmp_p, err, false)) {
@@ -6651,4 +6651,4 @@ void stop() noexcept {
   }
 }
 
-} // namespace onion::daemon::remote_pkg_http
+} // namespace max::daemon::remote_pkg_http

@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-using namespace onion::shellui::settings;
+using namespace max::shellui::settings;
 using ps5ui::Node;
 
 class FakePage final : public PageView {
@@ -68,13 +68,13 @@ static int test_status_changes_reuse_elements() {
   std::vector<PluginInventoryItem> entries = {
       {.plugin_id = "FTPS00001", .name = "FTP", .running = false, .auto_start = false}};
   ps5ui::Page first("root", "Plugins");
-  onion::shellui::plugin_pages::append_plugin_list_links(first, entries);
+  max::shellui::plugin_pages::append_plugin_list_links(first, entries);
   Node current = first.root();
   FakePage view(current);
   entries[0].running = true;
   entries[0].auto_start = true;
   ps5ui::Page second("root", "Plugins");
-  onion::shellui::plugin_pages::append_plugin_list_links(second, entries);
+  max::shellui::plugin_pages::append_plugin_list_links(second, entries);
   TEST_ASSERT_TRUE(reconcile(view, current, second.root()));
   TEST_ASSERT_EQ_INT(1, view.calls.size());
   TEST_ASSERT_TRUE(view.calls[0].starts_with("update:"));
@@ -203,13 +203,13 @@ static int test_nested_return_context() {
 
 extern "C" int test_settings_page_update_suite() {
   int fails = 0;
-  fails += onion_test_run("settings.status_reuses_elements", test_status_changes_reuse_elements);
-  fails += onion_test_run("settings.structure_order", test_structure_and_order);
-  fails += onion_test_run("settings.retry", test_failure_then_retry);
-  fails += onion_test_run("settings.permutations", test_all_orders_and_types);
-  fails += onion_test_run("settings.interactive_value", test_live_toggle_overrides_interaction);
-  fails += onion_test_run("settings.invalid_model", test_invalid_models_do_not_mutate);
-  fails += onion_test_run("settings.title_description", test_title_and_removed_description);
-  fails += onion_test_run("settings.nested_return", test_nested_return_context);
+  fails += max_test_run("settings.status_reuses_elements", test_status_changes_reuse_elements);
+  fails += max_test_run("settings.structure_order", test_structure_and_order);
+  fails += max_test_run("settings.retry", test_failure_then_retry);
+  fails += max_test_run("settings.permutations", test_all_orders_and_types);
+  fails += max_test_run("settings.interactive_value", test_live_toggle_overrides_interaction);
+  fails += max_test_run("settings.invalid_model", test_invalid_models_do_not_mutate);
+  fails += max_test_run("settings.title_description", test_title_and_removed_description);
+  fails += max_test_run("settings.nested_return", test_nested_return_context);
   return fails;
 }

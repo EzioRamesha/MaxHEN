@@ -1,13 +1,13 @@
 #include "cheats/sync/http_transport_ps5.hpp"
 
-#include <onion/log.h>
+#include <max/log.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <string>
 
-#if !defined(ONION_HOST_TEST)
+#if !defined(MAX_HOST_TEST)
 #include <curl/curl.h>
 
 #include <functional>
@@ -16,18 +16,18 @@ extern "C" {
 __asm__(
     ".pushsection .rodata\n"
     ".balign 1\n"
-    ".global onion_curl_ca_bundle_start\n"
-    "onion_curl_ca_bundle_start:\n"
-    ".incbin \"" ONION_CURL_CA_BUNDLE "\"\n"
-    ".global onion_curl_ca_bundle_end\n"
-    "onion_curl_ca_bundle_end:\n"
+    ".global max_curl_ca_bundle_start\n"
+    "max_curl_ca_bundle_start:\n"
+    ".incbin \"" MAX_CURL_CA_BUNDLE "\"\n"
+    ".global max_curl_ca_bundle_end\n"
+    "max_curl_ca_bundle_end:\n"
     ".popsection\n");
-extern const unsigned char onion_curl_ca_bundle_start[];
-extern const unsigned char onion_curl_ca_bundle_end[];
+extern const unsigned char max_curl_ca_bundle_start[];
+extern const unsigned char max_curl_ca_bundle_end[];
 }
 #endif
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 namespace {
 
 const char *scheme_host(const char *url) {
@@ -70,7 +70,7 @@ bool host_allowed(const char *url, const char *allow) {
   return false;
 }
 
-#if !defined(ONION_HOST_TEST)
+#if !defined(MAX_HOST_TEST)
 // OpenSSL X509 verify codes surfaced via CURLINFO_SSL_VERIFYRESULT.
 constexpr long kX509CertNotYetValid = 9;  // X509_V_ERR_CERT_NOT_YET_VALID
 constexpr long kX509CertHasExpired = 10;  // X509_V_ERR_CERT_HAS_EXPIRED
@@ -97,7 +97,7 @@ size_t curl_size(curl_off_t value) {
   return static_cast<size_t>(value);
 }
 
-extern "C" int onion_curl_xferinfo(void *userdata, curl_off_t download_total,
+extern "C" int max_curl_xferinfo(void *userdata, curl_off_t download_total,
                                     curl_off_t download_now, curl_off_t,
                                     curl_off_t) {
   auto *xfer = static_cast<CurlXfer *>(userdata);
@@ -131,7 +131,7 @@ extern "C" int onion_curl_xferinfo(void *userdata, curl_off_t download_total,
   return 0;
 }
 
-extern "C" size_t onion_curl_write(char *ptr, size_t size, size_t nmemb,
+extern "C" size_t max_curl_write(char *ptr, size_t size, size_t nmemb,
                                    void *userdata) {
   auto *xfer = static_cast<CurlXfer *>(userdata);
   const size_t n = size * nmemb;
@@ -154,7 +154,7 @@ extern "C" size_t onion_curl_write(char *ptr, size_t size, size_t nmemb,
   return n;
 }
 
-extern "C" int onion_curl_debug(CURL *, curl_infotype type, char *data,
+extern "C" int max_curl_debug(CURL *, curl_infotype type, char *data,
                                 size_t size, void *) {
   const char *kind = nullptr;
   switch (type) {
@@ -199,8 +199,8 @@ bool ensure_curl() {
     }
     LOG_DEBUG("http curl ready version=%s", curl_version());
     const size_t ca_bundle_size = static_cast<size_t>(
-        reinterpret_cast<uintptr_t>(onion_curl_ca_bundle_end) -
-        reinterpret_cast<uintptr_t>(onion_curl_ca_bundle_start));
+        reinterpret_cast<uintptr_t>(max_curl_ca_bundle_end) -
+        reinterpret_cast<uintptr_t>(max_curl_ca_bundle_start));
     LOG_DEBUG("http curl ca bundle embedded bytes=%zu verify=peer+host",
               ca_bundle_size);
     ready = true;
@@ -226,7 +226,7 @@ SyncStatus Ps5HttpTransport::perform(
     LOG_ERROR("http url rejected url=%s host_allow=%s", url, allow);
     return SyncStatus::Rejected;
   }
-#if defined(ONION_HOST_TEST)
+#if defined(MAX_HOST_TEST)
   (void)on_data;
   return SyncStatus::Unavailable;
 #else
@@ -251,27 +251,27 @@ SyncStatus Ps5HttpTransport::perform(
   curl_easy_setopt(curl, CURLOPT_URL, url);
   curl_easy_setopt(curl, CURLOPT_USERAGENT,
                    req.user_agent && req.user_agent[0] ? req.user_agent
-                                                       : "OnionHEN");
+                                                       : "MaxHEN");
   curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
   curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 3L);
   curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
   curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, 128L * 1024L);
   curl_easy_setopt(curl, CURLOPT_TCP_NODELAY, 1L);
   const size_t ca_bundle_size = static_cast<size_t>(
-      reinterpret_cast<uintptr_t>(onion_curl_ca_bundle_end) -
-      reinterpret_cast<uintptr_t>(onion_curl_ca_bundle_start));
+      reinterpret_cast<uintptr_t>(max_curl_ca_bundle_end) -
+      reinterpret_cast<uintptr_t>(max_curl_ca_bundle_start));
   struct curl_blob ca_bundle {
-    const_cast<unsigned char *>(onion_curl_ca_bundle_start), ca_bundle_size,
+    const_cast<unsigned char *>(max_curl_ca_bundle_start), ca_bundle_size,
         CURL_BLOB_NOCOPY
   };
   curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &ca_bundle);
   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, onion_curl_write);
+  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, max_curl_write);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, &xfer);
   if (req.on_progress || req.should_cancel) {
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, onion_curl_xferinfo);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, max_curl_xferinfo);
     curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &xfer);
   }
   curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS,
@@ -301,9 +301,9 @@ SyncStatus Ps5HttpTransport::perform(
   if (headers) {
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
   }
-  if (onion_log_runtime_level >= ONION_LOG_DEBUG) {
+  if (max_log_runtime_level >= MAX_LOG_DEBUG) {
     curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);
-    curl_easy_setopt(curl, CURLOPT_DEBUGFUNCTION, onion_curl_debug);
+    curl_easy_setopt(curl, CURLOPT_DEBUGFUNCTION, max_curl_debug);
   }
 
   const CURLcode rc = curl_easy_perform(curl);
@@ -358,4 +358,4 @@ SyncStatus Ps5HttpTransport::perform(
 #endif
 }
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

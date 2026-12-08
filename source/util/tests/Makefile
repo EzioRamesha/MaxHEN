@@ -1,14 +1,14 @@
-# Host unit tests for OnionHEN shared libs + util cheats (no PS5 SDK).
+# Host unit tests for MaxHEN shared libs + util cheats (no PS5 SDK).
 # Usage (from this directory):
 #   make
 #   make test
-#   ONION_TEST_VERBOSE=1 make test
+#   MAX_TEST_VERBOSE=1 make test
 
 UTIL_ROOT := $(abspath ..)
 REPO_ROOT := $(abspath $(UTIL_ROOT)/../..)
 THIRD_PARTY_ROOT := $(REPO_ROOT)/third_party
 BUILD_DIR := $(UTIL_ROOT)/build/host-tests
-BIN := $(BUILD_DIR)/onion-host-tests
+BIN := $(BUILD_DIR)/max-host-tests
 TEST_DATA_ROOT := $(BUILD_DIR)/runtime
 
 HOST_CC ?= cc
@@ -30,30 +30,30 @@ else
 endif
 
 DEPFLAGS := -MMD -MP
-COMMON_FLAGS := -Wall -Wextra -g -O0 $(DEPFLAGS) -DONION_HOST_TEST=1 -DCBC=1 \
-	-DONION_TEST_DIR=\"$(CURDIR)\" \
-	-DONION_DATA_ROOT=\"$(TEST_DATA_ROOT)\" \
+COMMON_FLAGS := -Wall -Wextra -g -O0 $(DEPFLAGS) -DMAX_HOST_TEST=1 -DCBC=1 \
+	-DMAX_TEST_DIR=\"$(CURDIR)\" \
+	-DMAX_DATA_ROOT=\"$(TEST_DATA_ROOT)\" \
 	-I$(UTIL_ROOT)/include \
 	-I$(UTIL_ROOT)/tests \
 	-I$(REPO_ROOT)/source/include \
-	-I$(REPO_ROOT)/source/libonion_patch/include \
-	-I$(REPO_ROOT)/source/libonion_settings/include \
-	-I$(REPO_ROOT)/source/libonion_platform/include \
-	-I$(REPO_ROOT)/source/libonion_payload/include \
+	-I$(REPO_ROOT)/source/libmax_patch/include \
+	-I$(REPO_ROOT)/source/libmax_settings/include \
+	-I$(REPO_ROOT)/source/libmax_platform/include \
+	-I$(REPO_ROOT)/source/libmax_payload/include \
 	-I$(REPO_ROOT)/source/unpacker/include \
-	-I$(REPO_ROOT)/source/libonion_conflict/include \
-	-I$(REPO_ROOT)/source/libonion_proc/include \
-	-I$(REPO_ROOT)/source/libonion_rtld/include \
-	-I$(REPO_ROOT)/source/libonion_ipc/include \
-	-I$(REPO_ROOT)/source/libonion_detour/include \
-	-I$(REPO_ROOT)/source/libonion_ready \
-	-I$(REPO_ROOT)/source/libonion_fps/include \
-	-I$(REPO_ROOT)/source/libonion_lifecycle/include \
-	-I$(REPO_ROOT)/source/libonion_sprx/include \
-	-I$(REPO_ROOT)/source/libonion_plugin_ui/include \
-	-I$(REPO_ROOT)/source/libonion_plugin_bridge/include \
-	-I$(REPO_ROOT)/source/libonion_plugin_session/include \
-	-I$(REPO_ROOT)/source/libonion_plugin_manager/include \
+	-I$(REPO_ROOT)/source/libmax_conflict/include \
+	-I$(REPO_ROOT)/source/libmax_proc/include \
+	-I$(REPO_ROOT)/source/libmax_rtld/include \
+	-I$(REPO_ROOT)/source/libmax_ipc/include \
+	-I$(REPO_ROOT)/source/libmax_detour/include \
+	-I$(REPO_ROOT)/source/libmax_ready \
+	-I$(REPO_ROOT)/source/libmax_fps/include \
+	-I$(REPO_ROOT)/source/libmax_lifecycle/include \
+	-I$(REPO_ROOT)/source/libmax_sprx/include \
+	-I$(REPO_ROOT)/source/libmax_plugin_ui/include \
+	-I$(REPO_ROOT)/source/libmax_plugin_bridge/include \
+	-I$(REPO_ROOT)/source/libmax_plugin_session/include \
+	-I$(REPO_ROOT)/source/libmax_plugin_manager/include \
 	-I$(REPO_ROOT)/source/daemon/include \
 	-I$(THIRD_PARTY_ROOT)/cjson \
 	-I$(THIRD_PARTY_ROOT)/cheat_support \
@@ -110,20 +110,20 @@ PROD_C_SRCS := \
 	$(UTIL_ROOT)/source/cheats/cheat_engine_utils.c \
 	$(UTIL_ROOT)/source/cheats/cheat_engine_parser_shnext.c \
 	$(UTIL_ROOT)/source/cheats/cheat_flatten.c \
-	$(REPO_ROOT)/source/libonion_platform/source/base64.c \
-	$(REPO_ROOT)/source/libonion_platform/source/fs.c \
-	$(REPO_ROOT)/source/libonion_platform/source/tree.c \
-	$(REPO_ROOT)/source/libonion_platform/source/log.c \
-	$(REPO_ROOT)/source/libonion_platform/source/net.c \
-	$(REPO_ROOT)/source/libonion_platform/source/notify.c \
-	$(REPO_ROOT)/source/libonion_platform/source/notify_i18n.c \
-	$(REPO_ROOT)/source/libonion_platform/source/sha1.c \
-	$(REPO_ROOT)/source/libonion_platform/source/runtime_bins.c \
-	$(REPO_ROOT)/source/libonion_ready/source/ready.c \
-	$(REPO_ROOT)/source/libonion_payload/source/payload.c \
-	$(REPO_ROOT)/source/libonion_payload/source/payload_config.c \
-	$(REPO_ROOT)/source/libonion_conflict/source/conflict.c \
-	$(REPO_ROOT)/source/libonion_patch/source/cheat_file_model.c \
+	$(REPO_ROOT)/source/libmax_platform/source/base64.c \
+	$(REPO_ROOT)/source/libmax_platform/source/fs.c \
+	$(REPO_ROOT)/source/libmax_platform/source/tree.c \
+	$(REPO_ROOT)/source/libmax_platform/source/log.c \
+	$(REPO_ROOT)/source/libmax_platform/source/net.c \
+	$(REPO_ROOT)/source/libmax_platform/source/notify.c \
+	$(REPO_ROOT)/source/libmax_platform/source/notify_i18n.c \
+	$(REPO_ROOT)/source/libmax_platform/source/sha1.c \
+	$(REPO_ROOT)/source/libmax_platform/source/runtime_bins.c \
+	$(REPO_ROOT)/source/libmax_ready/source/ready.c \
+	$(REPO_ROOT)/source/libmax_payload/source/payload.c \
+	$(REPO_ROOT)/source/libmax_payload/source/payload_config.c \
+	$(REPO_ROOT)/source/libmax_conflict/source/conflict.c \
+	$(REPO_ROOT)/source/libmax_patch/source/cheat_file_model.c \
 	$(REPO_ROOT)/source/unpacker/source/bootstrap_cache.c
 
 CHEAT_SUPPORT_SRCS := $(wildcard $(THIRD_PARTY_ROOT)/cheat_support/*.c)
@@ -150,20 +150,20 @@ PROD_CXX_SRCS := \
 	$(UTIL_ROOT)/source/cheats/sync/http_transport_ps5.cpp \
 	$(UTIL_ROOT)/source/cheats/sync/zip_archive.cpp \
 	$(THIRD_PARTY_ROOT)/cjson/cJSON.cpp \
-	$(REPO_ROOT)/source/libonion_detour/source/hde64.cpp \
-	$(REPO_ROOT)/source/libonion_detour/source/hotpatch.cpp \
-	$(REPO_ROOT)/source/libonion_detour/source/trampoline_arena.cpp \
-	$(REPO_ROOT)/source/libonion_detour/source/x64_relocator.cpp \
-	$(REPO_ROOT)/source/libonion_patch/source/cheat_applier.cpp \
-	$(REPO_ROOT)/source/libonion_patch/source/patch_engine.cpp \
-	$(REPO_ROOT)/source/libonion_patch/source/target_coordinator.cpp \
-	$(REPO_ROOT)/source/libonion_rtld/source/rtld_inspector.cpp \
-	$(REPO_ROOT)/source/libonion_settings/source/settings.cpp \
-	$(REPO_ROOT)/source/libonion_ipc/source/ipc_client.cpp \
-	$(REPO_ROOT)/source/libonion_ipc/source/ipc_router.cpp \
-	$(REPO_ROOT)/source/libonion_ipc/source/ipc_server.cpp \
-	$(REPO_ROOT)/source/libonion_plugin_manager/source/plugin_descriptor.cpp \
-	$(REPO_ROOT)/source/libonion_plugin_manager/source/plugin_manager.cpp \
+	$(REPO_ROOT)/source/libmax_detour/source/hde64.cpp \
+	$(REPO_ROOT)/source/libmax_detour/source/hotpatch.cpp \
+	$(REPO_ROOT)/source/libmax_detour/source/trampoline_arena.cpp \
+	$(REPO_ROOT)/source/libmax_detour/source/x64_relocator.cpp \
+	$(REPO_ROOT)/source/libmax_patch/source/cheat_applier.cpp \
+	$(REPO_ROOT)/source/libmax_patch/source/patch_engine.cpp \
+	$(REPO_ROOT)/source/libmax_patch/source/target_coordinator.cpp \
+	$(REPO_ROOT)/source/libmax_rtld/source/rtld_inspector.cpp \
+	$(REPO_ROOT)/source/libmax_settings/source/settings.cpp \
+	$(REPO_ROOT)/source/libmax_ipc/source/ipc_client.cpp \
+	$(REPO_ROOT)/source/libmax_ipc/source/ipc_router.cpp \
+	$(REPO_ROOT)/source/libmax_ipc/source/ipc_server.cpp \
+	$(REPO_ROOT)/source/libmax_plugin_manager/source/plugin_descriptor.cpp \
+	$(REPO_ROOT)/source/libmax_plugin_manager/source/plugin_manager.cpp \
 	$(REPO_ROOT)/source/shellui/src/hook_lifecycle.cpp \
 	$(REPO_ROOT)/source/shellui/src/startup_guard.cpp \
 	$(REPO_ROOT)/source/shellui/src/ps5_settings_ui.cpp \
@@ -178,15 +178,15 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/shellui/src/dynamic_ui_runtime.cpp \
 	$(REPO_ROOT)/source/shellui/src/plugin_ui_bridge_client.cpp \
 	$(REPO_ROOT)/source/shellui/src/progress_auto_return.cpp \
-	$(REPO_ROOT)/source/libonion_fps/source/fps_formula.cpp \
-	$(REPO_ROOT)/source/libonion_lifecycle/source/app_lifecycle.cpp \
-	$(REPO_ROOT)/source/libonion_lifecycle/source/kqueue_reactor.cpp \
-	$(REPO_ROOT)/source/libonion_sprx/source/sprx_loader.cpp \
-	$(REPO_ROOT)/source/libonion_sprx/source/sprx_catalog.cpp \
-	$(REPO_ROOT)/source/libonion_sprx/source/sprx_plugin_manager.cpp \
-	$(REPO_ROOT)/source/libonion_plugin_ui/source/plugin_ui.cpp \
-	$(REPO_ROOT)/source/libonion_plugin_bridge/source/plugin_ui_bridge.cpp \
-	$(REPO_ROOT)/source/libonion_plugin_session/source/plugin_session.cpp \
+	$(REPO_ROOT)/source/libmax_fps/source/fps_formula.cpp \
+	$(REPO_ROOT)/source/libmax_lifecycle/source/app_lifecycle.cpp \
+	$(REPO_ROOT)/source/libmax_lifecycle/source/kqueue_reactor.cpp \
+	$(REPO_ROOT)/source/libmax_sprx/source/sprx_loader.cpp \
+	$(REPO_ROOT)/source/libmax_sprx/source/sprx_catalog.cpp \
+	$(REPO_ROOT)/source/libmax_sprx/source/sprx_plugin_manager.cpp \
+	$(REPO_ROOT)/source/libmax_plugin_ui/source/plugin_ui.cpp \
+	$(REPO_ROOT)/source/libmax_plugin_bridge/source/plugin_ui_bridge.cpp \
+	$(REPO_ROOT)/source/libmax_plugin_session/source/plugin_session.cpp \
 	$(REPO_ROOT)/source/daemon/source/plugin_ipc_server.cpp \
 	$(REPO_ROOT)/source/daemon/source/plugin_ui_bridge_server.cpp \
 	$(REPO_ROOT)/source/daemon/source/plugin_host_services.cpp \
@@ -278,7 +278,7 @@ THIRD_PARTY_FLAGS := -Wno-error -Wno-unused-function -Wno-sign-compare \
 all: $(BIN)
 
 test: $(BIN)
-	cd $(CURDIR) && ONION_TEST_ROOT=$(CURDIR) $(BIN)
+	cd $(CURDIR) && MAX_TEST_ROOT=$(CURDIR) $(BIN)
 
 USB_TEST_BIN := $(BUILD_DIR)/onion-usb-payload-tests
 USB_TEST_OBJS := $(BUILD_DIR)/tests/test_harness.o \
@@ -293,7 +293,7 @@ $(USB_TEST_BIN): $(USB_TEST_OBJS)
 
 $(BUILD_DIR)/tests/test_usb_payload_importer_main.o: test_usb_payload_importer.cpp | $(BUILD_DIR)
 	@mkdir -p $(dir $@)
-	$(HOST_CXX) $(CXXFLAGS) -DONION_USB_PAYLOAD_TEST_MAIN -c -o $@ $<
+	$(HOST_CXX) $(CXXFLAGS) -DMAX_USB_PAYLOAD_TEST_MAIN -c -o $@ $<
 
 $(BIN): $(ALL_OBJS) | $(BUILD_DIR)
 	$(HOST_CXX) -o $@ $^ $(LDFLAGS)
@@ -316,8 +316,8 @@ $(NOTIFY_I18N_CATALOG): $(I18N_DIR)/generate_catalog.py $(I18N_JSON) | $(BUILD_D
 $(BUILD_DIR)/prod/third_party/%.o: CFLAGS += $(THIRD_PARTY_FLAGS)
 $(BUILD_DIR)/prod/third_party/%.o: CXXFLAGS += $(THIRD_PARTY_FLAGS)
 $(BUILD_DIR)/prod/source/util/source/cheats/cheat_engine_parser_shnext.o: CFLAGS += -Wno-unused-function
-$(BUILD_DIR)/prod/source/shellui/src/usb_payload_importer.o: CXXFLAGS += -Dlink=onion_test_usb_link
-$(BUILD_DIR)/prod/source/libonion_platform/source/notify_i18n.o: $(NOTIFY_I18N_CATALOG)
+$(BUILD_DIR)/prod/source/shellui/src/usb_payload_importer.o: CXXFLAGS += -Dlink=max_test_usb_link
+$(BUILD_DIR)/prod/source/libmax_platform/source/notify_i18n.o: $(NOTIFY_I18N_CATALOG)
 $(BUILD_DIR)/prod/source/shellui/src/toolbox_i18n.o: $(I18N_CATALOG)
 $(BUILD_DIR)/prod/source/shellui/src/plugin_sprx_pages.o: $(I18N_CATALOG)
 $(BUILD_DIR)/prod/source/shellui/src/file_browser.o: $(I18N_CATALOG)

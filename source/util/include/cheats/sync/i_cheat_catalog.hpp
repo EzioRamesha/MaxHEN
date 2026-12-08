@@ -4,7 +4,7 @@
 
 #include <cstddef>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 /**
  * Strategy: one cheat *source* (which repo), not which host.
@@ -34,4 +34,4 @@ public:
   virtual bool is_xml_patch_catalog() const { return false; }
 };
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

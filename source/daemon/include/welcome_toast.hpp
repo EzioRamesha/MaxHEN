@@ -1,29 +1,29 @@
 #pragma once
 
-#include <onion/debug_settings_route_policy.hpp>
-#include <onion/notify.h>
-#include <onion/notify_i18n.h>
-#include <onion/version.h>
+#include <max/debug_settings_route_policy.hpp>
+#include <max/notify.h>
+#include <max/notify_i18n.h>
+#include <max/version.h>
 
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
 #include <cstdio>
 #include <string>
 #include <string_view>
 
-namespace onion::daemon {
+namespace max::daemon {
 
 inline std::string make_welcome_toast_json(std::string_view toolbox_uri) {
   char message_buf[256];
   std::snprintf(message_buf, sizeof(message_buf),
-                onion_notify_tr("notify.boot.made_by"), ONIONHEN_VERSION);
+                max_notify_tr("notify.boot.made_by"), MAXHEN_VERSION);
   const std::string message = message_buf;
-  const char *sub_message = onion_notify_tr("notify.boot.welcome");
-  const char *action_name = onion_notify_tr("notify.boot.goto_toolbox");
+  const char *sub_message = max_notify_tr("notify.boot.welcome");
+  const char *action_name = max_notify_tr("notify.boot.goto_toolbox");
   const std::string_view action_url =
       toolbox_uri.empty()
           ? std::string_view(
-                onion::debug_settings_route::kStandardRoute.simple_uri)
+                max::debug_settings_route::kStandardRoute.simple_uri)
           : toolbox_uri;
 
   cJSON *root = cJSON_CreateObject();
@@ -74,7 +74,7 @@ inline std::string make_welcome_toast_json(std::string_view toolbox_uri) {
       cJSON_AddBoolToObject(raw, "isImmediate", true) &&
       cJSON_AddNumberToObject(raw, "priority", 100) &&
       cJSON_AddStringToObject(icon, "type", "Url") &&
-      cJSON_AddStringToObject(icon_params, "url", ONION_NOTIFY_ICON_PATH) &&
+      cJSON_AddStringToObject(icon_params, "url", MAX_NOTIFY_ICON_PATH) &&
       cJSON_AddStringToObject(message_obj, "body", message.c_str()) &&
       cJSON_AddStringToObject(sub_message_obj, "body", sub_message) &&
       cJSON_AddStringToObject(action_obj, "actionName", action_name) &&
@@ -92,7 +92,7 @@ inline std::string make_welcome_toast_json(std::string_view toolbox_uri) {
     cJSON_Delete(root);
     return {};
   }
-  return onion_cjson::print_owned(root, true);
+  return max_cjson::print_owned(root, true);
 }
 
-} // namespace onion::daemon
+} // namespace max::daemon

@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -20,8 +20,8 @@ along with this program; see the file COPYING. If not, see
 // SDK / pad / video-out / net typedefs do NOT belong here — use the payload
 // SDK headers or local decls in the .cpp that needs them.
 
-#include <onion/settings.hpp>
+#include <max/settings.hpp>
 
 // Thread-safe process store (same schema as util / shellui).
 // Readers: g_settings.snapshot().  Writers: g_settings.store / update.
-extern onion::SettingsStore g_settings;
+extern max::SettingsStore g_settings;

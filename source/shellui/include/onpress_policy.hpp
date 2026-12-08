@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  * Pure page ownership policy for global SettingPage hooks.
  */
 #pragma once

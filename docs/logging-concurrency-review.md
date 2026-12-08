@@ -4,10 +4,10 @@
 
 | 文件 | 改动 |
 |------|------|
-| `source/libonion_platform/source/log.c` | 新增 `flock` 侧车锁、轮转前重检 |
-| `source/libonion_platform/include/onion/log.h` | 文档补充多进程共享约定 |
-| `source/libonion_elfldr/include/onion/elfldr_log.h` | `printf`+`klog` 改为走 `LOG_*` |
-| `source/shellui/src/prx.cpp` | 新增 `onion_log_configure` / `onion_log_configure_crash` |
+| `source/libmax_platform/source/log.c` | 新增 `flock` 侧车锁、轮转前重检 |
+| `source/libmax_platform/include/max/log.h` | 文档补充多进程共享约定 |
+| `source/libmax_elfldr/include/max/elfldr_log.h` | `printf`+`klog` 改为走 `LOG_*` |
+| `source/shellui/src/prx.cpp` | 新增 `max_log_configure` / `max_log_configure_crash` |
 
 ---
 
@@ -27,27 +27,27 @@
 
 ### 1.2 实际写入者（本次改动后）
 
-`/data/OnionHEN/OnionHEN.log` 的写入者从 2 个增加到 3 个：
+`/data/MaxHEN/MaxHEN.log` 的写入者从 2 个增加到 3 个：
 
-- `daemon` — `daemon/source/main.cpp:257`，tag `OnionHEN`，常驻且多线程
+- `daemon` — `daemon/source/main.cpp:257`，tag `MaxHEN`，常驻且多线程
 - `ShellUI` — `shellui/src/prx.cpp:740`，tag `ShellUI`，**本次新增**；`run_keep_alive()` 常驻，与 daemon 全程并发
 - `bootstrapper` — `bootstrapper/source/main.cpp:35,56`，tag `Bootstrapper`，启动期短暂存在
 
-叠加 `elfldr_log.h` 的改动，`libonion_elfldr` 的错误输出（`LOG_PUTS`/`LOG_PERROR`/`LOG_PT_PERROR`）现在也进入文件 sink，而这些库被链入 `util`、`bootstrapper`、`libNineS`。稳态下的并发写者是 **daemon + ShellUI 两个常驻进程**。
+叠加 `elfldr_log.h` 的改动，`libmax_elfldr` 的错误输出（`LOG_PUTS`/`LOG_PERROR`/`LOG_PT_PERROR`）现在也进入文件 sink，而这些库被链入 `util`、`bootstrapper`、`libNineS`。稳态下的并发写者是 **daemon + ShellUI 两个常驻进程**。
 
-`util` 进程走独立路径 `/data/OnionHEN/OnionHEN_util_daemon.log`，不参与共享。
+`util` 进程走独立路径 `/data/MaxHEN/MaxHEN_util_daemon.log`，不参与共享。
 
 ### 1.3 平台可行性（已实测）
 
 - `flock` 在 PS5 上真实可用：SDK `target/lib/libkernel.so` 与 `libkernel_sys.so` 均导出 `T flock`。
 - `target/include/fcntl.h:322` 声明 `int flock(int, int)`，`LOCK_EX`/`LOCK_UN` 在 `__BSD_VISIBLE` 下可用 —— `log.c` 中"FreeBSD 经 `<fcntl.h>` 暴露"的注释对该 SDK 成立。
-- `build/libonion_platform/CMakeFiles/onion_platform.dir/source/log.c.o` 的 mtime（10:58:59）晚于 `log.c`（10:51:59），`nm -u` 显示 `U flock`，全部 ELF 于 10:59 重新链接完成 —— **改动可编译、可链接，非空实现。**
+- `build/libmax_platform/CMakeFiles/max_platform.dir/source/log.c.o` 的 mtime（10:58:59）晚于 `log.c`（10:51:59），`nm -u` 显示 `U flock`，全部 ELF 于 10:59 重新链接完成 —— **改动可编译、可链接，非空实现。**
 
 ---
 
 ## 2. 并发风险实测与评估
 
-在宿主机上直接编译 `log.c` 并做多进程压力测试（每进程各自调用 `onion_log_configure`，与真实进程模型一致）：
+在宿主机上直接编译 `log.c` 并做多进程压力测试（每进程各自调用 `max_log_configure`，与真实进程模型一致）：
 
 | 场景 | 结果 |
 |------|------|
@@ -84,11 +84,11 @@ while (off < len) {
 
 | # | 问题 | 严重度 | 位置 |
 |---|------|--------|------|
-| A | **阻塞式 `flock` 在持有 `g_lock` 时获取。** `rotate_if_needed_locked()` 由 `write_file_locked()` 在 `g_lock` 内调用，而 `flock(LOCK_EX)` 是阻塞的。若持锁对端被 `SIGSTOP` 或卡在慢速存储上，本进程**所有线程的日志**都会停住（不是死锁——fd 关闭时内核会释放锁——但会造成进程级停顿）。`onion_log_emergency` 的注释明确以"避免死锁"为由绕开锁，而正常路径反而引入了阻塞点。 | 中 | `log.c:227` |
-| B | **崩溃日志无锁、无上限、写入者增加。** `OnionHEN_crash.log` 由 daemon / util / ShellUI / bootstrapper 四个进程写入，`onion_log_emergency()` 明确不加锁，且该文件**永不轮转**——`/data` 上的无界增长点。 | 中 | `log.c:394-415` |
-| C | **ShellUI 配置的崩溃 sink 没有生产者。** `source/shellui/` 下 grep 不到 `sigaction` / `faulthandler` / `onion_log_emergency`，`prx.cpp:741` 的 `onion_log_configure_crash()` 目前是死配置（daemon 的信号处理器在另一个进程，接不住 ShellUI 的崩溃）。 | 低 | `prx.cpp:741` |
+| A | **阻塞式 `flock` 在持有 `g_lock` 时获取。** `rotate_if_needed_locked()` 由 `write_file_locked()` 在 `g_lock` 内调用，而 `flock(LOCK_EX)` 是阻塞的。若持锁对端被 `SIGSTOP` 或卡在慢速存储上，本进程**所有线程的日志**都会停住（不是死锁——fd 关闭时内核会释放锁——但会造成进程级停顿）。`max_log_emergency` 的注释明确以"避免死锁"为由绕开锁，而正常路径反而引入了阻塞点。 | 中 | `log.c:227` |
+| B | **崩溃日志无锁、无上限、写入者增加。** `MaxHEN_crash.log` 由 daemon / util / ShellUI / bootstrapper 四个进程写入，`max_log_emergency()` 明确不加锁，且该文件**永不轮转**——`/data` 上的无界增长点。 | 中 | `log.c:394-415` |
+| C | **ShellUI 配置的崩溃 sink 没有生产者。** `source/shellui/` 下 grep 不到 `sigaction` / `faulthandler` / `max_log_emergency`，`prx.cpp:741` 的 `max_log_configure_crash()` 目前是死配置（daemon 的信号处理器在另一个进程，接不住 ShellUI 的崩溃）。 | 低 | `prx.cpp:741` |
 | D | **描述符未设 `O_CLOEXEC`。** `g_fd`、`g_crash_fd`、`g_rotate_lock_fd` 三处 `open()` 均无 `O_CLOEXEC`，而 `elfldr_spawn()` 使用 `rfork_thread(RFPROC \| RFCFDG \| RFMEM, ...)` 后立即 `execve(SceSpZeroConf, ...)`（`elfldr.c:659,627`）——这是代码库中唯一的 fork/exec 路径。泄漏的锁描述符可能把锁的生命周期延伸到无关子进程，泄漏的日志描述符会让已 unlink 的 `.3` 代无法回收。窗口窄，但修复成本为零。 | 低 | `log.c:120,154,337` |
-| E | `onion_log_shutdown()` 在生产代码中**从未被调用**（仅测试调用），描述符与锁描述符常驻到进程退出。本身无害，但意味着显式释放路径无实际覆盖。 | 提示 | `log.c:350` |
+| E | `max_log_shutdown()` 在生产代码中**从未被调用**（仅测试调用），描述符与锁描述符常驻到进程退出。本身无害，但意味着显式释放路径无实际覆盖。 | 提示 | `log.c:350` |
 
 ### 2.5 已核查、确认无问题的项
 
@@ -102,7 +102,7 @@ while (off < len) {
 
 ### 3.1 拆分的实际收益
 
-按进程拆分（`OnionHEN.log` / `ShellUI.log` / `Bootstrapper.log`）**确实能消除 1.1 节列出的全部并发问题**：
+按进程拆分（`MaxHEN.log` / `ShellUI.log` / `Bootstrapper.log`）**确实能消除 1.1 节列出的全部并发问题**：
 
 - 每文件单写者 → 2.2 的交错向量彻底消失（连短写重试也不再是问题）
 - 不再需要跨进程轮转锁 → 2.4-A 的阻塞点、2.4-D 的锁描述符泄漏一并消失
@@ -110,7 +110,7 @@ while (off < len) {
 
 ### 3.2 拆分的代价
 
-1. **破坏现有的支持流程。** `docs/arch.md` §3.3 与 `README.md` / `README_ZH.md` 都把 `OnionHEN.log` 定义为"主日志"并要求用户附带。拆成三份后，一份 bug 报告需要用户收集三个文件——这是真实的工作量增加。
+1. **破坏现有的支持流程。** `docs/arch.md` §3.3 与 `README.md` / `README_ZH.md` 都把 `MaxHEN.log` 定义为"主日志"并要求用户附带。拆成三份后，一份 bug 报告需要用户收集三个文件——这是真实的工作量增加。
 2. **多份文件并不自动获得全局顺序。** 当前设计的资产是时间戳用 `CLOCK_MONOTONIC`（`format_stamp()`，`log.c:262`），**跨进程可比**，加上 tag 已能区分来源。也就是说，共享文件已经免费提供了近似全局有序；拆开后反而需要额外写一个合并工具来重建你原本就有的东西。
 3. N 倍磁盘占用与 N 倍轮转 churn（每次轮转 3 次 rename）。
 
@@ -128,7 +128,7 @@ while (off < len) {
    `flock(fd, LOCK_EX | LOCK_NB)` 加有界重试；取不到就跳过本轮轮转（下一批记录自然会再触发）。绝不在持有 `g_lock` 时无限等待。
 
 3. **崩溃日志加轮转或上限**（消除 2.4-B）
-   `OnionHEN_crash.log` 目前是唯一无界增长的文件，且写入者从 3 个变成 4 个。要么复用同一套轮转策略，要么在 `onion_log_configure_crash` 里记录初始大小并设硬上限。
+   `MaxHEN_crash.log` 目前是唯一无界增长的文件，且写入者从 3 个变成 4 个。要么复用同一套轮转策略，要么在 `max_log_configure_crash` 里记录初始大小并设硬上限。
 
 4. **低成本改进（建议一并做）**
    - 记录头加入 PID：`[stamp] [tag/pid] LEVEL:` —— 多进程交织时可直接归因，几乎零开销。
@@ -137,7 +137,7 @@ while (off < len) {
 
 ### 3.4 若将来必须拆分
 
-推荐**混合**而非全拆：只把高噪声的 ShellUI 拆到 `OnionHEN_shellui.log`，daemon 与 bootstrapper 继续共享 `OnionHEN.log`。这样既隔离了最可能的噪声源，又保住了"用户只需附带一个主日志"的支持流程。
+推荐**混合**而非全拆：只把高噪声的 ShellUI 拆到 `MaxHEN_shellui.log`，daemon 与 bootstrapper 继续共享 `MaxHEN.log`。这样既隔离了最可能的噪声源，又保住了"用户只需附带一个主日志"的支持流程。
 
 **不推荐** daemon 单写者 + IPC 转发：bootstrapper 在 daemon 启动之前就要写日志，且 ShellUI 运行在游戏进程内，IPC 可用性无法保证——会引入比现在严重得多的丢失路径。
 
@@ -151,13 +151,13 @@ while (off < len) {
 |------|------|
 | `log.c` | `write_file_locked()` 改为**每条记录一次 `write()`**，短写不再循环补写，只补一个换行保证行边界（消除 2.2） |
 | `log.c` | `rotate_lock_acquire_locked()` → `rotate_lock_try_locked()`，`LOCK_EX \| LOCK_NB`；返回三态 `HELD`/`BUSY`/`UNAVAILABLE`。`BUSY` 时跳过本轮轮转（消除 2.4-A 的阻塞点），连续 8 次仍忙则判定对端已卡死，退化为无锁轮转以免文件无界增长 |
-| `log.c` | 新增 `rotate_crash_if_oversized_locked()`：`onion_log_configure_crash()` 时若崩溃日志超过 1 MiB 则移到 `.1`（消除 2.4-B） |
-| `log.c` / `log.h` | 三处 `open()` 补 `O_CLOEXEC`；新增 `ONION_LOG_DEFAULT_CRASH_MAX_BYTES`（消除 2.4-D） |
-| `prx.cpp` | 移除无效的 `onion_log_configure_crash()`，改为注释说明 ShellUI 未注册 fault handler、加不加是独立决定（消除 2.4-C） |
+| `log.c` | 新增 `rotate_crash_if_oversized_locked()`：`max_log_configure_crash()` 时若崩溃日志超过 1 MiB 则移到 `.1`（消除 2.4-B） |
+| `log.c` / `log.h` | 三处 `open()` 补 `O_CLOEXEC`；新增 `MAX_LOG_DEFAULT_CRASH_MAX_BYTES`（消除 2.4-D） |
+| `prx.cpp` | 移除无效的 `max_log_configure_crash()`，改为注释说明 ShellUI 未注册 fault handler、加不加是独立决定（消除 2.4-C） |
 | `test_platform_log.c` | 新增 `log.crash_sink_caps_oversized`；`cleanup_log_files()` 一并清理 `.1` |
-| `log.h` | `ONION_LOG_DEFAULT_MAX_BYTES` 256 KiB → **768 KiB**，即单进程总保留量 1 MiB → **3 MiB** |
-| `settings` / `log_settings` / `toolbox` | 新增 `[logging] max_bytes`：上限不再是硬编码，可由 `config.ini` 或 Toolbox 的「日志文件大小上限」选择框调整（256 KiB / 768 KiB / 2 MiB / 8 MiB 四档）。解析接受 `k`/`m` 后缀，并钳制到 64 KiB–64 MiB；`onion::apply_log_settings` 统一施加，daemon / util / ShellUI 三处调用点自动生效 |
-| `arch.md` | §3.3 运行时路径与 libonion_platform 描述同步为新的并发语义 |
+| `log.h` | `MAX_LOG_DEFAULT_MAX_BYTES` 256 KiB → **768 KiB**，即单进程总保留量 1 MiB → **3 MiB** |
+| `settings` / `log_settings` / `toolbox` | 新增 `[logging] max_bytes`：上限不再是硬编码，可由 `config.ini` 或 Toolbox 的「日志文件大小上限」选择框调整（256 KiB / 768 KiB / 2 MiB / 8 MiB 四档）。解析接受 `k`/`m` 后缀，并钳制到 64 KiB–64 MiB；`max::apply_log_settings` 统一施加，daemon / util / ShellUI 三处调用点自动生效 |
+| `arch.md` | §3.3 运行时路径与 libmax_platform 描述同步为新的并发语义 |
 
 **未做**：记录头加 PID。tag 已经能区分进程，PID 只多区分「同一进程被重复注入」，收益不足以换一次用户可见的格式变更。
 
@@ -174,4 +174,4 @@ while (off < len) {
 
 ## 附：复现压测
 
-`/tmp/onion-log-stress/` 下的 `stress.c` / `stress2.c` / `stress3.c` 直接链接 `libonion_platform/source/log.c`，多进程各自 `onion_log_configure` 同一路径，校验行完整性、重复与各进程写入分布。
+`/tmp/onion-log-stress/` 下的 `stress.c` / `stress2.c` / `stress3.c` 直接链接 `libmax_platform/source/log.c`，多进程各自 `max_log_configure` 同一路径，校验行完整性、重复与各进程写入分布。

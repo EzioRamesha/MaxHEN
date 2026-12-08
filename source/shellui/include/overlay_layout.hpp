@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstddef>
 
-namespace onion::overlay {
+namespace max::overlay {
 
 inline constexpr float kOffscreen = -4096.0f;
 inline constexpr float kFontH = 18.0f;
@@ -90,7 +90,7 @@ struct Metrics {
   bool show_fan = false;
   bool per_core_cpu = false;
   int font_size_pt = static_cast<int>(kFontH);
-  /* Must match onion::kOverlayMetric* / kOverlayOrderDefault. */
+  /* Must match max::kOverlayMetric* / kOverlayOrderDefault. */
   std::array<int, kMetricCount> order{kMetricFps, kMetricCpu, kMetricGpu,
                                       kMetricMemory, kMetricIp, kMetricFan};
 };
@@ -210,4 +210,4 @@ inline Layout compute_overlay_layout(float screen_w, float screen_h,
   return out;
 }
 
-} // namespace onion::overlay
+} // namespace max::overlay

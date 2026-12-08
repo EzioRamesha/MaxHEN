@@ -1,7 +1,7 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods */
+/* Copyright (C) 2025 MaxHEN / LightningMods */
 
 #include "daemon_power_state.hpp"
-#include <onion/platform.h>
+#include <max/platform.h>
 #include <cstdint>
 #include <mutex>
 

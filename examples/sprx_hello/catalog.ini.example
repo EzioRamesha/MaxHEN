@@ -1,5 +1,5 @@
-[plugin.onion_example]
-path=/data/OnionHEN/sprx/onion_example.prx
+[plugin.max_example]
+path=/data/MaxHEN/sprx/max_example.prx
 # Replace with your target game/homebrew Title ID, or use title_id_prefixes=PPSA
 exact_title_ids=PPSA38500
 enabled=true

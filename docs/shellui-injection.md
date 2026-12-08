@@ -29,7 +29,7 @@ restoring the interrupted ShellUI registers.
 After every required hook is ready, `shellui.elf` writes its PID to:
 
 ```text
-/system_tmp/onionhen/ready/toolbox
+/system_tmp/maxhen/ready/toolbox
 ```
 
 The daemon waits up to 45 seconds for the expected PID. The marker is an
@@ -86,7 +86,7 @@ controller input and concurrent mutation:
 - **Deferred RNPS reload & readiness**: `NPXS40002` (HomeUI) `ReloadApp` runs
   after pre-reload settle frames, waiting for `ioctl_hook`
   (`DECRYPT_RNPS_BUNDLE`) plus settle frames (or a bounded timeout). Input
-  suppression lifts and `/system_tmp/onionhen/ready/toolbox` is published only
+  suppression lifts and `/system_tmp/maxhen/ready/toolbox` is published only
   after HomeUI settles, preventing `apply_startup_destination()` from colliding
   with a mid-reload HomeUI.
 - Hook callbacks remain pass-through while lifecycle state is `Installing`.
@@ -112,6 +112,6 @@ The injector does not kill or respawn ShellUI as part of this operation.
 | Request serialization and PID readiness | `source/daemon/source/daemon_inject.cpp` |
 | Injection orchestration | `source/libNineS/src/main.c` |
 | ELF mapping and stager launch | `source/libNineS/src/injector.c` |
-| Remote ptrace calls | `source/libonion_elfldr/source/pt.c` |
-| Trampoline allocation | `source/libonion_detour/source/trampoline_arena.cpp` |
+| Remote ptrace calls | `source/libmax_elfldr/source/pt.c` |
+| Trampoline allocation | `source/libmax_detour/source/trampoline_arena.cpp` |
 | Hook lifecycle barrier | `source/shellui/src/hook_lifecycle.cpp` |

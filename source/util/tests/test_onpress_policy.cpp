@@ -71,10 +71,10 @@ static int test_page_domain_matrix(void) {
 
 extern "C" int test_onpress_policy_suite(void) {
   int fails = 0;
-  fails += onion_test_run("onpress.stock_pkg_passthrough",
+  fails += max_test_run("onpress.stock_pkg_passthrough",
                           test_stock_package_installer_is_passthrough);
-  fails += onion_test_run("onpress.ignore_unrelated_resource",
+  fails += max_test_run("onpress.ignore_unrelated_resource",
                           test_unrelated_resource_keeps_toolbox_ownership);
-  fails += onion_test_run("onpress.page_domain_matrix", test_page_domain_matrix);
+  fails += max_test_run("onpress.page_domain_matrix", test_page_domain_matrix);
   return fails;
 }

@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN Contributors
+/* Copyright (C) 2026 MaxHEN Contributors
  * Minimal link-time stub for libkernel.prx so ld.lld records DT_NEEDED
  * and PLT/GOT imports without requiring proprietary SDK libraries.
  */

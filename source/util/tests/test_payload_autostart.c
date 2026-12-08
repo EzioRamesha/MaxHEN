@@ -1,7 +1,7 @@
 #include "test_harness.h"
-#include <onion/payload.h>
-#include <onion/payload_config.h>
-#include <onion/platform.h>
+#include <max/payload.h>
+#include <max/payload_config.h>
+#include <max/platform.h>
 #include <elfldr_remote.h>
 #include <dirent.h>
 #include <stdio.h>
@@ -28,8 +28,8 @@ static void local_path(const char *path, char *out, size_t size) {
 }
 
 static DIR *fixture_opendir(const char *path) {
-  if (strcmp(path, "/data/OnionHEN/payloads") == 0 ||
-      strcmp(path, "/user/data/OnionHEN/payloads") == 0)
+  if (strcmp(path, "/data/MaxHEN/payloads") == 0 ||
+      strcmp(path, "/user/data/MaxHEN/payloads") == 0)
     return opendir(fixture);
   return NULL;
 }
@@ -72,14 +72,14 @@ static struct dirent *fixture_readdir(DIR *dir) {
 static bool fixture_config(const char *path, OnionPayloadConfig *config) {
   char local[512];
   local_path(path, local, sizeof(local));
-  return onion_payload_config_load(local, config);
+  return max_payload_config_load(local, config);
 }
 
 static bool fixture_available(void) { return loader_available; }
 
 static bool fixture_running(const char *key) {
-  char running[ONION_PAYLOAD_IDENTITY_SIZE];
-  onion_payload_identity_from_path("/data/OnionHEN/payloads/running.elf",
+  char running[MAX_PAYLOAD_IDENTITY_SIZE];
+  max_payload_identity_from_path("/data/MaxHEN/payloads/running.elf",
                                    running, sizeof(running));
   return strcmp(key, running) == 0;
 }
@@ -98,9 +98,9 @@ static unsigned int fixture_sleep(unsigned int seconds) {
 }
 
 static bool fixture_launch(const char *path, const char *filename, const char *key) {
-  char expected[512], identity[ONION_PAYLOAD_IDENTITY_SIZE];
-  snprintf(expected, sizeof(expected), "/data/OnionHEN/payloads/%s", filename);
-  onion_payload_identity_from_path(expected, identity, sizeof(identity));
+  char expected[512], identity[MAX_PAYLOAD_IDENTITY_SIZE];
+  snprintf(expected, sizeof(expected), "/data/MaxHEN/payloads/%s", filename);
+  max_payload_identity_from_path(expected, identity, sizeof(identity));
   if (strcmp(expected, path) != 0 || !key || strcmp(identity, key) != 0)
     ++invalid_launches;
   ++launch_count;
@@ -122,10 +122,10 @@ static void fixture_notify(const char *key, ...) {
 #endif
 #define if_exists fixture_exists
 #define stat(path, info) fixture_stat(path, info)
-#define onion_payload_config_load fixture_config
-#define elfldr_remote_onion_available fixture_available
-#define onion_payload_running fixture_running
-#define onion_payload_load_with_key fixture_launch
+#define max_payload_config_load fixture_config
+#define elfldr_remote_max_available fixture_available
+#define max_payload_running fixture_running
+#define max_payload_load_with_key fixture_launch
 #define bootstrap_notify fixture_notify
 #define sleep fixture_sleep
 #include "../../bootstrapper/source/payload_autostart.c"
@@ -136,10 +136,10 @@ static void fixture_notify(const char *key, ...) {
 #endif
 #undef if_exists
 #undef stat
-#undef onion_payload_config_load
-#undef elfldr_remote_onion_available
-#undef onion_payload_running
-#undef onion_payload_load_with_key
+#undef max_payload_config_load
+#undef elfldr_remote_max_available
+#undef max_payload_running
+#undef max_payload_load_with_key
 #undef bootstrap_notify
 #undef sleep
 
@@ -151,7 +151,7 @@ static int add_payload(const char *name, int priority, int delay, bool automatic
   fputs("\177ELF", file);
   fclose(file);
   OnionPayloadConfig config = {priority, delay};
-  TEST_ASSERT_TRUE(onion_payload_config_save(path, &config));
+  TEST_ASSERT_TRUE(max_payload_config_save(path, &config));
   if (automatic) {
     snprintf(marker, sizeof(marker), "%s.auto_start", path);
     file = fopen(marker, "wb");
@@ -263,11 +263,11 @@ static int test_autostart_dt_unknown(void) {
  */
 int test_payload_autostart_suite(void) {
   int result =
-      onion_test_run("payload.autostart_schedule", test_autostart_schedule);
+      max_test_run("payload.autostart_schedule", test_autostart_schedule);
   if (result != 0)
     return result;
 #ifdef DT_UNKNOWN
-  return onion_test_run("payload.autostart_dt_unknown",
+  return max_test_run("payload.autostart_dt_unknown",
                         test_autostart_dt_unknown);
 #else
   return 0;

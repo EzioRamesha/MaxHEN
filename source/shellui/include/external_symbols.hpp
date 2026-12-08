@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -110,7 +110,7 @@ typedef struct
 /*
  * SceNetCtlInfo / SceNetEtherAddr / the SCE_NET_CTL_*_LEN constants and the
  * sceNetCtlGetInfo prototype now live in the shared ABI header. To read the
- * console address use onion_net_get_ip_address() from <onion/net.h>.
+ * console address use max_net_get_ip_address() from <max/net.h>.
  */
 #include <ps5/net_ctl.h>
 

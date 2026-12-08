@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Util daemon IPC command router coordinator.
  * Individual domain route tables live in ipc_routes_*.cpp.
@@ -6,11 +6,11 @@
 #include "util_ipc_routes.hpp"
 
 #include "common_utils.h"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
-#include <onion/ipc_router.hpp>
-#include <onion/platform.h>
-#include <onion/proc_query.h>
+#include <max/ipc_router.hpp>
+#include <max/platform.h>
+#include <max/proc_query.h>
 
 #include <cerrno>
 #include <cstdlib>
@@ -19,28 +19,28 @@
 
 extern "C" int sceKernelGetProcessName(int pid, char *name);
 
-namespace onion::util::ipc_routes {
+namespace max::util::ipc_routes {
 
-std::optional<onion::cheats::ProcessIdentity>
+std::optional<max::cheats::ProcessIdentity>
 resolve_runtime_process_identity(const cJSON *json, bool fallback_gen_one) {
-  const int pid = onion_cjson::int_item(json, "pid");
-  const int appid = onion_cjson::int_item(json, "appid");
+  const int pid = max_cjson::int_item(json, "pid");
+  const int appid = max_cjson::int_item(json, "appid");
   if (pid <= 0)
     return std::nullopt;
 
-  onion::cheats::ProcessIdentity proc;
+  max::cheats::ProcessIdentity proc;
   proc.pid = pid;
   proc.appid = appid;
-  proc.process_name = onion_cjson::string_item(json, "process", "");
+  proc.process_name = max_cjson::string_item(json, "process", "");
   if (proc.process_name.empty()) {
-    char name[ONION_PROC_PROCESS_NAME_LEN] = {};
+    char name[MAX_PROC_PROCESS_NAME_LEN] = {};
     if (sceKernelGetProcessName(proc.pid, name) == 0)
       proc.process_name = name;
   }
 
   uint64_t resolved_gen = 0;
   bool explicit_bad_gen = false;
-  const char *generation = onion_cjson::string_item(json, "generation", "");
+  const char *generation = max_cjson::string_item(json, "generation", "");
   if (generation[0] != '\0') {
     char *end = nullptr;
     errno = 0;
@@ -52,7 +52,7 @@ resolve_runtime_process_identity(const cJSON *json, bool fallback_gen_one) {
     }
   }
   if (!explicit_bad_gen && resolved_gen == 0) {
-    resolved_gen = onion_proc_generation(proc.pid);
+    resolved_gen = max_proc_generation(proc.pid);
     if (resolved_gen == 0 && fallback_gen_one)
       resolved_gen = 1;
   }
@@ -63,30 +63,30 @@ resolve_runtime_process_identity(const cJSON *json, bool fallback_gen_one) {
   return proc;
 }
 
-} // namespace onion::util::ipc_routes
+} // namespace max::util::ipc_routes
 
 namespace {
 
 void on_util_malformed_json(DaemonCommands) {
-  onion_notify(true, "notify.ipc.json_parse");
+  max_notify(true, "notify.ipc.json_parse");
 }
 
 void on_util_unknown_command(DaemonCommands cmd) {
-  onion_notify(true, "notify.ipc.unknown_command", cmd);
+  max_notify(true, "notify.ipc.unknown_command", cmd);
 }
 
-const onion::ipc::CommandRouter &util_router() {
-  static const onion::ipc::CommandRouter router = [] {
-    onion::ipc::CommandRouter r(
+const max::ipc::CommandRouter &util_router() {
+  static const max::ipc::CommandRouter router = [] {
+    max::ipc::CommandRouter r(
         BREW_UTIL_RETURN_VALUE,
         {
             .on_malformed_json = on_util_malformed_json,
             .on_unknown_command = on_util_unknown_command,
             .on_reply = nullptr,
         });
-    onion::util::ipc_routes::register_system_routes(r);
-    onion::util::ipc_routes::register_cheat_routes(r);
-    onion::util::ipc_routes::register_patch_routes(r);
+    max::util::ipc_routes::register_system_routes(r);
+    max::util::ipc_routes::register_cheat_routes(r);
+    max::util::ipc_routes::register_patch_routes(r);
     return r;
   }();
   return router;

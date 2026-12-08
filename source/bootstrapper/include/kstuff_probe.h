@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Detect whether the kstuff capability is already active.
  */
@@ -12,7 +12,7 @@ extern "C" {
 
 /**
  * True when userland mprotect accepts RWX. The user loads kstuff before
- * OnionHEN; this is how startup tells that load is already in place.
+ * MaxHEN; this is how startup tells that load is already in place.
  */
 bool kstuff_mprotect_available(void);
 

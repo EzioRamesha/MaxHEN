@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Unified kqueue-backed housekeeping service for the crit daemon.
  * Consolidates power/resume coordination, runtime dependency supervision,
@@ -9,9 +9,9 @@
 #pragma once
 
 #include <cstdint>
-#include <onion/kqueue_reactor.hpp>
+#include <max/kqueue_reactor.hpp>
 
-namespace onion::daemon::housekeeping {
+namespace max::daemon::housekeeping {
 
 enum TimerId : uintptr_t {
   kTimerPowerResume = 1,
@@ -35,22 +35,22 @@ bool start() noexcept;
 void stop() noexcept;
 
 /** Shared reactor instance (valid before/during/after start for registration). */
-onion::lifecycle::KqueueReactor &reactor() noexcept;
+max::lifecycle::KqueueReactor &reactor() noexcept;
 
-} // namespace onion::daemon::housekeeping
+} // namespace max::daemon::housekeeping
 
-void resume_recovery_attach(onion::lifecycle::KqueueReactor &reactor) noexcept;
-void resume_recovery_detach(onion::lifecycle::KqueueReactor &reactor) noexcept;
+void resume_recovery_attach(max::lifecycle::KqueueReactor &reactor) noexcept;
+void resume_recovery_detach(max::lifecycle::KqueueReactor &reactor) noexcept;
 void resume_recovery_notify_deferred() noexcept;
 
 void runtime_supervisor_attach(
-    onion::lifecycle::KqueueReactor &reactor) noexcept;
+    max::lifecycle::KqueueReactor &reactor) noexcept;
 void runtime_supervisor_detach(
-    onion::lifecycle::KqueueReactor &reactor) noexcept;
+    max::lifecycle::KqueueReactor &reactor) noexcept;
 
-void fan_maintenance_attach(onion::lifecycle::KqueueReactor &reactor) noexcept;
-void fan_maintenance_detach(onion::lifecycle::KqueueReactor &reactor) noexcept;
+void fan_maintenance_attach(max::lifecycle::KqueueReactor &reactor) noexcept;
+void fan_maintenance_detach(max::lifecycle::KqueueReactor &reactor) noexcept;
 void fan_maintenance_notify_config_changed() noexcept;
 
-void control_tcp_attach(onion::lifecycle::KqueueReactor &reactor) noexcept;
-void control_tcp_detach(onion::lifecycle::KqueueReactor &reactor) noexcept;
+void control_tcp_attach(max::lifecycle::KqueueReactor &reactor) noexcept;
+void control_tcp_detach(max::lifecycle::KqueueReactor &reactor) noexcept;

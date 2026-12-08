@@ -1,10 +1,10 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods */
+/* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "bootstrap_config.h"
 
-#include <onion/log_settings.hpp>
-#include <onion/notify.h>
-#include <onion/settings.hpp>
+#include <max/log_settings.hpp>
+#include <max/notify.h>
+#include <max/settings.hpp>
 
 #include <cstdint>
 
@@ -35,19 +35,19 @@ bool bootstrap_config_load(BootstrapConfig *config) {
   if (!config)
     return false;
 
-  onion_notify_set_send(reinterpret_cast<onion_notify_send_fn>(
+  max_notify_set_send(reinterpret_cast<max_notify_send_fn>(
       sceKernelSendNotificationRequest));
-  onion_notify_set_rich_send(reinterpret_cast<onion_notify_rich_send_fn>(
+  max_notify_set_rich_send(reinterpret_cast<max_notify_rich_send_fn>(
       sceNotificationSend));
 
-  onion::Settings settings{};
-  (void)onion::settings_load(&settings);
-  (void)onion::apply_log_settings(settings);
+  max::Settings settings{};
+  (void)max::settings_load(&settings);
+  (void)max::apply_log_settings(settings);
 
   int system_language = 1;
-  if (settings.ui_lang == onion::kUiLanguageSystem)
+  if (settings.ui_lang == max::kUiLanguageSystem)
     (void)sceSystemServiceParamGetInt(1, &system_language);
-  onion_notify_apply_ui_language(settings.ui_lang, system_language);
+  max_notify_apply_ui_language(settings.ui_lang, system_language);
 
   OrbisKernelSwVersion version{};
   if (sceKernelGetProsperoSystemSwVersion(&version) != 0) {

@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Toolbox / settings UI runtime state. All ShellUI session state lives on g_ui.
  */
@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include <onion/ipc_client.hpp>
+#include <max/ipc_client.hpp>
 
 /** Settings page / resource-stream context for ShellUI hooks. */
 struct ToolboxUiState {

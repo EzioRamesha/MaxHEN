@@ -2,7 +2,7 @@
 
 #include "cheats/sync/i_http_transport.hpp"
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 /** libcurl from the PS5 payload SDK (HTTP and HTTPS). */
 class Ps5HttpTransport final : public IHttpTransport {
@@ -12,4 +12,4 @@ public:
       const std::function<SyncStatus(const void *, size_t)> &on_data) override;
 };
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

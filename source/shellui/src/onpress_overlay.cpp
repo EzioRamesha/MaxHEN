@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — OnPress overlay domain */
+/* Copyright (C) 2025 MaxHEN / LightningMods — OnPress overlay domain */
 #include "onpress.hpp"
 #include "overlay_runtime.hpp"
 #include <cstdlib>
@@ -10,9 +10,9 @@ void rebuild_overlay_bar() {
   apply_overlay_layout();
   const ShelluiOverlaySnapshot snap = shellui_overlay_snapshot();
   if (snap.settings.overlay_enabled) {
-    (void)onion::shellui::shellui_create_enabled_overlay_widgets(snap);
+    (void)max::shellui::shellui_create_enabled_overlay_widgets(snap);
   }
-  onion::shellui::shellui_overlay_notify_rebuilt(shellui_overlay_snapshot());
+  max::shellui::shellui_overlay_notify_rebuilt(shellui_overlay_snapshot());
 }
 
 static OnPressResult toggle_overlay_flag(OnPressContext &ctx, bool &flag) {
@@ -122,8 +122,8 @@ static OnPressResult id_overlay_font_size(OnPressContext &ctx) {
   if (size == ctx.pending.overlay_font_size) {
     return OnPressResult::EarlyReturn;
   }
-  if (size != onion::kOverlayFontSmall && size != onion::kOverlayFontMedium &&
-      size != onion::kOverlayFontLarge) {
+  if (size != max::kOverlayFontSmall && size != max::kOverlayFontMedium &&
+      size != max::kOverlayFontLarge) {
     return OnPressResult::EarlyReturn;
   }
   ctx.pending.overlay_font_size = size;
@@ -134,40 +134,40 @@ static OnPressResult id_overlay_font_size(OnPressContext &ctx) {
 static OnPressResult overlay_set_order(OnPressContext &ctx, int metric) {
   const int position = atoi(ctx.value.c_str());
   const int current =
-      onion::overlay_metric_position(ctx.pending.overlay_order, metric);
+      max::overlay_metric_position(ctx.pending.overlay_order, metric);
   if (position == current) {
     return OnPressResult::EarlyReturn;
   }
-  if (position < 1 || position > onion::kOverlayMetricCount) {
+  if (position < 1 || position > max::kOverlayMetricCount) {
     return OnPressResult::EarlyReturn;
   }
-  onion::overlay_move_metric(ctx.pending.overlay_order, metric, position);
+  max::overlay_move_metric(ctx.pending.overlay_order, metric, position);
   ctx.rebuild_overlay = true;
   return OnPressResult::Handled;
 }
 
 static OnPressResult id_overlay_fps_order(OnPressContext &ctx) {
-  return overlay_set_order(ctx, onion::kOverlayMetricFps);
+  return overlay_set_order(ctx, max::kOverlayMetricFps);
 }
 
 static OnPressResult id_overlay_cpu_order(OnPressContext &ctx) {
-  return overlay_set_order(ctx, onion::kOverlayMetricCpu);
+  return overlay_set_order(ctx, max::kOverlayMetricCpu);
 }
 
 static OnPressResult id_overlay_gpu_order(OnPressContext &ctx) {
-  return overlay_set_order(ctx, onion::kOverlayMetricGpu);
+  return overlay_set_order(ctx, max::kOverlayMetricGpu);
 }
 
 static OnPressResult id_overlay_ram_order(OnPressContext &ctx) {
-  return overlay_set_order(ctx, onion::kOverlayMetricMemory);
+  return overlay_set_order(ctx, max::kOverlayMetricMemory);
 }
 
 static OnPressResult id_overlay_ip_order(OnPressContext &ctx) {
-  return overlay_set_order(ctx, onion::kOverlayMetricIp);
+  return overlay_set_order(ctx, max::kOverlayMetricIp);
 }
 
 static OnPressResult id_overlay_fan_order(OnPressContext &ctx) {
-  return overlay_set_order(ctx, onion::kOverlayMetricFan);
+  return overlay_set_order(ctx, max::kOverlayMetricFan);
 }
 
 static const OnPressExactEntry kExact[] = {

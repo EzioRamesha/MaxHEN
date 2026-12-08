@@ -2,9 +2,9 @@
 
 #include "cheats/runtime.h"
 
-#include <onion/fs.h>
-#include <onion/log.h>
-#include <onion/tree.h>
+#include <max/fs.h>
+#include <max/log.h>
+#include <max/tree.h>
 
 #include <miniz.h>
 
@@ -22,7 +22,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 namespace {
 
 constexpr size_t kMaxEntries = 50000;
@@ -92,7 +92,7 @@ bool selected_relative_path(std::string *out, const char *name,
     const size_t slash = relative.find_last_of('/');
     const char *base = relative.c_str() +
                        (slash == std::string::npos ? 0 : slash + 1);
-    if (onion_cheat_extension_rank(base, nullptr) < 0) {
+    if (max_cheat_extension_rank(base, nullptr) < 0) {
       return false;
     }
     *out = std::move(relative);
@@ -303,4 +303,4 @@ done:
   return result;
 }
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

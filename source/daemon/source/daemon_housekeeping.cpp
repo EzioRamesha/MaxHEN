@@ -1,25 +1,25 @@
-/* Copyright (C) 2026 OnionHEN */
+/* Copyright (C) 2026 MaxHEN */
 
 #include "daemon_housekeeping.hpp"
 #include "daemon_ops.hpp"
 
-#include <onion/log.h>
-#include <onion/settings.hpp>
+#include <max/log.h>
+#include <max/settings.hpp>
 
 #include <atomic>
 #include <mutex>
 
-namespace onion::daemon::housekeeping {
+namespace max::daemon::housekeeping {
 namespace {
 
 constexpr uint32_t kConfigDebounceMs = 150;
-constexpr const char *kConfigDirectory = "/data/OnionHEN";
+constexpr const char *kConfigDirectory = "/data/MaxHEN";
 
 std::mutex g_mutex;
 bool g_started = false;
 
-onion::lifecycle::KqueueReactor &shared_reactor() noexcept {
-  static onion::lifecycle::KqueueReactor instance;
+max::lifecycle::KqueueReactor &shared_reactor() noexcept {
+  static max::lifecycle::KqueueReactor instance;
   return instance;
 }
 
@@ -39,7 +39,7 @@ void on_config_dir_vnode(uintptr_t, uint32_t, void *) {
 
 } // namespace
 
-onion::lifecycle::KqueueReactor &reactor() noexcept {
+max::lifecycle::KqueueReactor &reactor() noexcept {
   return shared_reactor();
 }
 
@@ -49,14 +49,14 @@ bool start() noexcept {
     return true;
 
   auto &r = shared_reactor();
-  if (!r.start("onion_housekeep")) {
+  if (!r.start("max_housekeep")) {
     LOG_ERROR("[housekeeping] failed to start KqueueReactor");
     return false;
   }
 
   (void)r.set_vnode_watch(
       kVnodeConfigDir, kConfigDirectory, /*is_directory=*/true,
-      onion::lifecycle::KqueueReactor::kDefaultVnodeFlags, on_config_dir_vnode,
+      max::lifecycle::KqueueReactor::kDefaultVnodeFlags, on_config_dir_vnode,
       nullptr, /*ensure_dir=*/true, /*auto_reopen_ms=*/2000);
 
   control_tcp_attach(r);
@@ -87,4 +87,4 @@ void stop() noexcept {
   LOG_INFO("[housekeeping] unified kqueue service stopped");
 }
 
-} // namespace onion::daemon::housekeeping
+} // namespace max::daemon::housekeeping

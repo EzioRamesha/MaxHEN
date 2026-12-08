@@ -1,12 +1,12 @@
 #include "usb_storage.hpp"
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
-#include <onion/platform.h>
+#include <max/platform.h>
 
 #include <cerrno>
 #include <utility>
 
-namespace onion::shellui::usb_storage {
+namespace max::shellui::usb_storage {
 namespace {
 
 constexpr unsigned kDeviceLimit = 8;
@@ -172,4 +172,4 @@ void with_device(Device id, const std::function<void(const Mapping &)> &read) {
   read({static_cast<unsigned>(system_path.back() - '0'), std::move(path)});
 }
 
-} // namespace onion::shellui::usb_storage
+} // namespace max::shellui::usb_storage

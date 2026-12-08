@@ -1,10 +1,10 @@
 #pragma once
 
-#include <onion/plugin_session.hpp>
-#include <onion/plugin_ui.hpp>
+#include <max/plugin_session.hpp>
+#include <max/plugin_ui.hpp>
 #include <string>
 
-namespace onion::daemon::plugin_ui_bridge {
+namespace max::daemon::plugin_ui_bridge {
 
 bool start(plugin_ui::ProtocolBroker &broker, plugin_ui::Registry &registry);
 void stop();
@@ -22,4 +22,4 @@ plugin_session::EventSource &event_source();
 void serve_connected_client(int client, plugin_ui::ProtocolBroker &broker,
                             plugin_ui::Registry &registry);
 
-} // namespace onion::daemon::plugin_ui_bridge
+} // namespace max::daemon::plugin_ui_bridge

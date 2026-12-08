@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Table-driven OnPress dispatch for ShellUI toolbox items.
  */
@@ -8,8 +8,8 @@
 #include "shellui_types.hpp"
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
-#include <onion/platform.h>
-#include <onion/proc_query.h>
+#include <max/platform.h>
+#include <max/proc_query.h>
 #include <cstddef>
 #include <string>
 
@@ -23,9 +23,9 @@ struct OnPressContext {
   std::string title;
 
   /** Snapshot of authoritative settings before the handler ran. */
-  onion::Settings baseline{};
+  max::Settings baseline{};
   /** Working copy mutated by settings handlers; diff is committed via daemon IPC. */
-  onion::Settings pending{};
+  max::Settings pending{};
   /** Rebuild overlay bar after daemon commits the updated SHM snapshot. */
   bool rebuild_overlay = false;
   bool dirty = true;

@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods */
+/* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "launch_pipeline.h"
 
@@ -6,11 +6,11 @@
 #include "kstuff_probe.h"
 
 #include <elfldr_remote.h>
-#include <onion/log.h>
-#include <onion/notify.h>
-#include <onion/proc_query.h>
-#include <onion/ready.h>
-#include <onion/runtime_bins.h>
+#include <max/log.h>
+#include <max/notify.h>
+#include <max/proc_query.h>
+#include <max/ready.h>
+#include <max/runtime_bins.h>
 
 #include <errno.h>
 #include <signal.h>
@@ -23,8 +23,8 @@ extern uint8_t daemon_start[];
 extern const unsigned int daemon_size;
 extern uint8_t util_start[];
 extern const unsigned int util_size;
-extern uint8_t onion_elfldr_start[];
-extern const unsigned int onion_elfldr_size;
+extern uint8_t max_elfldr_start[];
+extern const unsigned int max_elfldr_size;
 extern uint8_t shellui_start[];
 extern const unsigned int shellui_size;
 
@@ -37,18 +37,18 @@ typedef struct LaunchContext {
 static void stop_owned_service(const char *ready_name,
                                const char *expected_process_name) {
   pid_t pid = -1;
-  if (!onion_ready_read_pid(ready_name, &pid) || pid <= 1) {
-    onion_ready_clear(ready_name);
+  if (!max_ready_read_pid(ready_name, &pid) || pid <= 1) {
+    max_ready_clear(ready_name);
     return;
   }
 
   char process_name[32] = {0};
-  if (!onion_proc_is_alive(pid) ||
+  if (!max_proc_is_alive(pid) ||
       sceKernelGetProcessName(pid, process_name) != 0 ||
       strcmp(process_name, expected_process_name) != 0) {
     LOG_WARN("Ignoring stale %s ownership marker pid=%d", ready_name,
              (int)pid);
-    onion_ready_clear(ready_name);
+    max_ready_clear(ready_name);
     return;
   }
 
@@ -57,27 +57,27 @@ static void stop_owned_service(const char *ready_name,
     LOG_ERROR("Failed to stop owned %s pid=%d: %s", ready_name, (int)pid,
               strerror(errno));
   } else {
-    for (int waited = 0; waited < 3000 && onion_proc_is_alive(pid);
+    for (int waited = 0; waited < 3000 && max_proc_is_alive(pid);
          waited += 100) {
       usleep(100 * 1000);
     }
-    if (onion_proc_is_alive(pid)) {
+    if (max_proc_is_alive(pid)) {
       LOG_WARN("Owned %s pid=%d still alive after 3s SIGKILL wait", ready_name,
                (int)pid);
     }
   }
-  onion_ready_clear(ready_name);
+  max_ready_clear(ready_name);
 }
 
 static bool loader_available(uint16_t port) {
-  return port == ONION_ELFLDR_PORT ? elfldr_remote_onion_available()
+  return port == MAX_ELFLDR_PORT ? elfldr_remote_max_available()
                                    : elfldr_remote_available_on(port);
 }
 
-static bool wait_onion_loader(int timeout_ms) {
+static bool wait_max_loader(int timeout_ms) {
   const int poll_ms = 200;
   for (int waited = 0; waited < timeout_ms; waited += poll_ms) {
-    if (elfldr_remote_onion_available())
+    if (elfldr_remote_max_available())
       return true;
     usleep((useconds_t)poll_ms * 1000);
   }
@@ -85,20 +85,20 @@ static bool wait_onion_loader(int timeout_ms) {
 }
 
 static bool ensure_private_loader(void) {
-  if (elfldr_remote_onion_available()) {
+  if (elfldr_remote_max_available()) {
     LOG_WARN("embedded elfldr :9020 already available");
     return true;
   }
 
   LOG_DEBUG("Starting embedded elfldr on %u via external %u ...",
-            ONION_ELFLDR_PORT, ELFLDR_REMOTE_PORT);
-  if (!elfldr_remote_send_bytes_to(ELFLDR_REMOTE_PORT, onion_elfldr_start,
-                                   onion_elfldr_size)) {
+            MAX_ELFLDR_PORT, ELFLDR_REMOTE_PORT);
+  if (!elfldr_remote_send_bytes_to(ELFLDR_REMOTE_PORT, max_elfldr_start,
+                                   max_elfldr_size)) {
     LOG_ERROR("  embedded elfldr launch send failed");
     return false;
   }
 
-  if (wait_onion_loader(10000)) {
+  if (wait_max_loader(10000)) {
     LOG_DEBUG("  embedded elfldr :9020 ready");
     return true;
   }
@@ -108,21 +108,21 @@ static bool ensure_private_loader(void) {
 }
 
 static bool stage_runtime_binaries(void) {
-  const onion_runtime_bin_spec_t specs[] = {
-      {ONION_RUNTIME_BIN_ELFLDR, onion_elfldr_start, onion_elfldr_size},
-      {ONION_RUNTIME_BIN_UTIL, util_start, util_size},
-      {ONION_RUNTIME_BIN_DAEMON, daemon_start, daemon_size},
-      {ONION_RUNTIME_BIN_SHELLUI, shellui_start, shellui_size},
+  const max_runtime_bin_spec_t specs[] = {
+      {MAX_RUNTIME_BIN_ELFLDR, max_elfldr_start, max_elfldr_size},
+      {MAX_RUNTIME_BIN_UTIL, util_start, util_size},
+      {MAX_RUNTIME_BIN_DAEMON, daemon_start, daemon_size},
+      {MAX_RUNTIME_BIN_SHELLUI, shellui_start, shellui_size},
   };
   size_t written = 0;
-  if (!onion_runtime_bins_stage(specs, sizeof(specs) / sizeof(specs[0]),
+  if (!max_runtime_bins_stage(specs, sizeof(specs) / sizeof(specs[0]),
                                 &written)) {
     LOG_ERROR("Failed to stage runtime binaries under %s",
-              ONION_RUNTIME_BIN_DIR);
+              MAX_RUNTIME_BIN_DIR);
     return false;
   }
   LOG_INFO("Runtime binaries staged in %s (updated %zu/%zu files)",
-           ONION_RUNTIME_BIN_DIR, written, sizeof(specs) / sizeof(specs[0]));
+           MAX_RUNTIME_BIN_DIR, written, sizeof(specs) / sizeof(specs[0]));
   return true;
 }
 
@@ -133,13 +133,13 @@ static bool launch_staged_service(LaunchContext *context, const char *bin_name,
   if (pid_out)
     *pid_out = -1;
 
-  if (context->loader_port == ONION_ELFLDR_PORT &&
-      loader_available(ONION_ELFLDR_PORT)) {
+  if (context->loader_port == MAX_ELFLDR_PORT &&
+      loader_available(MAX_ELFLDR_PORT)) {
     char staged_path[256] = {0};
-    if (onion_runtime_bin_verify(bin_name, staged_path, sizeof(staged_path))) {
-      LOG_DEBUG("%u file URI: %s (%s)", ONION_ELFLDR_PORT, staged_path, label);
+    if (max_runtime_bin_verify(bin_name, staged_path, sizeof(staged_path))) {
+      LOG_DEBUG("%u file URI: %s (%s)", MAX_ELFLDR_PORT, staged_path, label);
       const pid_t pid =
-          elfldr_remote_onion_launch_file_get_pid(staged_path, NULL);
+          elfldr_remote_max_launch_file_get_pid(staged_path, NULL);
       if (pid > 1) {
         LOG_DEBUG("  spawned %s pid=%d via :9020 file URI", label, (int)pid);
         if (pid_out)
@@ -174,7 +174,7 @@ static bool launch_staged_service(LaunchContext *context, const char *bin_name,
   }
 
   for (int i = 0; i < 30; ++i) {
-    const pid_t pid = wait_name ? onion_find_pid_substr(wait_name) : -1;
+    const pid_t pid = wait_name ? max_find_pid_substr(wait_name) : -1;
     if (pid > 1) {
       LOG_DEBUG("  running: %s pid=%d", wait_name, (int)pid);
       if (pid_out)
@@ -188,23 +188,23 @@ static bool launch_staged_service(LaunchContext *context, const char *bin_name,
 }
 
 static void prepare_service_markers(void) {
-  stop_owned_service(ONION_READY_DAEMON, "onion_daemon.elf");
-  stop_owned_service(ONION_READY_UTIL, "onion_util.elf");
-  onion_ready_clear(ONION_READY_KSTUFF);
-  onion_ready_clear(ONION_FLAG_UTIL_BOOTED);
-  onion_ready_clear(ONION_FLAG_FPS_OVERLAY);
+  stop_owned_service(MAX_READY_DAEMON, "max_daemon.elf");
+  stop_owned_service(MAX_READY_UTIL, "max_util.elf");
+  max_ready_clear(MAX_READY_KSTUFF);
+  max_ready_clear(MAX_FLAG_UTIL_BOOTED);
+  max_ready_clear(MAX_FLAG_FPS_OVERLAY);
 }
 
 static bool launch_util(LaunchContext *context) {
   pid_t pid = -1;
   LOG_DEBUG("Starting util via %u ...", context->loader_port);
-  if (!launch_staged_service(context, ONION_RUNTIME_BIN_UTIL, util_start,
-                             util_size, "util", "onion_util.elf", &pid)) {
+  if (!launch_staged_service(context, MAX_RUNTIME_BIN_UTIL, util_start,
+                             util_size, "util", "max_util.elf", &pid)) {
     bootstrap_notify("notify.elfldr.launch_util");
     return false;
   }
-  const bool ready = pid > 1 ? onion_ready_wait_pid(ONION_READY_UTIL, pid, 15000, 200)
-                             : onion_ready_wait(ONION_READY_UTIL, 15000, 200);
+  const bool ready = pid > 1 ? max_ready_wait_pid(MAX_READY_UTIL, pid, 15000, 200)
+                             : max_ready_wait(MAX_READY_UTIL, 15000, 200);
   if (!ready)
     LOG_WARN("util ready timeout -- continuing (process may still be starting)");
   return true;
@@ -213,31 +213,31 @@ static bool launch_util(LaunchContext *context) {
 /* The user already loaded kstuff. Signal ready and do not start another copy. */
 static void note_user_kstuff(void) {
   LOG_INFO("user kstuff already loaded");
-  onion_ready_signal(ONION_READY_KSTUFF);
+  max_ready_signal(MAX_READY_KSTUFF);
 }
 
 static bool launch_daemon(LaunchContext *context) {
   pid_t pid = -1;
   LOG_DEBUG("Starting daemon via %u (toolbox inject) ...",
             context->loader_port);
-  if (!launch_staged_service(context, ONION_RUNTIME_BIN_DAEMON, daemon_start,
-                             daemon_size, "daemon", "onion_daemon.elf", &pid)) {
+  if (!launch_staged_service(context, MAX_RUNTIME_BIN_DAEMON, daemon_start,
+                             daemon_size, "daemon", "max_daemon.elf", &pid)) {
     bootstrap_notify("notify.elfldr.launch_daemon");
     return false;
   }
-  const bool ready = pid > 1 ? onion_ready_wait_pid(ONION_READY_DAEMON, pid, 20000, 200)
-                             : onion_ready_wait(ONION_READY_DAEMON, 20000, 200);
+  const bool ready = pid > 1 ? max_ready_wait_pid(MAX_READY_DAEMON, pid, 20000, 200)
+                             : max_ready_wait(MAX_READY_DAEMON, 20000, 200);
   if (!ready)
     LOG_WARN("daemon ready timeout -- continuing");
   return true;
 }
 
 int bootstrap_launch_services(void) {
-  /* kstuff is loaded by the user before OnionHEN. RWX mprotect means it is
+  /* kstuff is loaded by the user before MaxHEN. RWX mprotect means it is
    * already there. Do not start util, daemon, or the toolbox without it. */
   if (!kstuff_mprotect_available()) {
     LOG_INFO("kstuff is not loaded; stopping");
-    onion_notify_debug(/*show_watermark=*/0, "notify.kstuff.not_loaded");
+    max_notify_debug(/*show_watermark=*/0, "notify.kstuff.not_loaded");
     return -2;
   }
 
@@ -254,7 +254,7 @@ int bootstrap_launch_services(void) {
   }
 
   LaunchContext context = {
-      .loader_port = ensure_private_loader() ? ONION_ELFLDR_PORT
+      .loader_port = ensure_private_loader() ? MAX_ELFLDR_PORT
                                              : ELFLDR_REMOTE_PORT,
   };
   LOG_DEBUG("payload loader port: %u", context.loader_port);

@@ -8,7 +8,7 @@
 #include "cheats/cheat_types.hpp"
 #include "cheats/runtime.h"
 
-namespace onion::cheats {
+namespace max::cheats {
 
 struct FileSignature {
   std::string path;
@@ -53,16 +53,16 @@ public:
   static bool stat_signature(const std::string &path, FileSignature &out);
 
   /** Load path for the active game into out (clears out first). 0 = ok. */
-  static int load_file(const std::string &path, onion_cheat_file_t &out,
+  static int load_file(const std::string &path, max_cheat_file_t &out,
                       const GameKey &game);
 
   static void ensure_cheats_dir();
-  /** Copy HENCC json/shn/mc4 files into ONION_CHEATS_DIR, keeping names. */
+  /** Copy HENCC json/shn/mc4 files into MAX_CHEATS_DIR, keeping names. */
   static int flatten_install_tree(const std::string &root,
-                                onion_cheat_progress_fn progress,
+                                max_cheat_progress_fn progress,
                                 void *progress_user,
-                                onion_cheat_cancel_fn should_cancel,
+                                max_cheat_cancel_fn should_cancel,
                                 void *cancel_user);
 };
 
-} // namespace onion::cheats
+} // namespace max::cheats

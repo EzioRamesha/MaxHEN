@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  * Extracted from hook_functions.cpp — hook_onprecreate
  *
  * Value binding is table-driven via resolve_toolbox_control_value → set_Value
@@ -16,7 +16,7 @@
 #include "settings_page_refresh.hpp"
 
 #include "shellui_state.hpp"
-#include <onion/platform.h>
+#include <max/platform.h>
 
 #include <string>
 
@@ -26,12 +26,12 @@ std::string GetPropertyValue(MonoObject *element, const char *propertyName);
 namespace {
 
 int call_original(MonoObject *instance, MonoObject *element) {
-  const auto orig = onion::shellui::runtime().hooks.on_pre_create;
+  const auto orig = max::shellui::runtime().hooks.on_pre_create;
   return orig ? orig(instance, element) : 0;
 }
 
 bool ensure_set_value_method() {
-  auto &rt = onion::shellui::runtime();
+  auto &rt = max::shellui::runtime();
   if (rt.mono.set_value_method)
     return true;
 
@@ -80,7 +80,7 @@ int OnPreCreate_Hook(MonoObject *Instance, MonoObject *element) {
     return call_original(Instance, element);
   }
 
-  onion::shellui::settings::bind(Instance);
+  max::shellui::settings::bind(Instance);
   const std::string id = GetPropertyValue(element, "Id");
 
   if (!toolbox::toolbox_owns_settings_page(g_ui.active_page)) {
@@ -112,7 +112,7 @@ int OnPreCreate_Hook(MonoObject *Instance, MonoObject *element) {
     MonoString *text =
         (dom && mono_string_new) ? mono_string_new(dom, value.c_str()) : nullptr;
     if (text) {
-      mono_runtime_invoke(onion::shellui::runtime().mono.set_value_method,
+      mono_runtime_invoke(max::shellui::runtime().mono.set_value_method,
                           element, reinterpret_cast<void **>(&text), nullptr);
     }
   }

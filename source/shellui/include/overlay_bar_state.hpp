@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * GCHandle-rooted widget cache and zero-allocation differential layout/text
  * planner for the ShellUI performance monitor bar.
@@ -9,7 +9,7 @@
 #include "overlay_layout.hpp"
 #include "overlay_text_metrics.hpp"
 
-#include <onion/settings.hpp>
+#include <max/settings.hpp>
 
 #include <array>
 #include <cstddef>
@@ -18,7 +18,7 @@
 #include <cstring>
 #include <string_view>
 
-namespace onion::shellui {
+namespace max::shellui {
 
 /** Pinned Mono reference handle (same lifetime contract as plugin_progress). */
 struct BoundWidget {
@@ -109,7 +109,7 @@ inline bool overlay_slot_from_name(std::string_view name, OverlaySlot *out) {
 }
 
 struct OverlaySlotLayout {
-  float x = onion::overlay::kOffscreen;
+  float x = max::overlay::kOffscreen;
   float y = 0.0f;
   float width = 0.0f;
   float height = 0.0f;
@@ -256,15 +256,15 @@ public:
    * both the native heap and the Mono managed heap.
    */
   template <typename Ops>
-  void apply_frame(const onion::Settings &cfg,
-                   const onion::overlay::Layout &layout,
+  void apply_frame(const max::Settings &cfg,
+                   const max::overlay::Layout &layout,
                    const OverlayBarMetricsInput &metrics, Ops &ops) {
     if (layout.bar_w <= 1.0f)
       return;
 
     const float font_pt =
-        static_cast<float>(onion::overlay_font_pt(cfg.overlay_font_size));
-    const float scale = font_pt / onion::overlay::kRefFontSize;
+        static_cast<float>(max::overlay_font_pt(cfg.overlay_font_size));
+    const float scale = font_pt / max::overlay::kRefFontSize;
     const float pair_gap = 8.0f * scale;
     const float val_gap = 10.0f * scale;
     const float sep_gap = 10.0f * scale;
@@ -283,8 +283,8 @@ public:
 
     auto non_empty = [](const char *s) { return s && s[0] != '\0'; };
 
-    GroupSpec specs[onion::kOverlayMetricCount]{};
-    specs[onion::kOverlayMetricFps] = {
+    GroupSpec specs[max::kOverlayMetricCount]{};
+    specs[max::kOverlayMetricFps] = {
         cfg.overlay_enabled && cfg.overlay_fps && non_empty(metrics.fps),
         OverlaySlot::FpsLabel,
         "FPS",
@@ -294,7 +294,7 @@ public:
         nullptr,
         OverlaySlot::FpsSep,
     };
-    specs[onion::kOverlayMetricCpu] = {
+    specs[max::kOverlayMetricCpu] = {
         cfg.overlay_enabled && (cfg.overlay_cpu || cfg.all_cpu_usage) &&
             non_empty(metrics.cpu_temp),
         OverlaySlot::CpuLabel,
@@ -305,7 +305,7 @@ public:
         metrics.cpu_usage,
         OverlaySlot::CpuSep,
     };
-    specs[onion::kOverlayMetricGpu] = {
+    specs[max::kOverlayMetricGpu] = {
         cfg.overlay_enabled && cfg.overlay_gpu && non_empty(metrics.gpu_temp),
         OverlaySlot::GpuLabel,
         "GPU",
@@ -315,7 +315,7 @@ public:
         metrics.gpu_usage,
         OverlaySlot::GpuSep,
     };
-    specs[onion::kOverlayMetricMemory] = {
+    specs[max::kOverlayMetricMemory] = {
         cfg.overlay_enabled && cfg.overlay_ram && non_empty(metrics.ram),
         OverlaySlot::RamLabel,
         "RAM",
@@ -325,7 +325,7 @@ public:
         nullptr,
         OverlaySlot::RamSep,
     };
-    specs[onion::kOverlayMetricIp] = {
+    specs[max::kOverlayMetricIp] = {
         cfg.overlay_enabled && cfg.overlay_ip && non_empty(metrics.ip),
         OverlaySlot::IpLabel,
         "IP",
@@ -335,7 +335,7 @@ public:
         nullptr,
         OverlaySlot::IpSep,
     };
-    specs[onion::kOverlayMetricFan] = {
+    specs[max::kOverlayMetricFan] = {
         cfg.overlay_enabled && cfg.overlay_fan && non_empty(metrics.fan),
         OverlaySlot::FanLabel,
         "FAN",
@@ -347,12 +347,12 @@ public:
     };
 
     auto order = cfg.overlay_order;
-    onion::overlay_normalize_order(order);
+    max::overlay_normalize_order(order);
 
-    GroupSpec groups[onion::kOverlayMetricCount]{};
+    GroupSpec groups[max::kOverlayMetricCount]{};
     int ng = 0;
     for (int metric : order) {
-      if (metric < 0 || metric >= onion::kOverlayMetricCount)
+      if (metric < 0 || metric >= max::kOverlayMetricCount)
         continue;
       if (!specs[metric].on)
         continue;
@@ -374,19 +374,19 @@ public:
       const GroupSpec &gs = groups[g];
       pieces[piece_count++] = {
           gs.slot_l, gs.lab,
-          onion::overlay::estimate_text_width(gs.lab, font_pt), true, false};
+          max::overlay::estimate_text_width(gs.lab, font_pt), true, false};
       pieces[piece_count++] = {
           gs.slot_v0, gs.v0,
-          onion::overlay::estimate_text_width(gs.v0, font_pt), false, false};
+          max::overlay::estimate_text_width(gs.v0, font_pt), false, false};
       if (gs.slot_v1 != OverlaySlot::Count && non_empty(gs.v1)) {
         pieces[piece_count++] = {
             gs.slot_v1, gs.v1,
-            onion::overlay::estimate_text_width(gs.v1, font_pt), false, false};
+            max::overlay::estimate_text_width(gs.v1, font_pt), false, false};
       }
       if (g + 1 < ng) {
         pieces[piece_count++] = {
             gs.slot_sep, "|",
-            onion::overlay::estimate_text_width("|", font_pt), false, true};
+            max::overlay::estimate_text_width("|", font_pt), false, true};
       }
     }
 
@@ -408,7 +408,7 @@ public:
     std::array<const char *, kOverlaySlotCount> desired_texts{};
     for (std::size_t i = 0; i < kOverlaySlotCount; ++i) {
       desired_layouts[i] = {
-          onion::overlay::kOffscreen, layout.bar_y, 0.0f, layout.bar_h,
+          max::overlay::kOffscreen, layout.bar_y, 0.0f, layout.bar_h,
           layout.label_margin_top,
       };
       desired_texts[i] = nullptr;
@@ -421,9 +421,9 @@ public:
         total += gap_after(i);
       }
 
-      float x = onion::overlay::pack_origin(
+      float x = max::overlay::pack_origin(
           layout.bar_w, total,
-          onion::overlay::bar_align_from_value(cfg.overlay_align)) +
+          max::overlay::bar_align_from_value(cfg.overlay_align)) +
           static_cast<float>(cfg.overlay_offset_x);
       for (std::size_t i = 0; i < piece_count; ++i) {
         const auto slot_idx = static_cast<std::size_t>(pieces[i].slot);
@@ -513,4 +513,4 @@ private:
   bool cold_swept_ = false;
 };
 
-} // namespace onion::shellui
+} // namespace max::shellui

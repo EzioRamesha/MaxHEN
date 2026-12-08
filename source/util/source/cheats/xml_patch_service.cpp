@@ -1,17 +1,17 @@
-/* Copyright (C) 2026 OnionHEN */
+/* Copyright (C) 2026 MaxHEN */
 
 #include "cheats/xml_patch_service.hpp"
 
 #include "cheats/i_cheat_parser.hpp"
 #include "cheats/runtime.h"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
-#include <onion/fs.h>
-#include <onion/log.h>
-#include <onion/platform.h>
-#include <onion/tree.h>
-#ifndef ONION_HOST_TEST
-#include <onion/proc_query.h>
+#include <max/fs.h>
+#include <max/log.h>
+#include <max/platform.h>
+#include <max/tree.h>
+#ifndef MAX_HOST_TEST
+#include <max/proc_query.h>
 #endif
 
 #include <algorithm>
@@ -27,7 +27,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace onion::cheats {
+namespace max::cheats {
 namespace {
 
 constexpr size_t kMaxXmlFileBytes = 4 * 1024 * 1024;
@@ -41,7 +41,7 @@ std::string upper_ascii(std::string value) {
 }
 
 bool valid_title_id(const std::string &title_id) {
-  if (title_id.size() < 8 || title_id.size() >= ONION_CHEAT_TITLE_ID_LEN) {
+  if (title_id.size() < 8 || title_id.size() >= MAX_CHEAT_TITLE_ID_LEN) {
     return false;
   }
   for (char c : title_id) {
@@ -95,14 +95,14 @@ bool process_matches_module(const std::string &process_name,
   if (strcasecmp(process_name.c_str(), module_name) == 0) {
     return true;
   }
-  if (onion_cheat_is_eboot_process(process_name.c_str()) &&
-      onion_cheat_is_eboot_process(module_name)) {
+  if (max_cheat_is_eboot_process(process_name.c_str()) &&
+      max_cheat_is_eboot_process(module_name)) {
     return true;
   }
   return false;
 }
 
-std::string build_patch_key(const onion_cheat_entry_t &entry,
+std::string build_patch_key(const max_cheat_entry_t &entry,
                           std::map<std::string, size_t> &counts) {
   std::string base = std::string(entry.module_name[0] ? entry.module_name
                                                       : "eboot.bin") +
@@ -114,7 +114,7 @@ std::string build_patch_key(const onion_cheat_entry_t &entry,
   return base + "#" + std::to_string(seen);
 }
 
-void apply_enabled_vec(onion_cheat_file_t &file,
+void apply_enabled_vec(max_cheat_file_t &file,
                        const std::vector<bool> &enabled) {
   for (size_t i = 0; i < file.cheat_count; ++i) {
     file.cheats[i].enabled = (i < enabled.size()) ? enabled[i] : false;
@@ -128,7 +128,7 @@ void apply_enabled_vec(onion_cheat_file_t &file,
 // ---------------------------------------------------------------------------
 
 PatchStateStore::PatchStateStore(std::string state_dir)
-    : state_dir_(state_dir.empty() ? std::string(ONION_PATCHES_STATE_DIR)
+    : state_dir_(state_dir.empty() ? std::string(MAX_PATCHES_STATE_DIR)
                                    : std::move(state_dir)) {}
 
 std::string PatchStateStore::path_for(const std::string &title_id) const {
@@ -147,7 +147,7 @@ bool PatchStateStore::load(const std::string &title_id,
     return false;
   }
   std::string text(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-  onion_cjson::Root root(text);
+  max_cjson::Root root(text);
   if (!root || !cJSON_IsObject(root.get())) {
     return false;
   }
@@ -189,7 +189,7 @@ bool PatchStateStore::save(const std::string &title_id,
       return false;
     }
   }
-  const std::string body = onion_cjson::print_owned(root);
+  const std::string body = max_cjson::print_owned(root);
   if (body.empty()) {
     return false;
   }
@@ -216,9 +216,9 @@ size_t PatchStateStore::count_enabled(const std::string &title_id) const {
 
 XmlPatchRepository::XmlPatchRepository(std::string xml_dir,
                                        std::string state_dir)
-    : xml_dir_(xml_dir.empty() ? std::string(ONION_PATCHES_XML_DIR)
+    : xml_dir_(xml_dir.empty() ? std::string(MAX_PATCHES_XML_DIR)
                                : std::move(xml_dir)),
-      state_dir_(state_dir.empty() ? std::string(ONION_PATCHES_STATE_DIR)
+      state_dir_(state_dir.empty() ? std::string(MAX_PATCHES_STATE_DIR)
                                    : std::move(state_dir)) {}
 
 std::vector<std::string> XmlPatchRepository::resolve_files_for_title(
@@ -236,7 +236,7 @@ std::vector<std::string> XmlPatchRepository::resolve_files_for_title(
 
   char norm_ver[64] = {};
   if (!version.empty()) {
-    onion_cheat_normalize_filename_token(version.c_str(), norm_ver,
+    max_cheat_normalize_filename_token(version.c_str(), norm_ver,
                                          sizeof(norm_ver));
   }
 
@@ -250,8 +250,8 @@ std::vector<std::string> XmlPatchRepository::resolve_files_for_title(
     }
 
     /* Fast path: <TITLE_ID>.xml or <TITLE_ID>_<VERSION>.xml matches filename. */
-    onion_cheat_filename_t parts{};
-    if (onion_cheat_parse_filename(ent->d_name, &parts) == 0) {
+    max_cheat_filename_t parts{};
+    if (max_cheat_parse_filename(ent->d_name, &parts) == 0) {
       if (strcasecmp(parts.title_id, tid.c_str()) != 0) {
         continue;
       }
@@ -352,9 +352,9 @@ XmlPatchService::XmlPatchService(std::string xml_dir, std::string state_dir,
                                  PidAliveFn pid_alive,
                                  int module_wait_timeout_ms,
                                  int module_wait_poll_ms)
-    : xml_dir_(xml_dir.empty() ? std::string(ONION_PATCHES_XML_DIR)
+    : xml_dir_(xml_dir.empty() ? std::string(MAX_PATCHES_XML_DIR)
                                : std::move(xml_dir)),
-      state_dir_(state_dir.empty() ? std::string(ONION_PATCHES_STATE_DIR)
+      state_dir_(state_dir.empty() ? std::string(MAX_PATCHES_STATE_DIR)
                                    : std::move(state_dir)),
       runtime_backend_(runtime),
       pid_alive_(std::move(pid_alive)),
@@ -382,8 +382,8 @@ bool XmlPatchService::is_pid_alive(pid_t pid) const {
   if (pid_alive_) {
     return pid_alive_(pid);
   }
-#ifndef ONION_HOST_TEST
-  return onion_proc_is_alive(pid);
+#ifndef MAX_HOST_TEST
+  return max_proc_is_alive(pid);
 #else
   return true;
 #endif
@@ -546,7 +546,7 @@ int XmlPatchService::serialize_installed_games(std::string &out_json) const {
       return -1;
     }
   }
-  out_json = onion_cjson::print_owned(root);
+  out_json = max_cjson::print_owned(root);
   return out_json.empty() ? -1 : 0;
 }
 
@@ -624,7 +624,7 @@ int XmlPatchService::serialize_game_patches(const CheatRequest &request,
 
   for (const auto &loaded : *files_ptr) {
     for (size_t i = 0; i < loaded->file.cheat_count; ++i) {
-      const onion_cheat_entry_t &entry = loaded->file.cheats[i];
+      const max_cheat_entry_t &entry = loaded->file.cheats[i];
       const std::string &key = loaded->patch_keys[i];
       const bool persisted_on =
           persisted.enabled.find(key) != persisted.enabled.end() &&
@@ -648,7 +648,7 @@ int XmlPatchService::serialize_game_patches(const CheatRequest &request,
     }
   }
 
-  out_json = onion_cjson::print_owned(root);
+  out_json = max_cjson::print_owned(root);
   return out_json.empty() ? -1 : 0;
 }
 
@@ -821,7 +821,7 @@ int XmlPatchService::compile_launch_patches(const GameKey &game,
     if (enabled_indices.empty())
       continue;
 
-    const std::string hex = onion::patch::encode_cheat_file_hex(loaded->file);
+    const std::string hex = max::patch::encode_cheat_file_hex(loaded->file);
     if (hex.empty())
       continue;
 
@@ -848,7 +848,7 @@ int XmlPatchService::compile_launch_patches(const GameKey &game,
     cJSON_AddItemToArray(sources, src);
   }
 
-  out_json = onion_cjson::print_owned(root);
+  out_json = max_cjson::print_owned(root);
   return out_json.empty() ? -1 : 0;
 }
 
@@ -943,4 +943,4 @@ void XmlPatchService::on_app_exited(pid_t pid, const std::string &title_id) {
   }
 }
 
-} // namespace onion::cheats
+} // namespace max::cheats

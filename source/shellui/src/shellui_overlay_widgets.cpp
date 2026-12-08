@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — P0 split.
+/* Copyright (C) 2025 MaxHEN / LightningMods — P0 split.
  *
  * Horizontal monitor bar widget factory and UI2 compiled-setter cache:
  *   font_size from overlay.font_size (14/18/24), font_style=1 (Bold), font_weight=900
@@ -27,7 +27,7 @@ bool resolve_root_dimensions(MonoObject *root, float *screen_w,
   if (!root || !screen_w || !screen_h)
     return false;
 
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   MonoClass *widgetClass =
       pui ? mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "Widget")
           : nullptr;
@@ -59,7 +59,7 @@ bool resolve_root_dimensions(MonoObject *root, float *screen_w,
 
 namespace {
 
-constexpr const char *kBgPanelName = "id_onion_overlay_bg";
+constexpr const char *kBgPanelName = "id_max_overlay_bg";
 
 constexpr int kFontStyle = 1;    /* 1 = Bold bit */
 constexpr int kFontWeight = 900; /* CSS black */
@@ -106,8 +106,8 @@ struct CachedUi2Thunks {
 };
 
 CachedUi2Thunks g_ui2_thunks{};
-onion::shellui::OverlayBarCache g_overlay_bar_cache{};
-onion::shellui::OverlayMonoOps g_overlay_mono_ops{};
+max::shellui::OverlayBarCache g_overlay_bar_cache{};
+max::shellui::OverlayMonoOps g_overlay_mono_ops{};
 
 MonoDomain *current_domain() {
   MonoDomain *dom = mono_domain_get ? mono_domain_get() : nullptr;
@@ -126,7 +126,7 @@ Fn compile_property_setter(MonoClass *klass, const char *prop_name) {
 }
 
 CachedUi2Thunks &ensure_ui2_thunks() {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui || !mono_class_from_name)
     return g_ui2_thunks;
 
@@ -242,7 +242,7 @@ void append_fan(std::vector<WidgetConfig> &out, const OverlayLayout &layout) {
 }
 
 MonoObject *find_root_widget() {
-  auto &rt = onion::shellui::runtime();
+  auto &rt = max::shellui::runtime();
   if (!rt.mono.pui_img || !rt.game_scene())
     return nullptr;
   return Get_Property<MonoObject *>(rt.mono.pui_img, "Sce.PlayStation.PUI.UI2",
@@ -250,7 +250,7 @@ MonoObject *find_root_widget() {
 }
 
 void remove_orphan_by_name(MonoObject *root, const char *name) {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   MonoDomain *dom = current_domain();
   if (!root || !name || !pui || !dom || !mono_string_new)
     return;
@@ -267,7 +267,7 @@ void cold_sweep_orphan_widgets() {
   if (!root)
     return;
   remove_orphan_by_name(root, kBgPanelName);
-  for (const auto &meta : onion::shellui::kOverlaySlotTable) {
+  for (const auto &meta : max::shellui::kOverlaySlotTable) {
     remove_orphan_by_name(root, meta.cell_name);
     remove_orphan_by_name(root, meta.label_name);
   }
@@ -275,7 +275,7 @@ void cold_sweep_orphan_widgets() {
 
 MonoObject *create_metric_cell(MonoObject *root, const char *cell_name, float x,
                                const OverlayLayout &layout) {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   MonoDomain *dom = current_domain();
   if (!pui || !dom || !mono_string_new)
     return nullptr;
@@ -304,7 +304,7 @@ void ensure_bg_panel(MonoObject *root, const ShelluiOverlaySnapshot &snap) {
   if (!root)
     return;
 
-  const onion::Settings &cfg = snap.settings;
+  const max::Settings &cfg = snap.settings;
   const OverlayLayout &layout = snap.layout;
   const bool any =
       cfg.overlay_enabled && cfg.overlay_background &&
@@ -324,7 +324,7 @@ void ensure_bg_panel(MonoObject *root, const ShelluiOverlaySnapshot &snap) {
     return;
   }
 
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   MonoDomain *dom = current_domain();
   MonoClass *panelClass =
       pui ? mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "Panel")
@@ -371,7 +371,7 @@ bool create_configs_on_root(MonoObject *root,
   if (configs.empty())
     return true;
 
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   MonoClass *labelClass =
       pui ? mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "Label")
           : nullptr;
@@ -379,21 +379,21 @@ bool create_configs_on_root(MonoObject *root,
     return false;
 
   MonoObject *bar_font = CreateUIFont(
-      onion::overlay_font_pt(snap.settings.overlay_font_size), kFontStyle,
+      max::overlay_font_pt(snap.settings.overlay_font_size), kFontStyle,
       kFontWeight);
   if (!bar_font)
     return false;
 
   bool created_all = true;
   for (const auto &config : configs) {
-    onion::shellui::OverlaySlot slot = onion::shellui::OverlaySlot::Count;
-    if (!onion::shellui::overlay_slot_from_name(config.id, &slot)) {
+    max::shellui::OverlaySlot slot = max::shellui::OverlaySlot::Count;
+    if (!max::shellui::overlay_slot_from_name(config.id, &slot)) {
       created_all = false;
       continue;
     }
 
     MonoObject *cell = create_metric_cell(
-        root, onion::shellui::overlay_slot_cell_name(slot), config.x,
+        root, max::shellui::overlay_slot_cell_name(slot), config.x,
         snap.layout);
     if (!cell) {
       created_all = false;
@@ -424,7 +424,7 @@ bool create_configs_on_root(MonoObject *root,
 
 } // namespace
 
-namespace onion::shellui {
+namespace max::shellui {
 
 uint32_t OverlayMonoOps::pin_gchandle(MonoObject *obj) {
   return (obj && mono_gchandle_new) ? mono_gchandle_new(obj, /*pinned=*/1) : 0;
@@ -503,7 +503,7 @@ OverlayMonoOps &shellui_overlay_mono_ops() { return g_overlay_mono_ops; }
 
 bool shellui_create_enabled_overlay_widgets(
     const ShelluiOverlaySnapshot &snap) {
-  const onion::Settings &cfg = snap.settings;
+  const max::Settings &cfg = snap.settings;
   if (!cfg.overlay_enabled)
     return true;
 
@@ -536,10 +536,10 @@ bool shellui_create_enabled_overlay_widgets(
   return create_configs_on_root(root, refreshed, configs);
 }
 
-} // namespace onion::shellui
+} // namespace max::shellui
 
 void RemoveGameWidget(RemoveWidget widget) {
-  using onion::shellui::OverlaySlot;
+  using max::shellui::OverlaySlot;
   auto release_list = [](std::initializer_list<OverlaySlot> list) {
     for (OverlaySlot s : list)
       g_overlay_bar_cache.release_slot(s, g_overlay_mono_ops);

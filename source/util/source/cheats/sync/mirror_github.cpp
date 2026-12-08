@@ -2,7 +2,7 @@
 
 #include <memory>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 namespace {
 
 class GithubMirror final : public ICheatMirror {
@@ -25,4 +25,4 @@ std::unique_ptr<ICheatMirror> make_github_mirror() {
   return std::unique_ptr<ICheatMirror>(new GithubMirror());
 }
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

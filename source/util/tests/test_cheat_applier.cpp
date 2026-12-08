@@ -14,7 +14,7 @@
 #include "cheats/cheat_engine.h"
 #include "cheats/i_cheat_runtime.hpp"
 
-namespace onion::cheats {
+namespace max::cheats {
 
 // Host test fallback definition so cheat_applier.cpp links without PS5 SDK.
 namespace {
@@ -39,11 +39,11 @@ const ICheatRuntime &default_cheat_runtime() {
   return kNull;
 }
 
-} // namespace onion::cheats
+} // namespace max::cheats
 
 namespace {
 
-using namespace onion::cheats;
+using namespace max::cheats;
 
 struct FakeMemorySpace {
   struct Page {
@@ -186,11 +186,11 @@ public:
   }
 };
 
-void initPatch(onion_patch_t &patch, uint64_t offset,
+void initPatch(max_patch_t &patch, uint64_t offset,
                const std::vector<uint8_t> &on,
                const std::vector<uint8_t> &off) {
   std::memset(&patch, 0, sizeof(patch));
-  patch.kind = ONION_PATCH_DIRECT;
+  patch.kind = MAX_PATCH_DIRECT;
   patch.offset = offset;
   patch.on_len = on.size();
   patch.off_len = off.size();
@@ -202,15 +202,15 @@ void initPatch(onion_patch_t &patch, uint64_t offset,
   }
 }
 
-void addCheat(onion_cheat_file_t &file, const char *name, const char *module,
-              const std::vector<onion_patch_t> &patches) {
-  onion_cheat_file_ensure_cheat(&file);
+void addCheat(max_cheat_file_t &file, const char *name, const char *module,
+              const std::vector<max_patch_t> &patches) {
+  max_cheat_file_ensure_cheat(&file);
   auto &entry = file.cheats[file.cheat_count++];
   std::memset(&entry, 0, sizeof(entry));
   std::snprintf(entry.name, sizeof(entry.name), "%s", name);
   std::snprintf(entry.module_name, sizeof(entry.module_name), "%s", module);
   for (const auto &p : patches) {
-    onion_cheat_entry_ensure_patch(&entry);
+    max_cheat_entry_ensure_patch(&entry);
     entry.patches[entry.patch_count++] = p;
   }
 }
@@ -446,10 +446,10 @@ int test_applier_maps_unmapped_code_cave_gta_v_maze_bank() {
   const std::vector<uint8_t> cave_off(cave_on.size(), 0x00);
   runtime.memory.mapRange(42, kBase + 0x2D2E641ULL, hook_orig);
 
-  onion_cheat_file_t file{};
+  max_cheat_file_t file{};
   file.master_code_id = -1;
-  onion_patch_t p0{};
-  onion_patch_t p1{};
+  max_patch_t p0{};
+  max_patch_t p1{};
   initPatch(p0, 0x5A69EC0ULL, cave_on, cave_off);
   initPatch(p1, 0x2D2E641ULL, hook_on, hook_orig);
   addCheat(file, "Lot Of Money (Go To MazeBank)", "eboot.bin", {p0, p1});
@@ -494,7 +494,7 @@ int test_applier_maps_unmapped_code_cave_gta_v_maze_bank() {
   TEST_ASSERT_TRUE(file.cheats[0].enabled);
   TEST_ASSERT_EQ_INT(1, runtime.memory.map_calls);
 
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -506,11 +506,11 @@ int test_applier_reuses_mapped_page_across_adjacent_cave_segments() {
   const std::vector<uint8_t> hook_on = {0x90, 0x90, 0x90, 0x90};
   runtime.memory.mapRange(42, kBase + 0x1000ULL, hook_orig);
 
-  onion_cheat_file_t file{};
+  max_cheat_file_t file{};
   file.master_code_id = -1;
-  onion_patch_t cave_a{};
-  onion_patch_t cave_b{};
-  onion_patch_t hook{};
+  max_patch_t cave_a{};
+  max_patch_t cave_b{};
+  max_patch_t hook{};
   initPatch(cave_a, 0x4792000ULL, {0x57, 0x56, 0x52, 0xC3}, {0, 0, 0, 0});
   initPatch(cave_b, 0x4792078ULL, {0x48, 0x89, 0xE5, 0xC3}, {0, 0, 0, 0});
   initPatch(hook, 0x1000ULL, hook_on, hook_orig);
@@ -524,7 +524,7 @@ int test_applier_reuses_mapped_page_across_adjacent_cave_segments() {
   TEST_ASSERT_TRUE(file.cheats[0].patches[0].code_cave_reloc);
   TEST_ASSERT_TRUE(file.cheats[0].patches[1].code_cave_reloc);
 
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -535,10 +535,10 @@ int test_applier_refuses_cave_map_when_regular_patch_unreadable() {
   // Note: neither the cave (0x5A69EC0) nor the regular patch (0x2D2E641) is
   // mapped (e.g. wrong game build / wrong module).
 
-  onion_cheat_file_t file{};
+  max_cheat_file_t file{};
   file.master_code_id = -1;
-  onion_patch_t cave{};
-  onion_patch_t regular{};
+  max_patch_t cave{};
+  max_patch_t regular{};
   initPatch(cave, 0x5A69EC0ULL, {0x90, 0x90, 0x90, 0xC3}, {0, 0, 0, 0});
   initPatch(regular, 0x2D2E641ULL, {0x90, 0x90}, {0x48, 0x89});
   addCheat(file, "Wrong build cheat", "eboot.bin", {cave, regular});
@@ -549,7 +549,7 @@ int test_applier_refuses_cave_map_when_regular_patch_unreadable() {
   TEST_ASSERT_EQ_INT(0, runtime.memory.map_calls);
   TEST_ASSERT_TRUE(!file.cheats[0].enabled);
 
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -558,13 +558,13 @@ int test_applier_rejects_non_zero_off_or_restore_original_cave_map() {
   constexpr uint64_t kBase = 0x400000000ULL;
   runtime.addModule(42, "eboot.bin", kBase, 0x100000ULL);
 
-  onion_cheat_file_t file{};
+  max_cheat_file_t file{};
   file.master_code_id = -1;
-  onion_patch_t non_zero{};
+  max_patch_t non_zero{};
   initPatch(non_zero, 0x5A69EC0ULL, {0x90, 0x90}, {0x75, 0x10});
   addCheat(file, "Non-zero off", "eboot.bin", {non_zero});
 
-  onion_patch_t restore_orig{};
+  max_patch_t restore_orig{};
   initPatch(restore_orig, 0x5A69ED0ULL, {0x90, 0x90}, {});
   restore_orig.restore_original = true;
   addCheat(file, "Restore original", "eboot.bin", {restore_orig});
@@ -575,7 +575,7 @@ int test_applier_rejects_non_zero_off_or_restore_original_cave_map() {
   TEST_ASSERT_EQ_INT(-1, applier.toggle(makeGame(42), file, 1, status, "t.mc4"));
   TEST_ASSERT_EQ_INT(0, runtime.memory.map_calls);
 
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -585,9 +585,9 @@ int test_applier_transient_map_failure_allows_retry_and_pid_reset() {
   runtime.addModule(42, "eboot.bin", kBase, 0x100000ULL);
   runtime.addModule(99, "eboot.bin", kBase, 0x100000ULL);
 
-  onion_cheat_file_t file{};
+  max_cheat_file_t file{};
   file.master_code_id = -1;
-  onion_patch_t cave{};
+  max_patch_t cave{};
   initPatch(cave, 0x5A69EC0ULL, {0x48, 0x31, 0xC0, 0xC3}, {0, 0, 0, 0});
   addCheat(file, "Cave retry", "eboot.bin", {cave});
 
@@ -613,7 +613,7 @@ int test_applier_transient_map_failure_allows_retry_and_pid_reset() {
   TEST_ASSERT_TRUE(file.cheats[0].patches[0].code_cave_reloc);
   TEST_ASSERT_EQ_INT(3, runtime.memory.map_calls);
 
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -623,9 +623,9 @@ int test_applier_fails_if_mapped_cave_remains_unreadable() {
   runtime.addModule(42, "eboot.bin", kBase, 0x100000ULL);
   runtime.memory.map_leaves_unfaulted = true;
 
-  onion_cheat_file_t file{};
+  max_cheat_file_t file{};
   file.master_code_id = -1;
-  onion_patch_t cave{};
+  max_patch_t cave{};
   initPatch(cave, 0x5A69EC0ULL, {0x48, 0x31, 0xC0, 0xC3}, {0, 0, 0, 0});
   addCheat(file, "Unfaulted cave", "eboot.bin", {cave});
 
@@ -636,7 +636,7 @@ int test_applier_fails_if_mapped_cave_remains_unreadable() {
   TEST_ASSERT_TRUE(!file.cheats[0].patches[0].code_cave_reloc);
   TEST_ASSERT_TRUE(!file.cheats[0].enabled);
 
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -644,23 +644,23 @@ int test_applier_fails_if_mapped_cave_remains_unreadable() {
 
 extern "C" int test_cheat_applier_suite(void) {
   int failures = 0;
-  failures += onion_test_run("code cave page range validation",
+  failures += max_test_run("code cave page range validation",
                              test_code_cave_page_range_validation);
-  failures += onion_test_run("code cave mapper faults every 4kb pte before rwx",
+  failures += max_test_run("code cave mapper faults every 4kb pte before rwx",
                              test_code_cave_mapper_faults_every_4kb_pte_before_rwx);
-  failures += onion_test_run("code cave mapper cleans up on errors",
+  failures += max_test_run("code cave mapper cleans up on errors",
                              test_code_cave_mapper_cleans_up_on_errors);
-  failures += onion_test_run("applier maps unmapped code cave (GTA V #82)",
+  failures += max_test_run("applier maps unmapped code cave (GTA V #82)",
                              test_applier_maps_unmapped_code_cave_gta_v_maze_bank);
-  failures += onion_test_run("applier reuses mapped page across adjacent caves",
+  failures += max_test_run("applier reuses mapped page across adjacent caves",
                              test_applier_reuses_mapped_page_across_adjacent_cave_segments);
-  failures += onion_test_run("applier refuses cave map when regular patch unreadable",
+  failures += max_test_run("applier refuses cave map when regular patch unreadable",
                              test_applier_refuses_cave_map_when_regular_patch_unreadable);
-  failures += onion_test_run("applier rejects non-zero off or restore_original cave map",
+  failures += max_test_run("applier rejects non-zero off or restore_original cave map",
                              test_applier_rejects_non_zero_off_or_restore_original_cave_map);
-  failures += onion_test_run("applier transient map failure retry and pid reset",
+  failures += max_test_run("applier transient map failure retry and pid reset",
                              test_applier_transient_map_failure_allows_retry_and_pid_reset);
-  failures += onion_test_run("applier fails if mapped cave remains unreadable",
+  failures += max_test_run("applier fails if mapped cave remains unreadable",
                              test_applier_fails_if_mapped_cave_remains_unreadable);
   return failures;
 }

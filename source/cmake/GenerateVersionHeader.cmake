@@ -8,7 +8,7 @@ set(_git_clean FALSE)
 set(_git_tag "")
 set(_git_sha "unknown")
 
-function(_onion_pick_first_git_tag _out_var)
+function(_max_pick_first_git_tag _out_var)
   set(_selected "")
   if(GIT_EXECUTABLE)
     execute_process(
@@ -43,15 +43,15 @@ if(GIT_EXECUTABLE)
   if(_git_clean)
     # Prefer semantic version tags over nightly/other tags when multiple tags
     # point at HEAD (e.g. v1.0.0-beta1 and nightly-2026-12-02 on the same commit).
-    _onion_pick_first_git_tag(_git_tag "v[0-9]*" "V[0-9]*" "[0-9]*")
+    _max_pick_first_git_tag(_git_tag "v[0-9]*" "V[0-9]*" "[0-9]*")
     if(_git_tag STREQUAL "")
-      _onion_pick_first_git_tag(_git_tag "nightly-*")
+      _max_pick_first_git_tag(_git_tag "nightly-*")
     endif()
     if(_git_tag STREQUAL "")
-      _onion_pick_first_git_tag(_git_tag "nightly")
+      _max_pick_first_git_tag(_git_tag "nightly")
     endif()
     if(_git_tag STREQUAL "")
-      _onion_pick_first_git_tag(_git_tag)
+      _max_pick_first_git_tag(_git_tag)
     endif()
   endif()
 
@@ -83,8 +83,8 @@ string(REGEX REPLACE "[^A-Za-z0-9._+-]" "-" _version "${_version}")
 string(CONCAT _contents
     "#pragma once\n\n"
     "/* Generated at build time. Do not edit. */\n"
-    "#define ONIONHEN_VERSION \"${_version}\"\n"
-    "#define ONIONHEN_AUTHOR \"麒麟/0xp0co\"\n")
+    "#define MAXHEN_VERSION \"${_version}\"\n"
+    "#define MAXHEN_AUTHOR \"麒麟/0xp0co\"\n")
 
 get_filename_component(_output_dir "${OUTPUT_FILE}" DIRECTORY)
 file(MAKE_DIRECTORY "${_output_dir}")
@@ -101,4 +101,4 @@ if(_write_header)
   file(WRITE "${OUTPUT_FILE}" "${_contents}")
 endif()
 
-message(STATUS "OnionHEN version: ${_version}")
+message(STATUS "MaxHEN version: ${_version}")

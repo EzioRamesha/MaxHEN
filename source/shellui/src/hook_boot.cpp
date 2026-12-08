@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  * Extracted from hook_functions.cpp — hook_boot
  */
 #include "hooked_funcs.hpp"
@@ -16,12 +16,12 @@
 
 #include "shellui_state.hpp"
 #include "startup_guard.hpp"
-#include <onion/platform.h>
+#include <max/platform.h>
 
 std::string Mono_to_String(MonoString *str);
 
-static constexpr const char kHomeTopNavUri[] = "OnionHEN?NavUI=1";
-static constexpr const char kLegacyHomeTopNavUri[] = "OnionHEN?NavUI";
+static constexpr const char kHomeTopNavUri[] = "MaxHEN?NavUI=1";
+static constexpr const char kLegacyHomeTopNavUri[] = "MaxHEN?NavUI";
 
 static bool is_home_top_nav_uri(const std::string &uri) {
   return uri == kHomeTopNavUri || uri == kLegacyHomeTopNavUri;
@@ -36,28 +36,28 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
                 !titleId.empty() ? titleId.c_str() : "NULL", 
                 opt);
   
-    if(uri_string == "OnionHEN?Cheats") {
+    if(uri_string == "MaxHEN?Cheats") {
       LOG_DEBUG("cheats_shortcut URI detected");
       g_ui.cheats_shortcut_activated = true;
       return true; // Signal to redirect
     }
-    else if(uri_string == "OnionHEN?Cheats_not_open") {
+    else if(uri_string == "MaxHEN?Cheats_not_open") {
       LOG_DEBUG("cheats_shortcut (not open) URI detected");
       g_ui.cheats_shortcut_activated_not_open = true;
       return true;
     }
-    else if(uri_string == "OnionHEN?Patches_not_open") {
+    else if(uri_string == "MaxHEN?Patches_not_open") {
       LOG_DEBUG("patches_shortcut (not open) URI detected");
       g_ui.patches_shortcut_activated_not_open = true;
       return true;
     }
-    else if (uri_string == "OnionHEN?DL_UPDATE") {
+    else if (uri_string == "MaxHEN?DL_UPDATE") {
         LOG_DEBUG("DL_UPDATE URI detected");
         
         return true; // Signal to redirect
     }
     else if (is_home_top_nav_uri(uri_string)) {
-      LOG_DEBUG("HomeUI top-nav OnionHEN URI detected");
+      LOG_DEBUG("HomeUI top-nav MaxHEN URI detected");
       return true;
     }
 
@@ -65,7 +65,7 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
   }
   
   bool uri_boot_hook(MonoString* uri, int opt, MonoString* titleIdForBootAction) {
-    const auto orig = onion::shellui::runtime().hooks.boot_3;
+    const auto orig = max::shellui::runtime().hooks.boot_3;
     if (!shellui_hooks_are_ready())
       return orig ? orig(uri, opt, titleIdForBootAction) : false;
 
@@ -88,7 +88,7 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
   }
   
   bool uri_boot_hook_2(MonoString* uri, int opt) {
-    const auto orig = onion::shellui::runtime().hooks.boot_2;
+    const auto orig = max::shellui::runtime().hooks.boot_2;
     if (!shellui_hooks_are_ready())
       return orig ? orig(uri, opt) : false;
 
@@ -114,7 +114,7 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
   }
 
   GamePadData GetData_hook(int deviceIndex) {
-    const auto orig = onion::shellui::runtime().hooks.gamepad_get_data;
+    const auto orig = max::shellui::runtime().hooks.gamepad_get_data;
     GamePadData result = orig ? orig(deviceIndex) : GamePadData{};
 
     /*
@@ -123,7 +123,7 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
      * input buffers stay coherent) so user button presses cannot race live
      * ReactUI teardown/remount.
      */
-    if (onion::shellui::shellui_startup_should_suppress_input()) {
+    if (max::shellui::shellui_startup_should_suppress_input()) {
       result.Buttons = None;
       result.ButtonsPrev = None;
       result.ButtonsDown = None;
@@ -153,7 +153,7 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
     static std::chrono::steady_clock::time_point toolbox_press_start;
     static bool toolbox_long_press_triggered = false;
 
-    const onion::Settings cfg = shellui_settings();
+    const max::Settings cfg = shellui_settings();
     // Cheats Shortcut
     if (cfg.cheats_shortcut_opt != CHEATS_SC_OFF) {
       bool cheats_buttons_held = false;
@@ -217,7 +217,7 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
   
       if (cheas_sc_activated) {
         LOG_DEBUG("Cheats Shortcut Activated");
-        GoToURI("OnionHEN?Cheats");
+        GoToURI("MaxHEN?Cheats");
         result.Buttons = None; // Clear the Select button to prevent triggering other actions
         cheas_sc_activated = false; // Reset the flag
       }

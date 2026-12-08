@@ -98,7 +98,7 @@ static int test_sprx_page(void) {
 }
 
 static std::string cfg_res(const char *rel) {
-  return std::string(onion::plugins::kConfigResourcePrefix) + rel;
+  return std::string(max::plugins::kConfigResourcePrefix) + rel;
 }
 
 static int test_plugin_config_page(void) {
@@ -221,7 +221,7 @@ static int test_payload_config_page(void) {
 }
 
 static int test_plugins_registry(void) {
-  using namespace onion::plugins;
+  using namespace max::plugins;
 
   TEST_ASSERT_EQ_INT(0, static_cast<int>(kRegistrySize));
   TEST_ASSERT_TRUE(find_by_key("kstuff") == nullptr);
@@ -353,7 +353,7 @@ static int test_matrix(void) {
 static int test_dynamic_cheat_state(void) {
   ToolboxUiState state;
   const std::string id =
-      "id_cheat_cheat-1-123-1|src|/user/data/OnionHEN/cheats/game.json|0";
+      "id_cheat_cheat-1-123-1|src|/user/data/MaxHEN/cheats/game.json|0";
   TEST_ASSERT_TRUE(ToolboxUiState::is_cheat_toggle_id(id));
   TEST_ASSERT_TRUE(!ToolboxUiState::is_cheat_toggle_id("id_cheat_title"));
   TEST_ASSERT_TRUE(!ToolboxUiState::is_cheat_toggle_id("id_cheat_view_0"));
@@ -471,48 +471,48 @@ static int test_progress_page_restore_is_reusable(void) {
 
 extern "C" int test_toolbox_route_suite(void) {
   int fails = 0;
-  fails += onion_test_run("route.unknown", test_unknown_passthrough);
-  fails += onion_test_run("route.payloads", test_payloads_page);
-  fails += onion_test_run("route.file_browser", test_file_browser_pages);
-  fails += onion_test_run("route.debug", test_debug_settings_page);
-  fails += onion_test_run("route.cheats", test_cheats_page);
-  fails += onion_test_run("route.auto_payloads", test_auto_payloads);
-  fails += onion_test_run("route.plugins", test_plugins_page);
-  fails += onion_test_run("route.sprx", test_sprx_page);
-  fails += onion_test_run("route.plugin_config", test_plugin_config_page);
-  fails += onion_test_run("route.sprx_config", test_sprx_config_page);
-  fails += onion_test_run("route.payload_config", test_payload_config_page);
-  fails += onion_test_run("route.overlay_metrics", test_overlay_metrics_page);
-  fails += onion_test_run("route.overlay_metric", test_overlay_metric_page);
-  fails += onion_test_run("overlay.metric_restores_parent",
+  fails += max_test_run("route.unknown", test_unknown_passthrough);
+  fails += max_test_run("route.payloads", test_payloads_page);
+  fails += max_test_run("route.file_browser", test_file_browser_pages);
+  fails += max_test_run("route.debug", test_debug_settings_page);
+  fails += max_test_run("route.cheats", test_cheats_page);
+  fails += max_test_run("route.auto_payloads", test_auto_payloads);
+  fails += max_test_run("route.plugins", test_plugins_page);
+  fails += max_test_run("route.sprx", test_sprx_page);
+  fails += max_test_run("route.plugin_config", test_plugin_config_page);
+  fails += max_test_run("route.sprx_config", test_sprx_config_page);
+  fails += max_test_run("route.payload_config", test_payload_config_page);
+  fails += max_test_run("route.overlay_metrics", test_overlay_metrics_page);
+  fails += max_test_run("route.overlay_metric", test_overlay_metric_page);
+  fails += max_test_run("overlay.metric_restores_parent",
                           test_overlay_metric_restores_parent);
-  fails += onion_test_run("plugins.registry", test_plugins_registry);
-  fails += onion_test_run("plugins.config_restores_parent",
+  fails += max_test_run("plugins.registry", test_plugins_registry);
+  fails += max_test_run("plugins.config_restores_parent",
                           test_plugin_config_restores_parent);
-  fails += onion_test_run("sprx.config_restores_parent",
+  fails += max_test_run("sprx.config_restores_parent",
                           test_sprx_config_restores_parent);
-  fails += onion_test_run("payload.config_restores_parent",
+  fails += max_test_run("payload.config_restores_parent",
                           test_payload_config_restores_parent);
-  fails += onion_test_run("route.account", test_account_page);
-  fails += onion_test_run("route.cheat_progress", test_cheat_progress_page);
-  fails += onion_test_run("route.plugin_progress", test_plugin_progress_page);
-  fails += onion_test_run("route.remote_play", test_remote_play_page);
-  fails += onion_test_run("route.superuser", test_superuser_pass_through);
-  fails += onion_test_run("route.og_debug", test_og_debug_redirect);
-  fails += onion_test_run("route.shortcut_force", test_shortcut_force_cheats);
-  fails += onion_test_run("route.shortcut_not_open", test_shortcut_not_open);
-  fails += onion_test_run("route.matrix", test_matrix);
-  fails += onion_test_run("session.flags_clear", test_session_flags_clear);
-  fails += onion_test_run("session.progress_restores_parent",
+  fails += max_test_run("route.account", test_account_page);
+  fails += max_test_run("route.cheat_progress", test_cheat_progress_page);
+  fails += max_test_run("route.plugin_progress", test_plugin_progress_page);
+  fails += max_test_run("route.remote_play", test_remote_play_page);
+  fails += max_test_run("route.superuser", test_superuser_pass_through);
+  fails += max_test_run("route.og_debug", test_og_debug_redirect);
+  fails += max_test_run("route.shortcut_force", test_shortcut_force_cheats);
+  fails += max_test_run("route.shortcut_not_open", test_shortcut_not_open);
+  fails += max_test_run("route.matrix", test_matrix);
+  fails += max_test_run("session.flags_clear", test_session_flags_clear);
+  fails += max_test_run("session.progress_restores_parent",
                           test_progress_page_restores_parent);
-  fails += onion_test_run("session.progress_restore_reusable",
+  fails += max_test_run("session.progress_restore_reusable",
                           test_progress_page_restore_is_reusable);
-  fails += onion_test_run("session.remote_play_restores_parent",
+  fails += max_test_run("session.remote_play_restores_parent",
                           test_remote_play_restores_parent);
-  fails += onion_test_run("remote_play.cancel_wins_terminal_race",
+  fails += max_test_run("remote_play.cancel_wins_terminal_race",
                           test_remote_play_cancel_wins_terminal_race);
-  fails += onion_test_run("remote_play.success_wins_terminal_race",
+  fails += max_test_run("remote_play.success_wins_terminal_race",
                           test_remote_play_success_wins_terminal_race);
-  fails += onion_test_run("cheatmap.dynamic", test_dynamic_cheat_state);
+  fails += max_test_run("cheatmap.dynamic", test_dynamic_cheat_state);
   return fails;
 }

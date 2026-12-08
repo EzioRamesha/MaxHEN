@@ -1,7 +1,7 @@
-/* Host unit tests for libonion_settings schema (no PS5 SDK). */
+/* Host unit tests for libmax_settings schema (no PS5 SDK). */
 #include "test_harness.h"
 
-#include <onion/settings.hpp>
+#include <max/settings.hpp>
 
 #include <atomic>
 #include <cstdio>
@@ -28,16 +28,16 @@ static std::string temp_ini_path() {
  * the box) and info in release.
  */
 static const char *default_level_name() {
-  switch (onion::kLogLevelDefault) {
-  case onion::kLogLevelOff:
+  switch (max::kLogLevelDefault) {
+  case max::kLogLevelOff:
     return "off";
-  case onion::kLogLevelError:
+  case max::kLogLevelError:
     return "error";
-  case onion::kLogLevelWarn:
+  case max::kLogLevelWarn:
     return "warn";
-  case onion::kLogLevelDebug:
+  case max::kLogLevelDebug:
     return "debug";
-  case onion::kLogLevelTrace:
+  case max::kLogLevelTrace:
     return "trace";
   default:
     return "info";
@@ -45,8 +45,8 @@ static const char *default_level_name() {
 }
 
 static int test_defaults_and_serialize_keys(void) {
-  onion::Settings s{};
-  std::string text = onion::settings_serialize(s);
+  max::Settings s{};
+  std::string text = max::settings_serialize(s);
 
   TEST_ASSERT_TRUE(text.find("[meta]") != std::string::npos);
   TEST_ASSERT_TRUE(text.find("schema_version=1") != std::string::npos);
@@ -72,7 +72,7 @@ static int test_defaults_and_serialize_keys(void) {
   TEST_ASSERT_TRUE(text.find("[app_jailbreak]\n# enabled controls the App "
                                  "lifecycle and sandbox event listeners. "
                                  "When false,\n"
-                                 "# OnionHEN does not register either listener.\n"
+                                 "# MaxHEN does not register either listener.\n"
                                  "# Available values: true, false\n"
                                  "enabled=true\n") != std::string::npos);
   TEST_ASSERT_TRUE(text.find("edge=top") != std::string::npos);
@@ -99,37 +99,37 @@ static int test_roundtrip_file(void) {
   std::string path = temp_ini_path();
   TEST_ASSERT_TRUE(!path.empty());
 
-  onion::Settings in{};
+  max::Settings in{};
   in.fan_threshold = 55;
   in.cheats_shortcut_opt = 2;
-  in.startup_open_after_load = onion::kStartupOpenHomeMenu;
-  in.ui_lang = onion::kUiLanguageEn;
-  in.log_level = onion::kLogLevelDebug;
+  in.startup_open_after_load = max::kStartupOpenHomeMenu;
+  in.ui_lang = max::kUiLanguageEn;
+  in.log_level = max::kLogLevelDebug;
   in.log_max_bytes = 2 * 1024 * 1024;
 
-  TEST_ASSERT_TRUE(onion::settings_save_file(path.c_str(), in));
+  TEST_ASSERT_TRUE(max::settings_save_file(path.c_str(), in));
 
-  onion::Settings out{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
+  max::Settings out{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
 
   TEST_ASSERT_EQ_INT(55, out.fan_threshold);
   TEST_ASSERT_EQ_INT(2, out.cheats_shortcut_opt);
-  TEST_ASSERT_EQ_INT(onion::kStartupOpenHomeMenu,
+  TEST_ASSERT_EQ_INT(max::kStartupOpenHomeMenu,
                      out.startup_open_after_load);
-  TEST_ASSERT_EQ_INT(onion::kUiLanguageEn, out.ui_lang);
-  TEST_ASSERT_EQ_INT(onion::kLogLevelDebug, out.log_level);
+  TEST_ASSERT_EQ_INT(max::kUiLanguageEn, out.ui_lang);
+  TEST_ASSERT_EQ_INT(max::kLogLevelDebug, out.log_level);
   TEST_ASSERT_EQ_INT(2 * 1024 * 1024, out.log_max_bytes);
-  TEST_ASSERT_EQ_INT(onion::kSettingsSchemaVersion, out.schema_version);
+  TEST_ASSERT_EQ_INT(max::kSettingsSchemaVersion, out.schema_version);
 
   unlink(path.c_str());
   return 0;
 }
 
 static int test_missing_file_defaults(void) {
-  onion::Settings out{};
+  max::Settings out{};
   out.fan_threshold = 1;
   TEST_ASSERT_TRUE(
-      !onion::settings_load_file("/tmp/onion-settings-does-not-exist-xyz.ini",
+      !max::settings_load_file("/tmp/onion-settings-does-not-exist-xyz.ini",
                                  &out));
   /* load_file resets to defaults even on failure */
   TEST_ASSERT_EQ_INT(77, out.fan_threshold);
@@ -140,14 +140,14 @@ static int test_full_schema_roundtrip(void) {
   std::string path = temp_ini_path();
   TEST_ASSERT_TRUE(!path.empty());
 
-  onion::Settings in{};
-  in.startup_open_after_load = onion::kStartupOpenHomeMenu;
+  max::Settings in{};
+  in.startup_open_after_load = max::kStartupOpenHomeMenu;
   in.show_boot_thanks = false;
-  in.cheats_mirror = onion::kCheatsMirrorCnb;
+  in.cheats_mirror = max::kCheatsMirrorCnb;
   in.app_jailbreak_enabled = false;
   in.debug_app_jb_msg = true;
   in.display_tids = true;
-  in.onionhen_game_opts = false;
+  in.maxhen_game_opts = false;
   in.unlock_hfr_vrr = true;
   in.force_120hz = true;
   in.rest_mode_delay_seconds = 15;
@@ -163,14 +163,14 @@ static int test_full_schema_roundtrip(void) {
   in.overlay_fan = true;
   in.all_cpu_usage = true;
   in.overlay_pos = 2;
-  in.overlay_align = onion::kOverlayAlignRight;
-  in.overlay_font_size = onion::kOverlayFontLarge;
-  in.overlay_order = {onion::kOverlayMetricFan, onion::kOverlayMetricFps,
-                      onion::kOverlayMetricCpu, onion::kOverlayMetricGpu,
-                      onion::kOverlayMetricMemory, onion::kOverlayMetricIp};
+  in.overlay_align = max::kOverlayAlignRight;
+  in.overlay_font_size = max::kOverlayFontLarge;
+  in.overlay_order = {max::kOverlayMetricFan, max::kOverlayMetricFps,
+                      max::kOverlayMetricCpu, max::kOverlayMetricGpu,
+                      max::kOverlayMetricMemory, max::kOverlayMetricIp};
   in.cheats_shortcut_opt = 4;
   in.toolbox_shortcut_opt = 2;
-  in.ui_lang = onion::kUiLanguageZhHans;
+  in.ui_lang = max::kUiLanguageZhHans;
   in.app_jailbreak_allowlist.exact_title_ids = {};
   in.app_jailbreak_allowlist.exact_title_ids[0] = "ITEM00001";
   in.app_jailbreak_allowlist.exact_title_ids[1] = "CUSA12345";
@@ -179,16 +179,16 @@ static int test_full_schema_roundtrip(void) {
   in.app_jailbreak_allowlist.title_id_prefixes[0] = "TEST";
   in.app_jailbreak_allowlist.title_id_prefix_count = 1;
 
-  TEST_ASSERT_TRUE(onion::settings_save_file(path.c_str(), in));
-  onion::Settings out{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
+  TEST_ASSERT_TRUE(max::settings_save_file(path.c_str(), in));
+  max::Settings out{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
 
   TEST_ASSERT_EQ_INT(in.startup_open_after_load, out.startup_open_after_load);
   TEST_ASSERT_TRUE(out.show_boot_thanks == in.show_boot_thanks);
   TEST_ASSERT_TRUE(out.app_jailbreak_enabled == in.app_jailbreak_enabled);
   TEST_ASSERT_TRUE(out.debug_app_jb_msg == in.debug_app_jb_msg);
   TEST_ASSERT_TRUE(out.display_tids == in.display_tids);
-  TEST_ASSERT_TRUE(out.onionhen_game_opts == in.onionhen_game_opts);
+  TEST_ASSERT_TRUE(out.maxhen_game_opts == in.maxhen_game_opts);
   TEST_ASSERT_TRUE(out.unlock_hfr_vrr == in.unlock_hfr_vrr);
   TEST_ASSERT_TRUE(out.force_120hz == in.force_120hz);
   TEST_ASSERT_EQ_U64(in.rest_mode_delay_seconds, out.rest_mode_delay_seconds);
@@ -240,10 +240,10 @@ static int test_partial_ini_keeps_defaults(void) {
         f);
   fclose(f);
 
-  onion::Settings out{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
+  max::Settings out{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
   /* Removed keys are ignored; unspecified keys stay at defaults. */
-  TEST_ASSERT_EQ_INT(onion::kStartupOpenNone, out.startup_open_after_load);
+  TEST_ASSERT_EQ_INT(max::kStartupOpenNone, out.startup_open_after_load);
   TEST_ASSERT_TRUE(out.show_boot_thanks);
   TEST_ASSERT_EQ_INT(77, out.fan_threshold);
   TEST_ASSERT_TRUE(out.overlay_enabled);
@@ -252,7 +252,7 @@ static int test_partial_ini_keeps_defaults(void) {
   TEST_ASSERT_TRUE(!out.unlock_hfr_vrr);
   TEST_ASSERT_TRUE(!out.force_120hz);
   TEST_ASSERT_EQ_U64(10, out.rest_mode_delay_seconds);
-  TEST_ASSERT_EQ_INT(onion::kCheatsMirrorAuto, out.cheats_mirror);
+  TEST_ASSERT_EQ_INT(max::kCheatsMirrorAuto, out.cheats_mirror);
   TEST_ASSERT_EQ_U64(5, out.app_jailbreak_allowlist.exact_title_id_count);
   TEST_ASSERT_STREQ("ITEM00001",
                     out.app_jailbreak_allowlist.exact_title_ids[0].c_str());
@@ -275,9 +275,9 @@ static int test_startup_open_after_load_parse_policy(void) {
         f);
   fclose(f);
 
-  onion::Settings configured{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &configured));
-  TEST_ASSERT_EQ_INT(onion::kStartupOpenHomeMenu,
+  max::Settings configured{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &configured));
+  TEST_ASSERT_EQ_INT(max::kStartupOpenHomeMenu,
                      configured.startup_open_after_load);
 
   f = fopen(path.c_str(), "w");
@@ -287,9 +287,9 @@ static int test_startup_open_after_load_parse_policy(void) {
         f);
   fclose(f);
 
-  onion::Settings invalid{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &invalid));
-  TEST_ASSERT_EQ_INT(onion::kStartupOpenNone, invalid.startup_open_after_load);
+  max::Settings invalid{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &invalid));
+  TEST_ASSERT_EQ_INT(max::kStartupOpenNone, invalid.startup_open_after_load);
 
   unlink(path.c_str());
   return 0;
@@ -305,8 +305,8 @@ static int test_rest_mode_delay_parse_policy(void) {
         "resume_reinject_delay_seconds=0\n",
         f);
   fclose(f);
-  onion::Settings zero{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &zero));
+  max::Settings zero{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &zero));
   TEST_ASSERT_EQ_U64(0, zero.rest_mode_delay_seconds);
 
   f = fopen(path.c_str(), "w");
@@ -315,8 +315,8 @@ static int test_rest_mode_delay_parse_policy(void) {
         "resume_reinject_delay_seconds=255\n",
         f);
   fclose(f);
-  onion::Settings max{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &max));
+  max::Settings max{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &max));
   TEST_ASSERT_EQ_U64(255, max.rest_mode_delay_seconds);
 
   f = fopen(path.c_str(), "w");
@@ -325,8 +325,8 @@ static int test_rest_mode_delay_parse_policy(void) {
         "resume_reinject_delay_seconds=256\n",
         f);
   fclose(f);
-  onion::Settings invalid{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &invalid));
+  max::Settings invalid{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &invalid));
   TEST_ASSERT_EQ_U64(10, invalid.rest_mode_delay_seconds);
 
   unlink(path.c_str());
@@ -334,13 +334,13 @@ static int test_rest_mode_delay_parse_policy(void) {
 }
 
 static int test_serialize_contains_overlay_keys(void) {
-  onion::Settings s{};
+  max::Settings s{};
   s.overlay_enabled = false;
   s.overlay_background = false;
   s.overlay_ip = true;
   s.all_cpu_usage = true;
   s.overlay_pos = 2;
-  std::string text = onion::settings_serialize(s);
+  std::string text = max::settings_serialize(s);
   TEST_ASSERT_TRUE(text.find("overlay_fps=") == std::string::npos);
   TEST_ASSERT_TRUE(text.find("show_fps=") != std::string::npos);
   TEST_ASSERT_TRUE(text.find("enabled=false") != std::string::npos);
@@ -361,9 +361,9 @@ static int test_empty_file_loads_defaults(void) {
   TEST_ASSERT_TRUE(f != nullptr);
   fclose(f);
 
-  onion::Settings out{};
+  max::Settings out{};
   /* empty file: load may succeed or fall back — either way defaults applied */
-  (void)onion::settings_load_file(path.c_str(), &out);
+  (void)max::settings_load_file(path.c_str(), &out);
   TEST_ASSERT_EQ_INT(77, out.fan_threshold);
   unlink(path.c_str());
   return 0;
@@ -382,8 +382,8 @@ static int test_app_jailbreak_allowlist_parse_policy(void) {
         f);
   fclose(f);
 
-  onion::Settings configured{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &configured));
+  max::Settings configured{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &configured));
   TEST_ASSERT_TRUE(!configured.app_jailbreak_enabled);
   TEST_ASSERT_EQ_U64(
       2, configured.app_jailbreak_allowlist.exact_title_id_count);
@@ -404,8 +404,8 @@ static int test_app_jailbreak_allowlist_parse_policy(void) {
         f);
   fclose(f);
 
-  onion::Settings disabled{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &disabled));
+  max::Settings disabled{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &disabled));
   TEST_ASSERT_EQ_U64(0,
                      disabled.app_jailbreak_allowlist.exact_title_id_count);
   TEST_ASSERT_EQ_U64(0,
@@ -419,8 +419,8 @@ static int test_app_jailbreak_allowlist_parse_policy(void) {
         f);
   fclose(f);
 
-  onion::Settings invalid{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &invalid));
+  max::Settings invalid{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &invalid));
   /* Invalid replacement values retain the compiled safe defaults. */
   TEST_ASSERT_EQ_U64(5,
                      invalid.app_jailbreak_allowlist.exact_title_id_count);
@@ -436,22 +436,22 @@ static int test_app_jailbreak_allowlist_parse_policy(void) {
 }
 
 static int test_settings_store_snapshot_update(void) {
-  onion::SettingsStore store;
-  onion::Settings a = store.snapshot();
+  max::SettingsStore store;
+  max::Settings a = store.snapshot();
   TEST_ASSERT_EQ_INT(77, a.fan_threshold);
 
-  store.update([](onion::Settings &s) {
+  store.update([](max::Settings &s) {
     s.fan_threshold = 60;
     s.enable_fan_speed = true;
   });
-  onion::Settings b = store.snapshot();
+  max::Settings b = store.snapshot();
   TEST_ASSERT_EQ_INT(60, b.fan_threshold);
   TEST_ASSERT_TRUE(b.enable_fan_speed);
 
-  onion::Settings c{};
+  max::Settings c{};
   c.overlay_ip = true;
   store.store(c);
-  onion::Settings d = store.snapshot();
+  max::Settings d = store.snapshot();
   TEST_ASSERT_TRUE(d.overlay_ip);
   TEST_ASSERT_TRUE(d.enable_fan_speed == false); /* full replace */
   return 0;
@@ -460,22 +460,22 @@ static int test_settings_store_snapshot_update(void) {
 static int test_config_stamp_and_atomic_replace(void) {
   const std::string missing = "/tmp/onion-settings-stamp-missing-xyz.ini";
   unlink(missing.c_str());
-  TEST_ASSERT_TRUE(!onion::settings_stat_stamp(missing.c_str()).exists());
+  TEST_ASSERT_TRUE(!max::settings_stat_stamp(missing.c_str()).exists());
 
   const std::string path = temp_ini_path();
   TEST_ASSERT_TRUE(!path.empty());
 
-  onion::Settings s1{};
+  max::Settings s1{};
   s1.fan_threshold = 60;
-  TEST_ASSERT_TRUE(onion::settings_save_file(path.c_str(), s1));
-  const onion::SettingsFileStamp stamp1 = onion::settings_stat_stamp(path.c_str());
+  TEST_ASSERT_TRUE(max::settings_save_file(path.c_str(), s1));
+  const max::SettingsFileStamp stamp1 = max::settings_stat_stamp(path.c_str());
   TEST_ASSERT_TRUE(stamp1.exists());
 
   /* Atomic tmp+rename within the same second must still change inode/mtime_nsec! */
-  onion::Settings s2 = s1;
+  max::Settings s2 = s1;
   s2.fan_threshold = 65;
-  TEST_ASSERT_TRUE(onion::settings_save_file(path.c_str(), s2));
-  const onion::SettingsFileStamp stamp2 = onion::settings_stat_stamp(path.c_str());
+  TEST_ASSERT_TRUE(max::settings_save_file(path.c_str(), s2));
+  const max::SettingsFileStamp stamp2 = max::settings_stat_stamp(path.c_str());
   TEST_ASSERT_TRUE(stamp2.exists());
   TEST_ASSERT_TRUE(!(stamp1 == stamp2));
 
@@ -485,33 +485,33 @@ static int test_config_stamp_and_atomic_replace(void) {
 
 static int test_diff_and_patch_preserves_external_edits(void) {
   /* ShellUI holds an older baseline without the user's FTP allowlist edit. */
-  onion::Settings ui_before{};
-  onion::Settings ui_after = ui_before;
+  max::Settings ui_before{};
+  max::Settings ui_after = ui_before;
   ui_after.unlock_hfr_vrr = true;
   ui_after.force_120hz = true;
-  onion::overlay_move_metric(ui_after.overlay_order, onion::kOverlayMetricFan, 1);
+  max::overlay_move_metric(ui_after.overlay_order, max::kOverlayMetricFan, 1);
 
-  const auto diff = onion::settings_diff_kv(ui_before, ui_after);
+  const auto diff = max::settings_diff_kv(ui_before, ui_after);
   TEST_ASSERT_EQ_U64(3, diff.size());
 
   /* Meanwhile on disk, the user edited exact_title_ids via FTP. */
-  onion::Settings disk_state{};
+  max::Settings disk_state{};
   disk_state.app_jailbreak_allowlist.exact_title_ids[0] = "CUSA77777";
   disk_state.app_jailbreak_allowlist.exact_title_id_count = 1;
   disk_state.fan_threshold = 63;
 
-  TEST_ASSERT_TRUE(onion::settings_apply_kv_pairs(&disk_state, diff));
+  TEST_ASSERT_TRUE(max::settings_apply_kv_pairs(&disk_state, diff));
   TEST_ASSERT_TRUE(disk_state.unlock_hfr_vrr);
   TEST_ASSERT_TRUE(disk_state.force_120hz);
-  TEST_ASSERT_EQ_INT(onion::kOverlayMetricFan, disk_state.overlay_order[0]);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricFan, disk_state.overlay_order[0]);
   TEST_ASSERT_EQ_U64(1, disk_state.app_jailbreak_allowlist.exact_title_id_count);
   TEST_ASSERT_STREQ("CUSA77777",
                     disk_state.app_jailbreak_allowlist.exact_title_ids[0].c_str());
   TEST_ASSERT_EQ_INT(63, disk_state.fan_threshold);
 
   /* Unknown keys must be rejected cleanly without mutating target. */
-  const std::vector<onion::SettingsKeyValue> bad = {{"bogus.key", "1"}};
-  TEST_ASSERT_TRUE(!onion::settings_apply_kv_pairs(&disk_state, bad));
+  const std::vector<max::SettingsKeyValue> bad = {{"bogus.key", "1"}};
+  TEST_ASSERT_TRUE(!max::settings_apply_kv_pairs(&disk_state, bad));
   return 0;
 }
 
@@ -522,14 +522,14 @@ static int test_seqlock_shm_concurrent_publish_and_read(void) {
   close(fd);
   unlink(tmpl);
 
-  onion::settings_shm_set_path_for_test(tmpl);
+  max::settings_shm_set_path_for_test(tmpl);
 
-  onion::Settings initial{};
+  max::Settings initial{};
   initial.fan_threshold = 50;
   initial.app_jailbreak_allowlist.exact_title_ids[0] = "CUSA00050";
   initial.app_jailbreak_allowlist.exact_title_id_count = 1;
   uint64_t gen0 = 0;
-  TEST_ASSERT_TRUE(onion::settings_shm_publish(initial, &gen0));
+  TEST_ASSERT_TRUE(max::settings_shm_publish(initial, &gen0));
   TEST_ASSERT_EQ_U64(1, gen0);
 
   std::atomic<bool> done{false};
@@ -538,9 +538,9 @@ static int test_seqlock_shm_concurrent_publish_and_read(void) {
   auto reader_fn = [&]() {
     uint64_t last_seen = 0;
     while (!done.load(std::memory_order_acquire)) {
-      onion::Settings snap{};
+      max::Settings snap{};
       uint64_t gen = 0;
-      if (!onion::settings_shm_read(&snap, &gen)) {
+      if (!max::settings_shm_read(&snap, &gen)) {
         tear_errors.fetch_add(1, std::memory_order_relaxed);
         break;
       }
@@ -564,14 +564,14 @@ static int test_seqlock_shm_concurrent_publish_and_read(void) {
   std::thread r2(reader_fn);
 
   for (int i = 1; i <= 300; ++i) {
-    onion::Settings next{};
+    max::Settings next{};
     next.fan_threshold = 10 + (i % 80);
     char tid[16]{};
     std::snprintf(tid, sizeof(tid), "CUSA%05d", next.fan_threshold);
     next.app_jailbreak_allowlist.exact_title_ids[0] = tid;
     next.app_jailbreak_allowlist.exact_title_id_count = 1;
     uint64_t out_gen = 0;
-    if (!onion::settings_shm_publish(next, &out_gen)) {
+    if (!max::settings_shm_publish(next, &out_gen)) {
       tear_errors.fetch_add(1, std::memory_order_relaxed);
       break;
     }
@@ -582,8 +582,8 @@ static int test_seqlock_shm_concurrent_publish_and_read(void) {
   r2.join();
 
   uint64_t final_gen = 0;
-  const onion::Settings final_snap = onion::settings_current(&final_gen);
-  onion::settings_shm_set_path_for_test(nullptr);
+  const max::Settings final_snap = max::settings_current(&final_gen);
+  max::settings_shm_set_path_for_test(nullptr);
   unlink(tmpl);
 
   TEST_ASSERT_EQ_INT(0, tear_errors.load());
@@ -602,9 +602,9 @@ static int test_log_level_invalid_falls_back(void) {
   fputs("[meta]\nschema_version=1\n\n[logging]\nlevel=verbose\n", f);
   fclose(f);
 
-  onion::Settings out{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
-  TEST_ASSERT_EQ_INT(onion::kLogLevelDefault, out.log_level);
+  max::Settings out{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
+  TEST_ASSERT_EQ_INT(max::kLogLevelDefault, out.log_level);
 
   unlink(path.c_str());
   return 0;
@@ -620,17 +620,17 @@ static int test_log_max_bytes_parse_policy(void) {
   };
   const Case cases[] = {
       {"262144", 262144},
-      {"786432", onion::kLogMaxBytesDefault},
+      {"786432", max::kLogMaxBytesDefault},
       {"512k", 512 * 1024},
       {"2m", 2 * 1024 * 1024},
-      {"1", onion::kLogMaxBytesMin},          /* below floor -> floor */
-      {"65535", onion::kLogMaxBytesMin},
-      {"0", onion::kLogMaxBytesDefault},      /* 0 means "default" */
-      {"-5", onion::kLogMaxBytesDefault},
-      {"999999999", onion::kLogMaxBytesMax},  /* above ceiling -> ceiling */
-      {"512m", onion::kLogMaxBytesMax},
-      {"verbose", onion::kLogMaxBytesDefault}, /* unparseable */
-      {"12x", onion::kLogMaxBytesDefault},     /* junk suffix */
+      {"1", max::kLogMaxBytesMin},          /* below floor -> floor */
+      {"65535", max::kLogMaxBytesMin},
+      {"0", max::kLogMaxBytesDefault},      /* 0 means "default" */
+      {"-5", max::kLogMaxBytesDefault},
+      {"999999999", max::kLogMaxBytesMax},  /* above ceiling -> ceiling */
+      {"512m", max::kLogMaxBytesMax},
+      {"verbose", max::kLogMaxBytesDefault}, /* unparseable */
+      {"12x", max::kLogMaxBytesDefault},     /* junk suffix */
   };
 
   for (const Case &c : cases) {
@@ -642,8 +642,8 @@ static int test_log_max_bytes_parse_policy(void) {
     fprintf(f, "[meta]\nschema_version=1\n\n[logging]\nmax_bytes=%s\n", c.text);
     fclose(f);
 
-    onion::Settings out{};
-    TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
+    max::Settings out{};
+    TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
     TEST_ASSERT_EQ_INT(c.want, out.log_max_bytes);
 
     unlink(path.c_str());
@@ -661,10 +661,10 @@ static int test_log_max_bytes_absent_keeps_default(void) {
   fputs("[meta]\nschema_version=1\n\n[logging]\nlevel=debug\n", f);
   fclose(f);
 
-  onion::Settings out{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
-  TEST_ASSERT_EQ_INT(onion::kLogLevelDebug, out.log_level);
-  TEST_ASSERT_EQ_INT(onion::kLogMaxBytesDefault, out.log_max_bytes);
+  max::Settings out{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
+  TEST_ASSERT_EQ_INT(max::kLogLevelDebug, out.log_level);
+  TEST_ASSERT_EQ_INT(max::kLogMaxBytesDefault, out.log_max_bytes);
 
   unlink(path.c_str());
   return 0;
@@ -674,22 +674,22 @@ static int test_language_ar_roundtrip(void) {
   const std::string path = temp_ini_path();
   TEST_ASSERT_TRUE(!path.empty());
 
-  onion::Settings in{};
-  in.ui_lang = onion::kUiLanguageAr;
-  TEST_ASSERT_TRUE(onion::settings_serialize(in).find("language=ar") !=
+  max::Settings in{};
+  in.ui_lang = max::kUiLanguageAr;
+  TEST_ASSERT_TRUE(max::settings_serialize(in).find("language=ar") !=
                    std::string::npos);
-  TEST_ASSERT_TRUE(onion::settings_save_file(path.c_str(), in));
+  TEST_ASSERT_TRUE(max::settings_save_file(path.c_str(), in));
 
-  onion::Settings out{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
-  TEST_ASSERT_EQ_INT(onion::kUiLanguageAr, out.ui_lang);
+  max::Settings out{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
+  TEST_ASSERT_EQ_INT(max::kUiLanguageAr, out.ui_lang);
 
   FILE *f = fopen(path.c_str(), "w");
   TEST_ASSERT_TRUE(f != nullptr);
   fputs("[meta]\nschema_version=1\n\n[toolbox]\nlanguage=ar-SA\n", f);
   fclose(f);
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
-  TEST_ASSERT_EQ_INT(onion::kUiLanguageAr, out.ui_lang);
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
+  TEST_ASSERT_EQ_INT(max::kUiLanguageAr, out.ui_lang);
 
   unlink(path.c_str());
   return 0;
@@ -704,43 +704,43 @@ static int test_language_new_locales_roundtrip(void) {
     const char *canonical;
     const char *alias;
   } const cases[] = {
-      {onion::kUiLanguageZhHant, "zh-Hant", "zh-TW"},
-      {onion::kUiLanguageJa, "ja", "ja-JP"},
-      {onion::kUiLanguageFr, "fr", "fr-FR"},
-      {onion::kUiLanguageDe, "de", "deutsch"},
-      {onion::kUiLanguageKo, "ko", "ko-KR"},
-      {onion::kUiLanguageEs, "es", "es-MX"},
-      {onion::kUiLanguagePtBr, "pt-BR", "portuguese"},
-      {onion::kUiLanguageIt, "it", "italiano"},
-      {onion::kUiLanguageRu, "ru", "ru-RU"},
-      {onion::kUiLanguagePl, "pl", "polski"},
-      {onion::kUiLanguageTh, "th", "thai"},
-      {onion::kUiLanguageNl, "nl", "nederlands"},
-      {onion::kUiLanguageFi, "fi", "finnish"},
-      {onion::kUiLanguageSv, "sv", "swedish"},
-      {onion::kUiLanguageDa, "da", "danish"},
-      {onion::kUiLanguageNo, "no", "norsk"},
-      {onion::kUiLanguageTr, "tr", "turkish"},
-      {onion::kUiLanguageCs, "cs", "czech"},
-      {onion::kUiLanguageHu, "hu", "magyar"},
-      {onion::kUiLanguageEl, "el", "greek"},
-      {onion::kUiLanguageRo, "ro", "romanian"},
-      {onion::kUiLanguageVi, "vi", "vietnamese"},
-      {onion::kUiLanguageId, "id", "indonesia"},
-      {onion::kUiLanguageUk, "uk", "ukrainian"},
-      {onion::kUiLanguagePtPt, "pt-PT", "pt-pt"},
+      {max::kUiLanguageZhHant, "zh-Hant", "zh-TW"},
+      {max::kUiLanguageJa, "ja", "ja-JP"},
+      {max::kUiLanguageFr, "fr", "fr-FR"},
+      {max::kUiLanguageDe, "de", "deutsch"},
+      {max::kUiLanguageKo, "ko", "ko-KR"},
+      {max::kUiLanguageEs, "es", "es-MX"},
+      {max::kUiLanguagePtBr, "pt-BR", "portuguese"},
+      {max::kUiLanguageIt, "it", "italiano"},
+      {max::kUiLanguageRu, "ru", "ru-RU"},
+      {max::kUiLanguagePl, "pl", "polski"},
+      {max::kUiLanguageTh, "th", "thai"},
+      {max::kUiLanguageNl, "nl", "nederlands"},
+      {max::kUiLanguageFi, "fi", "finnish"},
+      {max::kUiLanguageSv, "sv", "swedish"},
+      {max::kUiLanguageDa, "da", "danish"},
+      {max::kUiLanguageNo, "no", "norsk"},
+      {max::kUiLanguageTr, "tr", "turkish"},
+      {max::kUiLanguageCs, "cs", "czech"},
+      {max::kUiLanguageHu, "hu", "magyar"},
+      {max::kUiLanguageEl, "el", "greek"},
+      {max::kUiLanguageRo, "ro", "romanian"},
+      {max::kUiLanguageVi, "vi", "vietnamese"},
+      {max::kUiLanguageId, "id", "indonesia"},
+      {max::kUiLanguageUk, "uk", "ukrainian"},
+      {max::kUiLanguagePtPt, "pt-PT", "pt-pt"},
   };
 
   for (const auto &c : cases) {
-    onion::Settings in{};
+    max::Settings in{};
     in.ui_lang = c.value;
-    const std::string text = onion::settings_serialize(in);
+    const std::string text = max::settings_serialize(in);
     TEST_ASSERT_TRUE(text.find(std::string("language=") + c.canonical) !=
                      std::string::npos);
-    TEST_ASSERT_TRUE(onion::settings_save_file(path.c_str(), in));
+    TEST_ASSERT_TRUE(max::settings_save_file(path.c_str(), in));
 
-    onion::Settings out{};
-    TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
+    max::Settings out{};
+    TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
     TEST_ASSERT_EQ_INT(c.value, out.ui_lang);
 
     FILE *f = fopen(path.c_str(), "w");
@@ -748,7 +748,7 @@ static int test_language_new_locales_roundtrip(void) {
     fprintf(f, "[meta]\nschema_version=1\n\n[toolbox]\nlanguage=%s\n",
             c.alias);
     fclose(f);
-    TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
+    TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
     TEST_ASSERT_EQ_INT(c.value, out.ui_lang);
   }
 
@@ -770,10 +770,10 @@ static int test_legacy_kstuff_section_is_ignored(void) {
         f);
   fclose(f);
 
-  onion::Settings out{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
-  TEST_ASSERT_EQ_INT(onion::kUiLanguageZhHans, out.ui_lang);
-  TEST_ASSERT_TRUE(onion::settings_serialize(out).find("[kstuff]\n") ==
+  max::Settings out{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
+  TEST_ASSERT_EQ_INT(max::kUiLanguageZhHans, out.ui_lang);
+  TEST_ASSERT_TRUE(max::settings_serialize(out).find("[kstuff]\n") ==
                    std::string::npos);
 
   unlink(path.c_str());
@@ -781,19 +781,19 @@ static int test_legacy_kstuff_section_is_ignored(void) {
 }
 
 static int test_clamp_fan_threshold(void) {
-  TEST_ASSERT_EQ_INT(onion::kFanAutomaticThresholdCelsius,
-                     onion::Settings{}.fan_threshold);
-  TEST_ASSERT_EQ_INT(onion::kFanThresholdMinCelsius,
-                     onion::clamp_fan_threshold(-5));
-  TEST_ASSERT_EQ_INT(onion::kFanThresholdMinCelsius,
-                     onion::clamp_fan_threshold(onion::kFanThresholdMinCelsius));
-  TEST_ASSERT_EQ_INT(onion::kFanAutomaticThresholdCelsius,
-                     onion::clamp_fan_threshold(
-                         onion::kFanAutomaticThresholdCelsius));
-  TEST_ASSERT_EQ_INT(onion::kFanThresholdMaxCelsius,
-                     onion::clamp_fan_threshold(onion::kFanThresholdMaxCelsius));
-  TEST_ASSERT_EQ_INT(onion::kFanThresholdMaxCelsius,
-                     onion::clamp_fan_threshold(140));
+  TEST_ASSERT_EQ_INT(max::kFanAutomaticThresholdCelsius,
+                     max::Settings{}.fan_threshold);
+  TEST_ASSERT_EQ_INT(max::kFanThresholdMinCelsius,
+                     max::clamp_fan_threshold(-5));
+  TEST_ASSERT_EQ_INT(max::kFanThresholdMinCelsius,
+                     max::clamp_fan_threshold(max::kFanThresholdMinCelsius));
+  TEST_ASSERT_EQ_INT(max::kFanAutomaticThresholdCelsius,
+                     max::clamp_fan_threshold(
+                         max::kFanAutomaticThresholdCelsius));
+  TEST_ASSERT_EQ_INT(max::kFanThresholdMaxCelsius,
+                     max::clamp_fan_threshold(max::kFanThresholdMaxCelsius));
+  TEST_ASSERT_EQ_INT(max::kFanThresholdMaxCelsius,
+                     max::clamp_fan_threshold(140));
   return 0;
 }
 
@@ -814,11 +814,11 @@ static int test_overlay_edge_and_align(void) {
     TEST_ASSERT_TRUE(f != nullptr);
     fprintf(f, "[meta]\nschema_version=1\n\n[overlay]\nedge=%s\n", c.edge);
     fclose(f);
-    onion::Settings out{};
-    TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
+    max::Settings out{};
+    TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
     TEST_ASSERT_EQ_INT(c.expected_pos, out.overlay_pos);
-    TEST_ASSERT_EQ_INT(onion::kOverlayAlignCenter, out.overlay_align);
-    TEST_ASSERT_TRUE(onion::settings_serialize(out).find(
+    TEST_ASSERT_EQ_INT(max::kOverlayAlignCenter, out.overlay_align);
+    TEST_ASSERT_TRUE(max::settings_serialize(out).find(
                          std::string("edge=") + c.edge_canonical) !=
                      std::string::npos);
   }
@@ -828,9 +828,9 @@ static int test_overlay_edge_and_align(void) {
     int expected;
     const char *canonical;
   } const aligns[] = {
-      {"left", onion::kOverlayAlignLeft, "left"},
-      {"center", onion::kOverlayAlignCenter, "center"},
-      {"right", onion::kOverlayAlignRight, "right"},
+      {"left", max::kOverlayAlignLeft, "left"},
+      {"center", max::kOverlayAlignCenter, "center"},
+      {"right", max::kOverlayAlignRight, "right"},
   };
   for (const auto &c : aligns) {
     FILE *f = fopen(path.c_str(), "w");
@@ -839,11 +839,11 @@ static int test_overlay_edge_and_align(void) {
             "[meta]\nschema_version=1\n\n[overlay]\nedge=top\nalign=%s\n",
             c.align);
     fclose(f);
-    onion::Settings out{};
-    TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
+    max::Settings out{};
+    TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
     TEST_ASSERT_EQ_INT(0, out.overlay_pos);
     TEST_ASSERT_EQ_INT(c.expected, out.overlay_align);
-    TEST_ASSERT_TRUE(onion::settings_serialize(out).find(
+    TEST_ASSERT_TRUE(max::settings_serialize(out).find(
                          std::string("align=") + c.canonical) !=
                      std::string::npos);
   }
@@ -853,30 +853,30 @@ static int test_overlay_edge_and_align(void) {
 }
 
 static int test_overlay_font_and_order(void) {
-  TEST_ASSERT_EQ_INT(onion::kOverlayFontPtMedium,
-                     onion::overlay_font_pt(onion::kOverlayFontMedium));
-  TEST_ASSERT_EQ_INT(onion::kOverlayFontPtSmall,
-                     onion::overlay_font_pt(onion::kOverlayFontSmall));
-  TEST_ASSERT_EQ_INT(onion::kOverlayFontPtLarge,
-                     onion::overlay_font_pt(onion::kOverlayFontLarge));
-  TEST_ASSERT_STREQ("medium", onion::overlay_font_size_name(
-                                  onion::kOverlayFontMedium));
-  TEST_ASSERT_STREQ("fps", onion::overlay_metric_name(onion::kOverlayMetricFps));
+  TEST_ASSERT_EQ_INT(max::kOverlayFontPtMedium,
+                     max::overlay_font_pt(max::kOverlayFontMedium));
+  TEST_ASSERT_EQ_INT(max::kOverlayFontPtSmall,
+                     max::overlay_font_pt(max::kOverlayFontSmall));
+  TEST_ASSERT_EQ_INT(max::kOverlayFontPtLarge,
+                     max::overlay_font_pt(max::kOverlayFontLarge));
+  TEST_ASSERT_STREQ("medium", max::overlay_font_size_name(
+                                  max::kOverlayFontMedium));
+  TEST_ASSERT_STREQ("fps", max::overlay_metric_name(max::kOverlayMetricFps));
   TEST_ASSERT_STREQ("memory",
-                    onion::overlay_metric_name(onion::kOverlayMetricMemory));
+                    max::overlay_metric_name(max::kOverlayMetricMemory));
 
-  onion::Settings s{};
-  TEST_ASSERT_EQ_INT(1, onion::overlay_metric_position(s.overlay_order,
-                                                       onion::kOverlayMetricFps));
-  TEST_ASSERT_EQ_INT(6, onion::overlay_metric_position(s.overlay_order,
-                                                       onion::kOverlayMetricFan));
-  onion::overlay_move_metric(s.overlay_order, onion::kOverlayMetricFan, 1);
-  TEST_ASSERT_EQ_INT(onion::kOverlayMetricFan, s.overlay_order[0]);
-  TEST_ASSERT_EQ_INT(onion::kOverlayMetricFps, s.overlay_order[1]);
-  TEST_ASSERT_EQ_INT(1, onion::overlay_metric_position(s.overlay_order,
-                                                       onion::kOverlayMetricFan));
-  onion::overlay_move_metric(s.overlay_order, onion::kOverlayMetricFps, 6);
-  TEST_ASSERT_EQ_INT(onion::kOverlayMetricFps, s.overlay_order[5]);
+  max::Settings s{};
+  TEST_ASSERT_EQ_INT(1, max::overlay_metric_position(s.overlay_order,
+                                                       max::kOverlayMetricFps));
+  TEST_ASSERT_EQ_INT(6, max::overlay_metric_position(s.overlay_order,
+                                                       max::kOverlayMetricFan));
+  max::overlay_move_metric(s.overlay_order, max::kOverlayMetricFan, 1);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricFan, s.overlay_order[0]);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricFps, s.overlay_order[1]);
+  TEST_ASSERT_EQ_INT(1, max::overlay_metric_position(s.overlay_order,
+                                                       max::kOverlayMetricFan));
+  max::overlay_move_metric(s.overlay_order, max::kOverlayMetricFps, 6);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricFps, s.overlay_order[5]);
 
   std::string path = temp_ini_path();
   TEST_ASSERT_TRUE(!path.empty());
@@ -886,27 +886,27 @@ static int test_overlay_font_and_order(void) {
         "font_size=large\norder=fan,ip,ram\n",
         f);
   fclose(f);
-  onion::Settings out{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &out));
-  TEST_ASSERT_EQ_INT(onion::kOverlayFontLarge, out.overlay_font_size);
-  TEST_ASSERT_EQ_INT(onion::kOverlayMetricFan, out.overlay_order[0]);
-  TEST_ASSERT_EQ_INT(onion::kOverlayMetricIp, out.overlay_order[1]);
-  TEST_ASSERT_EQ_INT(onion::kOverlayMetricMemory, out.overlay_order[2]);
-  TEST_ASSERT_EQ_INT(onion::kOverlayMetricFps, out.overlay_order[3]);
-  TEST_ASSERT_TRUE(onion::settings_serialize(out).find("font_size=large") !=
+  max::Settings out{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &out));
+  TEST_ASSERT_EQ_INT(max::kOverlayFontLarge, out.overlay_font_size);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricFan, out.overlay_order[0]);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricIp, out.overlay_order[1]);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricMemory, out.overlay_order[2]);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricFps, out.overlay_order[3]);
+  TEST_ASSERT_TRUE(max::settings_serialize(out).find("font_size=large") !=
                    std::string::npos);
-  TEST_ASSERT_TRUE(onion::settings_serialize(out).find(
+  TEST_ASSERT_TRUE(max::settings_serialize(out).find(
                        "order=fan,ip,memory,fps,cpu,gpu") != std::string::npos);
 
   f = fopen(path.c_str(), "w");
   TEST_ASSERT_TRUE(f != nullptr);
   fputs("[meta]\nschema_version=1\n\n[overlay]\nfont_size=tiny\norder=\n", f);
   fclose(f);
-  onion::Settings invalid{};
-  TEST_ASSERT_TRUE(onion::settings_load_file(path.c_str(), &invalid));
-  TEST_ASSERT_EQ_INT(onion::kOverlayFontMedium, invalid.overlay_font_size);
-  TEST_ASSERT_EQ_INT(onion::kOverlayMetricFps, invalid.overlay_order[0]);
-  TEST_ASSERT_EQ_INT(onion::kOverlayMetricFan, invalid.overlay_order[5]);
+  max::Settings invalid{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &invalid));
+  TEST_ASSERT_EQ_INT(max::kOverlayFontMedium, invalid.overlay_font_size);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricFps, invalid.overlay_order[0]);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricFan, invalid.overlay_order[5]);
 
   unlink(path.c_str());
   return 0;
@@ -914,43 +914,43 @@ static int test_overlay_font_and_order(void) {
 
 extern "C" int test_settings_suite(void) {
   int failures = 0;
-  failures += onion_test_run("settings_defaults_serialize", test_defaults_and_serialize_keys);
-  failures += onion_test_run("settings_roundtrip_file", test_roundtrip_file);
-  failures += onion_test_run("settings_missing_file_defaults", test_missing_file_defaults);
-  failures += onion_test_run("settings_full_schema_roundtrip", test_full_schema_roundtrip);
-  failures += onion_test_run("settings_partial_ini_defaults", test_partial_ini_keeps_defaults);
-  failures += onion_test_run("settings_startup_open_after_load",
+  failures += max_test_run("settings_defaults_serialize", test_defaults_and_serialize_keys);
+  failures += max_test_run("settings_roundtrip_file", test_roundtrip_file);
+  failures += max_test_run("settings_missing_file_defaults", test_missing_file_defaults);
+  failures += max_test_run("settings_full_schema_roundtrip", test_full_schema_roundtrip);
+  failures += max_test_run("settings_partial_ini_defaults", test_partial_ini_keeps_defaults);
+  failures += max_test_run("settings_startup_open_after_load",
                              test_startup_open_after_load_parse_policy);
-  failures += onion_test_run("settings_rest_mode_delay",
+  failures += max_test_run("settings_rest_mode_delay",
                              test_rest_mode_delay_parse_policy);
-  failures += onion_test_run("settings_serialize_overlay_keys", test_serialize_contains_overlay_keys);
-  failures += onion_test_run("settings_overlay_edge_and_align",
+  failures += max_test_run("settings_serialize_overlay_keys", test_serialize_contains_overlay_keys);
+  failures += max_test_run("settings_overlay_edge_and_align",
                              test_overlay_edge_and_align);
-  failures += onion_test_run("settings_overlay_font_and_order",
+  failures += max_test_run("settings_overlay_font_and_order",
                              test_overlay_font_and_order);
-  failures += onion_test_run("settings_empty_file_defaults", test_empty_file_loads_defaults);
-  failures += onion_test_run("settings_app_jailbreak_allowlist",
+  failures += max_test_run("settings_empty_file_defaults", test_empty_file_loads_defaults);
+  failures += max_test_run("settings_app_jailbreak_allowlist",
                              test_app_jailbreak_allowlist_parse_policy);
-  failures += onion_test_run("settings_store_snapshot_update",
+  failures += max_test_run("settings_store_snapshot_update",
                              test_settings_store_snapshot_update);
-  failures += onion_test_run("settings_config_stamp_atomic_replace",
+  failures += max_test_run("settings_config_stamp_atomic_replace",
                              test_config_stamp_and_atomic_replace);
-  failures += onion_test_run("settings_diff_and_patch_merge",
+  failures += max_test_run("settings_diff_and_patch_merge",
                              test_diff_and_patch_preserves_external_edits);
-  failures += onion_test_run("settings_seqlock_shm_concurrency",
+  failures += max_test_run("settings_seqlock_shm_concurrency",
                              test_seqlock_shm_concurrent_publish_and_read);
-  failures += onion_test_run("settings_log_level_invalid",
+  failures += max_test_run("settings_log_level_invalid",
                              test_log_level_invalid_falls_back);
-  failures += onion_test_run("settings_log_max_bytes_policy",
+  failures += max_test_run("settings_log_max_bytes_policy",
                              test_log_max_bytes_parse_policy);
-  failures += onion_test_run("settings_log_max_bytes_absent",
+  failures += max_test_run("settings_log_max_bytes_absent",
                              test_log_max_bytes_absent_keeps_default);
-  failures += onion_test_run("settings_language_ar", test_language_ar_roundtrip);
-  failures += onion_test_run("settings_language_new_locales",
+  failures += max_test_run("settings_language_ar", test_language_ar_roundtrip);
+  failures += max_test_run("settings_language_new_locales",
                              test_language_new_locales_roundtrip);
-  failures += onion_test_run("settings_legacy_kstuff_section_ignored",
+  failures += max_test_run("settings_legacy_kstuff_section_ignored",
                              test_legacy_kstuff_section_is_ignored);
-  failures += onion_test_run("settings_clamp_fan_threshold",
+  failures += max_test_run("settings_clamp_fan_threshold",
                              test_clamp_fan_threshold);
   return failures;
 }

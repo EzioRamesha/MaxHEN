@@ -1,11 +1,11 @@
-# OnionHEN PS5 PRX Example Makefile
+# MaxHEN PS5 PRX Example Makefile
 #
 # Uses clang + ld.lld + python3 (no proprietary SDK required).
 # Defaults to PS5 SDK 7.00 metadata (0x10590001 / 0x07000038); override
 # SDK_VER / PPR_SDK / SDK_UNK if targeting a game built with a different SDK.
 
 MODULE_NAME ?= OnionExample
-TARGET      ?= onion_example.prx
+TARGET      ?= max_example.prx
 BUILD_DIR   ?= build
 
 SDK_VER     ?= 0x10590001
@@ -83,7 +83,7 @@ $(OUT_PRX): $(RAW_SO) tools/elf2ps5prx.py
 PS5_IP   ?= 192.168.31.48
 FTP_PORT ?= 2121
 deploy: $(OUT_PRX)
-	curl -fsS --disable-epsv -T $(OUT_PRX) ftp://$(PS5_IP):$(FTP_PORT)/data/OnionHEN/sprx/$(TARGET)
+	curl -fsS --disable-epsv -T $(OUT_PRX) ftp://$(PS5_IP):$(FTP_PORT)/data/MaxHEN/sprx/$(TARGET)
 
 clean:
 	rm -rf $(BUILD_DIR)

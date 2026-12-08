@@ -1,15 +1,15 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods */
+/* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "payload_autostart.h"
 
 #include "bootstrap_notify.h"
 
 #include <elfldr_remote.h>
-#include <onion/elf_name.h>
-#include <onion/log.h>
-#include <onion/payload.h>
-#include <onion/payload_config.h>
-#include <onion/platform.h>
+#include <max/elf_name.h>
+#include <max/log.h>
+#include <max/payload.h>
+#include <max/payload_config.h>
+#include <max/platform.h>
 
 #include <errno.h>
 #include <dirent.h>
@@ -33,13 +33,13 @@ typedef struct PayloadList {
 } PayloadList;
 
 static const char *const kPayloadDirectories[] = {
-    "/mnt/usb0/onionhen/payloads", "/mnt/usb0/OnionHEN/payloads",
-    "/mnt/usb1/onionhen/payloads", "/mnt/usb1/OnionHEN/payloads",
-    "/mnt/usb2/onionhen/payloads", "/mnt/usb2/OnionHEN/payloads",
-    "/mnt/usb3/onionhen/payloads", "/mnt/usb3/OnionHEN/payloads",
-    "/user/data/OnionHEN/payloads",
-    "/user/data/onionhen/payloads", "/data/OnionHEN/payloads",
-    "/data/onionhen/payloads",
+    "/mnt/usb0/maxhen/payloads", "/mnt/usb0/MaxHEN/payloads",
+    "/mnt/usb1/maxhen/payloads", "/mnt/usb1/MaxHEN/payloads",
+    "/mnt/usb2/maxhen/payloads", "/mnt/usb2/MaxHEN/payloads",
+    "/mnt/usb3/maxhen/payloads", "/mnt/usb3/MaxHEN/payloads",
+    "/user/data/MaxHEN/payloads",
+    "/user/data/maxhen/payloads", "/data/MaxHEN/payloads",
+    "/data/maxhen/payloads",
 };
 
 static void payload_list_destroy(PayloadList *list) {
@@ -81,7 +81,7 @@ static bool payload_list_append(PayloadList *list, const char *path,
   PayloadEntry *entry = &list->entries[list->count];
   entry->path = strdup(path);
   entry->filename = strdup(filename);
-  if (!onion_payload_config_load(path, &entry->config))
+  if (!max_payload_config_load(path, &entry->config))
     LOG_WARN("Invalid payload config, using defaults: %s", path);
   if (!entry->path || !entry->filename) {
     free(entry->path);
@@ -123,8 +123,8 @@ static bool is_elf_filename(const char *filename) {
   if (!filename)
     return false;
   const size_t length = strlen(filename);
-  return onion_elf_name_has_suffix(filename, length) &&
-         onion_elf_name_stem_n(filename, length) > 0;
+  return max_elf_name_has_suffix(filename, length) &&
+         max_elf_name_stem_n(filename, length) > 0;
 }
 
 /**
@@ -196,8 +196,8 @@ static void scan_payload_directory(PayloadList *list, const char *directory) {
     if (!is_regular_autostart_marker(marker_path, &scan_error)) {
       continue;
     }
-    char canonical[ONION_PAYLOAD_PATH_SIZE];
-    if (!onion_payload_canonical_path(path, canonical, sizeof(canonical)))
+    char canonical[MAX_PAYLOAD_PATH_SIZE];
+    if (!max_payload_canonical_path(path, canonical, sizeof(canonical)))
       continue;
     if (payload_list_contains_path(list, canonical)) {
       LOG_WARN("skipping duplicate payload path: %s", path);
@@ -220,19 +220,19 @@ static void scan_payload_directory(PayloadList *list, const char *directory) {
 /**
  * @brief Identifies the built-in loaders excluded from user auto-start.
  * @param filename Payload filename to compare.
- * @return true only for elfldr.elf or onion_elfldr.elf, ignoring case.
+ * @return true only for elfldr.elf or max_elfldr.elf, ignoring case.
  */
 static bool is_loader_payload_filename(const char *filename) {
   if (!filename)
     return false;
   return strcasecmp(filename, "elfldr.elf") == 0 ||
-         strcasecmp(filename, "onion_elfldr.elf") == 0;
+         strcasecmp(filename, "max_elfldr.elf") == 0;
 }
 
 static int compare_payload_entries(const void *a, const void *b) {
   const PayloadEntry *first = (const PayloadEntry *)a;
   const PayloadEntry *second = (const PayloadEntry *)b;
-  return onion_payload_compare(first->config.priority, first->path,
+  return max_payload_compare(first->config.priority, first->path,
                                 second->config.priority, second->path);
 }
 
@@ -248,7 +248,7 @@ static PayloadList find_autostart_payloads(void) {
 }
 
 void bootstrap_payload_autostart(void) {
-  if (!elfldr_remote_onion_available()) {
+  if (!elfldr_remote_max_available()) {
     LOG_WARN("Skipping user payload autostart: private elfldr :9020 unavailable");
     bootstrap_notify("notify.payload.autostart_skipped");
     return;
@@ -261,10 +261,10 @@ void bootstrap_payload_autostart(void) {
     if (is_loader_payload_filename(entry->filename))
       continue;
 
-    char identity[ONION_PAYLOAD_IDENTITY_SIZE];
-    const char *key = onion_payload_identity_from_path(
+    char identity[MAX_PAYLOAD_IDENTITY_SIZE];
+    const char *key = max_payload_identity_from_path(
         entry->path, identity, sizeof(identity)) ? identity : NULL;
-    if (key && onion_payload_running(key))
+    if (key && max_payload_running(key))
       continue;
 
     LOG_INFO("Auto-start payload: %s priority=%d delay=%ds", entry->path,
@@ -272,7 +272,7 @@ void bootstrap_payload_autostart(void) {
     unsigned int remaining = (unsigned int)entry->config.delay_seconds;
     while (remaining)
       remaining = sleep(remaining);
-    if (!onion_payload_load_with_key(entry->path, entry->filename, key)) {
+    if (!max_payload_load_with_key(entry->path, entry->filename, key)) {
       bootstrap_notify("notify.payload.load_failed_path", entry->path);
       LOG_ERROR("FAILED!");
       continue;

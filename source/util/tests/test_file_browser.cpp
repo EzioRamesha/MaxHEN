@@ -8,8 +8,8 @@
 #include "toolbox_i18n.hpp"
 #include "toolbox_route.hpp"
 
-#include <onion/fs.h>
-#include <onion/tree.h>
+#include <max/fs.h>
+#include <max/tree.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -19,7 +19,7 @@
 #include <unistd.h>
 #include <vector>
 
-using namespace onion::shellui::file_browser;
+using namespace max::shellui::file_browser;
 
 namespace {
 
@@ -151,7 +151,7 @@ static int test_minimal_pages_and_routes(void) {
         return toolbox::file_browser_node_xml(idx + 1);
       });
   TEST_ASSERT_TRUE(
-      onion::shellui::settings::valid_live_model(root_page.root()));
+      max::shellui::settings::valid_live_model(root_page.root()));
   TEST_ASSERT_EQ_INT(2, static_cast<int>(root_page.root().children.size()));
   const std::string root_xml = root_page.build();
   TEST_ASSERT_TRUE(root_xml.find("file=\"fb_1.xml\"") != std::string::npos);
@@ -173,7 +173,7 @@ static int test_minimal_pages_and_routes(void) {
       dir_page, 1, dir_listing, [](std::size_t, const std::string &) {
         return toolbox::file_browser_node_xml(9);
       });
-  TEST_ASSERT_TRUE(onion::shellui::settings::valid_live_model(dir_page.root()));
+  TEST_ASSERT_TRUE(max::shellui::settings::valid_live_model(dir_page.root()));
   TEST_ASSERT_EQ_INT(6, static_cast<int>(dir_page.root().children.size()));
   const std::string dir_xml = dir_page.build();
   TEST_ASSERT_TRUE(dir_xml.find("file=\"fb_9.xml\"") != std::string::npos);
@@ -230,7 +230,7 @@ static int test_pkg_path_and_size_helpers(void) {
   TEST_ASSERT_STREQ("/data", normalize_pkg_search_path("/data/").c_str());
 
   TEST_ASSERT_TRUE(pkg_search_path_is_valid("/data"));
-  TEST_ASSERT_TRUE(pkg_search_path_is_valid("/data/OnionHEN/pkgs"));
+  TEST_ASSERT_TRUE(pkg_search_path_is_valid("/data/MaxHEN/pkgs"));
   TEST_ASSERT_TRUE(pkg_search_path_is_valid("/mnt/usb0/pkgs"));
   TEST_ASSERT_TRUE(!pkg_search_path_is_valid("/etc/passwd"));
   TEST_ASSERT_TRUE(!pkg_search_path_is_valid("/data/../etc"));
@@ -255,13 +255,13 @@ static int test_pkg_path_and_size_helpers(void) {
 
 extern "C" int test_file_browser_suite(void) {
   int fails = 0;
-  fails += onion_test_run("file_browser.classify_filter",
+  fails += max_test_run("file_browser.classify_filter",
                           test_classification_and_filters);
-  fails += onion_test_run("file_browser.list_and_import",
+  fails += max_test_run("file_browser.list_and_import",
                           test_list_filter_and_import);
-  fails += onion_test_run("file_browser.minimal_pages_and_routes",
+  fails += max_test_run("file_browser.minimal_pages_and_routes",
                           test_minimal_pages_and_routes);
-  fails += onion_test_run("file_browser.pkg_path_and_size",
+  fails += max_test_run("file_browser.pkg_path_and_size",
                           test_pkg_path_and_size_helpers);
   return fails;
 }

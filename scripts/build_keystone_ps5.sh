@@ -10,7 +10,7 @@ source "${ROOT}/scripts/lib/toolchain.sh"
 VERSION="${KEYSTONE_VERSION:-0.9.2}"
 ARCHIVE=""
 OUTPUT="${ROOT}/third_party/keystone/lib/libkeystone.a"
-JOBS="$(onion_detect_jobs)"
+JOBS="$(max_detect_jobs)"
 
 usage() {
   cat <<EOF
@@ -48,7 +48,7 @@ command -v cmake >/dev/null 2>&1 || die "missing command: cmake"
 command -v ninja >/dev/null 2>&1 || die "missing command: ninja"
 
 rc=0
-detected_llvm_config="$(onion_resolve_llvm_config)" || rc=$?
+detected_llvm_config="$(max_resolve_llvm_config)" || rc=$?
 if [[ "${rc}" -eq 0 ]]; then
   export LLVM_CONFIG="${detected_llvm_config}"
 elif [[ "${rc}" -eq 2 ]]; then

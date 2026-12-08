@@ -1,11 +1,11 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
- * Compatibility shim — implementation lives in libonion_detour.
+ * Compatibility shim — implementation lives in libmax_detour.
  * Historical detour.h also pulled C APIs used by prx.cpp.
  */
 #pragma once
 
-#include <onion/detour.h>
+#include <max/detour.h>
 
 extern "C" {
 #include "ucred.h"

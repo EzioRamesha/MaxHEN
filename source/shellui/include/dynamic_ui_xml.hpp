@@ -1,12 +1,12 @@
 #pragma once
 
-#include <onion/plugin_ui.hpp>
+#include <max/plugin_ui.hpp>
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 
-namespace onion::shellui::dynamic_ui {
+namespace max::shellui::dynamic_ui {
 
 struct FirmwareProfile {
   const char *name = "unsupported";
@@ -45,5 +45,5 @@ RenderResult render_page(const plugin_ui::Document &document,
                          std::string_view page_id,
                          const FirmwareProfile &profile);
 
-} // namespace onion::shellui::dynamic_ui
+} // namespace max::shellui::dynamic_ui
 

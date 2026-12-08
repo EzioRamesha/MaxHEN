@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 const ICheatCatalog &hen_cheats_collection();
 const ICheatCatalog &ps_game_patch_catalog();
@@ -26,4 +26,4 @@ const ICheatCatalog *CheatCatalogRegistry::find(const char *id) {
   return nullptr;
 }
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

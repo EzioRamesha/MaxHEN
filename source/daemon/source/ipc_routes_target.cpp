@@ -1,40 +1,40 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Crit daemon IPC routes: TargetPatchEngine live memory patch execution.
  */
 #include "daemon_ipc_routes.hpp"
 
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 #include "target_patch_runtime.hpp"
 
 #include <string>
 
-namespace onion::daemon::ipc_routes {
+namespace max::daemon::ipc_routes {
 namespace {
 
-using onion::ipc::PayloadKind;
-using onion::ipc::Reply;
-using onion::ipc::RequestContext;
-using onion::ipc::RouteEntry;
+using max::ipc::PayloadKind;
+using max::ipc::Reply;
+using max::ipc::RequestContext;
+using max::ipc::RouteEntry;
 
 Reply handle_target_patch_sync(const RequestContext &ctx) {
   bool err = true;
-  std::string resp = onion::daemon::target_runtime::handle_patch_sync_rpc(
+  std::string resp = max::daemon::target_runtime::handle_patch_sync_rpc(
       const_cast<cJSON *>(ctx.json), err);
   return err ? Reply::failed(std::move(resp)) : Reply::ok(std::move(resp));
 }
 
 Reply handle_target_patch_toggle(const RequestContext &ctx) {
   bool err = true;
-  std::string resp = onion::daemon::target_runtime::handle_patch_toggle_rpc(
+  std::string resp = max::daemon::target_runtime::handle_patch_toggle_rpc(
       const_cast<cJSON *>(ctx.json), err);
   return err ? Reply::failed(std::move(resp)) : Reply::ok(std::move(resp));
 }
 
 Reply handle_target_patch_clear(const RequestContext &ctx) {
-  const int pid = onion_cjson::int_item(ctx.json, "pid", -1);
-  const char *tid = onion_cjson::string_item(ctx.json, "tid", "");
-  onion::daemon::target_runtime::handle_patch_clear(pid, tid ? tid : "");
+  const int pid = max_cjson::int_item(ctx.json, "pid", -1);
+  const char *tid = max_cjson::string_item(ctx.json, "tid", "");
+  max::daemon::target_runtime::handle_patch_clear(pid, tid ? tid : "");
   return Reply::ok("ok");
 }
 
@@ -49,8 +49,8 @@ constexpr RouteEntry kTargetRoutes[] = {
 
 } // namespace
 
-void register_target_routes(onion::ipc::CommandRouter &router) {
+void register_target_routes(max::ipc::CommandRouter &router) {
   (void)router.register_routes(kTargetRoutes);
 }
 
-} // namespace onion::daemon::ipc_routes
+} // namespace max::daemon::ipc_routes

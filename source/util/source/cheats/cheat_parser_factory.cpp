@@ -1,4 +1,4 @@
-#include <onion/log.h>
+#include <max/log.h>
 #include "cheats/i_cheat_parser.hpp"
 
 #include <cctype>
@@ -10,7 +10,7 @@
 #include "cheats/runtime.h"
 
 
-namespace onion::cheats {
+namespace max::cheats {
 
 /* Factories implemented in format translation units */
 std::unique_ptr<ICheatParser> make_json_cheat_parser();
@@ -55,7 +55,7 @@ CheatParserFactory::create_by_format(const std::string &format) {
 std::unique_ptr<ICheatParser>
 CheatParserFactory::create_by_path(const std::string &path) {
   char format[16];
-  if (!onion_cheat_match_ext(path.c_str(), format, sizeof(format))) {
+  if (!max_cheat_match_ext(path.c_str(), format, sizeof(format))) {
     return create_by_format({});
   }
   return create_by_format(format);
@@ -63,7 +63,7 @@ CheatParserFactory::create_by_path(const std::string &path) {
 
 int CheatParserFactory::load_buffer(const std::string &format,
                                    const uint8_t *data, size_t size,
-                                   onion_cheat_file_t &out) {
+                                   max_cheat_file_t &out) {
   if (data == nullptr || size == 0) {
     return -1;
   }
@@ -73,19 +73,19 @@ int CheatParserFactory::load_buffer(const std::string &format,
 }
 
 int CheatParserFactory::load_file(const std::string &path,
-                                 onion_cheat_file_t &out,
+                                 max_cheat_file_t &out,
                                  const char *target_title_id,
                                  const char *target_version) {
   long size = 0;
   char *buf = nullptr;
 
-  onion_cheat_file_clear(&out);
+  max_cheat_file_clear(&out);
   if (path.empty()) {
     return -1;
   }
 
   LOG_DEBUG("[engine] load path=%s", path.c_str());
-  buf = onion_cheat_load_file_buffer(path.c_str(), &size);
+  buf = max_cheat_load_file_buffer(path.c_str(), &size);
   if (buf == nullptr || size <= 0) {
     LOG_ERROR("[engine] load failed path=%s", path.c_str());
     free(buf);
@@ -101,8 +101,8 @@ int CheatParserFactory::load_file(const std::string &path,
       const size_t slash = path.find_last_of("/\\");
       const std::string filename =
           slash == std::string::npos ? path : path.substr(slash + 1);
-      onion_cheat_filename_t parts{};
-      if (onion_cheat_parse_filename(filename.c_str(), &parts) == 0) {
+      max_cheat_filename_t parts{};
+      if (max_cheat_parse_filename(filename.c_str(), &parts) == 0) {
         parser->set_target_game(parts.title_id, parts.version);
       }
     }
@@ -110,11 +110,11 @@ int CheatParserFactory::load_file(const std::string &path,
   const int rc = parser->parse(reinterpret_cast<const uint8_t *>(buf),
                                static_cast<size_t>(size), out);
 
-  onion_cheat_secure_zero(buf, static_cast<size_t>(size));
+  max_cheat_secure_zero(buf, static_cast<size_t>(size));
   free(buf);
   LOG_DEBUG("[engine] loaded format=%s cheats=%zu rc=%d", parser->name(),
             out.cheat_count, rc);
   return rc;
 }
 
-} // namespace onion::cheats
+} // namespace max::cheats

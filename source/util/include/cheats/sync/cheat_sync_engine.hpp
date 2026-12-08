@@ -7,7 +7,7 @@
 
 #include <string>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 /** Download one ZIP, extract only catalog roots, install, then clean up. */
 class CheatSyncEngine {
@@ -47,4 +47,4 @@ private:
   void *cancel_user_ = nullptr;
 };
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

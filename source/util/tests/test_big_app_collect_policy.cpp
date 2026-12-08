@@ -1,14 +1,14 @@
 #include "test_harness.h"
 
-#include <onion/big_app_collect_policy.hpp>
+#include <max/big_app_collect_policy.hpp>
 
 namespace {
 
-using onion::lifecycle::BigAppCollectAction;
-using onion::lifecycle::BigAppCollectReason;
-using onion::lifecycle::decide_big_app_started;
-using onion::lifecycle::ExecSnapshot;
-using onion::lifecycle::RunningBigAppSnapshot;
+using max::lifecycle::BigAppCollectAction;
+using max::lifecycle::BigAppCollectReason;
+using max::lifecycle::decide_big_app_started;
+using max::lifecycle::ExecSnapshot;
+using max::lifecycle::RunningBigAppSnapshot;
 
 int test_publish_when_exec_is_running_big_app(void) {
   ExecSnapshot exec;
@@ -149,14 +149,14 @@ int test_skip_when_running_pid_invalid(void) {
 }
 
 int test_reconcile_retry_delays(void) {
-  TEST_ASSERT_EQ_INT(3, onion::lifecycle::kBigAppReconcileBurstCount);
-  TEST_ASSERT_EQ_INT(100, onion::lifecycle::kBigAppReconcileBurstMs[0]);
-  TEST_ASSERT_EQ_INT(300, onion::lifecycle::kBigAppReconcileBurstMs[1]);
-  TEST_ASSERT_EQ_INT(1000, onion::lifecycle::kBigAppReconcileBurstMs[2]);
-  TEST_ASSERT_EQ_INT(2000, onion::lifecycle::kBigAppReconcileFallbackMs);
-  TEST_ASSERT_STREQ("running", onion::lifecycle::big_app_collect_reason_name(
+  TEST_ASSERT_EQ_INT(3, max::lifecycle::kBigAppReconcileBurstCount);
+  TEST_ASSERT_EQ_INT(100, max::lifecycle::kBigAppReconcileBurstMs[0]);
+  TEST_ASSERT_EQ_INT(300, max::lifecycle::kBigAppReconcileBurstMs[1]);
+  TEST_ASSERT_EQ_INT(1000, max::lifecycle::kBigAppReconcileBurstMs[2]);
+  TEST_ASSERT_EQ_INT(2000, max::lifecycle::kBigAppReconcileFallbackMs);
+  TEST_ASSERT_STREQ("running", max::lifecycle::big_app_collect_reason_name(
                                    BigAppCollectReason::PublishFromRunning));
-  TEST_ASSERT_STREQ("exec", onion::lifecycle::big_app_collect_reason_name(
+  TEST_ASSERT_STREQ("exec", max::lifecycle::big_app_collect_reason_name(
                                 BigAppCollectReason::PublishFromExec));
   return 0;
 }
@@ -169,23 +169,23 @@ int test_syscore_watch_flags_and_exit_detection(void) {
   constexpr uint16_t kEof = 0x8000u;
 
   const uint32_t watch =
-      onion::lifecycle::syscore_proc_watch_fflags(kFork, kExec, kExit, kTrack);
+      max::lifecycle::syscore_proc_watch_fflags(kFork, kExec, kExit, kTrack);
   TEST_ASSERT_TRUE((watch & kFork) != 0);
   TEST_ASSERT_TRUE((watch & kExec) != 0);
   TEST_ASSERT_TRUE((watch & kExit) != 0);
   TEST_ASSERT_TRUE((watch & kTrack) != 0);
 
   TEST_ASSERT_TRUE(
-      onion::lifecycle::proc_event_indicates_exit(kExit, kExit, 0, kEof));
+      max::lifecycle::proc_event_indicates_exit(kExit, kExit, 0, kEof));
   TEST_ASSERT_TRUE(
-      onion::lifecycle::proc_event_indicates_exit(0, kExit, kEof, kEof));
+      max::lifecycle::proc_event_indicates_exit(0, kExit, kEof, kEof));
   TEST_ASSERT_TRUE(
-      !onion::lifecycle::proc_event_indicates_exit(kExec, kExit, 0, kEof));
+      !max::lifecycle::proc_event_indicates_exit(kExec, kExit, 0, kEof));
   return 0;
 }
 
 int test_big_app_tracker_exit_prune_and_pid_reuse(void) {
-  onion::lifecycle::BigAppTracker tracker;
+  max::lifecycle::BigAppTracker tracker;
   TEST_ASSERT_TRUE(tracker.empty());
 
   tracker.track(179, 32792, "CUSA00001");
@@ -193,7 +193,7 @@ int test_big_app_tracker_exit_prune_and_pid_reuse(void) {
   TEST_ASSERT_TRUE(tracker.contains(179));
 
   /* Normal exit removes the entry so burst timer can arm for the next game. */
-  onion::lifecycle::TrackedBigApp exited;
+  max::lifecycle::TrackedBigApp exited;
   TEST_ASSERT_TRUE(tracker.take_exited(179, &exited));
   TEST_ASSERT_EQ_INT(32792, static_cast<int>(exited.app_id));
   TEST_ASSERT_STREQ("CUSA00001", exited.title_id.c_str());
@@ -230,27 +230,27 @@ int test_big_app_tracker_exit_prune_and_pid_reuse(void) {
 
 extern "C" int test_big_app_collect_policy_suite(void) {
   int failures = 0;
-  failures += onion_test_run("big_app_collect.exec_matches_running",
+  failures += max_test_run("big_app_collect.exec_matches_running",
                              test_publish_when_exec_is_running_big_app);
-  failures += onion_test_run("big_app_collect.cdlg_reconciles_homebrew",
+  failures += max_test_run("big_app_collect.cdlg_reconciles_homebrew",
                              test_reconcile_cdlg_exec_to_running_homebrew);
-  failures += onion_test_run("big_app_collect.exec_identity_not_ready",
+  failures += max_test_run("big_app_collect.exec_identity_not_ready",
                              test_reconcile_when_exec_identity_not_ready);
-  failures += onion_test_run("big_app_collect.already_tracked",
+  failures += max_test_run("big_app_collect.already_tracked",
                              test_ignore_already_tracked_running_pid);
-  failures += onion_test_run("big_app_collect.exec_before_running_query",
+  failures += max_test_run("big_app_collect.exec_before_running_query",
                              test_publish_exec_when_running_query_not_ready);
-  failures += onion_test_run("big_app_collect.fork_without_identity",
+  failures += max_test_run("big_app_collect.fork_without_identity",
                              test_skip_fork_until_identity_or_running_query);
-  failures += onion_test_run("big_app_collect.system_exec_without_running",
+  failures += max_test_run("big_app_collect.system_exec_without_running",
                              test_skip_system_exec_until_running_query);
-  failures += onion_test_run("big_app_collect.running_pid_invalid",
+  failures += max_test_run("big_app_collect.running_pid_invalid",
                              test_skip_when_running_pid_invalid);
-  failures += onion_test_run("big_app_collect.retry_delays",
+  failures += max_test_run("big_app_collect.retry_delays",
                              test_reconcile_retry_delays);
-  failures += onion_test_run("big_app_collect.syscore_note_exit_watch",
+  failures += max_test_run("big_app_collect.syscore_note_exit_watch",
                              test_syscore_watch_flags_and_exit_detection);
-  failures += onion_test_run("big_app_collect.tracker_exit_prune_pid_reuse",
+  failures += max_test_run("big_app_collect.tracker_exit_prune_pid_reuse",
                              test_big_app_tracker_exit_prune_and_pid_reuse);
   return failures;
 }

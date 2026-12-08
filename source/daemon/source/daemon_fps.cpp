@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * Skip-hook FPS sampler. Does not inject the game and does not load an SPRX.
  * Reads /dev/dce + DMAP of the game's already-loaded libSceAgcDriver.sprx.
@@ -8,15 +8,15 @@
 #include "daemon_ops.hpp"
 #include "globalconf.hpp"
 
-#include <onion/fps_agc.hpp>
-#include <onion/fps_bc.hpp>
-#include <onion/fps_dce.hpp>
-#include <onion/fps_formula.hpp>
-#include <onion/fps_publish.hpp>
-#include <onion/kqueue_reactor.hpp>
-#include <onion/log.h>
-#include <onion/proc_query.h>
-#include <onion/settings.hpp>
+#include <max/fps_agc.hpp>
+#include <max/fps_bc.hpp>
+#include <max/fps_dce.hpp>
+#include <max/fps_formula.hpp>
+#include <max/fps_publish.hpp>
+#include <max/kqueue_reactor.hpp>
+#include <max/log.h>
+#include <max/proc_query.h>
+#include <max/settings.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -95,8 +95,8 @@ struct CalibrationState {
   }
 
   void update(float render, float scanout) {
-    if (ready || render < onion::fps::kFpsMin || scanout < 25.0f ||
-        scanout > onion::fps::kFpsMax)
+    if (ready || render < max::fps::kFpsMin || scanout < 25.0f ||
+        scanout > max::fps::kFpsMax)
       return;
     const double ratio = static_cast<double>(render) /
                          static_cast<double>(scanout);
@@ -107,7 +107,7 @@ struct CalibrationState {
     if (++samples < 100)
       return;
     const double average = ratio_sum / static_cast<double>(samples);
-    multipass = average > onion::fps::kMultiPassRatio;
+    multipass = average > max::fps::kMultiPassRatio;
     ready = true;
     LOG_INFO("fps: calibration ready ratio=%.2f mode=%s", average,
              multipass ? "multi-pass" : "single-pass");
@@ -286,7 +286,7 @@ bool read_vsync_fps(const char *tid, float *out, VsyncReadDiag *diag) {
       return false;
     }
     const float fps = bits_float(fps_bits);
-    if (fps < onion::fps::kFpsMin || fps > onion::fps::kFpsMax) {
+    if (fps < max::fps::kFpsMin || fps > max::fps::kFpsMax) {
       if (diag)
         diag->status = VsyncReadStatus::FpsOutOfRange;
       return false;
@@ -332,7 +332,7 @@ RateDiag sample_hz(CounterState &st, uint64_t count, float *out) {
   }
   diag.delta = count - st.count;
   diag.raw_hz = static_cast<double>(diag.delta) / diag.dt;
-  const double hz = onion::fps::hz_from_delta(diag.delta, diag.dt);
+  const double hz = max::fps::hz_from_delta(diag.delta, diag.dt);
   st.count = count;
   st.t = now;
   if (hz <= 0.0) {
@@ -348,19 +348,19 @@ void publish_invalid(int pid, const char *tid) {
   OnionFpsSample s {};
   s.pid = pid;
   s.valid = 0;
-  s.unix_ns = onion_fps_realtime_ns();
+  s.unix_ns = max_fps_realtime_ns();
   if (tid)
     std::strncpy(s.title_id, tid, sizeof(s.title_id) - 1);
-  onion::fps::publish(s);
+  max::fps::publish(s);
 }
 
 struct FpsSamplerRuntime {
-  onion::lifecycle::KqueueReactor reactor;
+  max::lifecycle::KqueueReactor reactor;
   std::mutex lifecycle_mutex;
   bool started = false;
 
   /* V-sync scanout sampler state */
-  onion::fps::DceSource dce;
+  max::fps::DceSource dce;
   CounterState scanout_st;
   std::string vsync_cached_tid;
   bool vsync_logged_active = false;
@@ -368,10 +368,10 @@ struct FpsSamplerRuntime {
   uint64_t vsync_last_diag_ns = 0;
 
   /* Render / BC sampler state */
-  onion::fps::AgcSources agc;
-  onion::fps::BcGnmHook bc_hook;
-  onion::fps::BcHookStatus bc_last_status =
-      onion::fps::BcHookStatus::NotAttempted;
+  max::fps::AgcSources agc;
+  max::fps::BcGnmHook bc_hook;
+  max::fps::BcHookStatus bc_last_status =
+      max::fps::BcHookStatus::NotAttempted;
   CounterState bc_st;
   uint64_t last_bc_install_ns = 0;
   int bc_dead = 0;
@@ -380,7 +380,7 @@ struct FpsSamplerRuntime {
   CounterState ring_st;
   CounterState global_st;
   CalibrationState calibration;
-  float window[onion::fps::kWindow]{};
+  float window[max::fps::kWindow]{};
   int window_n = 0;
   int window_i = 0;
   int dead_ticks = 0;
@@ -403,7 +403,7 @@ struct FpsSamplerRuntime {
     agc.reset();
     bc_hook.reset();
     bc_st = {};
-    bc_last_status = onion::fps::BcHookStatus::NotAttempted;
+    bc_last_status = max::fps::BcHookStatus::NotAttempted;
     last_bc_install_ns = 0;
     bc_dead = 0;
     bc_zero_ticks = 0;
@@ -447,12 +447,12 @@ void sample_vsync_step(FpsSamplerRuntime &rt, const std::string &tid,
     rt.vsync_cached_tid = tid;
     LOG_TRACE("fps-diag: vsync target tid=%s app=%d native=%d bc=%d",
               tid.c_str(), app_id,
-              onion::fps::is_ps5_native_title(tid.c_str()) ? 1 : 0,
-              onion::fps::is_ps4_bc_title(tid.c_str()) ? 1 : 0);
+              max::fps::is_ps5_native_title(tid.c_str()) ? 1 : 0,
+              max::fps::is_ps4_bc_title(tid.c_str()) ? 1 : 0);
   }
   rt.vsync_had_app = true;
 
-  if (onion::fps::is_ps4_bc_title(tid.c_str())) {
+  if (max::fps::is_ps4_bc_title(tid.c_str())) {
     clear_vsync_state();
     if (diag_due(rt.vsync_last_diag_ns))
       LOG_TRACE("fps-diag: vsync tid=%s app=%d state=ps4-bc-skipped",
@@ -462,8 +462,8 @@ void sample_vsync_step(FpsSamplerRuntime &rt, const std::string &tid,
 
   uint64_t count = 0;
   float hz = 0.f;
-  onion::fps::DceSampleStatus sample_status =
-      onion::fps::DceSampleStatus::NotAttempted;
+  max::fps::DceSampleStatus sample_status =
+      max::fps::DceSampleStatus::NotAttempted;
   const bool sample_ok = rt.dce.sample(&count, &sample_status);
   RateDiag rate_diag;
   if (sample_ok)
@@ -482,7 +482,7 @@ void sample_vsync_step(FpsSamplerRuntime &rt, const std::string &tid,
               "dt=%.4f raw_hz=%.2f bus_update=%d fps=%.2f",
               tid.c_str(), app_id, rt.dce.is_open() ? 1 : 0,
               rt.dce.unavailable() ? 1 : 0, rt.dce.request_abi_name(),
-              onion::fps::dce_sample_status_name(sample_status),
+              max::fps::dce_sample_status_name(sample_status),
               rt.dce.last_errno(), static_cast<unsigned long long>(count),
               rate_status_name(rate_diag.status),
               static_cast<unsigned long long>(rate_diag.delta), rate_diag.dt,
@@ -496,7 +496,7 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
   if (!rt || g_stack_shutting_down.load(std::memory_order_acquire))
     return;
 
-  const onion::Settings cfg = g_settings.snapshot();
+  const max::Settings cfg = g_settings.snapshot();
   const bool enabled = cfg.overlay_enabled && cfg.overlay_fps;
   if (rt->last_enabled != static_cast<int>(enabled)) {
     LOG_DEBUG("fps-diag: render config overlay=%d fps=%d enabled=%d",
@@ -537,12 +537,12 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
 
   const time_t now = time(nullptr);
   const bool cached_alive =
-      rt->cached_pid > 0 && onion_proc_is_alive(rt->cached_pid);
+      rt->cached_pid > 0 && max_proc_is_alive(rt->cached_pid);
   if (rt->cached_pid <= 0 || !cached_alive || tid != rt->cached_tid ||
       now - rt->last_pid_check >= static_cast<time_t>(kPidRefreshSec)) {
     const pid_t old_pid = rt->cached_pid;
     const std::string old_tid = rt->cached_tid;
-    const pid_t pid = onion_find_pid_ex("", false, true);
+    const pid_t pid = max_find_pid_ex("", false, true);
     rt->last_pid_check = now;
     if (pid != rt->cached_pid || tid != rt->cached_tid) {
       rt->reset_render_target();
@@ -559,9 +559,9 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
                 "old_pid=%d pid_alive=%d native=%d bc=%d",
                 tid.c_str(), app_id, static_cast<int>(pid),
                 rt->cached_proc_name.c_str(), static_cast<int>(old_pid),
-                pid > 0 && onion_proc_is_alive(pid) ? 1 : 0,
-                onion::fps::is_ps5_native_title(tid.c_str()) ? 1 : 0,
-                onion::fps::is_ps4_bc_title(tid.c_str()) ? 1 : 0);
+                pid > 0 && max_proc_is_alive(pid) ? 1 : 0,
+                max::fps::is_ps5_native_title(tid.c_str()) ? 1 : 0,
+                max::fps::is_ps4_bc_title(tid.c_str()) ? 1 : 0);
     }
   }
 
@@ -577,13 +577,13 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
     return;
   }
 
-  if (onion::fps::is_ps4_bc_title(tid.c_str())) {
+  if (max::fps::is_ps4_bc_title(tid.c_str())) {
     float bc_hz = 0.f;
     bool bc_ok = false;
     uint64_t bc_count = 0;
     RateDiag bc_rate_diag;
-    onion::fps::BcHookStatus bc_status =
-        onion::fps::BcHookStatus::NotAttempted;
+    max::fps::BcHookStatus bc_status =
+        max::fps::BcHookStatus::NotAttempted;
     if (!rt->bc_hook.installed()) {
       const uint64_t now_ns = monotonic_ns();
       if (rt->last_bc_install_ns == 0 ||
@@ -594,7 +594,7 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
         LOG_DEBUG("fps-diag: bc-hook install tid=%s pid=%d status=%s "
                   "target=0x%llx counter=0x%llx len=%u",
                   tid.c_str(), static_cast<int>(rt->cached_pid),
-                  onion::fps::bc_hook_status_name(bc_status),
+                  max::fps::bc_hook_status_name(bc_status),
                   static_cast<unsigned long long>(rt->bc_hook.target_addr()),
                   static_cast<unsigned long long>(rt->bc_hook.counter_addr()),
                   static_cast<unsigned>(rt->bc_hook.hook_len()));
@@ -623,26 +623,26 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
         LOG_DEBUG("fps-diag: bc-hook sample tid=%s pid=%d status=%s "
                   "counter=%llu",
                   tid.c_str(), static_cast<int>(rt->cached_pid),
-                  onion::fps::bc_hook_status_name(bc_status),
+                  max::fps::bc_hook_status_name(bc_status),
                   static_cast<unsigned long long>(bc_count));
       }
     }
     if (bc_ok) {
       rt->bc_dead = 0;
       rt->window[rt->window_i] = bc_hz;
-      rt->window_i = (rt->window_i + 1) % onion::fps::kWindow;
-      if (rt->window_n < onion::fps::kWindow)
+      rt->window_i = (rt->window_i + 1) % max::fps::kWindow;
+      if (rt->window_n < max::fps::kWindow)
         ++rt->window_n;
-      const float smoothed = onion::fps::rolling_mean(rt->window, rt->window_n);
+      const float smoothed = max::fps::rolling_mean(rt->window, rt->window_n);
       OnionFpsSample bc_sample{};
       bc_sample.pid = static_cast<int>(rt->cached_pid);
       bc_sample.valid = 1;
-      bc_sample.source = ONION_FPS_SRC_BC;
+      bc_sample.source = MAX_FPS_SRC_BC;
       bc_sample.fps = smoothed;
-      bc_sample.unix_ns = onion_fps_realtime_ns();
+      bc_sample.unix_ns = max_fps_realtime_ns();
       std::strncpy(bc_sample.title_id, tid.c_str(),
                    sizeof(bc_sample.title_id) - 1);
-      onion::fps::publish(bc_sample);
+      max::fps::publish(bc_sample);
       if (rt->last_publish_valid != 1) {
         LOG_INFO("fps: bc source active tid=%s pid=%d fps=%.2f counter=%llu",
                  tid.c_str(), static_cast<int>(rt->cached_pid), smoothed,
@@ -671,22 +671,22 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
     return;
   }
 
-  onion::fps::HybridIn hin;
+  max::fps::HybridIn hin;
   hin.dead_ticks = rt->dead_ticks;
   uint64_t ring_count = 0;
   uint64_t global_count = 0;
   float ring_hz = 0.f;
   float global_hz = 0.f;
-  onion::fps::AgcSampleStatus ring_sample_status =
-      onion::fps::AgcSampleStatus::NotAttempted;
-  onion::fps::AgcSampleStatus global_sample_status =
-      onion::fps::AgcSampleStatus::NotAttempted;
+  max::fps::AgcSampleStatus ring_sample_status =
+      max::fps::AgcSampleStatus::NotAttempted;
+  max::fps::AgcSampleStatus global_sample_status =
+      max::fps::AgcSampleStatus::NotAttempted;
   RateDiag ring_rate_diag;
   RateDiag global_rate_diag;
   uint32_t ring_size_diag = 0;
   uint32_t ring_idx_diag = 0;
   uint64_t global_va_diag = 0;
-  if (onion::fps::is_ps5_native_title(tid.c_str())) {
+  if (max::fps::is_ps5_native_title(tid.c_str())) {
     if (rt->agc.sample_ring(rt->cached_pid, &ring_count, &ring_sample_status)) {
       ring_rate_diag = sample_hz(rt->ring_st, ring_count, &ring_hz);
     }
@@ -721,12 +721,12 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
   hin.calibration_ready = rt->calibration.ready;
   hin.multipass = rt->calibration.multipass;
 
-  onion::fps::HybridOut hout = onion::fps::compose(hin);
+  max::fps::HybridOut hout = max::fps::compose(hin);
   bool used_vsync_fallback = false;
   if (have_vsync && (!render_live || !hout.valid)) {
     hout.valid = true;
     hout.fps = vsync_fps;
-    hout.source = ONION_FPS_SRC_SCANOUT;
+    hout.source = MAX_FPS_SRC_SCANOUT;
     hout.dead_ticks = 0;
     used_vsync_fallback = true;
     if (!rt->logged_vsync_fallback) {
@@ -740,10 +740,10 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
   rt->dead_ticks = hout.dead_ticks;
   if (hout.valid) {
     rt->window[rt->window_i] = hout.fps;
-    rt->window_i = (rt->window_i + 1) % onion::fps::kWindow;
-    if (rt->window_n < onion::fps::kWindow)
+    rt->window_i = (rt->window_i + 1) % max::fps::kWindow;
+    if (rt->window_n < max::fps::kWindow)
       ++rt->window_n;
-    hout.fps = onion::fps::rolling_mean(rt->window, rt->window_n);
+    hout.fps = max::fps::rolling_mean(rt->window, rt->window_n);
   }
 
   OnionFpsSample sample{};
@@ -751,9 +751,9 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
   sample.valid = hout.valid ? 1 : 0;
   sample.source = hout.source;
   sample.fps = hout.valid ? hout.fps : 0.f;
-  sample.unix_ns = onion_fps_realtime_ns();
+  sample.unix_ns = max_fps_realtime_ns();
   std::strncpy(sample.title_id, tid.c_str(), sizeof(sample.title_id) - 1);
-  onion::fps::publish(sample);
+  max::fps::publish(sample);
 
   if (rt->last_publish_valid != static_cast<int>(sample.valid)) {
     if (diag_due(rt->last_publish_diag_ns))
@@ -772,15 +772,15 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
               "global_dt=%.4f global_hz=%.2f",
               tid.c_str(), app_id, static_cast<int>(rt->cached_pid),
               rt->cached_proc_name.c_str(),
-              onion_proc_is_alive(rt->cached_pid) ? 1 : 0,
-              onion::fps::is_ps5_native_title(tid.c_str()) ? 1 : 0,
-              onion::fps::agc_sample_status_name(ring_sample_status),
+              max_proc_is_alive(rt->cached_pid) ? 1 : 0,
+              max::fps::is_ps5_native_title(tid.c_str()) ? 1 : 0,
+              max::fps::agc_sample_status_name(ring_sample_status),
               ring_size_diag, ring_idx_diag,
               static_cast<unsigned long long>(ring_count),
               rate_status_name(ring_rate_diag.status),
               static_cast<unsigned long long>(ring_rate_diag.delta),
               ring_rate_diag.dt, ring_rate_diag.raw_hz,
-              onion::fps::agc_sample_status_name(global_sample_status),
+              max::fps::agc_sample_status_name(global_sample_status),
               static_cast<unsigned long long>(global_va_diag),
               static_cast<unsigned long long>(global_count),
               rate_status_name(global_rate_diag.status),
@@ -817,10 +817,10 @@ bool fps_sampler_start() noexcept {
   std::lock_guard<std::mutex> lock(rt.lifecycle_mutex);
   if (rt.started)
     return true;
-  (void)onion::fps::publish_open();
+  (void)max::fps::publish_open();
   rt.reset_all();
   rt.last_enabled = -1;
-  if (!rt.reactor.start("onion_fps")) {
+  if (!rt.reactor.start("max_fps")) {
     LOG_ERROR("fps: failed to start kqueue sampler");
     return false;
   }
@@ -838,7 +838,7 @@ void fps_sampler_stop() noexcept {
   rt.reactor.cancel_timer(kFpsTimerId);
   rt.reactor.stop();
   rt.reset_all();
-  onion::fps::publish_close();
+  max::fps::publish_close();
   rt.started = false;
   LOG_INFO("fps sampler stopped");
 }

@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Progress pages use a Legacy Settings <user_custom> placeholder.
  * Its real PUI.UI3 Panel is appended to the ListPanelItem created for that
@@ -10,7 +10,7 @@
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 #include "ps5_settings_ui.hpp"
 #include "toolbox_i18n.hpp"
 #include "toolbox_navigation.hpp"
@@ -313,7 +313,7 @@ ProgressPresentation presentation_locked() {
 }
 
 MonoMethod *ui3_property_setter(const char *class_name, const char *name) {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui || !class_name || !name || !mono_class_from_name ||
       !mono_class_get_property_from_name || !mono_property_get_set_method) {
     return nullptr;
@@ -327,7 +327,7 @@ MonoMethod *ui3_property_setter(const char *class_name, const char *name) {
 }
 
 MonoMethod *ui3_property_getter(const char *class_name, const char *name) {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui || !class_name || !name || !mono_class_from_name ||
       !mono_class_get_property_from_name || !mono_property_get_get_method) {
     return nullptr;
@@ -494,7 +494,7 @@ void ensure_track_color(MonoObject *bar) {
 
 void layout_progress_bar(MonoObject *object) {
   static MonoMethod *method = nullptr;
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui) {
     method = nullptr;
     return;
@@ -545,7 +545,7 @@ MonoObject *new_update_progress_panel() {
   }
 
   MonoImage *legacy_image =
-      getDLLimage(onion::shellui::runtime().names.legacy_dec.c_str());
+      getDLLimage(max::shellui::runtime().names.legacy_dec.c_str());
   MonoClass *klass =
       legacy_image ? mono_class_from_name(legacy_image, kUpdatePanelNamespace,
                                           kUpdatePanelClass)
@@ -565,7 +565,7 @@ MonoObject *new_update_progress_panel() {
 }
 
 MonoObject *widget_child_at(MonoObject *root, int index) {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui || !root || index < 0 || !mono_class_from_name ||
       !mono_class_get_method_from_name || !mono_runtime_invoke) {
     return nullptr;
@@ -601,7 +601,7 @@ MonoObject *widget_child_at(MonoObject *root, int index) {
 }
 
 int widget_children_count(MonoObject *widget) {
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui || !widget || !mono_class_from_name ||
       !mono_class_get_property_from_name || !mono_property_get_get_method ||
       !mono_runtime_invoke || !mono_object_unbox) {
@@ -639,7 +639,7 @@ bool pin_widget(BoundWidget &bound, MonoObject *object, const char *name) {
 
 MonoMethod *widget_append_child_method() {
   static MonoMethod *method = nullptr;
-  MonoImage *pui = onion::shellui::runtime().mono.pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui) {
     method = nullptr;
     return nullptr;
@@ -848,20 +848,20 @@ void *cheat_progress_poll(void *raw) {
     if (!session_is_current(generation))
       return nullptr;
 
-    onion_cjson::Root root(json);
+    max_cjson::Root root(json);
     if (!root.get()) {
       if (status_failed())
         return nullptr;
       continue;
     }
-    const char *state = onion_cjson::string_item(root.get(), "state", "idle");
+    const char *state = max_cjson::string_item(root.get(), "state", "idle");
     const int reported_task_id =
-        onion_cjson::int_item(root.get(), "task_id", 0);
-    const char *phase = onion_cjson::string_item(root.get(), "phase", "");
-    const char *error = onion_cjson::string_item(root.get(), "error", "");
-    const int progress = onion_cjson::int_item(root.get(), "progress", -1);
-    const int completed = onion_cjson::int_item(root.get(), "completed", 0);
-    const int total = onion_cjson::int_item(root.get(), "total", 0);
+        max_cjson::int_item(root.get(), "task_id", 0);
+    const char *phase = max_cjson::string_item(root.get(), "phase", "");
+    const char *error = max_cjson::string_item(root.get(), "error", "");
+    const int progress = max_cjson::int_item(root.get(), "progress", -1);
+    const int completed = max_cjson::int_item(root.get(), "completed", 0);
+    const int total = max_cjson::int_item(root.get(), "total", 0);
     if (reported_task_id < 0 ||
         static_cast<uint32_t>(reported_task_id) != task_id) {
       LOG_ERROR("cheat_progress_xml: status task mismatch expected=%u got=%d",

@@ -1,10 +1,10 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Host-testable ShellUI helpers (no Mono or PS5-specific calls).
  */
 #pragma once
 
-#include <onion/elf_name.h>
+#include <max/elf_name.h>
 
 #include <cstddef>
 #include <cstring>
@@ -39,8 +39,8 @@ inline bool is_payload_elf_name(const char *name) {
   if (std::strstr(name, ".auto_start") != nullptr)
     return false;
   const std::size_t n = std::strlen(name);
-  return onion_elf_name_has_suffix(name, n) &&
-         onion_elf_name_stem_n(name, n) > 0;
+  return max_elf_name_has_suffix(name, n) &&
+         max_elf_name_stem_n(name, n) > 0;
 }
 
 inline bool is_installed_payload_path(const std::string &path) {
@@ -49,8 +49,8 @@ inline bool is_installed_payload_path(const std::string &path) {
   if (slash == std::string::npos || canonical.find('\0') != std::string::npos)
     return false;
   const std::string parent = canonical.substr(0, slash);
-  return (parent == "/data/OnionHEN/payloads" ||
-          parent == "/data/onionhen/payloads") &&
+  return (parent == "/data/MaxHEN/payloads" ||
+          parent == "/data/maxhen/payloads") &&
          is_payload_elf_name(canonical.c_str() + slash + 1);
 }
 
@@ -86,7 +86,7 @@ inline bool is_legacy_payload_staging_name(const char *name) {
 
 /**
  * Launch/PID key for payload: "foo.elf" → "foo".
- * Matches util onion_payload_elf_key_from_name.
+ * Matches util max_payload_elf_key_from_name.
  */
 inline bool elf_key_from_name(const char *name, char *out, std::size_t out_sz) {
   if (!name || !out || out_sz < 2)
@@ -95,7 +95,7 @@ inline bool elf_key_from_name(const char *name, char *out, std::size_t out_sz) {
   base = base ? base + 1 : name;
   if (!base[0] || std::strcmp(base, ".") == 0 || std::strcmp(base, "..") == 0)
     return false;
-  std::size_t n = onion_elf_name_stem_n(base, std::strlen(base));
+  std::size_t n = max_elf_name_stem_n(base, std::strlen(base));
   if (n == 0)
     return false;
   if (n >= out_sz)

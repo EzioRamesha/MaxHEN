@@ -1,5 +1,5 @@
-#include <onion/fs.h>
-#include <onion/log.h>
+#include <max/fs.h>
+#include <max/log.h>
 #include "util_platform.h"
 
 #include "cJSON.hpp"

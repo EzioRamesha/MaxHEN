@@ -1,6 +1,6 @@
-/* OnionHEN: launch ELFs via elfldr sockets.
+/* MaxHEN: launch ELFs via elfldr sockets.
  *
- * 9020 is OnionHEN's private runtime loader. 9021 is the legacy/external
+ * 9020 is MaxHEN's private runtime loader. 9021 is the legacy/external
  * ps5-payload-dev elfldr port reserved for bootstrap and loader recovery.
  * User payload policy is strict 9020-only and requires an exact PID response.
  */
@@ -20,12 +20,12 @@ extern "C" {
 #define ELFLDR_REMOTE_PORT 9021
 #endif
 
-#ifndef ONION_ELFLDR_PORT
-#define ONION_ELFLDR_PORT 9020
+#ifndef MAX_ELFLDR_PORT
+#define MAX_ELFLDR_PORT 9020
 #endif
 
-#define ONION_ELFLDR_PING "onion:ping"
-#define ONION_ELFLDR_PONG "OK onion_elfldr 9020\n"
+#define MAX_ELFLDR_PING "onion:ping"
+#define MAX_ELFLDR_PONG "OK max_elfldr 9020\n"
 
 /**
  * True if something accepts connections on 127.0.0.1:@port.
@@ -33,9 +33,9 @@ extern "C" {
 bool elfldr_remote_available_on(uint16_t port);
 
 /**
- * True only if OnionHEN's private embedded loader answers on 127.0.0.1:9020.
+ * True only if MaxHEN's private embedded loader answers on 127.0.0.1:9020.
  */
-bool elfldr_remote_onion_available(void);
+bool elfldr_remote_max_available(void);
 
 /**
  * True if something accepts connections on 127.0.0.1:9021 (typically elfldr.elf).
@@ -54,7 +54,7 @@ bool elfldr_remote_send_bytes_to(uint16_t port, const uint8_t *elf,
  * @args is an optional whitespace-separated argv string. Returns the exact
  * loader-reported PID (>1), or -1 on transport/protocol/spawn failure.
  */
-pid_t elfldr_remote_onion_launch_file_get_pid(const char *abs_path,
+pid_t elfldr_remote_max_launch_file_get_pid(const char *abs_path,
                                               const char *args);
 
 #ifdef __cplusplus

@@ -15,5 +15,5 @@ static int test_hook_lifecycle_barrier() {
 }
 
 extern "C" int test_hook_lifecycle_suite(void) {
-  return onion_test_run("hook_lifecycle.barrier", test_hook_lifecycle_barrier);
+  return max_test_run("hook_lifecycle.barrier", test_hook_lifecycle_barrier);
 }

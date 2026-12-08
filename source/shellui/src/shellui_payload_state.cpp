@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Runtime-state helpers for toolbox payload entries.
  */
@@ -6,9 +6,9 @@
 
 #include "external_symbols.hpp"
 
-#include <onion/ipc_client.hpp>
-#include <onion/proc_query.h>
-#include <onion/system_tmp.h>
+#include <max/ipc_client.hpp>
+#include <max/proc_query.h>
+#include <max/system_tmp.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -25,7 +25,7 @@ static pid_t shellui_payload_drop_stale_pid(const char *pid_path,
 }
 
 void shellui_payload_pid_path(char *out, size_t out_sz, const char *key) {
-  (void)onion_system_tmp_pid_path(out, out_sz, key);
+  (void)max_system_tmp_pid_path(out, out_sz, key);
 }
 
 pid_t shellui_payload_read_pid_file(const char *pid_path) {
@@ -58,7 +58,7 @@ pid_t shellui_payload_validate_pid(pid_t pid, const char *pid_path,
     return -1;
   }
 
-  if (!onion_proc_is_alive(pid)) {
+  if (!max_proc_is_alive(pid)) {
     return shellui_payload_drop_stale_pid(pid_path, key);
   }
 

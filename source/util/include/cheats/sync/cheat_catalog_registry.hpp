@@ -2,7 +2,7 @@
 
 #include "cheats/sync/i_cheat_catalog.hpp"
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 /**
  * Static table of catalogs. Adding a source is one registration, not a
@@ -14,4 +14,4 @@ public:
   static const ICheatCatalog *find(const char *id);
 };
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

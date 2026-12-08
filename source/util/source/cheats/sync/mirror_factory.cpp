@@ -1,11 +1,11 @@
 #include "cheats/sync/cheat_mirror_factory.hpp"
 
-#include <onion/notify_i18n.h>
+#include <max/notify_i18n.h>
 
 #include <cctype>
 #include <cstring>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 namespace {
 
 bool iequals(const char *a, const char *b) {
@@ -70,9 +70,9 @@ CheatMirrorPick CheatMirrorFactory::create(CheatMirrorPref pref, int ui_lang,
     return pick;
   }
 
-  const onion_notify_language_t lang =
-      onion_notify_resolve_language(ui_lang, system_lang);
-  if (lang == ONION_NOTIFY_LANG_ZH_HANS) {
+  const max_notify_language_t lang =
+      max_notify_resolve_language(ui_lang, system_lang);
+  if (lang == MAX_NOTIFY_LANG_ZH_HANS) {
     pick.primary = make(CheatMirrorId::Cnb);
     pick.fallback = make(CheatMirrorId::Github);
   } else {
@@ -82,4 +82,4 @@ CheatMirrorPick CheatMirrorFactory::create(CheatMirrorPref pref, int ui_lang,
   return pick;
 }
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

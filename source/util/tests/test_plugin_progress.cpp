@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods */
+/* Copyright (C) 2025 MaxHEN / LightningMods */
 
 #include "test_harness.h"
 #include "ps5_settings_ui.hpp"
@@ -36,9 +36,9 @@ static int test_plugin_progress_route(void) {
 
 extern "C" int test_plugin_progress_suite(void) {
   int fails = 0;
-  fails += onion_test_run("plugin_progress.xml_generation",
+  fails += max_test_run("plugin_progress.xml_generation",
                           test_plugin_progress_xml_generation);
-  fails += onion_test_run("plugin_progress.route",
+  fails += max_test_run("plugin_progress.route",
                           test_plugin_progress_route);
   return fails;
 }

@@ -2,7 +2,7 @@
 
 #include "ps5_settings_ui.hpp"
 
-namespace onion::shellui::settings {
+namespace max::shellui::settings {
 
 // The reconciler owns ordering; the view owns firmware-specific operations.
 class PageView {
@@ -18,4 +18,4 @@ bool valid_live_model(const ps5ui::Node &root);
 // Advances the snapshot after each successful operation, allowing retries.
 bool reconcile(PageView &view, ps5ui::Node &current, const ps5ui::Node &next);
 
-} // namespace onion::shellui::settings
+} // namespace max::shellui::settings

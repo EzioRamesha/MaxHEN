@@ -1,4 +1,4 @@
-#include <onion/log.h>
+#include <max/log.h>
 #include "cheats/runtime.h"
 
 #include <ctype.h>
@@ -19,7 +19,7 @@ _Static_assert(k_hencc_install_folder_count <
                          sizeof(k_cheat_extensions[0])),
                "install folders must be a prefix of k_cheat_extensions");
 
-const char *onion_cheat_extension_for_rank(int rank) {
+const char *max_cheat_extension_for_rank(int rank) {
   if (rank < 0 || (size_t)rank >= sizeof(k_cheat_extensions) /
                                       sizeof(k_cheat_extensions[0])) {
     return NULL;
@@ -27,7 +27,7 @@ const char *onion_cheat_extension_for_rank(int rank) {
   return k_cheat_extensions[rank];
 }
 
-int onion_cheat_extension_rank(const char *name, size_t *extension_start) {
+int max_cheat_extension_rank(const char *name, size_t *extension_start) {
   size_t name_len;
 
   if (name == NULL) {
@@ -52,13 +52,13 @@ int onion_cheat_extension_rank(const char *name, size_t *extension_start) {
   return -1;
 }
 
-int onion_cheat_match_ext(const char *name, char *ext_out, size_t ext_out_size) {
-  const int rank = onion_cheat_extension_rank(name, NULL);
+int max_cheat_match_ext(const char *name, char *ext_out, size_t ext_out_size) {
+  const int rank = max_cheat_extension_rank(name, NULL);
   const char *extension;
   if (rank < 0) {
     return 0;
   }
-  extension = onion_cheat_extension_for_rank(rank);
+  extension = max_cheat_extension_for_rank(rank);
   if (ext_out != NULL && ext_out_size > 0) {
     snprintf(ext_out, ext_out_size, "%s", extension);
   }
@@ -119,7 +119,7 @@ static int looks_like_process(const char *value) {
   if (value == NULL || value[0] == '\0') {
     return 0;
   }
-  if (onion_cheat_is_eboot_process(value)) {
+  if (max_cheat_is_eboot_process(value)) {
     return 1;
   }
   return strchr(value, '.') != NULL;
@@ -135,7 +135,7 @@ static void lowercase_ascii(char *value) {
   }
 }
 
-int onion_cheat_is_source_id(const char *value) {
+int max_cheat_is_source_id(const char *value) {
   size_t i;
 
   if (value == NULL || value[0] == '\0' || strlen(value) != 8) {
@@ -149,27 +149,27 @@ int onion_cheat_is_source_id(const char *value) {
   return 1;
 }
 
-int onion_cheat_is_eboot_process(const char *process) {
+int max_cheat_is_eboot_process(const char *process) {
   return ascii_iequals(process, "eboot") ||
          ascii_iequals(process, "eboot.bin");
 }
 
-static void split_process_and_source_id(onion_cheat_filename_t *out) {
+static void split_process_and_source_id(max_cheat_filename_t *out) {
   const char *last_us;
   const char *process_or_author = out->suffix;
-  char prefix[ONION_CHEAT_SUFFIX_LEN];
+  char prefix[MAX_CHEAT_SUFFIX_LEN];
 
   if (out->suffix[0] == '\0') {
     return;
   }
-  if (onion_cheat_is_source_id(out->suffix)) {
+  if (max_cheat_is_source_id(out->suffix)) {
     snprintf(out->source_id, sizeof(out->source_id), "%s", out->suffix);
     lowercase_ascii(out->source_id);
     return;
   }
 
   last_us = strrchr(out->suffix, '_');
-  if (last_us != NULL && onion_cheat_is_source_id(last_us + 1)) {
+  if (last_us != NULL && max_cheat_is_source_id(last_us + 1)) {
     const size_t prefix_len = (size_t)(last_us - out->suffix);
     if (prefix_len > 0 && prefix_len < sizeof(prefix)) {
       memcpy(prefix, out->suffix, prefix_len);
@@ -187,8 +187,8 @@ static void split_process_and_source_id(onion_cheat_filename_t *out) {
   }
 }
 
-int onion_cheat_parse_filename(const char *filename,
-                               onion_cheat_filename_t *out) {
+int max_cheat_parse_filename(const char *filename,
+                               max_cheat_filename_t *out) {
   char base[256];
   size_t extension_start = 0;
   const char *title_at;
@@ -204,7 +204,7 @@ int onion_cheat_parse_filename(const char *filename,
     return -1;
   }
   memset(out, 0, sizeof(*out));
-  out->extension_rank = onion_cheat_extension_rank(filename, &extension_start);
+  out->extension_rank = max_cheat_extension_rank(filename, &extension_start);
   if (out->extension_rank < 0 || extension_start == 0 ||
       extension_start >= sizeof(base)) {
     return -1;
@@ -239,7 +239,7 @@ int onion_cheat_parse_filename(const char *filename,
    * parser filter against the active game's version. Do not relax other
    * formats or prefixed/suffixed names. */
   if (*sep == '\0') {
-    const char *extension = onion_cheat_extension_for_rank(out->extension_rank);
+    const char *extension = max_cheat_extension_for_rank(out->extension_rank);
     if (title_at != base || extension == NULL ||
         strcmp(extension, "xml") != 0 || title_len != strlen(base)) {
       return -1;
@@ -280,18 +280,18 @@ int onion_cheat_parse_filename(const char *filename,
   return 0;
 }
 
-int onion_cheat_is_legacy_eboot_alias(const char *suffix) {
+int max_cheat_is_legacy_eboot_alias(const char *suffix) {
   if (suffix == NULL || suffix[0] == '\0') {
     return 0;
   }
-  if (looks_like_process(suffix) && !onion_cheat_is_eboot_process(suffix)) {
+  if (looks_like_process(suffix) && !max_cheat_is_eboot_process(suffix)) {
     return 0;
   }
   return 1;
 }
 
 static int processes_match(const char *lhs, const char *rhs) {
-  if (onion_cheat_is_eboot_process(lhs) && onion_cheat_is_eboot_process(rhs)) {
+  if (max_cheat_is_eboot_process(lhs) && max_cheat_is_eboot_process(rhs)) {
     return 1;
   }
   if (lhs == NULL || rhs == NULL || lhs[0] == '\0' || rhs[0] == '\0') {
@@ -300,28 +300,28 @@ static int processes_match(const char *lhs, const char *rhs) {
   return strcasecmp(lhs, rhs) == 0;
 }
 
-int onion_cheat_filename_compatible(const onion_cheat_filename_t *parts,
+int max_cheat_filename_compatible(const max_cheat_filename_t *parts,
                                     const char *process) {
   if (parts == NULL) {
     return 0;
   }
 
   if (parts->process[0] != '\0') {
-    if (onion_cheat_is_eboot_process(parts->process)) {
+    if (max_cheat_is_eboot_process(parts->process)) {
       return process == NULL || process[0] == '\0' ||
-             onion_cheat_is_eboot_process(process);
+             max_cheat_is_eboot_process(process);
     }
     return processes_match(parts->process, process);
   }
 
   if (parts->source_id[0] == '\0' && parts->suffix[0] != '\0') {
     return process == NULL || process[0] == '\0' ||
-           onion_cheat_is_eboot_process(process);
+           max_cheat_is_eboot_process(process);
   }
   return 1;
 }
 
-static int scope_rank(const onion_cheat_filename_t *parts) {
+static int scope_rank(const max_cheat_filename_t *parts) {
   if (parts->process[0] != '\0') {
     return 0;
   }
@@ -331,9 +331,9 @@ static int scope_rank(const onion_cheat_filename_t *parts) {
   return 2;
 }
 
-int onion_cheat_filename_compare(const onion_cheat_filename_t *lhs,
+int max_cheat_filename_compare(const max_cheat_filename_t *lhs,
                                  const char *lhs_name,
-                                 const onion_cheat_filename_t *rhs,
+                                 const max_cheat_filename_t *rhs,
                                  const char *rhs_name) {
   int left;
   int right;
@@ -383,7 +383,7 @@ static int copy_file(const char *src, const char *dst) {
   return 0;
 }
 
-static int flatten_cancel_requested(onion_cheat_cancel_fn should_cancel,
+static int flatten_cancel_requested(max_cheat_cancel_fn should_cancel,
                                     void *cancel_user) {
   return should_cancel != NULL && should_cancel(cancel_user) != 0;
 }
@@ -392,11 +392,11 @@ static int is_installable_name(const char *name, int expected_rank) {
   if (name == NULL || name[0] == '\0' || name[0] == '.') {
     return 0;
   }
-  return onion_cheat_extension_rank(name, NULL) == expected_rank;
+  return max_cheat_extension_rank(name, NULL) == expected_rank;
 }
 
 static int visit_install_folder(const char *folder, int expected_rank,
-                                onion_cheat_cancel_fn should_cancel,
+                                max_cheat_cancel_fn should_cancel,
                                 void *cancel_user, int *cancelled,
                                 int (*on_file)(const char *src, const char *name,
                                                void *user),
@@ -408,11 +408,11 @@ static int visit_install_folder(const char *folder, int expected_rank,
     if (cancelled != NULL) {
       *cancelled = 1;
     }
-    return ONION_CHEAT_FLATTEN_CANCELLED;
+    return MAX_CHEAT_FLATTEN_CANCELLED;
   }
   directory = opendir(folder);
   if (directory == NULL) {
-    return ONION_CHEAT_FLATTEN_OK;
+    return MAX_CHEAT_FLATTEN_OK;
   }
   while ((ent = readdir(directory)) != NULL) {
     char path[512];
@@ -424,7 +424,7 @@ static int visit_install_folder(const char *folder, int expected_rank,
         *cancelled = 1;
       }
       closedir(directory);
-      return ONION_CHEAT_FLATTEN_CANCELLED;
+      return MAX_CHEAT_FLATTEN_CANCELLED;
     }
     if (!is_installable_name(ent->d_name, expected_rank)) {
       continue;
@@ -438,11 +438,11 @@ static int visit_install_folder(const char *folder, int expected_rank,
     }
     if (on_file != NULL && on_file(path, ent->d_name, user) != 0) {
       closedir(directory);
-      return ONION_CHEAT_FLATTEN_ERROR;
+      return MAX_CHEAT_FLATTEN_ERROR;
     }
   }
   closedir(directory);
-  return ONION_CHEAT_FLATTEN_OK;
+  return MAX_CHEAT_FLATTEN_OK;
 }
 
 static int count_install_file(const char *src, const char *name, void *user) {
@@ -458,7 +458,7 @@ struct copy_install_state {
   int *skipped;
   size_t *completed;
   size_t total;
-  onion_cheat_progress_fn progress;
+  max_cheat_progress_fn progress;
   void *progress_user;
 };
 
@@ -474,7 +474,7 @@ static int copy_install_file(const char *src, const char *name, void *user) {
   char dest[512];
   int written;
 
-  written = snprintf(dest, sizeof(dest), ONION_CHEATS_DIR "/%s", name);
+  written = snprintf(dest, sizeof(dest), MAX_CHEATS_DIR "/%s", name);
   if (written < 0 || (size_t)written >= sizeof(dest)) {
     (*state->skipped)++;
     note_install_progress(state);
@@ -495,7 +495,7 @@ static int copy_install_file(const char *src, const char *name, void *user) {
 }
 
 static int for_each_install_folder(const char *root,
-                                   onion_cheat_cancel_fn should_cancel,
+                                   max_cheat_cancel_fn should_cancel,
                                    void *cancel_user, int *cancelled,
                                    int (*on_file)(const char *src,
                                                   const char *name, void *user),
@@ -514,17 +514,17 @@ static int for_each_install_folder(const char *root,
     }
     result = visit_install_folder(folder, (int)i, should_cancel, cancel_user,
                                   cancelled, on_file, user);
-    if (result != ONION_CHEAT_FLATTEN_OK) {
+    if (result != MAX_CHEAT_FLATTEN_OK) {
       return result;
     }
     if (cancelled != NULL && *cancelled) {
-      return ONION_CHEAT_FLATTEN_CANCELLED;
+      return MAX_CHEAT_FLATTEN_CANCELLED;
     }
   }
-  return ONION_CHEAT_FLATTEN_OK;
+  return MAX_CHEAT_FLATTEN_OK;
 }
 
-void onion_cheat_normalize_filename_token(const char *value, char *out,
+void max_cheat_normalize_filename_token(const char *value, char *out,
                                           size_t out_size) {
   size_t j = 0;
   if (out == NULL || out_size == 0)
@@ -544,14 +544,14 @@ void onion_cheat_normalize_filename_token(const char *value, char *out,
   out[j] = '\0';
 }
 
-void onion_cheat_normalize_version(const char *version, char *out,
+void max_cheat_normalize_version(const char *version, char *out,
                                    size_t out_size) {
-  onion_cheat_normalize_filename_token(version, out, out_size);
+  max_cheat_normalize_filename_token(version, out, out_size);
 }
 
-int onion_cheat_flatten_install_tree_cancellable(
-    const char *root, onion_cheat_progress_fn progress, void *progress_user,
-    onion_cheat_cancel_fn should_cancel, void *cancel_user) {
+int max_cheat_flatten_install_tree_cancellable(
+    const char *root, max_cheat_progress_fn progress, void *progress_user,
+    max_cheat_cancel_fn should_cancel, void *cancel_user) {
   int copied = 0;
   int skipped = 0;
   int cancelled = 0;
@@ -560,16 +560,16 @@ int onion_cheat_flatten_install_tree_cancellable(
   struct copy_install_state state;
   int result;
 
-  mkdir(ONION_DATA_ROOT, 0777);
-  mkdir(ONION_CHEATS_DIR, 0777);
+  mkdir(MAX_DATA_ROOT, 0777);
+  mkdir(MAX_CHEATS_DIR, 0777);
 
   if (root == NULL || root[0] == '\0') {
-    root = ONION_CHEATS_DIR;
+    root = MAX_CHEATS_DIR;
   }
   result = for_each_install_folder(root, should_cancel, cancel_user, &cancelled,
                                    count_install_file, &total);
-  if (result == ONION_CHEAT_FLATTEN_CANCELLED || cancelled) {
-    return ONION_CHEAT_FLATTEN_CANCELLED;
+  if (result == MAX_CHEAT_FLATTEN_CANCELLED || cancelled) {
+    return MAX_CHEAT_FLATTEN_CANCELLED;
   }
   if (progress != NULL) {
     progress(0, total, progress_user);
@@ -582,10 +582,10 @@ int onion_cheat_flatten_install_tree_cancellable(
   state.progress_user = progress_user;
   result = for_each_install_folder(root, should_cancel, cancel_user, &cancelled,
                                    copy_install_file, &state);
-  if (result == ONION_CHEAT_FLATTEN_CANCELLED || cancelled) {
+  if (result == MAX_CHEAT_FLATTEN_CANCELLED || cancelled) {
     LOG_DEBUG("[flatten] cancelled after %zu/%zu cheat file(s)", completed,
               total);
-    return ONION_CHEAT_FLATTEN_CANCELLED;
+    return MAX_CHEAT_FLATTEN_CANCELLED;
   }
   if (skipped > 0) {
     LOG_WARN("[flatten] installed %d cheat file(s), skipped %d", copied,
@@ -593,5 +593,5 @@ int onion_cheat_flatten_install_tree_cancellable(
   } else {
     LOG_DEBUG("[flatten] installed %d cheat file(s), skipped 0", copied);
   }
-  return copied > 0 ? ONION_CHEAT_FLATTEN_OK : ONION_CHEAT_FLATTEN_ERROR;
+  return copied > 0 ? MAX_CHEAT_FLATTEN_OK : MAX_CHEAT_FLATTEN_ERROR;
 }

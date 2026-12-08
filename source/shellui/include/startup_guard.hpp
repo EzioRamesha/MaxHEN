@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Startup coordination for ShellUI injection:
  *   1. Suppresses user controller input during hook installation and initial
@@ -8,14 +8,14 @@
  *      PUI is unavailable or paused.
  *   3. Defers NPXS40002 ReloadApp across settle frames and waits for RNPS
  *      bundle decryption + settle before lifting input suppression and
- *      publishing ONION_READY_TOOLBOX.
+ *      publishing MAX_READY_TOOLBOX.
  */
 #pragma once
 
 #include <atomic>
 #include <cstdint>
 
-namespace onion::shellui {
+namespace max::shellui {
 
 enum class StartupPhase : uint8_t {
   Idle = 0,
@@ -95,4 +95,4 @@ uint64_t startup_monotonic_ms() noexcept;
 bool shellui_startup_should_suppress_input() noexcept;
 void shellui_startup_on_rnps_bundle_decrypted() noexcept;
 
-} // namespace onion::shellui
+} // namespace max::shellui

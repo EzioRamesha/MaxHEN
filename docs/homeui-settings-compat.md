@@ -2,7 +2,7 @@
 
 本文是给后续 AI/维护者的适配流程文档。目标是把新固件的
 `NPXS40002` HomeUI 顶部导航入口和 `NPXS40008` Settings DebugSettings
-入口接入 OnionHEN，同时保持当前的 profile/strategy 表结构。
+入口接入 MaxHEN，同时保持当前的 profile/strategy 表结构。
 
 适配时不要把固件判断散落在 hook 里。新增固件应该尽量只扩展兼容表、
 字节策略和测试。
@@ -197,7 +197,7 @@ HomeUI profile 完全一致，直接复用；`NPXS40008` 也使用同一份 bund
 
 相关文件：
 
-- `source/include/onion/debug_settings_route_policy.hpp`
+- `source/include/max/debug_settings_route_policy.hpp`
 - `source/shellui/src/settings_bundle_patch.cpp`
 - `source/util/tests/test_debug_settings_route_policy.cpp`
 - `scripts/analyze_rnps_dump.py`
@@ -216,7 +216,7 @@ HomeUI profile 完全一致，直接复用；`NPXS40008` 也使用同一份 bund
 asset path。Hermes 分支只执行标签等长替换，随后重算 HBC footer SHA-1；
 `icon_setting` 资源文件保持 Sony 原文件，由 `SettingsPlugin.CxmlUri` hook
 在 ShellUI 运行期间将该 URI 临时拦截到
-`/system_ex/vsh_asset/onionhen.png`。插件未运行时不会留下任何图标改动。
+`/system_ex/vsh_asset/maxhen.png`。插件未运行时不会留下任何图标改动。
 
 `3.x/4.x/5.x/6.x/7.x/8.x` Settings 是 pre-Hermes RNPS JavaScript bundle，不能加入 Hermes 指纹表；
 它由 `settings_bundle_patch.cpp` 的 legacy profile 按 payload size 和目标 offset 原字节
@@ -224,11 +224,11 @@ asset path。Hermes 分支只执行标签等长替换，随后重算 HBC footer 
 `SettingsPlugin.CxmlUri` hook 运行时拦截：
 
 ```text
-★Debug Settings -> ★OnionHEN Tools
-icon_setting     --(runtime URI interception)--> /system_ex/vsh_asset/onionhen.png
+★Debug Settings -> ★MaxHEN Tools
+icon_setting     --(runtime URI interception)--> /system_ex/vsh_asset/maxhen.png
 ```
 
-旧版如果已经把系统上的 `icon_setting.png` 覆盖为 OnionHEN 图标，新版只能阻止
+旧版如果已经把系统上的 `icon_setting.png` 覆盖为 MaxHEN 图标，新版只能阻止
 后续继续覆盖，无法从二进制中推回已丢失的 Sony 原图；这类机器需要从对应固件
 的 stock 资源恢复该文件。
 
@@ -292,7 +292,7 @@ Hermes 兼容由两层组成：
 [Search, ApplicationErrorEventTrigger, Settings, Profile]
 ```
 
-OnionHEN 使用原本 77 字节的 `ApplicationErrorEventTrigger` 按钮函数作为
+MaxHEN 使用原本 77 字节的 `ApplicationErrorEventTrigger` 按钮函数作为
 宿主，`Fps` 保持原实现。不要再劫持 `Fps` 函数体；它在游戏退出、HomeUI
 重新挂载时会参与恢复流程，旧方案曾引发 RN JS executor 崩溃。
 
@@ -311,15 +311,15 @@ t.Fps=P
 ```
 
 同时把 AppError 的 383 字节源码块改成
-`useInteractivePress({link:"OnionHEN?NavUI=1"})` 按钮，设置
-`iconId:{uri:"/system_ex/vsh_asset/onionhen.png"}`、空标题，并用空格填满剩余
+`useInteractivePress({link:"MaxHEN?NavUI=1"})` 按钮，设置
+`iconId:{uri:"/system_ex/vsh_asset/maxhen.png"}`、空标题，并用空格填满剩余
 字节。4.x 的 `SystemIcon` 会把 `iconId` 原样传给 `PUI Button.icon`，本地文件
 必须使用 ImageSource 对象，不能直接传路径字符串。
 旧 bundle 没有 Hermes footer SHA-1，不能调用 HBC footer 更新逻辑。
 
 2.30/2.50 是例外：它们没有 `Fps` / `ApplicationErrorEventTrigger`，使用
 `StartupAnimation` 调试按钮作为宿主，导航顺序改为
-`[OnionHEN, Search, Settings, Profile]`。替换仍为定点、等长修改，并保留其余
+`[MaxHEN, Search, Settings, Profile]`。替换仍为定点、等长修改，并保留其余
 导航项。
 
 同一固件可能同时存在 `/system_ex` 与 OTA 两份 legacy bundle，此时必须各自
@@ -340,8 +340,8 @@ t.Fps=I
 ```
 
 原 328 字节 `ApplicationErrorEventTrigger` 源码块替换为
-`useInteractivePress({link:"OnionHEN?NavUI=1"})` 按钮，使用
-`iconId:{uri:"/system_ex/vsh_asset/onionhen.png"}`，剩余空间填 ASCII 空格。
+`useInteractivePress({link:"MaxHEN?NavUI=1"})` 按钮，使用
+`iconId:{uri:"/system_ex/vsh_asset/maxhen.png"}`，剩余空间填 ASCII 空格。
 `Fps` 组件实现本体必须保持不变。
 
 ### 1. 提取 HBC
@@ -428,7 +428,7 @@ rg -n -C 8 "ApplicationErrorEventTrigger|PutById.*Fps|Function #|useInteractiveP
 
 ### 4. 定位 home icon order
 
-目标是把 `ApplicationErrorEventTrigger` 放到 `Search` 后面作为 OnionHEN
+目标是把 `ApplicationErrorEventTrigger` 放到 `Search` 后面作为 MaxHEN
 入口，并保留 `Fps` 原实现。
 
 旧形态一般是：
@@ -482,7 +482,7 @@ Object: {'iconId': 'download_error', 'onPress': null, 'title': 'Trigger AppError
 
 `custom_icon_value` 指向 `<download_error id le16>`，replacement 指向
 `homeui ApplicationErrorEvent test` 的 string id。之后同一字符串内容会被
-替换为 `/system_ex/vsh_asset/onionhen.png`。
+替换为 `/system_ex/vsh_asset/maxhen.png`。
 
 `custom_title_value` 指向 `<Trigger AppError id le16>`，replacement 为
 `ff 00`，用于显示空标题。
@@ -493,14 +493,14 @@ Object: {'iconId': 'download_error', 'onPress': null, 'title': 'Trigger AppError
 
 使用 `ApplicationErrorEventTrigger` 的完整 77 字节函数作为按钮宿主：
 
-- `useInteractivePress({ link: "OnionHEN?NavUI=1" })`
+- `useInteractivePress({ link: "MaxHEN?NavUI=1" })`
 - `jsx(default, { iconId, onPress, title })`
 
 需要根据新固件 string id 修改 body bytes 中这些位置：
 
 - `useInteractivePress`
 - `Trigger AppError` 字符串 ID，后续该字符串内容被替换为
-  `OnionHEN?NavUI=1`
+  `MaxHEN?NavUI=1`
 - `link`
 - `jsx`
 - `default`
@@ -509,7 +509,7 @@ Object: {'iconId': 'download_error', 'onPress': null, 'title': 'Trigger AppError
 
 replacement 必须和 stock AppError body 等长，目前各 profile 都是 77 bytes。
 固定数组长度会由编译器校验。`old_fps_body_prefix` 只用于修复历史版本残留的
-Fps-body 劫持；新 profile 不能把 OnionHEN body 写到 `fps_body`。
+Fps-body 劫持；新 profile 不能把 MaxHEN body 写到 `fps_body`。
 
 `11.4/11.6` 使用经过验证的单函数形态：AppError 主函数直接调用
 `useInteractivePress`，图标值保持 raw path，不改写相邻 `onPress` helper。
@@ -520,7 +520,7 @@ AppError `onPress` 函数（替换主函数后已无调用者）复用为 props 
 生成：
 
 ```text
-{iconId: {uri: "/system_ex/vsh_asset/onionhen.png"}, onPress, title: ""}
+{iconId: {uri: "/system_ex/vsh_asset/maxhen.png"}, onPress, title: ""}
 ```
 
 主函数保持 77 bytes，helper 保持 76 bytes。没有真机验证和完整反汇编证据时，
@@ -535,13 +535,13 @@ AppError `onPress` 函数（替换主函数后已无调用者）复用为 props 
 
 ```sh
 rg -n "Array: \\['Search', 'ApplicationErrorEventTrigger', 'Settings', 'Profile'\\]" .tmp/hbc/new_fw_patched.dis
-rg -n "Object: \\{'iconId': '/system_ex/vsh_asset/onionhen.png', 'onPress': null, 'title': ''\\}" .tmp/hbc/new_fw_patched.dis
-rg -n "String: 'OnionHEN\\?NavUI=1'" .tmp/hbc/new_fw_patched.dis
+rg -n "Object: \\{'iconId': '/system_ex/vsh_asset/maxhen.png', 'onPress': null, 'title': ''\\}" .tmp/hbc/new_fw_patched.dis
+rg -n "String: 'MaxHEN\\?NavUI=1'" .tmp/hbc/new_fw_patched.dis
 ```
 
 对 `requires_image_source_object=true` 的 profile，第二条改为确认 helper 中依次
 出现 `NewObject`、`uri`、`iconId`、`onPress`、`title`，并确认
-`LoadConstString` 引用 `/system_ex/vsh_asset/onionhen.png`。
+`LoadConstString` 引用 `/system_ex/vsh_asset/maxhen.png`。
 
 如果反汇编失败，或者对象/路由没有按预期出现，不要把该 byte set 写进源码。
 
@@ -595,9 +595,9 @@ cmake --build build --target daemon -j 8
   string id 位置，不是字符串内容 offset。
 - 替换字符串必须等长：
   - `homeui ApplicationErrorEvent test`
-  - `/system_ex/vsh_asset/onionhen.png`
+  - `/system_ex/vsh_asset/maxhen.png`
   - `Trigger AppError`
-  - `OnionHEN?NavUI=1`
+  - `MaxHEN?NavUI=1`
 - Runtime patch 会更新 HBC footer SHA1；临时 HBC 验证也要更新 footer。
 - 顶部导航按钮使用 `ApplicationErrorEventTrigger` 作为宿主；不要重新劫持
   `Fps` 函数体。
@@ -626,7 +626,7 @@ NPXS40008:
 HomeUI 临时 patch 反汇编检查:
 - nav order:
 - icon object:
-- OnionHEN?NavUI=1:
+- MaxHEN?NavUI=1:
 
 已运行验证:
 - analyze_rnps_dump.py new dump:

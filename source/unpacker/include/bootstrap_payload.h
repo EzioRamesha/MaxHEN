@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * Embedded LZMA bootstrapper and the build-time metadata needed to
  * validate a disk cache of the decompressed ELF.

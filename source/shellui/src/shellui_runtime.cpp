@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN */
+/* Copyright (C) 2026 MaxHEN */
 
 #include "shellui_runtime.hpp"
 
@@ -14,10 +14,10 @@
 #include "settings_page_refresh.hpp"
 #include "shellui_state.hpp"
 
-#include <onion/log.h>
-#include <onion/ready.h>
+#include <max/log.h>
+#include <max/ready.h>
 
-namespace onion::shellui {
+namespace max::shellui {
 namespace {
 
 ShelluiRuntime g_runtime{};
@@ -139,11 +139,11 @@ void ShelluiRuntime::teardown() {
   app_launched = false;
   hooked.store(false, std::memory_order_release);
 
-  onion_ready_clear(ONION_READY_TOOLBOX);
+  max_ready_clear(MAX_READY_TOOLBOX);
 }
 
 ShelluiRuntime &runtime() { return g_runtime; }
 
 void request_shutdown() { g_runtime.request_shutdown(); }
 
-} // namespace onion::shellui
+} // namespace max::shellui

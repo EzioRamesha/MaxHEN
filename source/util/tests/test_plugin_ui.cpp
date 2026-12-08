@@ -7,11 +7,11 @@
 #include "plugin_host_services.hpp"
 #include "plugin_ui_bridge_client.hpp"
 #include "plugin_ui_bridge_server.hpp"
-#include <onion/ipc_server.hpp>
-#include <onion/platform.h>
-#include <onion/plugin_session.hpp>
-#include <onion/plugin_ui.hpp>
-#include <onion/plugin_ui_bridge.hpp>
+#include <max/ipc_server.hpp>
+#include <max/platform.h>
+#include <max/plugin_session.hpp>
+#include <max/plugin_ui.hpp>
+#include <max/plugin_ui_bridge.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -24,23 +24,23 @@
 #include <unistd.h>
 #include <vector>
 
-using onion::plugin_ui::BindingKind;
-using onion::plugin_ui::NodeKind;
-using onion::plugin_ui::ValueType;
+using max::plugin_ui::BindingKind;
+using max::plugin_ui::NodeKind;
+using max::plugin_ui::ValueType;
 
 namespace {
 
 bool g_action_received = false;
 uint64_t g_published_generation = 0;
 
-class TestEventSource final : public onion::plugin_session::EventSource {
+class TestEventSource final : public max::plugin_session::EventSource {
 public:
-  onion::plugin_ui::WireResponse poll(std::string_view owner) override {
+  max::plugin_ui::WireResponse poll(std::string_view owner) override {
     polled_owner.assign(owner);
     if (event.empty())
-      return {onion::plugin_ui::Status::NotFound, {}};
+      return {max::plugin_ui::Status::NotFound, {}};
     std::vector<uint8_t> result = std::move(event);
-    return {onion::plugin_ui::Status::Ok, std::move(result)};
+    return {max::plugin_ui::Status::Ok, std::move(result)};
   }
 
   void disconnect(std::string_view owner) override {
@@ -53,35 +53,35 @@ public:
   std::string disconnected_owner;
 };
 
-class TestHostServices final : public onion::plugin_session::HostServices {
+class TestHostServices final : public max::plugin_session::HostServices {
 public:
-  onion::plugin_ui::Status log(std::string_view owner, uint32_t level,
+  max::plugin_ui::Status log(std::string_view owner, uint32_t level,
                                std::string_view message) override {
     logged.push_back(std::string(owner) + ":" + std::to_string(level) + ":" +
                      std::string(message));
-    return onion::plugin_ui::Status::Ok;
+    return max::plugin_ui::Status::Ok;
   }
 
-  onion::plugin_ui::Status notify(std::string_view owner,
+  max::plugin_ui::Status notify(std::string_view owner,
                                   std::string_view message) override {
     notifications.push_back(std::string(owner) + ":" + std::string(message));
-    return onion::plugin_ui::Status::Ok;
+    return max::plugin_ui::Status::Ok;
   }
 
-  onion::plugin_ui::Status config_get(std::string_view owner,
+  max::plugin_ui::Status config_get(std::string_view owner,
                                       std::string_view key,
                                       std::vector<uint8_t> &value) override {
     const auto found = config.find(std::string(owner) + "/" + std::string(key));
-    if (found == config.end()) return onion::plugin_ui::Status::NotFound;
+    if (found == config.end()) return max::plugin_ui::Status::NotFound;
     value.assign(found->second.begin(), found->second.end());
-    return onion::plugin_ui::Status::Ok;
+    return max::plugin_ui::Status::Ok;
   }
 
-  onion::plugin_ui::Status config_set(std::string_view owner,
+  max::plugin_ui::Status config_set(std::string_view owner,
                                       std::string_view key,
                                       std::string_view value) override {
     config[std::string(owner) + "/" + std::string(key)] = std::string(value);
-    return onion::plugin_ui::Status::Ok;
+    return max::plugin_ui::Status::Ok;
   }
 
   std::vector<std::string> logged;
@@ -89,13 +89,13 @@ public:
   std::map<std::string, std::string> config;
 };
 
-bool action_sink(onion::plugin_ui::Handle, const onion::plugin_ui::Node &node,
+bool action_sink(max::plugin_ui::Handle, const max::plugin_ui::Node &node,
                  std::string_view, void *) {
   g_action_received = node.id == "reload";
   return g_action_received;
 }
 
-void snapshot_sink(const onion::plugin_ui::RegistrySnapshot &snapshot, void *) {
+void snapshot_sink(const max::plugin_ui::RegistrySnapshot &snapshot, void *) {
   g_published_generation = snapshot.generation;
 }
 
@@ -155,7 +155,7 @@ void append_node(std::vector<uint8_t> &out, const EncodedNode &node) {
   const std::string *texts[] = {&node.id, &node.parent, &node.title,
                                 &node.description, &node.target,
                                 &node.binding_key, &node.value};
-  uint32_t record_size = onion::plugin_ui::kNodeHeaderSize;
+  uint32_t record_size = max::plugin_ui::kNodeHeaderSize;
   for (const std::string *text : texts)
     record_size += static_cast<uint32_t>(text->size());
   put_u32(out, record_size);
@@ -200,9 +200,9 @@ std::vector<uint8_t> make_document(std::string plugin_id = "TEST00001") {
   };
 
   std::vector<uint8_t> out;
-  put_u32(out, onion::plugin_ui::kDocumentMagic);
-  put_u16(out, onion::plugin_ui::kWireVersion);
-  put_u16(out, onion::plugin_ui::kDocumentHeaderSize);
+  put_u32(out, max::plugin_ui::kDocumentMagic);
+  put_u16(out, max::plugin_ui::kWireVersion);
+  put_u16(out, max::plugin_ui::kDocumentHeaderSize);
   put_u32(out, 0);
   put_u32(out, static_cast<uint32_t>(nodes.size()));
   put_u32(out, 0);
@@ -222,7 +222,7 @@ std::vector<uint8_t> make_document(std::string plugin_id = "TEST00001") {
 std::vector<uint8_t> make_hello(std::string_view owner,
                                 uint32_t capabilities) {
   std::vector<uint8_t> payload;
-  put_u32(payload, onion::plugin_session::kPluginAbiVersion);
+  put_u32(payload, max::plugin_session::kPluginAbiVersion);
   put_u32(payload, capabilities);
   put_u16(payload, static_cast<uint16_t>(owner.size()));
   put_u16(payload, 0);
@@ -230,10 +230,10 @@ std::vector<uint8_t> make_hello(std::string_view owner,
   return payload;
 }
 
-onion::plugin_session::Frame make_frame(
+max::plugin_session::Frame make_frame(
     uint32_t request_id, uint16_t command,
     std::span<const uint8_t> payload = {}) {
-  onion::plugin_session::Frame frame;
+  max::plugin_session::Frame frame;
   frame.command = command;
   frame.request_id = request_id;
   frame.status = 0;
@@ -241,23 +241,23 @@ onion::plugin_session::Frame make_frame(
   return frame;
 }
 
-onion::plugin_session::Frame round_trip(
+max::plugin_session::Frame round_trip(
     int socket, uint32_t request_id, uint16_t command,
     std::span<const uint8_t> payload = {}) {
-  onion::wire::FrameHeader req_header{};
-  req_header.channel = onion::wire::Channel::PluginSession;
+  max::wire::FrameHeader req_header{};
+  req_header.channel = max::wire::Channel::PluginSession;
   req_header.command = command;
   req_header.request_id = request_id;
   req_header.status = 0;
   req_header.payload_size = static_cast<uint32_t>(payload.size());
-  if (!onion::ipc_send_frame(socket, req_header, payload,
-                             onion::plugin_session::kMaxPayloadSize)) {
+  if (!max::ipc_send_frame(socket, req_header, payload,
+                             max::plugin_session::kMaxPayloadSize)) {
     return {};
   }
-  onion::wire::FrameHeader resp_header{};
+  max::wire::FrameHeader resp_header{};
   std::vector<uint8_t> resp_payload;
-  if (!onion::ipc_recv_frame(socket, onion::wire::Channel::PluginSession,
-                             onion::plugin_session::kMaxPayloadSize,
+  if (!max::ipc_recv_frame(socket, max::wire::Channel::PluginSession,
+                             max::plugin_session::kMaxPayloadSize,
                              resp_header, resp_payload)) {
     return {};
   }
@@ -265,15 +265,15 @@ onion::plugin_session::Frame round_trip(
           resp_header.status, std::move(resp_payload)};
 }
 
-int32_t response_status(const onion::plugin_session::Frame &response) {
+int32_t response_status(const max::plugin_session::Frame &response) {
   return response.status;
 }
 
 int test_registry_and_renderer(void) {
-  onion::plugin_ui::Registry registry;
+  max::plugin_ui::Registry registry;
   const std::vector<uint8_t> encoded = make_document();
   auto registered = registry.register_encoded("TEST00001", encoded);
-  TEST_ASSERT_EQ_INT(static_cast<int>(onion::plugin_ui::Status::Ok),
+  TEST_ASSERT_EQ_INT(static_cast<int>(max::plugin_ui::Status::Ok),
                      static_cast<int>(registered.status));
   TEST_ASSERT_TRUE(registered.handle != 0);
 
@@ -283,107 +283,107 @@ int test_registry_and_renderer(void) {
   TEST_ASSERT_TRUE(entry != nullptr && entry->document != nullptr);
 
   const auto profile =
-      onion::shellui::dynamic_ui::FirmwareProfile::for_system_version(0x09000000);
-  auto rendered = onion::shellui::dynamic_ui::render_page(
+      max::shellui::dynamic_ui::FirmwareProfile::for_system_version(0x09000000);
+  auto rendered = max::shellui::dynamic_ui::render_page(
       *entry->document, "main", profile);
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::shellui::dynamic_ui::RenderStatus::Ok),
+      static_cast<int>(max::shellui::dynamic_ui::RenderStatus::Ok),
       static_cast<int>(rendered.status));
   TEST_ASSERT_TRUE(rendered.xml.find("Plugin &amp; Settings") == std::string::npos);
   TEST_ASSERT_TRUE(rendered.xml.find("title=\"Main\"") != std::string::npos);
   TEST_ASSERT_TRUE(rendered.xml.find("toggle_switch") != std::string::npos);
   TEST_ASSERT_TRUE(rendered.xml.find("value=\"1\"") != std::string::npos);
-  TEST_ASSERT_TRUE(rendered.xml.find("onion_ui_") != std::string::npos);
+  TEST_ASSERT_TRUE(rendered.xml.find("max_ui_") != std::string::npos);
 
   const std::string advanced_resource =
-      onion::shellui::dynamic_ui::resource_name(*entry->document, "advanced");
+      max::shellui::dynamic_ui::resource_name(*entry->document, "advanced");
   std::string page_id;
-  const auto *resolved = onion::shellui::dynamic_ui::resolve_resource(
+  const auto *resolved = max::shellui::dynamic_ui::resolve_resource(
       snapshot, advanced_resource, &page_id);
   TEST_ASSERT_TRUE(resolved != nullptr);
   TEST_ASSERT_STREQ("advanced", page_id.c_str());
 
   const std::string toggle_id =
-      onion::shellui::dynamic_ui::control_id(*entry->document, "enabled");
-  const auto *toggle = onion::shellui::dynamic_ui::resolve_control(
+      max::shellui::dynamic_ui::control_id(*entry->document, "enabled");
+  const auto *toggle = max::shellui::dynamic_ui::resolve_control(
       *entry->document, "main", toggle_id);
   TEST_ASSERT_TRUE(toggle != nullptr && toggle->kind == NodeKind::Toggle);
 
-  onion::shellui::dynamic_ui::configure(0x09000000);
-  onion::shellui::dynamic_ui::replace_snapshot(snapshot);
+  max::shellui::dynamic_ui::configure(0x09000000);
+  max::shellui::dynamic_ui::replace_snapshot(snapshot);
   const auto settings_links =
-      onion::shellui::dynamic_ui::plugin_settings_links();
+      max::shellui::dynamic_ui::plugin_settings_links();
   TEST_ASSERT_EQ_U64(1, settings_links.size());
   TEST_ASSERT_STREQ("TEST00001", settings_links[0].plugin_id.c_str());
   TEST_ASSERT_TRUE(!settings_links[0].resource.empty());
   ps5ui::Page plugin_page("plugins", "Plugins");
-  onion::shellui::dynamic_ui::append_plugin_links(plugin_page);
+  max::shellui::dynamic_ui::append_plugin_links(plugin_page);
   const std::string plugin_xml = plugin_page.build();
   TEST_ASSERT_TRUE(plugin_xml.find("Plugin &amp; Settings") != std::string::npos);
   ps5ui::Page matched_page("plugins", "Plugins");
-  onion::shellui::dynamic_ui::append_plugin_links(
+  max::shellui::dynamic_ui::append_plugin_links(
       matched_page, settings_links, {settings_links[0].control_id});
   TEST_ASSERT_TRUE(matched_page.build().find("Plugin &amp; Settings") ==
                    std::string::npos);
   std::string runtime_xml;
   const std::string root_resource =
-      onion::shellui::dynamic_ui::resource_name(*entry->document, "main");
-  TEST_ASSERT_TRUE(onion::shellui::dynamic_ui::render_resource(
+      max::shellui::dynamic_ui::resource_name(*entry->document, "main");
+  TEST_ASSERT_TRUE(max::shellui::dynamic_ui::render_resource(
       root_resource, runtime_xml));
-  TEST_ASSERT_TRUE(onion::shellui::dynamic_ui::render_resource(
+  TEST_ASSERT_TRUE(max::shellui::dynamic_ui::render_resource(
       advanced_resource, runtime_xml));
-  onion::shellui::dynamic_ui::set_action_sink(action_sink, nullptr);
+  max::shellui::dynamic_ui::set_action_sink(action_sink, nullptr);
   g_action_received = false;
   const std::string reload_id =
-      onion::shellui::dynamic_ui::control_id(*entry->document, "reload");
+      max::shellui::dynamic_ui::control_id(*entry->document, "reload");
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::shellui::dynamic_ui::DispatchResult::Accepted),
-      static_cast<int>(onion::shellui::dynamic_ui::dispatch_control(reload_id, "")));
+      static_cast<int>(max::shellui::dynamic_ui::DispatchResult::Accepted),
+      static_cast<int>(max::shellui::dynamic_ui::dispatch_control(reload_id, "")));
   TEST_ASSERT_TRUE(g_action_received);
-  TEST_ASSERT_TRUE(onion::shellui::dynamic_ui::leave_active_page());
-  TEST_ASSERT_TRUE(!onion::shellui::dynamic_ui::leave_active_page());
+  TEST_ASSERT_TRUE(max::shellui::dynamic_ui::leave_active_page());
+  TEST_ASSERT_TRUE(!max::shellui::dynamic_ui::leave_active_page());
 
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::plugin_ui::Status::Ok),
+      static_cast<int>(max::plugin_ui::Status::Ok),
       static_cast<int>(registry.set_value("TEST00001", registered.handle,
                                           "enabled", ValueType::Bool, "false")));
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::plugin_ui::Status::InvalidArgument),
+      static_cast<int>(max::plugin_ui::Status::InvalidArgument),
       static_cast<int>(registry.set_value("TEST00001", registered.handle,
                                           "mode", ValueType::String, "missing")));
   TEST_ASSERT_EQ_U64(1, registry.remove_owner("TEST00001"));
   TEST_ASSERT_TRUE(registry.snapshot().contributions.empty());
-  onion::shellui::dynamic_ui::replace_snapshot({});
+  max::shellui::dynamic_ui::replace_snapshot({});
   return 0;
 }
 
 int test_owner_and_encoding_validation(void) {
-  onion::plugin_ui::Registry registry;
+  max::plugin_ui::Registry registry;
   auto spoofed = registry.register_encoded("OTHER0001", make_document());
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::plugin_ui::Status::PermissionDenied),
+      static_cast<int>(max::plugin_ui::Status::PermissionDenied),
       static_cast<int>(spoofed.status));
 
   std::vector<uint8_t> truncated = make_document();
   truncated.pop_back();
-  onion::plugin_ui::Document document;
+  max::plugin_ui::Document document;
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::plugin_ui::Status::InvalidEncoding),
-      static_cast<int>(onion::plugin_ui::decode_document(truncated, document)));
+      static_cast<int>(max::plugin_ui::Status::InvalidEncoding),
+      static_cast<int>(max::plugin_ui::decode_document(truncated, document)));
 
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::plugin_ui::Status::Ok),
-      static_cast<int>(onion::plugin_ui::decode_document(make_document(), document)));
+      static_cast<int>(max::plugin_ui::Status::Ok),
+      static_cast<int>(max::plugin_ui::decode_document(make_document(), document)));
   std::vector<uint8_t> reencoded;
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::plugin_ui::Status::Ok),
-      static_cast<int>(onion::plugin_ui::encode_document(document, reencoded)));
+      static_cast<int>(max::plugin_ui::Status::Ok),
+      static_cast<int>(max::plugin_ui::encode_document(document, reencoded)));
   TEST_ASSERT_TRUE(reencoded == make_document());
   return 0;
 }
 
 int test_bridge_protocol_and_actions(void) {
-  using namespace onion;
+  using namespace max;
   plugin_ui::Registry registry;
   const auto registered = registry.register_encoded("TEST00001", make_document());
   TEST_ASSERT_EQ_INT(static_cast<int>(plugin_ui::Status::Ok),
@@ -453,16 +453,16 @@ int test_bridge_protocol_and_actions(void) {
  * test_firmware_13x_supported for the other half of the boundary.
  */
 int test_unknown_firmware_fails_closed(void) {
-  onion::plugin_ui::Document document;
+  max::plugin_ui::Document document;
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::plugin_ui::Status::Ok),
-      static_cast<int>(onion::plugin_ui::decode_document(make_document(), document)));
+      static_cast<int>(max::plugin_ui::Status::Ok),
+      static_cast<int>(max::plugin_ui::decode_document(make_document(), document)));
   const auto profile =
-      onion::shellui::dynamic_ui::FirmwareProfile::for_system_version(0x14000000);
+      max::shellui::dynamic_ui::FirmwareProfile::for_system_version(0x14000000);
   const auto rendered =
-      onion::shellui::dynamic_ui::render_page(document, "main", profile);
+      max::shellui::dynamic_ui::render_page(document, "main", profile);
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::shellui::dynamic_ui::RenderStatus::UnsupportedFirmware),
+      static_cast<int>(max::shellui::dynamic_ui::RenderStatus::UnsupportedFirmware),
       static_cast<int>(rendered.status));
   return 0;
 }
@@ -473,27 +473,27 @@ int test_unknown_firmware_fails_closed(void) {
  * blank; the upper bound is 0x13ffffff now.
  */
 int test_firmware_13x_supported(void) {
-  onion::plugin_ui::Document document;
+  max::plugin_ui::Document document;
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::plugin_ui::Status::Ok),
-      static_cast<int>(onion::plugin_ui::decode_document(make_document(), document)));
+      static_cast<int>(max::plugin_ui::Status::Ok),
+      static_cast<int>(max::plugin_ui::decode_document(make_document(), document)));
 
   const uint32_t versions[] = {0x13000000u, 0x13200000u, 0x13400000u,
                                0x13420000u, 0x13600000u, 0x13ffffffu};
   for (uint32_t version : versions) {
     const auto profile =
-        onion::shellui::dynamic_ui::FirmwareProfile::for_system_version(version);
+        max::shellui::dynamic_ui::FirmwareProfile::for_system_version(version);
     const auto rendered =
-        onion::shellui::dynamic_ui::render_page(document, "main", profile);
+        max::shellui::dynamic_ui::render_page(document, "main", profile);
     TEST_ASSERT_EQ_INT(
-        static_cast<int>(onion::shellui::dynamic_ui::RenderStatus::Ok),
+        static_cast<int>(max::shellui::dynamic_ui::RenderStatus::Ok),
         static_cast<int>(rendered.status));
   }
   return 0;
 }
 
 int test_single_frame_large_document_and_disconnect(void) {
-  onion::plugin_ui::Document doc;
+  max::plugin_ui::Document doc;
   doc.priority = 10;
   doc.plugin_id = "TEST00001";
   doc.contribution_id = "large_settings";
@@ -512,18 +512,18 @@ int test_single_frame_large_document_and_disconnect(void) {
   }
 
   std::vector<uint8_t> encoded;
-  TEST_ASSERT_EQ_INT(static_cast<int>(onion::plugin_ui::Status::Ok),
-                     static_cast<int>(onion::plugin_ui::encode_document(
+  TEST_ASSERT_EQ_INT(static_cast<int>(max::plugin_ui::Status::Ok),
+                     static_cast<int>(max::plugin_ui::encode_document(
                          doc, encoded)));
   /* Exceeds legacy 4096-byte fixed frame by >3x, registered in 1 frame. */
   TEST_ASSERT_TRUE(encoded.size() > 12000u);
 
-  onion::plugin_ui::Registry registry;
-  onion::plugin_ui::ProtocolBroker broker(registry);
+  max::plugin_ui::Registry registry;
+  max::plugin_ui::ProtocolBroker broker(registry);
   const auto response = broker.dispatch(
-      "TEST00001", static_cast<uint16_t>(onion::plugin_ui::WireCommand::Register),
+      "TEST00001", static_cast<uint16_t>(max::plugin_ui::WireCommand::Register),
       encoded);
-  TEST_ASSERT_EQ_INT(static_cast<int>(onion::plugin_ui::Status::Ok),
+  TEST_ASSERT_EQ_INT(static_cast<int>(max::plugin_ui::Status::Ok),
                      static_cast<int>(response.status));
   TEST_ASSERT_EQ_U64(8u, response.data.size());
   const uint64_t handle = read_u64(response.data);
@@ -538,11 +538,11 @@ int test_single_frame_large_document_and_disconnect(void) {
 }
 
 int test_protocol_broker(void) {
-  using onion::plugin_ui::ProtocolBroker;
-  using onion::plugin_ui::Status;
-  using onion::plugin_ui::WireCommand;
+  using max::plugin_ui::ProtocolBroker;
+  using max::plugin_ui::Status;
+  using max::plugin_ui::WireCommand;
 
-  onion::plugin_ui::Registry registry;
+  max::plugin_ui::Registry registry;
   ProtocolBroker broker(registry);
   broker.set_snapshot_sink(snapshot_sink, nullptr);
   g_published_generation = 0;
@@ -585,13 +585,13 @@ int test_protocol_broker(void) {
 }
 
 int test_connection_session(void) {
-  using onion::plugin_session::ConnectionSession;
-  using onion::plugin_session::SessionDirectory;
-  using onion::plugin_ui::ProtocolBroker;
-  using onion::plugin_ui::Status;
-  using onion::plugin_ui::WireCommand;
+  using max::plugin_session::ConnectionSession;
+  using max::plugin_session::SessionDirectory;
+  using max::plugin_ui::ProtocolBroker;
+  using max::plugin_ui::Status;
+  using max::plugin_ui::WireCommand;
 
-  onion::plugin_ui::Registry registry;
+  max::plugin_ui::Registry registry;
   ProtocolBroker broker(registry);
   SessionDirectory directory;
   TestEventSource events;
@@ -603,35 +603,35 @@ int test_connection_session(void) {
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::InvalidState),
                      static_cast<int>(response.status));
 
-  response = first.dispatch(onion::plugin_session::kHelloCommand,
+  response = first.dispatch(max::plugin_session::kHelloCommand,
                             make_hello("TEST00001", 1u << 31));
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::InvalidArgument),
                      static_cast<int>(response.status));
 
   response = first.dispatch(
-      onion::plugin_session::kHelloCommand,
-      make_hello("TEST00001", onion::plugin_session::Ui));
+      max::plugin_session::kHelloCommand,
+      make_hello("TEST00001", max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::Ok),
                      static_cast<int>(response.status));
   TEST_ASSERT_TRUE(first.is_open());
   std::string first_owner = first.owner();
   TEST_ASSERT_STREQ("TEST00001", first_owner.c_str());
-  TEST_ASSERT_EQ_U64(onion::plugin_session::Ui, first.capabilities());
+  TEST_ASSERT_EQ_U64(max::plugin_session::Ui, first.capabilities());
   TEST_ASSERT_TRUE(directory.contains("TEST00001"));
 
-  response = first.dispatch(onion::plugin_session::kEventCommand, {});
+  response = first.dispatch(max::plugin_session::kEventCommand, {});
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::NotFound),
                      static_cast<int>(response.status));
   TEST_ASSERT_STREQ("TEST00001", events.polled_owner.c_str());
   events.event = {1, 2, 3};
-  response = first.dispatch(onion::plugin_session::kEventCommand, {});
+  response = first.dispatch(max::plugin_session::kEventCommand, {});
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::Ok),
                      static_cast<int>(response.status));
   TEST_ASSERT_EQ_U64(3, response.data.size());
 
   response = first.dispatch(
-      onion::plugin_session::kHelloCommand,
-      make_hello("CHANGED01", onion::plugin_session::Ui));
+      max::plugin_session::kHelloCommand,
+      make_hello("CHANGED01", max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::InvalidState),
                      static_cast<int>(response.status));
   first_owner = first.owner();
@@ -649,16 +649,16 @@ int test_connection_session(void) {
 
   ConnectionSession duplicate(directory, broker);
   response = duplicate.dispatch(
-      onion::plugin_session::kHelloCommand,
-      make_hello("TEST00001", onion::plugin_session::Ui));
+      max::plugin_session::kHelloCommand,
+      make_hello("TEST00001", max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::Busy),
                      static_cast<int>(response.status));
   TEST_ASSERT_TRUE(!duplicate.is_open());
 
   ConnectionSession without_ui(directory, broker);
   response = without_ui.dispatch(
-      onion::plugin_session::kHelloCommand,
-      make_hello("OTHER0001", onion::plugin_session::Ipc));
+      max::plugin_session::kHelloCommand,
+      make_hello("OTHER0001", max::plugin_session::Ipc));
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::Ok),
                      static_cast<int>(response.status));
   response = without_ui.dispatch(
@@ -675,8 +675,8 @@ int test_connection_session(void) {
 
   ConnectionSession other(directory, broker);
   response = other.dispatch(
-      onion::plugin_session::kHelloCommand,
-      make_hello("OTHER0002", onion::plugin_session::Ui));
+      max::plugin_session::kHelloCommand,
+      make_hello("OTHER0002", max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::Ok),
                      static_cast<int>(response.status));
   std::vector<uint8_t> unregister_payload;
@@ -694,8 +694,8 @@ int test_connection_session(void) {
 
   ConnectionSession reconnected(directory, broker);
   response = reconnected.dispatch(
-      onion::plugin_session::kHelloCommand,
-      make_hello("TEST00001", onion::plugin_session::Ui));
+      max::plugin_session::kHelloCommand,
+      make_hello("TEST00001", max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::Ok),
                      static_cast<int>(response.status));
   TEST_ASSERT_EQ_U64(3, directory.size());
@@ -703,30 +703,30 @@ int test_connection_session(void) {
 }
 
 int test_connection_frame_protocol(void) {
-  onion::plugin_ui::Registry registry;
-  onion::plugin_ui::ProtocolBroker broker(registry);
-  onion::plugin_session::SessionDirectory directory;
-  onion::plugin_session::ConnectionProtocol protocol(directory, broker);
+  max::plugin_ui::Registry registry;
+  max::plugin_ui::ProtocolBroker broker(registry);
+  max::plugin_session::SessionDirectory directory;
+  max::plugin_session::ConnectionProtocol protocol(directory, broker);
 
   auto result = protocol.handle(make_frame(
-      1, onion::plugin_session::kPingCommand));
+      1, max::plugin_session::kPingCommand));
   TEST_ASSERT_EQ_INT(-2, response_status(result.response));
   TEST_ASSERT_TRUE(!result.close_connection);
 
   result = protocol.handle(make_frame(
-      2, onion::plugin_session::kHelloCommand,
-      make_hello("TEST00001", onion::plugin_session::Ui)));
+      2, max::plugin_session::kHelloCommand,
+      make_hello("TEST00001", max::plugin_session::Ui)));
   TEST_ASSERT_EQ_INT(0, response_status(result.response));
-  TEST_ASSERT_EQ_INT(onion::plugin_session::kResponseCommand,
+  TEST_ASSERT_EQ_INT(max::plugin_session::kResponseCommand,
                      result.response.command);
   TEST_ASSERT_EQ_U64(2, result.response.request_id);
 
   result = protocol.handle(make_frame(
-      3, onion::plugin_session::kPingCommand));
+      3, max::plugin_session::kPingCommand));
   TEST_ASSERT_EQ_INT(0, response_status(result.response));
 
-  onion::plugin_session::Frame malformed =
-      make_frame(0, onion::plugin_session::kPingCommand);
+  max::plugin_session::Frame malformed =
+      make_frame(0, max::plugin_session::kPingCommand);
   result = protocol.handle(malformed);
   TEST_ASSERT_EQ_INT(-8, response_status(result.response));
   TEST_ASSERT_TRUE(result.close_connection);
@@ -734,14 +734,14 @@ int test_connection_frame_protocol(void) {
 }
 
 int test_plugin_socket_connection(void) {
-  onion::plugin_ui::Registry registry;
-  onion::plugin_ui::ProtocolBroker broker(registry);
-  onion::plugin_session::SessionDirectory directory;
+  max::plugin_ui::Registry registry;
+  max::plugin_ui::ProtocolBroker broker(registry);
+  max::plugin_session::SessionDirectory directory;
   int sockets[2] = {-1, -1};
   TEST_ASSERT_EQ_INT(0, socketpair(AF_UNIX, SOCK_STREAM, 0, sockets));
 
   std::jthread server([&] {
-    onion::daemon::plugin_ipc::serve_connection(sockets[1], directory, broker);
+    max::daemon::plugin_ipc::serve_connection(sockets[1], directory, broker);
     close(sockets[1]);
   });
   struct ClientSocketGuard {
@@ -755,14 +755,14 @@ int test_plugin_socket_connection(void) {
   } client_guard{sockets[0]};
 
   auto response = round_trip(
-      sockets[0], 1, onion::plugin_session::kHelloCommand,
-      make_hello("TEST00001", onion::plugin_session::Ui));
+      sockets[0], 1, max::plugin_session::kHelloCommand,
+      make_hello("TEST00001", max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(0, response_status(response));
 
   const std::vector<uint8_t> encoded = make_document();
   response = round_trip(
       sockets[0], 2,
-      static_cast<uint16_t>(onion::plugin_ui::WireCommand::Register),
+      static_cast<uint16_t>(max::plugin_ui::WireCommand::Register),
       encoded);
   TEST_ASSERT_EQ_INT(0, response_status(response));
   TEST_ASSERT_EQ_U64(8, response.payload.size());
@@ -779,16 +779,16 @@ int test_plugin_socket_connection(void) {
 }
 
 int test_connection_host_services(void) {
-  using onion::plugin_session::ConnectionSession;
-  using onion::plugin_session::SessionDirectory;
-  using onion::plugin_ui::ProtocolBroker;
-  using onion::plugin_ui::Status;
-  using onion::plugin_session::kLogCommand;
-  using onion::plugin_session::kNotifyCommand;
-  using onion::plugin_session::kConfigGetCommand;
-  using onion::plugin_session::kConfigSetCommand;
+  using max::plugin_session::ConnectionSession;
+  using max::plugin_session::SessionDirectory;
+  using max::plugin_ui::ProtocolBroker;
+  using max::plugin_ui::Status;
+  using max::plugin_session::kLogCommand;
+  using max::plugin_session::kNotifyCommand;
+  using max::plugin_session::kConfigGetCommand;
+  using max::plugin_session::kConfigSetCommand;
 
-  onion::plugin_ui::Registry registry;
+  max::plugin_ui::Registry registry;
   ProtocolBroker broker(registry);
   SessionDirectory directory;
   TestHostServices host;
@@ -796,8 +796,8 @@ int test_connection_host_services(void) {
   /* Notify capability is required before the NOTIFY command is accepted. */
   ConnectionSession without_notify(directory, broker, nullptr, &host);
   auto response = without_notify.dispatch(
-      onion::plugin_session::kHelloCommand,
-      make_hello("TEST00001", onion::plugin_session::Ui));
+      max::plugin_session::kHelloCommand,
+      make_hello("TEST00001", max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::Ok),
                      static_cast<int>(response.status));
   const std::string notify_text = "plugin says hi";
@@ -850,9 +850,9 @@ int test_connection_host_services(void) {
   /* A session declaring Notify can send notifications. */
   ConnectionSession with_notify(directory, broker, nullptr, &host);
   response = with_notify.dispatch(
-      onion::plugin_session::kHelloCommand,
+      max::plugin_session::kHelloCommand,
       make_hello("TEST00002",
-                 onion::plugin_session::Notify | onion::plugin_session::Ui));
+                 max::plugin_session::Notify | max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::Ok),
                      static_cast<int>(response.status));
   response = with_notify.dispatch(kNotifyCommand, notify_payload);
@@ -874,36 +874,36 @@ int test_connection_host_services(void) {
 }
 
 int test_plugin_ui_bridge_concurrent_publish_and_restart(void) {
-  using onion::plugin_ui::ProtocolBroker;
-  using onion::plugin_ui::WireCommand;
+  using max::plugin_ui::ProtocolBroker;
+  using max::plugin_ui::WireCommand;
 
-  onion::plugin_ui::Registry registry;
+  max::plugin_ui::Registry registry;
   ProtocolBroker broker(registry);
   int sockets[2] = {-1, -1};
   TEST_ASSERT_EQ_INT(0, socketpair(AF_UNIX, SOCK_STREAM, 0, sockets));
 
   const int server_fd = sockets[1];
   std::jthread server([&] {
-    onion::daemon::plugin_ui_bridge::serve_connected_client(
+    max::daemon::plugin_ui_bridge::serve_connected_client(
         server_fd, broker, registry);
   });
 
   /* Read initial snapshot frame to confirm attach_client() published g_client. */
-  uint8_t header_bytes[onion::plugin_bridge::kFrameHeaderSize]{};
+  uint8_t header_bytes[max::plugin_bridge::kFrameHeaderSize]{};
   TEST_ASSERT_EQ_INT(
       static_cast<int>(sizeof(header_bytes)),
-      onion::ipc_network_recv_full(sockets[0], header_bytes,
+      max::ipc_network_recv_full(sockets[0], header_bytes,
                                    static_cast<int32_t>(sizeof(header_bytes))));
-  onion::plugin_bridge::FrameHeader header{};
+  max::plugin_bridge::FrameHeader header{};
   TEST_ASSERT_TRUE(
-      onion::plugin_bridge::decode_frame_header(header_bytes, header));
+      max::plugin_bridge::decode_frame_header(header_bytes, header));
   TEST_ASSERT_TRUE(header.type ==
-                   onion::plugin_bridge::MessageType::Snapshot);
+                   max::plugin_bridge::MessageType::Snapshot);
   std::vector<uint8_t> initial_payload(header.payload_size);
   if (!initial_payload.empty()) {
     TEST_ASSERT_EQ_INT(
         static_cast<int>(initial_payload.size()),
-        onion::ipc_network_recv_full(
+        max::ipc_network_recv_full(
             sockets[0], initial_payload.data(),
             static_cast<int32_t>(initial_payload.size())));
   }
@@ -921,7 +921,7 @@ int test_plugin_ui_bridge_concurrent_publish_and_restart(void) {
   });
 
   usleep(5 * 1000);
-  onion::daemon::plugin_ui_bridge::restart();
+  max::daemon::plugin_ui_bridge::restart();
   server.join();
 
   /* Immediately reuse the closed FD slot with a canary pipe while publisher
@@ -941,21 +941,21 @@ int test_plugin_ui_bridge_concurrent_publish_and_restart(void) {
 }
 
 int test_plugin_ipc_disconnect_owner_unblocks_fast_reload(void) {
-  onion::plugin_ui::Registry registry;
-  onion::plugin_ui::ProtocolBroker broker(registry);
-  onion::plugin_session::SessionDirectory directory;
+  max::plugin_ui::Registry registry;
+  max::plugin_ui::ProtocolBroker broker(registry);
+  max::plugin_session::SessionDirectory directory;
 
   int old_sockets[2] = {-1, -1};
   TEST_ASSERT_EQ_INT(0, socketpair(AF_UNIX, SOCK_STREAM, 0, old_sockets));
   std::jthread server1([&] {
-    onion::daemon::plugin_ipc::serve_connection(old_sockets[1], directory,
+    max::daemon::plugin_ipc::serve_connection(old_sockets[1], directory,
                                                 broker);
     close(old_sockets[1]);
   });
 
   auto response = round_trip(
-      old_sockets[0], 1, onion::plugin_session::kHelloCommand,
-      make_hello("TEST00001", onion::plugin_session::Ui));
+      old_sockets[0], 1, max::plugin_session::kHelloCommand,
+      make_hello("TEST00001", max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(0, response_status(response));
   TEST_ASSERT_TRUE(directory.contains("TEST00001"));
 
@@ -963,35 +963,35 @@ int test_plugin_ipc_disconnect_owner_unblocks_fast_reload(void) {
   int busy_sockets[2] = {-1, -1};
   TEST_ASSERT_EQ_INT(0, socketpair(AF_UNIX, SOCK_STREAM, 0, busy_sockets));
   std::jthread server_busy([&] {
-    onion::daemon::plugin_ipc::serve_connection(busy_sockets[1], directory,
+    max::daemon::plugin_ipc::serve_connection(busy_sockets[1], directory,
                                                 broker);
     close(busy_sockets[1]);
   });
   auto busy_resp = round_trip(
-      busy_sockets[0], 1, onion::plugin_session::kHelloCommand,
-      make_hello("TEST00001", onion::plugin_session::Ui));
+      busy_sockets[0], 1, max::plugin_session::kHelloCommand,
+      make_hello("TEST00001", max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(
-      onion::plugin_session::wire_status(onion::plugin_ui::Status::Busy),
+      max::plugin_session::wire_status(max::plugin_ui::Status::Busy),
       response_status(busy_resp));
   shutdown(busy_sockets[0], SHUT_RDWR);
   close(busy_sockets[0]);
   server_busy.join();
 
   /* Evict dying owner synchronously while old_sockets[0] is still open. */
-  TEST_ASSERT_EQ_U64(1, onion::daemon::plugin_ipc::disconnect_owner("TEST00001"));
+  TEST_ASSERT_EQ_U64(1, max::daemon::plugin_ipc::disconnect_owner("TEST00001"));
   TEST_ASSERT_TRUE(!directory.contains("TEST00001"));
 
   /* Reloaded instance can immediately claim TEST00001 without Status::Busy. */
   int new_sockets[2] = {-1, -1};
   TEST_ASSERT_EQ_INT(0, socketpair(AF_UNIX, SOCK_STREAM, 0, new_sockets));
   std::jthread server2([&] {
-    onion::daemon::plugin_ipc::serve_connection(new_sockets[1], directory,
+    max::daemon::plugin_ipc::serve_connection(new_sockets[1], directory,
                                                 broker);
     close(new_sockets[1]);
   });
   auto ok_resp = round_trip(
-      new_sockets[0], 1, onion::plugin_session::kHelloCommand,
-      make_hello("TEST00001", onion::plugin_session::Ui));
+      new_sockets[0], 1, max::plugin_session::kHelloCommand,
+      make_hello("TEST00001", max::plugin_session::Ui));
   TEST_ASSERT_EQ_INT(0, response_status(ok_resp));
 
   server1.join();
@@ -1005,33 +1005,33 @@ int test_plugin_ipc_disconnect_owner_unblocks_fast_reload(void) {
 }
 
 int test_plugin_ui_bridge_client_stoppable_lifecycle() {
-  onion::shellui::dynamic_ui::configure(0x09000000);
-  onion::shellui::dynamic_ui::replace_snapshot({});
-  mkdir(ONION_SYSTEM_TMP_ROOT, 0777);
-  mkdir(ONION_SYSTEM_TMP_IPC_ROOT, 0777);
-  (void)unlink(ONION_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
+  max::shellui::dynamic_ui::configure(0x09000000);
+  max::shellui::dynamic_ui::replace_snapshot({});
+  mkdir(MAX_SYSTEM_TMP_ROOT, 0777);
+  mkdir(MAX_SYSTEM_TMP_IPC_ROOT, 0777);
+  (void)unlink(MAX_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
 
   /* Case 1: Stop while backing off with no daemon listener must wake and join
    * promptly instead of sleeping out a full 1s backoff or spinning forever. */
-  TEST_ASSERT_TRUE(onion::shellui::plugin_ui_bridge::start());
-  TEST_ASSERT_TRUE(onion::shellui::plugin_ui_bridge::is_running());
+  TEST_ASSERT_TRUE(max::shellui::plugin_ui_bridge::start());
+  TEST_ASSERT_TRUE(max::shellui::plugin_ui_bridge::is_running());
   usleep(30 * 1000);
   const auto stop_t0 = std::chrono::steady_clock::now();
-  onion::shellui::plugin_ui_bridge::stop();
+  max::shellui::plugin_ui_bridge::stop();
   const auto stop_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                            std::chrono::steady_clock::now() - stop_t0)
                            .count();
-  TEST_ASSERT_TRUE(!onion::shellui::plugin_ui_bridge::is_running());
+  TEST_ASSERT_TRUE(!max::shellui::plugin_ui_bridge::is_running());
   TEST_ASSERT_TRUE(stop_ms < 500);
 
   /* Case 2: Full end-to-end connect, snapshot receive, action dispatch, and
    * clean stop/join while blocked in recv(). */
-  onion::plugin_ui::Registry registry;
-  onion::plugin_ui::ProtocolBroker broker(registry);
+  max::plugin_ui::Registry registry;
+  max::plugin_ui::ProtocolBroker broker(registry);
   const auto reg_resp = broker.dispatch(
-      "TEST00001", static_cast<uint16_t>(onion::plugin_ui::WireCommand::Register),
+      "TEST00001", static_cast<uint16_t>(max::plugin_ui::WireCommand::Register),
       make_document());
-  TEST_ASSERT_EQ_INT(static_cast<int>(onion::plugin_ui::Status::Ok),
+  TEST_ASSERT_EQ_INT(static_cast<int>(max::plugin_ui::Status::Ok),
                      static_cast<int>(reg_resp.status));
   TEST_ASSERT_EQ_U64(8u, reg_resp.data.size());
   const uint64_t handle = read_u64(reg_resp.data);
@@ -1039,12 +1039,12 @@ int test_plugin_ui_bridge_client_stoppable_lifecycle() {
   const auto *entry = snap.find(handle);
   TEST_ASSERT_TRUE(entry && entry->document);
 
-  TEST_ASSERT_TRUE(onion::daemon::plugin_ui_bridge::start(broker, registry));
-  TEST_ASSERT_TRUE(onion::shellui::plugin_ui_bridge::start());
+  TEST_ASSERT_TRUE(max::daemon::plugin_ui_bridge::start(broker, registry));
+  TEST_ASSERT_TRUE(max::shellui::plugin_ui_bridge::start());
 
   bool synced = false;
   for (int i = 0; i < 100; ++i) {
-    if (!onion::shellui::dynamic_ui::plugin_settings_links().empty()) {
+    if (!max::shellui::dynamic_ui::plugin_settings_links().empty()) {
       synced = true;
       break;
     }
@@ -1056,22 +1056,22 @@ int test_plugin_ui_bridge_client_stoppable_lifecycle() {
    * verify daemon event queue receives it. */
   std::string xml;
   const std::string advanced_res =
-      onion::shellui::dynamic_ui::resource_name(*entry->document, "advanced");
+      max::shellui::dynamic_ui::resource_name(*entry->document, "advanced");
   TEST_ASSERT_TRUE(
-      onion::shellui::dynamic_ui::render_resource(advanced_res, xml));
+      max::shellui::dynamic_ui::render_resource(advanced_res, xml));
   const std::string reload_id =
-      onion::shellui::dynamic_ui::control_id(*entry->document, "reload");
+      max::shellui::dynamic_ui::control_id(*entry->document, "reload");
   const auto dispatch_res =
-      onion::shellui::dynamic_ui::dispatch_control(reload_id, "");
+      max::shellui::dynamic_ui::dispatch_control(reload_id, "");
   TEST_ASSERT_EQ_INT(
-      static_cast<int>(onion::shellui::dynamic_ui::DispatchResult::Accepted),
+      static_cast<int>(max::shellui::dynamic_ui::DispatchResult::Accepted),
       static_cast<int>(dispatch_res));
 
   bool action_delivered = false;
   for (int i = 0; i < 100; ++i) {
     const auto polled =
-        onion::daemon::plugin_ui_bridge::event_source().poll("TEST00001");
-    if (polled.status == onion::plugin_ui::Status::Ok) {
+        max::daemon::plugin_ui_bridge::event_source().poll("TEST00001");
+    if (polled.status == max::plugin_ui::Status::Ok) {
       action_delivered = true;
       break;
     }
@@ -1079,17 +1079,17 @@ int test_plugin_ui_bridge_client_stoppable_lifecycle() {
   }
   TEST_ASSERT_TRUE(action_delivered);
 
-  onion::shellui::plugin_ui_bridge::stop();
-  TEST_ASSERT_TRUE(!onion::shellui::plugin_ui_bridge::is_running());
-  TEST_ASSERT_TRUE(onion::shellui::dynamic_ui::plugin_settings_links().empty());
+  max::shellui::plugin_ui_bridge::stop();
+  TEST_ASSERT_TRUE(!max::shellui::plugin_ui_bridge::is_running());
+  TEST_ASSERT_TRUE(max::shellui::dynamic_ui::plugin_settings_links().empty());
 
-  onion::daemon::plugin_ui_bridge::stop();
+  max::daemon::plugin_ui_bridge::stop();
   return 0;
 }
 
 int test_plugin_host_config_store_persistence_and_rollback(void) {
-  using onion::daemon::plugin_host::ConfigStore;
-  using onion::plugin_ui::Status;
+  using max::daemon::plugin_host::ConfigStore;
+  using max::plugin_ui::Status;
 
   const std::string base =
       "/tmp/oh_plugin_cfg_" + std::to_string(static_cast<int>(getpid()));
@@ -1126,7 +1126,7 @@ int test_plugin_host_config_store_persistence_and_rollback(void) {
   const Status fail_status = broken_store.set("FTPSRV01", "port", "9999");
   TEST_ASSERT_EQ_INT(static_cast<int>(Status::IoError),
                      static_cast<int>(fail_status));
-  TEST_ASSERT_EQ_INT(-2, onion::plugin_session::wire_status(fail_status));
+  TEST_ASSERT_EQ_INT(-2, max::plugin_session::wire_status(fail_status));
 
   std::vector<uint8_t> after_fail;
   TEST_ASSERT_EQ_INT(
@@ -1141,38 +1141,38 @@ int test_plugin_host_config_store_persistence_and_rollback(void) {
 
 extern "C" int test_plugin_ui_suite(void) {
   int failures = 0;
-  failures += onion_test_run("plugin_ui_registry_renderer",
+  failures += max_test_run("plugin_ui_registry_renderer",
                              test_registry_and_renderer);
-  failures += onion_test_run("plugin_ui_owner_encoding",
+  failures += max_test_run("plugin_ui_owner_encoding",
                              test_owner_and_encoding_validation);
-  failures += onion_test_run("plugin_ui_bridge_protocol",
+  failures += max_test_run("plugin_ui_bridge_protocol",
                              test_bridge_protocol_and_actions);
-  failures += onion_test_run("plugin_ui_unknown_firmware",
+  failures += max_test_run("plugin_ui_unknown_firmware",
                              test_unknown_firmware_fails_closed);
-  failures += onion_test_run("plugin_ui_firmware_13x",
+  failures += max_test_run("plugin_ui_firmware_13x",
                              test_firmware_13x_supported);
-  failures += onion_test_run("plugin_ui_single_frame_large_doc",
+  failures += max_test_run("plugin_ui_single_frame_large_doc",
                              test_single_frame_large_document_and_disconnect);
-  failures += onion_test_run("plugin_ui_protocol_broker",
+  failures += max_test_run("plugin_ui_protocol_broker",
                              test_protocol_broker);
-  failures += onion_test_run("plugin_ui_connection_session",
+  failures += max_test_run("plugin_ui_connection_session",
                              test_connection_session);
-  failures += onion_test_run("plugin_ui_connection_frame_protocol",
+  failures += max_test_run("plugin_ui_connection_frame_protocol",
                              test_connection_frame_protocol);
-  failures += onion_test_run("plugin_ui_socket_connection",
+  failures += max_test_run("plugin_ui_socket_connection",
                              test_plugin_socket_connection);
-  failures += onion_test_run("plugin_ui_host_services",
+  failures += max_test_run("plugin_ui_host_services",
                              test_connection_host_services);
-  failures += onion_test_run(
+  failures += max_test_run(
       "plugin_ui_bridge_concurrent_publish_restart",
       test_plugin_ui_bridge_concurrent_publish_and_restart);
-  failures += onion_test_run(
+  failures += max_test_run(
       "plugin_ui_disconnect_owner_fast_reload",
       test_plugin_ipc_disconnect_owner_unblocks_fast_reload);
-  failures += onion_test_run(
+  failures += max_test_run(
       "plugin_ui_bridge_client_stoppable_lifecycle",
       test_plugin_ui_bridge_client_stoppable_lifecycle);
-  failures += onion_test_run(
+  failures += max_test_run(
       "plugin_ui_config_store_persistence_and_rollback",
       test_plugin_host_config_store_persistence_and_rollback);
   return failures;

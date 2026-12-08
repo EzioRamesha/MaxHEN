@@ -8,10 +8,10 @@
 #include <string>
 
 #ifdef __cplusplus
-#include <onion/settings.hpp>
+#include <max/settings.hpp>
 #endif
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 class IHttpTransport;
 
@@ -38,7 +38,7 @@ public:
 
   static CheatSyncService &instance();
 
-  StartResult start(const onion::Settings &settings, const char *catalog_id,
+  StartResult start(const max::Settings &settings, const char *catalog_id,
                     const char *mirror_override, uint32_t *task_id = nullptr);
   bool cancel(uint32_t task_id);
   bool cancellation_requested() const;
@@ -47,7 +47,7 @@ public:
 
   void set_http_transport_for_test(IHttpTransport *http);
 
-  void worker(onion::Settings settings, std::string catalog_id,
+  void worker(max::Settings settings, std::string catalog_id,
               std::string mirror_override, uint32_t task_id);
 
   void note_progress(const char *phase, int percent, size_t completed,
@@ -70,4 +70,4 @@ private:
   IHttpTransport *test_http_ = nullptr;
 };
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

@@ -30,7 +30,7 @@ Each locale file has exactly two sections:
 | Section | Keys | Runtime |
 |---|---|---|
 | `toolbox` | dotted ids such as `fan.enable` | `toolbox_i18n::tr("fan.enable")` |
-| `notifications` | `notify.*` ids such as `notify.fan.open_failed` | `onion_notify(true, "notify.fan.open_failed")` |
+| `notifications` | `notify.*` ids such as `notify.fan.open_failed` | `max_notify(true, "notify.fan.open_failed")` |
 
 `en-US.json` is the fallback locale (`meta.fallback: true`). Every other
 locale file must contain the same keys and the same `printf` conversions.
@@ -42,7 +42,7 @@ The build runs `generate_catalog.py` and rejects:
 - mismatched `printf` conversions (`%s`, `%d`, `%i`, `%u`, `%X`, …)
 
 Generated tables are embedded in `shellui` (toolbox) and
-`libonion_platform` (notifications).
+`libmax_platform` (notifications).
 
 ## How to add a Toolbox string
 
@@ -81,9 +81,9 @@ Missing toolbox keys render as the key itself (visible in the menu).
 3. Pass the key, not the English text:
 
    ```c
-   onion_notify(true, "notify.fan.open_failed");
-   onion_notify(true, "notify.payload.loading", name);
-   onion_notify_rich("notify.brand", "notify.boot.starting", ...);
+   max_notify(true, "notify.fan.open_failed");
+   max_notify(true, "notify.payload.loading", name);
+   max_notify_rich("notify.brand", "notify.boot.starting", ...);
    ```
 
 4. Do not pass a raw English format string. Unknown keys are shown
@@ -104,10 +104,10 @@ the runtime mapping:
 2. Add `lang.<id>` to every locale file (the Toolbox list label).
 3. Add a `kUiLanguage*` value, parse/serialize it in settings, and add
    a Toolbox list item with that integer.
-4. Add the matching `Lang` / `ONION_NOTIFY_LANG_*` values and map
+4. Add the matching `Lang` / `MAX_NOTIFY_LANG_*` values and map
    `meta.id` in `notify_i18n.c` / `toolbox_i18n.cpp`.
 5. If the PS5 system language should pick it when Toolbox language is
-   `system`, add that id in `onion_notify_resolve_language`
+   `system`, add that id in `max_notify_resolve_language`
    (`0` → `ja`, `2`/`22` → `fr`, `3`/`20` → `es`, `4` → `de`, `5` → `it`,
     `6` → `nl`, `7` → `pt-PT`, `8` → `ru`, `9` → `ko`, `10` → `zh-Hant`,
     `11` → `zh-Hans`, `12` → `fi`, `13` → `sv`, `14` → `da`, `15` → `no`,
@@ -130,12 +130,12 @@ These user-visible strings are **not** in the JSON catalogs on purpose:
 
 | Surface | Why |
 |---|---|
-| Settings menu label `★OnionHEN Tools` | Equal-length binary patch of `★Debug Settings`. Length is fixed. |
-| HomeUI top-nav `OnionHEN` | Brand token, same in every language. |
-| Notification watermark `[OnionHEN]` | Brand prefix in `onion_notify_format`. |
+| Settings menu label `★MaxHEN Tools` | Equal-length binary patch of `★Debug Settings`. Length is fixed. |
+| HomeUI top-nav `MaxHEN` | Brand token, same in every language. |
+| Notification watermark `[MaxHEN]` | Brand prefix in `max_notify_format`. |
 | About names, handles, Ko-fi URL, project URLs | Proper nouns / addresses. |
-| Unpacker start-failure toasts | First-stage loader; no language setting and its own `notify()`. English only until it is wired to `onion_notify`. |
-| Cheat names / descriptions from cheat files | Come from the cheat JSON, not OnionHEN. |
+| Unpacker start-failure toasts | First-stage loader; no language setting and its own `notify()`. English only until it is wired to `max_notify`. |
+| Cheat names / descriptions from cheat files | Come from the cheat JSON, not MaxHEN. |
 
 Logs (`LOG_*`) are developer-facing and stay English.
 
@@ -151,10 +151,10 @@ Checked against call sites (not just the JSON files):
 - Four toolbox keys are unused leftovers from an older menu grouping:
   `group.lang`, `group.lang.sub`, `group.shortcuts`, `group.shortcuts.sub`.
   They are translated but not shown.
-- Welcome toast formats `notify.boot.made_by` with `ONIONHEN_VERSION`. The
+- Welcome toast formats `notify.boot.made_by` with `MAXHEN_VERSION`. The
   author display name is part of each locale's translation (`麒麟` in
   Chinese, `Kylin` elsewhere).
 - External plugins own their dynamic UI and service-specific translations;
-  the OnionHEN catalog contains only host-owned strings.
+  the MaxHEN catalog contains only host-owned strings.
 
 Arabic is a complete key-for-key trial locale, not a native RTL layout.

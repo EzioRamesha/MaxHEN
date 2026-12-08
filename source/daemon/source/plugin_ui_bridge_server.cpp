@@ -1,9 +1,9 @@
 #include "plugin_ui_bridge_server.hpp"
 
-#include <onion/ipc_server.hpp>
-#include <onion/log.h>
-#include <onion/plugin_ui_bridge.hpp>
-#include <onion/system_tmp.h>
+#include <max/ipc_server.hpp>
+#include <max/log.h>
+#include <max/plugin_ui_bridge.hpp>
+#include <max/system_tmp.h>
 
 #include <atomic>
 #include <cerrno>
@@ -22,7 +22,7 @@
 #include <unistd.h>
 #include <vector>
 
-namespace onion::daemon::plugin_ui_bridge {
+namespace max::daemon::plugin_ui_bridge {
 namespace {
 
 constexpr size_t kMaxQueuedEventsPerOwner = 64;
@@ -286,7 +286,7 @@ void *server_thread(void *) {
   auto try_bind = [&]() {
     if (listener >= 0 || !g_running.load(std::memory_order_acquire))
       return;
-    const int s = ipc_network_listen(ONION_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
+    const int s = ipc_network_listen(MAX_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
     if (s < 0) {
       LOG_ERROR("[plugin-bridge] listen failed: %s", std::strerror(errno));
       arm_retry();
@@ -305,7 +305,7 @@ void *server_thread(void *) {
     g_listener.store(s, std::memory_order_release);
     notify_listen_wait();
     LOG_INFO("[plugin-bridge] listening on %s",
-             ONION_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
+             MAX_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
   };
 
   try_bind();
@@ -442,7 +442,7 @@ void stop() {
   if (!pthread_equal(pthread_self(), g_server_thread)) {
     (void)pthread_join(g_server_thread, nullptr);
   }
-  unlink(ONION_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
+  unlink(MAX_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
   g_started = false;
 }
 
@@ -504,4 +504,4 @@ bool install_pkg(const std::string &system_pkg_path) {
 
 plugin_session::EventSource &event_source() { return g_events; }
 
-} // namespace onion::daemon::plugin_ui_bridge
+} // namespace max::daemon::plugin_ui_bridge

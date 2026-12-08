@@ -7,21 +7,21 @@
 
 namespace {
 
-using onion::overlay::BarAlign;
-using onion::overlay::BarEdge;
-using onion::overlay::compute_overlay_layout;
-using onion::overlay::kCpuAllWidth;
-using onion::overlay::kCpuAvgWidth;
-using onion::overlay::kEdgeInset;
-using onion::overlay::kFpsWidth;
-using onion::overlay::kFanWidth;
-using onion::overlay::kGap;
-using onion::overlay::kGpuWidth;
-using onion::overlay::kIpWidth;
-using onion::overlay::kOffscreen;
-using onion::overlay::kRamWidth;
-using onion::overlay::Layout;
-using onion::overlay::Metrics;
+using max::overlay::BarAlign;
+using max::overlay::BarEdge;
+using max::overlay::compute_overlay_layout;
+using max::overlay::kCpuAllWidth;
+using max::overlay::kCpuAvgWidth;
+using max::overlay::kEdgeInset;
+using max::overlay::kFpsWidth;
+using max::overlay::kFanWidth;
+using max::overlay::kGap;
+using max::overlay::kGpuWidth;
+using max::overlay::kIpWidth;
+using max::overlay::kOffscreen;
+using max::overlay::kRamWidth;
+using max::overlay::Layout;
+using max::overlay::Metrics;
 
 constexpr float kW = 1920.0f;
 constexpr float kH = 1080.0f;
@@ -220,17 +220,17 @@ int test_fan_hidden_when_disabled() {
 int test_pack_origin_left_center_right() {
   constexpr float content = 200.0f;
   TEST_ASSERT_EQ_INT(as_int(kEdgeInset),
-                     as_int(onion::overlay::pack_origin(kW, content,
+                     as_int(max::overlay::pack_origin(kW, content,
                                                         BarAlign::Left)));
   TEST_ASSERT_EQ_INT(
       as_int((kW - content) * 0.5f),
-      as_int(onion::overlay::pack_origin(kW, content, BarAlign::Center)));
+      as_int(max::overlay::pack_origin(kW, content, BarAlign::Center)));
   TEST_ASSERT_EQ_INT(as_int(kW - kEdgeInset - content),
-                     as_int(onion::overlay::pack_origin(kW, content,
+                     as_int(max::overlay::pack_origin(kW, content,
                                                         BarAlign::Right)));
   TEST_ASSERT_EQ_INT(
       as_int(kOffscreen),
-      as_int(onion::overlay::pack_origin(kW, 0.0f, BarAlign::Left)));
+      as_int(max::overlay::pack_origin(kW, 0.0f, BarAlign::Left)));
   return 0;
 }
 
@@ -238,9 +238,9 @@ int test_custom_order_packs_requested_sequence() {
   Metrics m = fps_only();
   m.show_cpu = true;
   m.show_gpu = true;
-  m.order = {onion::overlay::kMetricGpu, onion::overlay::kMetricFps,
-             onion::overlay::kMetricCpu, onion::overlay::kMetricMemory,
-             onion::overlay::kMetricIp, onion::overlay::kMetricFan};
+  m.order = {max::overlay::kMetricGpu, max::overlay::kMetricFps,
+             max::overlay::kMetricCpu, max::overlay::kMetricMemory,
+             max::overlay::kMetricIp, max::overlay::kMetricFan};
   const Layout layout =
       compute_overlay_layout(kW, kH, BarEdge::Top, BarAlign::Left, m);
   TEST_ASSERT_EQ_INT(as_int(kEdgeInset), as_int(layout.overlay_gpu_x));
@@ -258,9 +258,9 @@ int test_large_font_scales_slot_widths() {
   m.font_size_pt = 24;
   const Layout layout =
       compute_overlay_layout(kW, kH, BarEdge::Top, BarAlign::Left, m);
-  const float scale = 24.0f / onion::overlay::kFontH;
+  const float scale = 24.0f / max::overlay::kFontH;
   TEST_ASSERT_EQ_INT(as_int(kEdgeInset), as_int(layout.overlay_fps_x));
-  TEST_ASSERT_EQ_INT(as_int(24.0f + onion::overlay::kBarExtra),
+  TEST_ASSERT_EQ_INT(as_int(24.0f + max::overlay::kBarExtra),
                      as_int(layout.bar_h));
   TEST_ASSERT_TRUE(layout.overlay_fps_x + kFpsWidth * scale >
                    layout.overlay_fps_x + kFpsWidth);
@@ -268,22 +268,22 @@ int test_large_font_scales_slot_widths() {
 }
 
 int test_edge_and_align_mapping() {
-  TEST_ASSERT_TRUE(onion::overlay::bar_edge_from_pos(0) == BarEdge::Top);
-  TEST_ASSERT_TRUE(onion::overlay::bar_edge_from_pos(1) == BarEdge::Top);
-  TEST_ASSERT_TRUE(onion::overlay::bar_edge_from_pos(2) == BarEdge::Bottom);
-  TEST_ASSERT_TRUE(onion::overlay::bar_edge_from_pos(3) == BarEdge::Bottom);
-  TEST_ASSERT_TRUE(onion::overlay::bar_align_from_value(0) == BarAlign::Left);
-  TEST_ASSERT_TRUE(onion::overlay::bar_align_from_value(1) == BarAlign::Center);
-  TEST_ASSERT_TRUE(onion::overlay::bar_align_from_value(2) == BarAlign::Right);
-  TEST_ASSERT_TRUE(onion::overlay::bar_align_from_value(99) ==
+  TEST_ASSERT_TRUE(max::overlay::bar_edge_from_pos(0) == BarEdge::Top);
+  TEST_ASSERT_TRUE(max::overlay::bar_edge_from_pos(1) == BarEdge::Top);
+  TEST_ASSERT_TRUE(max::overlay::bar_edge_from_pos(2) == BarEdge::Bottom);
+  TEST_ASSERT_TRUE(max::overlay::bar_edge_from_pos(3) == BarEdge::Bottom);
+  TEST_ASSERT_TRUE(max::overlay::bar_align_from_value(0) == BarAlign::Left);
+  TEST_ASSERT_TRUE(max::overlay::bar_align_from_value(1) == BarAlign::Center);
+  TEST_ASSERT_TRUE(max::overlay::bar_align_from_value(2) == BarAlign::Right);
+  TEST_ASSERT_TRUE(max::overlay::bar_align_from_value(99) ==
                    BarAlign::Center);
   return 0;
 }
 
 int test_cpu_usage_nsec_units_and_epoch_precision() {
-  using onion::overlay::calc_cpu_usage;
-  using onion::overlay::kCpuCores;
-  using onion::overlay::ThreadUsageBank;
+  using max::overlay::calc_cpu_usage;
+  using max::overlay::kCpuCores;
+  using max::overlay::ThreadUsageBank;
 
   auto prev = std::make_unique<ThreadUsageBank>();
   auto cur = std::make_unique<ThreadUsageBank>();
@@ -329,43 +329,43 @@ int test_cpu_usage_nsec_units_and_epoch_precision() {
 
 extern "C" int test_overlay_layout_suite(void) {
   int failures = 0;
-  failures += onion_test_run("overlay_layout.invalid_screen",
+  failures += max_test_run("overlay_layout.invalid_screen",
                              test_invalid_screen_hides_metrics);
-  failures += onion_test_run("overlay_layout.disabled",
+  failures += max_test_run("overlay_layout.disabled",
                              test_disabled_bar_hides_metrics);
-  failures += onion_test_run("overlay_layout.top_left",
+  failures += max_test_run("overlay_layout.top_left",
                              test_top_left_packs_from_inset);
-  failures += onion_test_run("overlay_layout.top_center",
+  failures += max_test_run("overlay_layout.top_center",
                              test_top_center_packs_mid_screen);
-  failures += onion_test_run("overlay_layout.top_right",
+  failures += max_test_run("overlay_layout.top_right",
                              test_top_right_packs_to_right_inset);
-  failures += onion_test_run("overlay_layout.bottom_left",
+  failures += max_test_run("overlay_layout.bottom_left",
                              test_bottom_left_uses_bottom_edge);
-  failures += onion_test_run("overlay_layout.bottom_center",
+  failures += max_test_run("overlay_layout.bottom_center",
                              test_bottom_center_packs_mid_screen);
-  failures += onion_test_run("overlay_layout.bottom_right",
+  failures += max_test_run("overlay_layout.bottom_right",
                              test_bottom_right_packs_right_and_bottom);
-  failures += onion_test_run("overlay_layout.order",
+  failures += max_test_run("overlay_layout.order",
                              test_visible_order_is_fps_cpu_gpu_ram_ip);
-  failures += onion_test_run("overlay_layout.right_keeps_ltr",
+  failures += max_test_run("overlay_layout.right_keeps_ltr",
                              test_right_pack_keeps_left_to_right_order);
-  failures += onion_test_run("overlay_layout.per_core_width",
+  failures += max_test_run("overlay_layout.per_core_width",
                              test_per_core_cpu_uses_wider_slot);
-  failures += onion_test_run("overlay_layout.hidden_gap",
+  failures += max_test_run("overlay_layout.hidden_gap",
                              test_hidden_metric_is_offscreen_between_neighbors);
-  failures += onion_test_run("overlay_layout.fan_after_ip",
+  failures += max_test_run("overlay_layout.fan_after_ip",
                              test_fan_slot_packs_after_ip);
-  failures += onion_test_run("overlay_layout.fan_hidden",
+  failures += max_test_run("overlay_layout.fan_hidden",
                              test_fan_hidden_when_disabled);
-  failures += onion_test_run("overlay_layout.pack_origin",
+  failures += max_test_run("overlay_layout.pack_origin",
                              test_pack_origin_left_center_right);
-  failures += onion_test_run("overlay_layout.edge_align_mapping",
+  failures += max_test_run("overlay_layout.edge_align_mapping",
                              test_edge_and_align_mapping);
-  failures += onion_test_run("overlay_layout.custom_order",
+  failures += max_test_run("overlay_layout.custom_order",
                              test_custom_order_packs_requested_sequence);
-  failures += onion_test_run("overlay_layout.large_font",
+  failures += max_test_run("overlay_layout.large_font",
                              test_large_font_scales_slot_widths);
-  failures += onion_test_run("overlay_cpu_usage.nsec_and_epoch",
+  failures += max_test_run("overlay_cpu_usage.nsec_and_epoch",
                              test_cpu_usage_nsec_units_and_epoch_precision);
   return failures;
 }

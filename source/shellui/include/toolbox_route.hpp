@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Pure resource-name → toolbox page routing (host-testable, no Mono/PS5).
  * Used by GetManifestResourceStream_Hook.

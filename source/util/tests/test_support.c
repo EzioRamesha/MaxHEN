@@ -13,7 +13,7 @@
 static const uint8_t MC4_AES256CBC_KEY[] = "304c6528f659c766110239a51cl5dd9c";
 static const uint8_t MC4_AES256CBC_IV[] = "u@}kzW2u[u(8DWar";
 
-int onion_test_write_temp_file(const char *suffix, const void *data, size_t len,
+int max_test_write_temp_file(const char *suffix, const void *data, size_t len,
                                char *path_out, size_t path_out_size) {
   size_t suffix_len = 0;
   int fd = -1;
@@ -40,16 +40,16 @@ int onion_test_write_temp_file(const char *suffix, const void *data, size_t len,
   return 0;
 }
 
-int onion_test_write_temp_text_file(const char *suffix, const char *text,
+int max_test_write_temp_text_file(const char *suffix, const char *text,
                                     char *path_out, size_t path_out_size) {
   if (text == NULL) {
     return -1;
   }
-  return onion_test_write_temp_file(suffix, text, strlen(text), path_out,
+  return max_test_write_temp_file(suffix, text, strlen(text), path_out,
                                     path_out_size);
 }
 
-int onion_test_write_temp_mc4_file(const char *xml, char *path_out,
+int max_test_write_temp_mc4_file(const char *xml, char *path_out,
                                    size_t path_out_size) {
   size_t plain_len = 0;
   size_t padded_len = 0;
@@ -79,35 +79,35 @@ int onion_test_write_temp_mc4_file(const char *xml, char *path_out,
     return -1;
   }
 
-  rc = onion_test_write_temp_file(".mc4", encoded, encoded_len, path_out,
+  rc = max_test_write_temp_file(".mc4", encoded, encoded_len, path_out,
                                   path_out_size);
   free(encoded);
   free(cipher);
   return rc;
 }
 
-void onion_test_remove_file(const char *path) {
+void max_test_remove_file(const char *path) {
   if (path != NULL && path[0] != '\0') {
     unlink(path);
   }
 }
 
-int onion_test_fixture_path(const char *rel, char *out, size_t out_size) {
-  const char *root = getenv("ONION_TEST_ROOT");
+int max_test_fixture_path(const char *rel, char *out, size_t out_size) {
+  const char *root = getenv("MAX_TEST_ROOT");
   if (rel == NULL || out == NULL || out_size == 0) {
     return -1;
   }
 
-  /* 1) Explicit root (Makefile sets ONION_TEST_ROOT). */
+  /* 1) Explicit root (Makefile sets MAX_TEST_ROOT). */
   if (root != NULL && root[0] != '\0') {
     snprintf(out, out_size, "%s/%s", root, rel);
     if (access(out, R_OK) == 0)
       return 0;
   }
 
-#ifdef ONION_TEST_DIR
+#ifdef MAX_TEST_DIR
   /* 2) Compile-time tests directory (absolute, cwd-independent). */
-  snprintf(out, out_size, "%s/%s", ONION_TEST_DIR, rel);
+  snprintf(out, out_size, "%s/%s", MAX_TEST_DIR, rel);
   if (access(out, R_OK) == 0)
     return 0;
 #endif

@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods */
+/* Copyright (C) 2025 MaxHEN / LightningMods */
 
 #include "daemon_housekeeping.hpp"
 #include "daemon_ops.hpp"
@@ -7,11 +7,11 @@
 #include "plugin_manager_runtime.hpp"
 #include "app_lifecycle_runtime.hpp"
 #include "sprx_plugin_manager_runtime.hpp"
-#include <onion/platform.h>
-#include <onion/proc_query.h>
-#include <onion/ready.h>
-#include <onion/ipc_server.hpp>
-#include <onion/system_tmp.h>
+#include <max/platform.h>
+#include <max/proc_query.h>
+#include <max/ready.h>
+#include <max/ipc_server.hpp>
+#include <max/system_tmp.h>
 #include <msg.hpp>
 #include <atomic>
 #include <string>
@@ -35,7 +35,7 @@ int _sceApplicationGetAppId(int pid, int *appid);
 int sceKernelTerminateProcess(int pid, int *ret);
 }
 
-// set_proc_authid from libonion_proc — freestanding kernel types, include carefully
+// set_proc_authid from libmax_proc — freestanding kernel types, include carefully
 extern "C" uintptr_t set_proc_authid(pid_t pid, uintptr_t new_authid);
 
 struct NonStupidIovec {
@@ -200,18 +200,18 @@ bool test_sb_file(const char *filename) {
 
 
 int get_shellui_pid() {
-  /* sysctl allproc via libonion_proc — no 0..9999 PID scan. */
-  return static_cast<int>(onion_find_pid("SceShellUI"));
+  /* sysctl allproc via libmax_proc — no 0..9999 PID scan. */
+  return static_cast<int>(max_find_pid("SceShellUI"));
 }
 
 
 int get_game_pid() {
   /*
-   * Running BigApp process: onion_find_pid_ex with for_bigapp requires SCE
+   * Running BigApp process: max_find_pid_ex with for_bigapp requires SCE
    * hooks registered in daemon main (process name + app info + bigapp id).
    * Returns process pid (not appid).
    */
-  pid_t pid = onion_find_pid_ex(/*name=*/"", /*needle=*/false,
+  pid_t pid = max_find_pid_ex(/*name=*/"", /*needle=*/false,
                                 /*for_bigapp=*/true);
   if (pid > 0) {
     return static_cast<int>(pid);
@@ -290,14 +290,14 @@ static void shutdown_restart_shellui(void) {
   LOG_INFO("shutdown: restarting SceShellUI pid=%d", shellui_pid);
   force_kill_proc(shellui_pid);
   /* Home menu is respawned by the system after process death. */
-  if (onion_proc_is_alive(shellui_pid)) {
+  if (max_proc_is_alive(shellui_pid)) {
     (void)kill(shellui_pid, SIGKILL);
     usleep(200 * 1000);
   }
 }
 
 /**
- * Tear down userland OnionHEN only.
+ * Tear down userland MaxHEN only.
  *
  * Never SIGKILL kstuff: unloading HV/kernel patches from userland leaves
  * half-torn fd/budget state (fdescfree BUDGET_FD_FILE) and panics. kstuff
@@ -306,9 +306,9 @@ static void shutdown_restart_shellui(void) {
  * Order: util → private elfldr (:9020) → SceShellUI (allowed) → this daemon
  * exits.
  */
-[[noreturn]] void cmd_shutdown_onion_stack(void) {
+[[noreturn]] void cmd_shutdown_max_stack(void) {
   LOG_INFO(
-      "cmd_shutdown_onion_stack: util → elfldr(:9020) → restart ShellUI → self "
+      "cmd_shutdown_max_stack: util → elfldr(:9020) → restart ShellUI → self "
       "(leave kstuff)");
 
   /*
@@ -320,36 +320,36 @@ static void shutdown_restart_shellui(void) {
 
   /* Join all daemon background services deterministically in reverse order. */
   toolbox_inject_stop();
-  onion::daemon::remote_pkg_http::stop();
-  onion::daemon::plugins::stop();
+  max::daemon::remote_pkg_http::stop();
+  max::daemon::plugins::stop();
   fps_sampler_stop();
-  onion::daemon::housekeeping::stop();
-  onion::daemon::app_lifecycle::stop();
+  max::daemon::housekeeping::stop();
+  max::daemon::app_lifecycle::stop();
   app_lifecycle_listener_stop();
-  onion::daemon::sprx_plugins::stop();
-  onion::daemon::plugin_ipc::stop();
+  max::daemon::sprx_plugins::stop();
+  max::daemon::plugin_ipc::stop();
   stop_crit_ipc_server();
   app_jailbreak_set_enabled(false);
   app_jailbreak_runtime_stop();
 
   LOG_INFO("shutdown[1/4]: stop util");
   shutdown_owned_process("util", runtime_owned_util_pid());
-  onion_ready_clear(ONION_READY_UTIL);
+  max_ready_clear(MAX_READY_UTIL);
   (void)unlink(UTIL_IPC_SOC);
 
   LOG_INFO("shutdown[2/4]: stop private elfldr (:9020)");
   shutdown_owned_process("private elfldr", runtime_owned_private_loader_pid());
-  unlink(ONION_SYSTEM_TMP_ELFLDR_STATE);
-  unlink(ONION_SYSTEM_TMP_ELFLDR_BUSY);
+  unlink(MAX_SYSTEM_TMP_ELFLDR_STATE);
+  unlink(MAX_SYSTEM_TMP_ELFLDR_BUSY);
 
   LOG_INFO("shutdown[3/4]: restart SceShellUI");
   shutdown_restart_shellui();
 
   LOG_INFO("shutdown[4/4]: exit daemon (kstuff intentionally left running)");
-  onion_ready_clear(ONION_READY_DAEMON);
-  onion_ready_clear(ONION_READY_TOOLBOX);
-  onion_ready_clear(ONION_FLAG_UTIL_BOOTED);
-  onion_notify(true, "notify.stack.shutdown");
+  max_ready_clear(MAX_READY_DAEMON);
+  max_ready_clear(MAX_READY_TOOLBOX);
+  max_ready_clear(MAX_FLAG_UTIL_BOOTED);
+  max_notify(true, "notify.stack.shutdown");
   usleep(200 * 1000);
   /* Use _exit() so detached worker threads cannot race with C++ static
    * destructors during teardown. */

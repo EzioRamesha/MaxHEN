@@ -1,0 +1,4 @@
+add_library(max_plugin_session STATIC source/plugin_session.cpp)
+max_configure_library(max_plugin_session CXX_STANDARD 20 NO_EXCEPTIONS)
+target_include_directories(max_plugin_session PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(max_plugin_session PUBLIC max_plugin_ui)

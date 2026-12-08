@@ -5,7 +5,7 @@
 
 #include <memory>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 struct CheatMirrorPick {
   std::unique_ptr<ICheatMirror> primary;
@@ -21,4 +21,4 @@ public:
   static const char *pref_name(CheatMirrorPref pref);
 };
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

@@ -1,15 +1,15 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods */
+/* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "target_patch_runtime.hpp"
 
 #include "daemon_ops.hpp"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
-#include <onion/ipc_client.hpp>
-#include <onion/log.h>
-#include <onion/notify.h>
-#include <onion/patch_engine.hpp>
-#include <onion/proc_query.h>
+#include <max/ipc_client.hpp>
+#include <max/log.h>
+#include <max/notify.h>
+#include <max/patch_engine.hpp>
+#include <max/proc_query.h>
 
 #include <cerrno>
 #include <cstdlib>
@@ -17,23 +17,23 @@
 #include <mutex>
 #include <vector>
 
-namespace onion::daemon::target_runtime {
+namespace max::daemon::target_runtime {
 namespace {
 
-class DaemonTargetKernelOps final : public onion::target::ITargetKernelOps {
+class DaemonTargetKernelOps final : public max::target::ITargetKernelOps {
 public:
   bool is_alive(pid_t pid) const override {
     return target_kernel_is_alive(pid);
   }
   uint64_t proc_generation(pid_t pid) const override {
-    return onion_proc_generation(pid);
+    return max_proc_generation(pid);
   }
   bool read_ucred(pid_t pid,
-                  onion::target::TargetCredSnapshot &out) const override {
+                  max::target::TargetCredSnapshot &out) const override {
     return target_kernel_read_ucred(pid, out);
   }
   bool write_ucred(pid_t pid,
-                   const onion::target::TargetCredSnapshot &in) const override {
+                   const max::target::TargetCredSnapshot &in) const override {
     return target_kernel_write_ucred(pid, in);
   }
   bool apply_elevated_ucred(pid_t pid, bool clear_ngroups) const override {
@@ -46,8 +46,8 @@ public:
 
 struct PendingLaunchSource {
   std::string source_key;
-  onion::patch::SourceSignature signature{};
-  onion::patch::OwnedCheatFile parsed;
+  max::patch::SourceSignature signature{};
+  max::patch::OwnedCheatFile parsed;
   std::vector<int> enabled_indices;
   std::vector<bool> finished;
 };
@@ -71,10 +71,10 @@ std::mutex &patch_state_mutex() {
   return mu;
 }
 
-onion::patch::TargetPatchEngine &patch_engine() {
-  static onion::patch::TargetPatchEngine engine(
-      &onion::cheats::default_cheat_runtime(),
-      [](pid_t pid) { return onion_proc_is_alive(pid); });
+max::patch::TargetPatchEngine &patch_engine() {
+  static max::patch::TargetPatchEngine engine(
+      &max::cheats::default_cheat_runtime(),
+      [](pid_t pid) { return max_proc_is_alive(pid); });
   return engine;
 }
 
@@ -94,27 +94,27 @@ uint64_t parse_u64_str(const char *s) {
   return static_cast<uint64_t>(val);
 }
 
-onion::patch::TargetProcessDesc parse_target_desc(const cJSON *json) {
-  onion::patch::TargetProcessDesc desc{};
-  desc.pid = onion_cjson::int_item(json, "pid", -1);
-  desc.app_id = onion_cjson::int_item(json, "appid", -1);
-  desc.title_id = onion_cjson::string_item(json, "tid", "");
-  desc.version = onion_cjson::string_item(json, "version", "");
-  desc.process_name = onion_cjson::string_item(json, "process", "");
+max::patch::TargetProcessDesc parse_target_desc(const cJSON *json) {
+  max::patch::TargetProcessDesc desc{};
+  desc.pid = max_cjson::int_item(json, "pid", -1);
+  desc.app_id = max_cjson::int_item(json, "appid", -1);
+  desc.title_id = max_cjson::string_item(json, "tid", "");
+  desc.version = max_cjson::string_item(json, "version", "");
+  desc.process_name = max_cjson::string_item(json, "process", "");
   desc.generation =
-      parse_u64_str(onion_cjson::string_item(json, "generation", ""));
+      parse_u64_str(max_cjson::string_item(json, "generation", ""));
   if (desc.generation == 0 && desc.pid > 0)
-    desc.generation = onion_proc_generation(desc.pid);
+    desc.generation = max_proc_generation(desc.pid);
   return desc;
 }
 
-onion::patch::SourceSignature parse_signature(const cJSON *json) {
-  onion::patch::SourceSignature sig{};
+max::patch::SourceSignature parse_signature(const cJSON *json) {
+  max::patch::SourceSignature sig{};
   sig.mtime_sec = static_cast<int64_t>(
-      parse_u64_str(onion_cjson::string_item(json, "mtime_sec", "0")));
+      parse_u64_str(max_cjson::string_item(json, "mtime_sec", "0")));
   sig.mtime_nsec = static_cast<int64_t>(
-      parse_u64_str(onion_cjson::string_item(json, "mtime_nsec", "0")));
-  sig.size = parse_u64_str(onion_cjson::string_item(json, "size", "0"));
+      parse_u64_str(max_cjson::string_item(json, "mtime_nsec", "0")));
+  sig.size = parse_u64_str(max_cjson::string_item(json, "size", "0"));
   return sig;
 }
 
@@ -130,15 +130,15 @@ void add_enabled_array(cJSON *obj, const char *field,
 
 } // namespace
 
-onion::target::TargetCredManager &cred_manager() {
-  static onion::target::TargetCredManager mgr(kernel_ops());
+max::target::TargetCredManager &cred_manager() {
+  static max::target::TargetCredManager mgr(kernel_ops());
   return mgr;
 }
 
 bool is_module_mapped(pid_t pid, int32_t app_id, const char *module_name) {
   if (!module_name || !module_name[0])
     return true;
-  const auto &rt = onion::cheats::default_cheat_runtime();
+  const auto &rt = max::cheats::default_cheat_runtime();
   util_module_info_t info{};
   if (rt.find_module(pid, module_name, &info) == 0)
     return true;
@@ -149,7 +149,7 @@ bool is_module_mapped(pid_t pid, int32_t app_id, const char *module_name) {
 
 std::string handle_patch_sync_rpc(const cJSON *req_json, bool &error_out) {
   error_out = true;
-  const onion::patch::TargetProcessDesc target = parse_target_desc(req_json);
+  const max::patch::TargetProcessDesc target = parse_target_desc(req_json);
   const cJSON *sources = cJSON_GetObjectItemCaseSensitive(req_json, "sources");
   if (!target.valid() || !cJSON_IsArray(sources)) {
     return "invalid target sync request";
@@ -166,9 +166,9 @@ std::string handle_patch_sync_rpc(const cJSON *req_json, bool &error_out) {
         const int count = cJSON_GetArraySize(sources);
         for (int i = 0; i < count && ok; ++i) {
           const cJSON *src = cJSON_GetArrayItem(sources, i);
-          const std::string key = onion_cjson::string_item(src, "key", "");
-          const onion::patch::SourceSignature sig = parse_signature(src);
-          const char *hex = onion_cjson::string_item(src, "hex", "");
+          const std::string key = max_cjson::string_item(src, "key", "");
+          const max::patch::SourceSignature sig = parse_signature(src);
+          const char *hex = max_cjson::string_item(src, "hex", "");
           if (key.empty()) {
             ok = false;
             break;
@@ -178,9 +178,9 @@ std::string handle_patch_sync_rpc(const cJSON *req_json, bool &error_out) {
           if (engine.has_source(target, key, sig) && (!hex || !hex[0])) {
             ok = engine.query_enabled(target, key, enabled);
           } else {
-            onion::patch::OwnedCheatFile decoded;
+            max::patch::OwnedCheatFile decoded;
             if (!hex || !hex[0] ||
-                !onion::patch::decode_cheat_file_hex(hex, decoded.file)) {
+                !max::patch::decode_cheat_file_hex(hex, decoded.file)) {
               ok = false;
               break;
             }
@@ -202,17 +202,17 @@ std::string handle_patch_sync_rpc(const cJSON *req_json, bool &error_out) {
     return "target unavailable or invalid patch payload";
   }
   error_out = false;
-  return onion_cjson::print_owned(resp);
+  return max_cjson::print_owned(resp);
 }
 
 std::string handle_patch_toggle_rpc(const cJSON *req_json, bool &error_out) {
   error_out = true;
-  const onion::patch::TargetProcessDesc target = parse_target_desc(req_json);
-  const std::string key = onion_cjson::string_item(req_json, "key", "");
-  const onion::patch::SourceSignature sig = parse_signature(req_json);
-  const int index = onion_cjson::int_item(req_json, "index", -1);
-  const bool want_enabled = onion_cjson::bool_item(req_json, "enabled");
-  const char *hex = onion_cjson::string_item(req_json, "hex", "");
+  const max::patch::TargetProcessDesc target = parse_target_desc(req_json);
+  const std::string key = max_cjson::string_item(req_json, "key", "");
+  const max::patch::SourceSignature sig = parse_signature(req_json);
+  const int index = max_cjson::int_item(req_json, "index", -1);
+  const bool want_enabled = max_cjson::bool_item(req_json, "enabled");
+  const char *hex = max_cjson::string_item(req_json, "hex", "");
   if (!target.valid() || key.empty() || index < 0) {
     return "invalid target toggle request";
   }
@@ -226,9 +226,9 @@ std::string handle_patch_toggle_rpc(const cJSON *req_json, bool &error_out) {
         std::lock_guard<std::mutex> lock(patch_state_mutex());
         auto &engine = patch_engine();
         if (!engine.has_source(target, key, sig)) {
-          onion::patch::OwnedCheatFile decoded;
+          max::patch::OwnedCheatFile decoded;
           if (!hex || !hex[0] ||
-              !onion::patch::decode_cheat_file_hex(hex, decoded.file) ||
+              !max::patch::decode_cheat_file_hex(hex, decoded.file) ||
               !engine.upsert_source(target, key, sig, std::move(decoded))) {
             status = "failed to load patch source";
             return;
@@ -242,7 +242,7 @@ std::string handle_patch_toggle_rpc(const cJSON *req_json, bool &error_out) {
   cJSON_AddStringToObject(resp, "status", status.c_str());
   add_enabled_array(resp, "enabled", enabled);
   error_out = (!locked || toggle_rc != 0);
-  return onion_cjson::print_owned(resp);
+  return max_cjson::print_owned(resp);
 }
 
 void handle_patch_clear(pid_t pid, std::string_view title_id) {
@@ -252,7 +252,7 @@ void handle_patch_clear(pid_t pid, std::string_view title_id) {
     launch_session() = {};
 }
 
-void prepare_launch_patches(const onion::target::TargetIdentity &identity) {
+void prepare_launch_patches(const max::target::TargetIdentity &identity) {
   {
     std::lock_guard<std::mutex> lock(patch_state_mutex());
     launch_session() = {};
@@ -265,7 +265,7 @@ void prepare_launch_patches(const onion::target::TargetIdentity &identity) {
     return;
   }
 
-  onion_cjson::Root root(json_str);
+  max_cjson::Root root(json_str);
   if (!root)
     return;
   const cJSON *sources = cJSON_GetObjectItemCaseSensitive(root.get(), "sources");
@@ -275,19 +275,19 @@ void prepare_launch_patches(const onion::target::TargetIdentity &identity) {
   LaunchPatchSession next;
   next.pid = identity.pid;
   next.generation = identity.generation;
-  next.game_version = onion_cjson::string_item(root.get(), "version", "");
-  next.game_name = onion_cjson::string_item(root.get(), "name", "");
+  next.game_version = max_cjson::string_item(root.get(), "version", "");
+  next.game_name = max_cjson::string_item(root.get(), "name", "");
 
   const int count = cJSON_GetArraySize(sources);
   for (int i = 0; i < count; ++i) {
     const cJSON *src = cJSON_GetArrayItem(sources, i);
     PendingLaunchSource item;
-    item.source_key = onion_cjson::string_item(src, "key", "");
+    item.source_key = max_cjson::string_item(src, "key", "");
     item.signature = parse_signature(src);
-    const char *hex = onion_cjson::string_item(src, "hex", "");
+    const char *hex = max_cjson::string_item(src, "hex", "");
     const cJSON *indices = cJSON_GetObjectItemCaseSensitive(src, "indices");
     if (item.source_key.empty() || !hex || !hex[0] || !cJSON_IsArray(indices) ||
-        !onion::patch::decode_cheat_file_hex(hex, item.parsed.file)) {
+        !max::patch::decode_cheat_file_hex(hex, item.parsed.file)) {
       continue;
     }
     const int idx_count = cJSON_GetArraySize(indices);
@@ -311,10 +311,10 @@ void prepare_launch_patches(const onion::target::TargetIdentity &identity) {
   launch_session() = std::move(next);
 }
 
-onion::target::LaunchPatchProgress
-step_launch_patches(const onion::target::TargetIdentity &identity,
-                    const onion::target::SessionCancelToken &token) {
-  onion::target::LaunchPatchProgress progress{};
+max::target::LaunchPatchProgress
+step_launch_patches(const max::target::TargetIdentity &identity,
+                    const max::target::SessionCancelToken &token) {
+  max::target::LaunchPatchProgress progress{};
   std::unique_lock<std::mutex> state_lock(patch_state_mutex());
   LaunchPatchSession &sess = launch_session();
   if (sess.pid != identity.pid || sess.sources.empty())
@@ -362,7 +362,7 @@ step_launch_patches(const onion::target::TargetIdentity &identity,
               return;
             }
             PendingLaunchSource &inner_src = sess.sources[s_idx];
-            onion::patch::TargetProcessDesc desc;
+            max::patch::TargetProcessDesc desc;
             desc.pid = identity.pid;
             desc.app_id = static_cast<int32_t>(identity.app_id);
             desc.generation = identity.generation;
@@ -374,11 +374,11 @@ step_launch_patches(const onion::target::TargetIdentity &identity,
 
             auto &engine = patch_engine();
             if (!engine.has_source(desc, inner_src.source_key, inner_src.signature)) {
-              onion::patch::OwnedCheatFile copy;
+              max::patch::OwnedCheatFile copy;
               const std::string hex =
-                  onion::patch::encode_cheat_file_hex(inner_src.parsed.file);
+                  max::patch::encode_cheat_file_hex(inner_src.parsed.file);
               if (hex.empty() ||
-                  !onion::patch::decode_cheat_file_hex(hex, copy.file) ||
+                  !max::patch::decode_cheat_file_hex(hex, copy.file) ||
                   !engine.upsert_source(desc, inner_src.source_key,
                                         inner_src.signature, std::move(copy))) {
                 return;
@@ -419,8 +419,8 @@ step_launch_patches(const onion::target::TargetIdentity &identity,
 }
 
 void finalize_launch_patches(
-    const onion::target::TargetIdentity &identity,
-    const onion::target::LaunchPatchProgress &progress) {
+    const max::target::TargetIdentity &identity,
+    const max::target::LaunchPatchProgress &progress) {
   std::string game_label = identity.title_id;
   bool still_current = false;
   {
@@ -434,13 +434,13 @@ void finalize_launch_patches(
     return;
   }
   if (progress.applied > 0) {
-    onion_notify(true, "notify.patches.auto_applied",
+    max_notify(true, "notify.patches.auto_applied",
                  static_cast<int>(progress.applied), game_label.c_str());
   } else if (progress.failed > 0 || progress.pending_modules > 0) {
-    onion_notify(true, "notify.patches.auto_failed",
+    max_notify(true, "notify.patches.auto_failed",
                  static_cast<int>(progress.failed + progress.pending_modules),
                  game_label.c_str());
   }
 }
 
-} // namespace onion::daemon::target_runtime
+} // namespace max::daemon::target_runtime

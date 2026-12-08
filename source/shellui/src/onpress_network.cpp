@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — OnPress network domain */
+/* Copyright (C) 2025 MaxHEN / LightningMods — OnPress network domain */
 #include "account_activator.h"
 #include "onpress.hpp"
 #include "remote_play.hpp"

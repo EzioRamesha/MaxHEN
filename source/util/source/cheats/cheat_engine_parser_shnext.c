@@ -1,4 +1,4 @@
-#include <onion/log.h>
+#include <max/log.h>
 #include "cheats/cheat_engine_internal.h"
 
 #include <stdio.h>
@@ -61,7 +61,7 @@ static int shnext_deflate_decompress(const uint8_t *data, size_t data_len,
       *out_len = result;
       return 0;
     }
-    onion_cheat_secure_zero(buf, buf_len);
+    max_cheat_secure_zero(buf, buf_len);
     free(buf);
     if (buf_len > SIZE_MAX / 2) {
       return -1;
@@ -73,7 +73,7 @@ static int shnext_deflate_decompress(const uint8_t *data, size_t data_len,
     }
   }
 
-  onion_cheat_secure_zero(buf, buf_len);
+  max_cheat_secure_zero(buf, buf_len);
   free(buf);
   return -1;
 }
@@ -83,7 +83,7 @@ static void shnext_clear_json_strings(cJSON *item) {
     return;
   }
   if (item->valuestring != NULL) {
-    onion_cheat_secure_zero(item->valuestring, strlen(item->valuestring));
+    max_cheat_secure_zero(item->valuestring, strlen(item->valuestring));
   }
   shnext_clear_json_strings(item->child);
   shnext_clear_json_strings(item->next);
@@ -139,7 +139,7 @@ static int shnext_aes256_cbc_decrypt(const uint8_t *ciphertext, size_t ct_len,
 
   AES_init_ctx_iv(&ctx, key, iv);
   AES_CBC_decrypt_buffer(&ctx, buf, ct_len);
-  onion_cheat_secure_zero(&ctx, sizeof(ctx));
+  max_cheat_secure_zero(&ctx, sizeof(ctx));
 
   *out_len = shnext_pkcs7_unpad(buf, ct_len);
   *out = buf;
@@ -170,12 +170,12 @@ static char *shnext_decrypt_process_name(const char *b64_blob) {
 
   if (shnext_aes256_cbc_decrypt(raw + 16, raw_len - 16, proc_key, raw, &plain,
                                 &plain_len) < 0) {
-    onion_cheat_secure_zero(raw, raw_len);
-    onion_cheat_secure_zero(proc_key, sizeof(proc_key));
+    max_cheat_secure_zero(raw, raw_len);
+    max_cheat_secure_zero(proc_key, sizeof(proc_key));
     free(raw);
     return NULL;
   }
-  onion_cheat_secure_zero(raw, raw_len);
+  max_cheat_secure_zero(raw, raw_len);
   free(raw);
 
   if (plain_len >= 23 && plain[17] == 0x06) {
@@ -197,8 +197,8 @@ static char *shnext_decrypt_process_name(const char *b64_blob) {
     }
   }
 
-  onion_cheat_secure_zero(plain, plain_len);
-  onion_cheat_secure_zero(proc_key, sizeof(proc_key));
+  max_cheat_secure_zero(plain, plain_len);
+  max_cheat_secure_zero(proc_key, sizeof(proc_key));
   free(plain);
   return result;
 }
@@ -221,7 +221,7 @@ static int shnext_parse_nop(const char *value, uint8_t *out_bytes,
   }
 
   if (sscanf(value, "nop:%d", &nop_count) == 1 && nop_count > 0 &&
-      nop_count <= (int)(ONION_MAX_PATCH_BYTES)) {
+      nop_count <= (int)(MAX_MAX_PATCH_BYTES)) {
     memset(out_bytes, 0x90, (size_t)nop_count);
     *out_len = (size_t)nop_count;
     LOG_TRACE("[engine] shnext nop:%d -> %zu byte(s) of 0x90", nop_count,
@@ -262,11 +262,11 @@ static int shnext_assemble(const char *asm_text, uint8_t *out_bytes,
 
   ks_close(ks);
 
-  if (enc_size == 0 || enc_size > ONION_MAX_PATCH_BYTES) {
+  if (enc_size == 0 || enc_size > MAX_MAX_PATCH_BYTES) {
     LOG_ERROR("[engine] shnext keystone asm invalid size %zu",
                      enc_size);
     if(enc != NULL) {
-      onion_cheat_secure_zero(enc, enc_size);
+      max_cheat_secure_zero(enc, enc_size);
     }
     ks_free(enc);
     return -1;
@@ -277,7 +277,7 @@ static int shnext_assemble(const char *asm_text, uint8_t *out_bytes,
 
   LOG_TRACE("[engine] shnext keystone asm produced %zu byte(s)", enc_size);
 
-  onion_cheat_secure_zero(enc, enc_size);
+  max_cheat_secure_zero(enc, enc_size);
   ks_free(enc);
   return 0;
 }
@@ -293,7 +293,7 @@ static int shnext_asm_value_to_bytes(const char *value, uint8_t *out_bytes,
   return -1;
 }
 
-static int shnext_parse_variable(const cJSON *var_obj, onion_patch_t *patch) {
+static int shnext_parse_variable(const cJSON *var_obj, max_patch_t *patch) {
   cJSON *field = NULL;
   const char *label = NULL;
   const char *on_str = NULL;
@@ -368,7 +368,7 @@ static int shnext_decrypt_patch_entry(const char *b64_blob, int entry_index,
                       &raw_len);
   if (raw == NULL || raw_len == 0 || (raw_len % AES_BLOCKLEN) != 0) {
     if(raw != NULL) {
-      onion_cheat_secure_zero(raw, raw_len);
+      max_cheat_secure_zero(raw, raw_len);
     }
     free(raw);
     return -1;
@@ -378,41 +378,41 @@ static int shnext_decrypt_patch_entry(const char *b64_blob, int entry_index,
 
   if (shnext_aes256_cbc_decrypt(raw, raw_len, key, iv, &plain, &plain_len) <
       0) {
-    onion_cheat_secure_zero(raw, raw_len);
-    onion_cheat_secure_zero(key, sizeof(key));
-    onion_cheat_secure_zero(iv, sizeof(iv));
+    max_cheat_secure_zero(raw, raw_len);
+    max_cheat_secure_zero(key, sizeof(key));
+    max_cheat_secure_zero(iv, sizeof(iv));
     free(raw);
     return -1;
   }
-  onion_cheat_secure_zero(raw, raw_len);
+  max_cheat_secure_zero(raw, raw_len);
   free(raw);
 
   if (shnext_deflate_decompress(plain, plain_len, &json_buf, &json_len) < 0) {
-    onion_cheat_secure_zero(plain, plain_len);
-    onion_cheat_secure_zero(key, sizeof(key));
-    onion_cheat_secure_zero(iv, sizeof(iv));
+    max_cheat_secure_zero(plain, plain_len);
+    max_cheat_secure_zero(key, sizeof(key));
+    max_cheat_secure_zero(iv, sizeof(iv));
     free(plain);
     return -1;
   }
-  onion_cheat_secure_zero(plain, plain_len);
+  max_cheat_secure_zero(plain, plain_len);
   free(plain);
 
   resized_json = (uint8_t *)realloc(json_buf, json_len + 1);
   if (resized_json == NULL) {
-    onion_cheat_secure_zero(json_buf, json_len);
+    max_cheat_secure_zero(json_buf, json_len);
     free(json_buf);
-    onion_cheat_secure_zero(key, sizeof(key));
-    onion_cheat_secure_zero(iv, sizeof(iv));
+    max_cheat_secure_zero(key, sizeof(key));
+    max_cheat_secure_zero(iv, sizeof(iv));
     return -1;
   }
   json_buf = resized_json;
   json_buf[json_len] = '\0';
 
   *out = cJSON_Parse((const char *)json_buf);
-  onion_cheat_secure_zero(json_buf, json_len + 1);
+  max_cheat_secure_zero(json_buf, json_len + 1);
   free(json_buf);
-  onion_cheat_secure_zero(key, sizeof(key));
-  onion_cheat_secure_zero(iv, sizeof(iv));
+  max_cheat_secure_zero(key, sizeof(key));
+  max_cheat_secure_zero(iv, sizeof(iv));
 
   if (*out == NULL) {
     return -1;
@@ -421,8 +421,8 @@ static int shnext_decrypt_patch_entry(const char *b64_blob, int entry_index,
   return 0;
 }
 
-int onion_cheat_parse_shnext_buffer(const char *data, size_t size,
-                                    onion_cheat_file_t *out) {
+int max_cheat_parse_shnext_buffer(const char *data, size_t size,
+                                    max_cheat_file_t *out) {
   uint8_t *json_buf = NULL;
   uint8_t *resized_json = NULL;
   size_t json_len = 0;
@@ -432,7 +432,7 @@ int onion_cheat_parse_shnext_buffer(const char *data, size_t size,
   int entry_count = 0;
   char *proc_name = NULL;
 
-  onion_cheat_file_clear(out);
+  max_cheat_file_clear(out);
 
   if (data == NULL || size == 0) {
     return -1;
@@ -446,7 +446,7 @@ int onion_cheat_parse_shnext_buffer(const char *data, size_t size,
 
   resized_json = (uint8_t *)realloc(json_buf, json_len + 1);
   if (resized_json == NULL) {
-    onion_cheat_secure_zero(json_buf, json_len);
+    max_cheat_secure_zero(json_buf, json_len);
     free(json_buf);
     return -1;
   }
@@ -454,7 +454,7 @@ int onion_cheat_parse_shnext_buffer(const char *data, size_t size,
   json_buf[json_len] = '\0';
 
   root = cJSON_Parse((const char *)json_buf);
-  onion_cheat_secure_zero(json_buf, json_len + 1);
+  max_cheat_secure_zero(json_buf, json_len + 1);
   free(json_buf);
 
   if (root == NULL) {
@@ -466,15 +466,15 @@ int onion_cheat_parse_shnext_buffer(const char *data, size_t size,
   if (cJSON_IsString(field) && field->valuestring != NULL) {
     proc_name = shnext_decrypt_process_name(field->valuestring);
     if (proc_name != NULL) {
-      onion_cheat_copy_utf8(out->process, sizeof(out->process), proc_name);
-      onion_cheat_secure_zero(proc_name, strlen(proc_name));
+      max_cheat_copy_utf8(out->process, sizeof(out->process), proc_name);
+      max_cheat_secure_zero(proc_name, strlen(proc_name));
       free(proc_name);
     }
   }
 
   field = cJSON_GetObjectItem(root, "Game");
   if (cJSON_IsString(field) && field->valuestring != NULL) {
-    onion_cheat_copy_utf8(out->name, sizeof(out->name), field->valuestring);
+    max_cheat_copy_utf8(out->name, sizeof(out->name), field->valuestring);
   }
 
   entries_arr = cJSON_GetObjectItem(root, "patchEntries");
@@ -489,7 +489,7 @@ int onion_cheat_parse_shnext_buffer(const char *data, size_t size,
     cJSON *entry_item = NULL;
     cJSON *vars_arr = NULL;
     cJSON *entry_field = NULL;
-    onion_cheat_entry_t *cheat = NULL;
+    max_cheat_entry_t *cheat = NULL;
     int var_count = 0;
 
     entry_item = cJSON_GetArrayItem(entries_arr, i);
@@ -501,7 +501,7 @@ int onion_cheat_parse_shnext_buffer(const char *data, size_t size,
       continue;
     }
 
-    if (onion_cheat_file_ensure_cheat(out) != 0) {
+    if (max_cheat_file_ensure_cheat(out) != 0) {
       cJSON_Delete(entry_json);
       continue;
     }
@@ -510,7 +510,7 @@ int onion_cheat_parse_shnext_buffer(const char *data, size_t size,
 
     entry_field = cJSON_GetObjectItem(entry_json, "name");
     if (cJSON_IsString(entry_field) && entry_field->valuestring != NULL) {
-      onion_cheat_copy_utf8(cheat->name, sizeof(cheat->name),
+      max_cheat_copy_utf8(cheat->name, sizeof(cheat->name),
                             entry_field->valuestring);
     }
 
@@ -518,13 +518,13 @@ int onion_cheat_parse_shnext_buffer(const char *data, size_t size,
     if (cJSON_IsString(entry_field) && entry_field->valuestring != NULL) {
       snprintf(cheat->description, sizeof(cheat->description), "by %s",
                entry_field->valuestring);
-      onion_cheat_copy_utf8(cheat->description, sizeof(cheat->description),
+      max_cheat_copy_utf8(cheat->description, sizeof(cheat->description),
                             cheat->description);
-      onion_cheat_file_add_author(out, entry_field->valuestring);
+      max_cheat_file_add_author(out, entry_field->valuestring);
     }
 
     if (out->process[0] != '\0') {
-      onion_cheat_copy_utf8(cheat->module_name, sizeof(cheat->module_name),
+      max_cheat_copy_utf8(cheat->module_name, sizeof(cheat->module_name),
                             out->process);
     }
 
@@ -542,7 +542,7 @@ int onion_cheat_parse_shnext_buffer(const char *data, size_t size,
     for (int j = 0; j < var_count; ++j) {
       cJSON *var_obj = cJSON_GetArrayItem(vars_arr, j);
 
-      if (onion_cheat_entry_ensure_patch(cheat) != 0) {
+      if (max_cheat_entry_ensure_patch(cheat) != 0) {
         break;
       }
       if (shnext_parse_variable(var_obj,

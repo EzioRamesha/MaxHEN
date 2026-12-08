@@ -5,14 +5,14 @@
 #include "toolbox_i18n.hpp"
 #include "settings_page_refresh.hpp"
 
-#include <onion/ipc_client.hpp>
+#include <max/ipc_client.hpp>
 
 #include <algorithm>
 #include <ranges>
 #include <string_view>
 #include <vector>
 
-namespace onion::shellui::external_sprx {
+namespace max::shellui::external_sprx {
 namespace {
 
 using plugin_pages::kSprxAutoStartPrefix;
@@ -145,4 +145,4 @@ DispatchResult dispatch(std::string_view control_id, std::string_view value) {
   return result;
 }
 
-} // namespace onion::shellui::external_sprx
+} // namespace max::shellui::external_sprx

@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  * ShellUI domain types / enums / settings externs (no Mono hooks).
  */
 #pragma once
@@ -8,8 +8,8 @@
 #include <vector>
 #include <iostream>
 #include "defs.h"
-#include <onion/settings.hpp>
-#include <onion/payload_config.h>
+#include <max/settings.hpp>
+#include <max/payload_config.h>
 
 #define SCE_REGMGR_ENT_KEY_DEVENV_TOOL_SHELLUI_disp_titleid 2013448470
 #define SCE_REGMGR_INT_SIZE 4
@@ -127,16 +127,16 @@ enum Cheats_Shortcut{
  * Overlay layout: full-width edge strip + left-, center-, or right-packed metrics.
  * bar_x/bar_w are always 0 / screen width; bar_y is 0 or (H - bar_h).
  */
-using OverlayLayout = onion::overlay::Layout;
+using OverlayLayout = max::overlay::Layout;
 
 struct ShelluiOverlaySnapshot {
-  onion::Settings settings{};
+  max::Settings settings{};
   OverlayLayout layout{};
   uint64_t generation = 0;
 };
 
-/** Lock-free live settings snapshot from /system_tmp/onionhen/settings_snapshot. */
-onion::Settings shellui_settings(uint64_t *generation_out = nullptr);
+/** Lock-free live settings snapshot from /system_tmp/maxhen/settings_snapshot. */
+max::Settings shellui_settings(uint64_t *generation_out = nullptr);
 
 /** Thread-safe consistent {Settings, OverlayLayout, generation} snapshot. */
 ShelluiOverlaySnapshot shellui_overlay_snapshot();

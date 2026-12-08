@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <set>
 
-namespace onion::shellui::settings {
+namespace max::shellui::settings {
 
 bool valid_live_model(const ps5ui::Node &root) {
   if (root.kind != ps5ui::Node::Kind::SettingList || root.attrs.id.empty())
@@ -63,4 +63,4 @@ bool reconcile(PageView &view, ps5ui::Node &current, const ps5ui::Node &next) {
   return true;
 }
 
-} // namespace onion::shellui::settings
+} // namespace max::shellui::settings

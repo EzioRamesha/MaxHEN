@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN
+/* Copyright (C) 2026 MaxHEN
  *
  * Crit daemon IPC routes: filesystem queries, copies, permissions, and remount.
  * Path normalization and root-safety validation run before any OS syscall.
@@ -6,10 +6,10 @@
 #include "daemon_ipc_routes.hpp"
 
 #include "daemon_ops.hpp"
-#include "onion_cjson.hpp"
+#include "max_cjson.hpp"
 
-#include <onion/ipc_validation.hpp>
-#include <onion/platform.h>
+#include <max/ipc_validation.hpp>
+#include <max/platform.h>
 
 #include <cerrno>
 #include <cstring>
@@ -22,22 +22,22 @@ bool copy_file(const char *source, const char *destination);
 uint64_t calculate_total_size(const char *path);
 extern "C" int unmount(const char *path, int flags);
 
-namespace onion::daemon::ipc_routes {
+namespace max::daemon::ipc_routes {
 namespace {
 
-using onion::ipc::PayloadKind;
-using onion::ipc::Reply;
-using onion::ipc::RequestContext;
-using onion::ipc::RouteEntry;
+using max::ipc::PayloadKind;
+using max::ipc::Reply;
+using max::ipc::RequestContext;
+using max::ipc::RouteEntry;
 
 Reply handle_remount_folder(const RequestContext &ctx) {
   const std::string dest =
-      onion_cjson::string_item(ctx.json, "mount_dest", "");
-  const std::string src = onion_cjson::string_item(ctx.json, "mount_src", "");
+      max_cjson::string_item(ctx.json, "mount_dest", "");
+  const std::string src = max_cjson::string_item(ctx.json, "mount_src", "");
   LOG_DEBUG("remount source selected: %s -> %s", src.c_str(), dest.c_str());
 
-  if (!onion::ipc::validate_remount_paths(src, dest)) {
-    onion_notify(true, "notify.ipc.invalid_path", dest.length());
+  if (!max::ipc::validate_remount_paths(src, dest)) {
+    max_notify(true, "notify.ipc.invalid_path", dest.length());
     return Reply::invalid("invalid remount path");
   }
 
@@ -55,7 +55,7 @@ Reply handle_remount_folder(const RequestContext &ctx) {
                   strerror(errno));
       }
       if (retries >= 20) {
-        onion_notify(true, "notify.fs.unmount", strerror(errno));
+        max_notify(true, "notify.fs.unmount", strerror(errno));
         return Reply::failed("unmount retry limit exceeded");
       }
       ++retries;
@@ -68,7 +68,7 @@ Reply handle_remount_folder(const RequestContext &ctx) {
       unmount(dest.c_str(), MNT_FORCE);
     }
     if (!remount(src.c_str(), dest.c_str(), MNT_UPDATE)) {
-      onion_notify(true, "notify.fs.remount", strerror(errno), src.c_str());
+      max_notify(true, "notify.fs.remount", strerror(errno), src.c_str());
       LOG_ERROR("remount error: %s Path: %s", strerror(errno), src.c_str());
       return Reply::failed("remount failed");
     }
@@ -78,8 +78,8 @@ Reply handle_remount_folder(const RequestContext &ctx) {
 }
 
 Reply handle_stat_cmd(const RequestContext &ctx) {
-  const char *path = onion_cjson::string_item(ctx.json, "path");
-  if (!path || !onion::ipc::is_safe_abs_path(path)) {
+  const char *path = max_cjson::string_item(ctx.json, "path");
+  if (!path || !max::ipc::is_safe_abs_path(path)) {
     LOG_ERROR("BREW_STAT_CMD: missing or unsafe path");
     return Reply::invalid("invalid path");
   }
@@ -96,8 +96,8 @@ Reply handle_stat_cmd(const RequestContext &ctx) {
 }
 
 Reply handle_calc_dir_size(const RequestContext &ctx) {
-  const char *path = onion_cjson::string_item(ctx.json, "path");
-  if (!path || !onion::ipc::is_safe_abs_path(path)) {
+  const char *path = max_cjson::string_item(ctx.json, "path");
+  if (!path || !max::ipc::is_safe_abs_path(path)) {
     LOG_ERROR("BREW_CALC_DIR_SIZE: missing or unsafe path");
     return Reply::invalid("invalid path");
   }
@@ -109,10 +109,10 @@ Reply handle_calc_dir_size(const RequestContext &ctx) {
 }
 
 Reply handle_copy_file(const RequestContext &ctx) {
-  const char *src = onion_cjson::string_item(ctx.json, "path");
-  const char *dest = onion_cjson::string_item(ctx.json, "dest");
-  if (!src || !dest || !onion::ipc::is_safe_abs_path(src) ||
-      !onion::ipc::is_safe_abs_path(dest)) {
+  const char *src = max_cjson::string_item(ctx.json, "path");
+  const char *dest = max_cjson::string_item(ctx.json, "dest");
+  if (!src || !dest || !max::ipc::is_safe_abs_path(src) ||
+      !max::ipc::is_safe_abs_path(dest)) {
     LOG_ERROR("BREW_COPY_FILE: missing or unsafe path/dest");
     return Reply::invalid("invalid path");
   }
@@ -125,10 +125,10 @@ Reply handle_copy_file(const RequestContext &ctx) {
 }
 
 Reply handle_copy_dir(const RequestContext &ctx) {
-  const char *src = onion_cjson::string_item(ctx.json, "path");
-  const char *dest = onion_cjson::string_item(ctx.json, "dest");
-  if (!src || !dest || !onion::ipc::is_safe_abs_path(src) ||
-      !onion::ipc::is_safe_abs_path(dest)) {
+  const char *src = max_cjson::string_item(ctx.json, "path");
+  const char *dest = max_cjson::string_item(ctx.json, "dest");
+  if (!src || !dest || !max::ipc::is_safe_abs_path(src) ||
+      !max::ipc::is_safe_abs_path(dest)) {
     LOG_ERROR("BREW_COPY_DIR: missing or unsafe path/dest");
     return Reply::invalid("invalid path");
   }
@@ -142,8 +142,8 @@ Reply handle_copy_dir(const RequestContext &ctx) {
 }
 
 Reply handle_delete_dir(const RequestContext &ctx) {
-  const char *path = onion_cjson::string_item(ctx.json, "path");
-  if (!path || !onion::ipc::is_safe_mutable_tree_path(path)) {
+  const char *path = max_cjson::string_item(ctx.json, "path");
+  if (!path || !max::ipc::is_safe_mutable_tree_path(path)) {
     LOG_ERROR("BREW_DELETE_DIR: missing or protected path");
     return Reply::invalid("invalid or protected path");
   }
@@ -152,8 +152,8 @@ Reply handle_delete_dir(const RequestContext &ctx) {
 }
 
 Reply handle_test_sb_file(const RequestContext &ctx) {
-  const char *path = onion_cjson::string_item(ctx.json, "path");
-  if (!path || !onion::ipc::is_safe_abs_path(path)) {
+  const char *path = max_cjson::string_item(ctx.json, "path");
+  if (!path || !max::ipc::is_safe_abs_path(path)) {
     LOG_ERROR("BREW_TEST_SB_FILE: missing or unsafe path");
     return Reply::invalid("invalid path");
   }
@@ -162,8 +162,8 @@ Reply handle_test_sb_file(const RequestContext &ctx) {
 
 Reply handle_chmod_dir(const RequestContext &ctx) {
   LOG_DEBUG("BREW_CHMOD_DIR called");
-  const char *path = onion_cjson::string_item(ctx.json, "path");
-  if (!path || !onion::ipc::is_safe_mutable_tree_path(path)) {
+  const char *path = max_cjson::string_item(ctx.json, "path");
+  if (!path || !max::ipc::is_safe_mutable_tree_path(path)) {
     LOG_ERROR("BREW_CHMOD_DIR: missing or protected path");
     return Reply::invalid("invalid path");
   }
@@ -187,8 +187,8 @@ constexpr RouteEntry kFsRoutes[] = {
 
 } // namespace
 
-void register_fs_routes(onion::ipc::CommandRouter &router) {
+void register_fs_routes(max::ipc::CommandRouter &router) {
   (void)router.register_routes(kFsRoutes);
 }
 
-} // namespace onion::daemon::ipc_routes
+} // namespace max::daemon::ipc_routes

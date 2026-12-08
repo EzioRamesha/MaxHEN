@@ -1,3 +1,3 @@
-/* Compatibility shim — implementation lives in libonion_elfldr. */
+/* Compatibility shim — implementation lives in libmax_elfldr. */
 #pragma once
-#include <onion/pt.h>
+#include <max/pt.h>

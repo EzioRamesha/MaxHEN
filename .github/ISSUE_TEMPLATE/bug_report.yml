@@ -7,12 +7,12 @@ body:
     attributes:
       value: |
         Firmware, loader, and other running payloads matter more than a long write-up.
-        For a kernel panic or ShellUI crash/restart, load [klogsrv](https://github.com/ps5-payload-dev/klogsrv) before reproducing. From a PC on the same network, run `nc <PS5-IP> 3232 > klog.txt`, reproduce the problem, then stop capture with Ctrl+C. Windows users can run [`scripts/capture_klog.py`](https://github.com/aydencharles/onionHEN/blob/main/scripts/capture_klog.py) with `python scripts/capture_klog.py <PS5-IP> --output klog.txt` instead. `OnionHEN_crash.log` may be empty for these system crashes.
+        For a kernel panic or ShellUI crash/restart, load [klogsrv](https://github.com/ps5-payload-dev/klogsrv) before reproducing. From a PC on the same network, run `nc <PS5-IP> 3232 > klog.txt`, reproduce the problem, then stop capture with Ctrl+C. Windows users can run [`scripts/capture_klog.py`](https://github.com/aydencharles/maxHEN/blob/main/scripts/capture_klog.py) with `python scripts/capture_klog.py <PS5-IP> --output klog.txt` instead. `MaxHEN_crash.log` may be empty for these system crashes.
 
   - type: input
     id: version
     attributes:
-      label: OnionHEN version
+      label: MaxHEN version
       placeholder: "v0.0.9"
     validations:
       required: true
@@ -49,9 +49,9 @@ body:
     id: kstuff
     attributes:
       label: Kstuff at startup
-      description: OnionHEN does not bundle or start kstuff. For boot or kernel-panic issues, note whether your own kstuff was already running.
+      description: MaxHEN does not bundle or start kstuff. For boot or kernel-panic issues, note whether your own kstuff was already running.
       options:
-        - User kstuff was started before OnionHEN
+        - User kstuff was started before MaxHEN
         - No kstuff was running
         - Not sure or not applicable
 
@@ -85,7 +85,7 @@ body:
     attributes:
       label: What happened
       description: >-
-        Steps from loading OnionHEN, plus the Title ID and game version if a game is involved.
+        Steps from loading MaxHEN, plus the Title ID and game version if a game is involved.
         For cheat issues, paste the exact failing entry or attach its file; do not include an unrelated cheat collection.
     validations:
       required: true
@@ -124,7 +124,7 @@ body:
     id: payload_timing
     attributes:
       label: Payload load order and timing
-      description: List other payloads/plugins in the order they start, the delay before OnionHEN is loaded, and whether external USB storage is connected.
+      description: List other payloads/plugins in the order they start, the delay before MaxHEN is loaded, and whether external USB storage is connected.
     validations:
       required: false
 
@@ -133,7 +133,7 @@ body:
     attributes:
       label: Logs
       description: >-
-        Attach `/data/OnionHEN/OnionHEN_crash.log` for a daemon crash, plus relevant lines from `OnionHEN.log` and `OnionHEN_util_daemon.log`. For a kernel panic or ShellUI crash/restart, attach the `klog.txt` captured from klogsrv TCP port `3232` if available.
+        Attach `/data/MaxHEN/MaxHEN_crash.log` for a daemon crash, plus relevant lines from `MaxHEN.log` and `MaxHEN_util_daemon.log`. For a kernel panic or ShellUI crash/restart, attach the `klog.txt` captured from klogsrv TCP port `3232` if available.
       render: text
     validations:
       required: true

@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — P0 split. */
+/* Copyright (C) 2025 MaxHEN / LightningMods — P0 split. */
 
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
@@ -14,7 +14,7 @@
 #include "external_plugin_ui.hpp"
 #include "external_sprx_ui.hpp"
 #include "file_browser_ui.hpp"
-#include <onion/platform.h>
+#include <max/platform.h>
 #include <string>
 
 void generate_payload_xml(std::string &xml_buffer);
@@ -41,17 +41,17 @@ static MonoDomain *current_mono_domain() {
 }
 
 uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
-  auto &rt = onion::shellui::runtime();
+  auto &rt = max::shellui::runtime();
   const auto orig = rt.hooks.get_manifest_resource_stream;
   if (!shellui_hooks_are_ready())
     return orig ? orig(inst, FileName) : 0;
-  const onion::UiThreadRpcScope ui_rpc_scope;
+  const max::UiThreadRpcScope ui_rpc_scope;
 
   std::string new_xml_string;
   std::string resourceName = Mono_to_String(FileName);
   MonoDomain *domain = current_mono_domain();
   const bool dynamic_page =
-      onion::shellui::dynamic_ui::render_resource(resourceName, new_xml_string);
+      max::shellui::dynamic_ui::render_resource(resourceName, new_xml_string);
 
   LOG_DEBUG("GetManifestResourceStream_Hook: %s domain=%p root=%p",
               resourceName.c_str(), (void *)domain, (void *)Root_Domain);
@@ -149,11 +149,11 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
   case toolbox::Page::FileBrowser: {
     std::uint64_t token = 0;
     if (toolbox::parse_file_browser_node_resource(resourceName, &token)) {
-      onion::shellui::file_browser::generate_node_xml(new_xml_string, token);
+      max::shellui::file_browser::generate_node_xml(new_xml_string, token);
     } else {
       std::string mode;
       toolbox::parse_file_browser_resource(resourceName, &mode);
-      onion::shellui::file_browser::generate_root_xml(new_xml_string, mode);
+      max::shellui::file_browser::generate_root_xml(new_xml_string, mode);
     }
     break;
   }
@@ -163,7 +163,7 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
   case toolbox::Page::SprxConfig: {
     std::string sprx_id;
     toolbox::parse_sprx_config_resource(resourceName, &sprx_id);
-    onion::shellui::external_sprx::generate_config_xml(new_xml_string, sprx_id);
+    max::shellui::external_sprx::generate_config_xml(new_xml_string, sprx_id);
     break;
   }
   case toolbox::Page::PluginConfig: {
@@ -171,14 +171,14 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
     if (toolbox::parse_external_plugin_config_resource(resourceName,
                                                        &plugin_id)) {
       g_ui.active_plugin = plugin_id;
-      onion::shellui::external_plugins::generate_config_xml(new_xml_string,
+      max::shellui::external_plugins::generate_config_xml(new_xml_string,
                                                             plugin_id);
       break;
     }
-    const onion::plugins::Descriptor *d =
-        onion::plugins::find_by_config_xml_resource(resourceName);
+    const max::plugins::Descriptor *d =
+        max::plugins::find_by_config_xml_resource(resourceName);
     g_ui.active_plugin =
-        d ? std::string(d->key) : std::string(onion::plugins::default_key());
+        d ? std::string(d->key) : std::string(max::plugins::default_key());
     generate_plugin_config_xml(new_xml_string);
     break;
   }

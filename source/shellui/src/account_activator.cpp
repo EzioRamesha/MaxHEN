@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -15,7 +15,7 @@ along with this program; see the file COPYING. If not, see
 <http://www.gnu.org/licenses/>.  */
 
 #include "../include/account_activator.h"
-#include <onion/reg_entity.h>
+#include <max/reg_entity.h>
 
 
 Activator::Activator(bool skip_userservice_init) : currentUser{}
@@ -59,7 +59,7 @@ Activator::Activator(bool skip_userservice_init) : currentUser{}
     }
 
     // The username is needed only when an offline account has no account ID
-    // and OnionHEN must generate one. Do not make an already activated account
+    // and MaxHEN must generate one. Do not make an already activated account
     // unreadable merely because its display name lookup failed.
     if (sceUserServiceGetUserName(user_id, username, sizeof(username)) == 0)
         currentUser.Username = std::string(username);
@@ -209,5 +209,5 @@ uint64_t Activator::GenerateAccountID(const char* username)
 
 int Activator::GetEntityNumber(int a, int d, int e)
 {
-    return onion_reg_entity_number(a, d, e);
+    return max_reg_entity_number(a, d, e);
 }

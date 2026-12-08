@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <functional>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 using HttpProgressFn = void (*)(size_t received, size_t total, void *user);
 
@@ -41,4 +41,4 @@ public:
       const std::function<SyncStatus(const void *, size_t)> &on_data) = 0;
 };
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

@@ -1,12 +1,12 @@
 /*
  * Host stubs for util unit tests (no PS5 SDK).
  *
- * Production OnionHEN_log / platform helpers are linked from
- * libonion_platform when ONION_HOST_TEST builds include them.
+ * Production MaxHEN_log / platform helpers are linked from
+ * libmax_platform when MAX_HOST_TEST builds include them.
  * This file only supplies symbols that are PS5-runtime-only.
  */
 #include <elfldr_remote.h>
-#include <onion/fs.h>
+#include <max/fs.h>
 #include <ps5/net_ctl.h>
 
 #include <stdarg.h>
@@ -17,42 +17,42 @@
 #include <stdbool.h>
 #include <unistd.h>
 
-/* --- libonion_payload / elfldr_remote (device-only launch path) --- */
+/* --- libmax_payload / elfldr_remote (device-only launch path) --- */
 
-static bool g_test_onion_available = false;
-static pid_t g_test_onion_launch_pid = -1;
-static int g_test_onion_launch_calls = 0;
-static uint16_t g_test_onion_last_port = 0;
-static char g_test_onion_last_path[512];
+static bool g_test_max_available = false;
+static pid_t g_test_max_launch_pid = -1;
+static int g_test_max_launch_calls = 0;
+static uint16_t g_test_max_last_port = 0;
+static char g_test_max_last_path[512];
 static pid_t g_test_live_pid = -1;
 static uint64_t g_test_proc_generation = 1;
 
-void onion_test_elfldr_reset(void) {
-  g_test_onion_available = false;
-  g_test_onion_launch_pid = -1;
-  g_test_onion_launch_calls = 0;
-  g_test_onion_last_port = 0;
-  g_test_onion_last_path[0] = '\0';
+void max_test_elfldr_reset(void) {
+  g_test_max_available = false;
+  g_test_max_launch_pid = -1;
+  g_test_max_launch_calls = 0;
+  g_test_max_last_port = 0;
+  g_test_max_last_path[0] = '\0';
   g_test_live_pid = -1;
   g_test_proc_generation = 1;
 }
 
-void onion_test_elfldr_configure(bool available, pid_t launch_pid) {
-  g_test_onion_available = available;
-  g_test_onion_launch_pid = launch_pid;
+void max_test_elfldr_configure(bool available, pid_t launch_pid) {
+  g_test_max_available = available;
+  g_test_max_launch_pid = launch_pid;
 }
 
-int onion_test_elfldr_launch_calls(void) { return g_test_onion_launch_calls; }
-uint16_t onion_test_elfldr_last_port(void) { return g_test_onion_last_port; }
-const char *onion_test_elfldr_last_path(void) { return g_test_onion_last_path; }
-void onion_test_live_pid(pid_t pid) { g_test_live_pid = pid; }
+int max_test_elfldr_launch_calls(void) { return g_test_max_launch_calls; }
+uint16_t max_test_elfldr_last_port(void) { return g_test_max_last_port; }
+const char *max_test_elfldr_last_path(void) { return g_test_max_last_path; }
+void max_test_live_pid(pid_t pid) { g_test_live_pid = pid; }
 
 bool elfldr_remote_available_on(uint16_t port) {
   (void)port;
   return false;
 }
 
-bool elfldr_remote_onion_available(void) { return g_test_onion_available; }
+bool elfldr_remote_max_available(void) { return g_test_max_available; }
 
 bool elfldr_remote_available(void) { return false; }
 
@@ -64,14 +64,14 @@ bool elfldr_remote_send_bytes_to(uint16_t port, const uint8_t *elf,
   return false;
 }
 
-pid_t elfldr_remote_onion_launch_file_get_pid(const char *abs_path,
+pid_t elfldr_remote_max_launch_file_get_pid(const char *abs_path,
                                               const char *args) {
   (void)args;
-  ++g_test_onion_launch_calls;
-  g_test_onion_last_port = ONION_ELFLDR_PORT;
-  snprintf(g_test_onion_last_path, sizeof(g_test_onion_last_path), "%s",
+  ++g_test_max_launch_calls;
+  g_test_max_last_port = MAX_ELFLDR_PORT;
+  snprintf(g_test_max_last_path, sizeof(g_test_max_last_path), "%s",
            abs_path ? abs_path : "");
-  return g_test_onion_launch_pid;
+  return g_test_max_launch_pid;
 }
 
 pid_t find_pid(const char *name) {
@@ -79,25 +79,25 @@ pid_t find_pid(const char *name) {
   return -1;
 }
 
-pid_t onion_find_pid(const char *name) {
+pid_t max_find_pid(const char *name) {
   (void)name;
   return -1;
 }
 
-pid_t onion_find_pid_substr(const char *substr) {
+pid_t max_find_pid_substr(const char *substr) {
   (void)substr;
   return -1;
 }
 
-bool onion_proc_is_alive(pid_t pid) {
+bool max_proc_is_alive(pid_t pid) {
   return pid > 1 && pid == g_test_live_pid;
 }
 
-void onion_test_set_proc_generation(uint64_t gen) {
+void max_test_set_proc_generation(uint64_t gen) {
   g_test_proc_generation = gen;
 }
 
-uint64_t onion_proc_generation(pid_t pid) {
+uint64_t max_proc_generation(pid_t pid) {
   return (pid > 1 && pid == g_test_live_pid) ? g_test_proc_generation : 0;
 }
 
@@ -132,7 +132,7 @@ int sceKernelGetProcessName(int pid, char *name) {
 /* PS5 klog sink — silence unless verbose. */
 void klog_printf(const char *fmt, ...) {
   va_list args;
-  if (getenv("ONION_TEST_VERBOSE") == NULL) {
+  if (getenv("MAX_TEST_VERBOSE") == NULL) {
     return;
   }
   va_start(args, fmt);
@@ -162,7 +162,7 @@ int32_t sceNotificationSend(int32_t user_id, bool is_logged,
 static int g_test_system_language_result = 0;
 static int g_test_system_language_value = 1;
 
-void onion_test_system_language_configure(int result, int value) {
+void max_test_system_language_configure(int result, int value) {
   g_test_system_language_result = result;
   g_test_system_language_value = value;
 }
@@ -176,16 +176,16 @@ int sceSystemServiceParamGetInt(int param_id, int *value) {
 }
 
 /* Bind platform notify to the host stub (constructor runs before tests). */
-#include <onion/notify.h>
+#include <max/notify.h>
 __attribute__((constructor)) static void host_bind_notify_send(void) {
-  onion_notify_set_send(sceKernelSendNotificationRequest);
-  onion_notify_set_rich_send(sceNotificationSend);
+  max_notify_set_send(sceKernelSendNotificationRequest);
+  max_notify_set_rich_send(sceNotificationSend);
 }
 
-/* Fallback logger if a TU is compiled without libonion_platform log.c.
+/* Fallback logger if a TU is compiled without libmax_platform log.c.
  * When log.c is linked, that definition wins if this is weak — but most
  * linkers take the first definition. Prefer always linking log.c and not
- * defining OnionHEN_log here.
+ * defining MaxHEN_log here.
  */
 
 /* util_platform.c pulls in the PS5 kernel SDK, so it cannot be compiled for
@@ -224,7 +224,7 @@ int util_file_read_alloc(const char *path, char **buf_out, size_t *size_out,
 static int32_t g_netctl_ret = 0;
 static char g_netctl_ip[SCE_NET_CTL_IPV4_ADDR_STR_LEN];
 
-void onion_test_netctl_set_result(int32_t ret, const char *ip_address) {
+void max_test_netctl_set_result(int32_t ret, const char *ip_address) {
   g_netctl_ret = ret;
   memset(g_netctl_ip, 0, sizeof(g_netctl_ip));
   if (ip_address != NULL) {

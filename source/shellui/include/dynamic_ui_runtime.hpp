@@ -1,6 +1,6 @@
 #pragma once
 
-#include <onion/plugin_ui.hpp>
+#include <max/plugin_ui.hpp>
 
 #include <cstdint>
 #include <string>
@@ -11,7 +11,7 @@ namespace ps5ui {
 class Page;
 }
 
-namespace onion::shellui::dynamic_ui {
+namespace max::shellui::dynamic_ui {
 
 using ActionSink = bool (*)(plugin_ui::Handle handle,
                             const plugin_ui::Node &node,
@@ -54,4 +54,4 @@ bool resolve_control_value(std::string_view xml_control_id,
 /* Returns true when another page from the same dynamic stack becomes active. */
 bool leave_active_page();
 
-} // namespace onion::shellui::dynamic_ui
+} // namespace max::shellui::dynamic_ui

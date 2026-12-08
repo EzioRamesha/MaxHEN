@@ -4,7 +4,7 @@
 
 #include <cstddef>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 /** Extract supported cheat files from selected archive roots. */
 SyncStatus extract_cheat_zip(const char *zip_path, const char *dest_root,
@@ -13,4 +13,4 @@ SyncStatus extract_cheat_zip(const char *zip_path, const char *dest_root,
                              SyncCancelFn should_cancel = nullptr,
                              void *cancel_user = nullptr);
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

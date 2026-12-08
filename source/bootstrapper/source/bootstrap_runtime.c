@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods */
+/* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "bootstrap_runtime.h"
 
@@ -6,8 +6,8 @@
 #include "elfldr.h"
 #include "faulthandler.h"
 
-#include <onion/log.h>
-#include <onion/platform.h>
+#include <max/log.h>
+#include <max/platform.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -39,7 +39,7 @@ static void close_logger(void) {
 
 static void bootstrap_runtime_cleanup(void) {
   close_logger();
-  onion_notify_emergency(0, "notify.boot.cleaned_up");
+  max_notify_emergency(0, "notify.boot.cleaned_up");
   _exit(1);
 }
 
@@ -129,7 +129,7 @@ static int redirect_standard_streams(void) {
 }
 
 void bootstrap_runtime_enable_remote_logging(void) {
-  if (!if_exists("/data/I_want_logging_for_onionhen"))
+  if (!if_exists("/data/I_want_logging_for_maxhen"))
     return;
 
   LOG_DEBUG("Redirecting stdout and stderr to logger ...");

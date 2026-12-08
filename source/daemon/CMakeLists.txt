@@ -10,31 +10,31 @@ set(_miniz_c "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/cheat_support/miniz.
 set_source_files_properties("${_miniz_c}" PROPERTIES COMPILE_FLAGS "-w")
 
 add_executable(daemon ${_daemon_sources} "${_miniz_c}")
-onion_configure_executable(daemon C_STANDARD 11 CXX_STANDARD 20)
+max_configure_executable(daemon C_STANDARD 11 CXX_STANDARD 20)
 target_include_directories(daemon PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/cheat_support"
 )
-add_dependencies(daemon onion_version)
+add_dependencies(daemon max_version)
 # Supervises private :9020 via external :9021 (raw ELF bytes), then restarts
-# staged /data/OnionHEN/bin/util.elf via private :9020 file: URI.
+# staged /data/MaxHEN/bin/util.elf via private :9020 file: URI.
 target_link_libraries(daemon PRIVATE
-  onion_ipc
-  onion_settings
-  onion_proc
-  onion_rtld
-  onion_fps
-  onion_x64_reloc
-  onion_platform
-  onion_ready
-  onion_lifecycle
-  onion_patch
-  onion_plugin_session
-  onion_plugin_bridge
-  onion_plugin_manager
-  onion_elfldr
-  onion_sprx
-  onion_elfldr_remote
+  max_ipc
+  max_settings
+  max_proc
+  max_rtld
+  max_fps
+  max_x64_reloc
+  max_platform
+  max_ready
+  max_lifecycle
+  max_patch
+  max_plugin_session
+  max_plugin_bridge
+  max_plugin_manager
+  max_elfldr
+  max_sprx
+  max_elfldr_remote
   NineS
   SceSystemService
   SceNotification

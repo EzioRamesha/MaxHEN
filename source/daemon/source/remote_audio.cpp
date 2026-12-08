@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * Remote Music Player: links libSceAudioOut directly in daemon, attaches to
  * the foreground ShellUI/game PID so audio is unmuted by PS5 focus policy,
@@ -7,8 +7,8 @@
 #include "remote_audio.hpp"
 #include "daemon_ops.hpp"
 
-#include <onion/log.h>
-#include <onion/proc_query.h>
+#include <max/log.h>
+#include <max/proc_query.h>
 
 #include <algorithm>
 #include <chrono>
@@ -43,7 +43,7 @@ struct SceAudioOutPortState {
 int sceAudioOutGetPortState(int handle, SceAudioOutPortState *state);
 }
 
-namespace onion::daemon::remote_audio {
+namespace max::daemon::remote_audio {
 namespace {
 
 constexpr uint32_t kSampleRate = 48000;
@@ -83,7 +83,7 @@ void apply_hw_volume(int handle, int vol_0_100) {
 int resolve_focus_pid() {
   int pid = get_game_pid();
   if (pid <= 0)
-    pid = static_cast<int>(onion_find_pid("SceShellUI"));
+    pid = static_cast<int>(max_find_pid("SceShellUI"));
   return pid;
 }
 
@@ -365,4 +365,4 @@ Status status() {
   return s;
 }
 
-} // namespace onion::daemon::remote_audio
+} // namespace max::daemon::remote_audio

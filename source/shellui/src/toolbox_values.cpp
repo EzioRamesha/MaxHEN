@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Shared value providers for toolbox UI binding (XML path + optional hooks).
  */
@@ -12,8 +12,8 @@
 #include "dynamic_ui_runtime.hpp"
 #include "plugin_sprx_pages.hpp"
 
-#include <onion/platform.h>
-#include <onion/ipc_client.hpp>
+#include <max/platform.h>
+#include <max/ipc_client.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -72,16 +72,14 @@ const ExactValueEntry kExactValues[] = {
     {"id_log_level",
      +[]() -> std::string {
        const int effective =
-           shellui_settings().log_level > ONION_LOG_COMPILE_LEVEL
-               ? static_cast<int>(ONION_LOG_COMPILE_LEVEL)
+           shellui_settings().log_level > MAX_LOG_COMPILE_LEVEL
+               ? static_cast<int>(MAX_LOG_COMPILE_LEVEL)
                : shellui_settings().log_level;
        return int_str(effective);
      }},
-    {"id_boot_thanks",
-     +[]() -> std::string { return bool_str(shellui_settings().show_boot_thanks); }},
     {"id_log_max_bytes",
      +[]() -> std::string {
-       return int_str(onion::clamp_log_max_bytes(shellui_settings().log_max_bytes));
+       return int_str(max::clamp_log_max_bytes(shellui_settings().log_max_bytes));
      }},
     {"id_debug_jb",
      +[]() -> std::string { return bool_str(shellui_settings().debug_app_jb_msg); }},
@@ -90,7 +88,7 @@ const ExactValueEntry kExactValues[] = {
        return bool_str(shellui_settings().app_jailbreak_enabled);
      }},
     {"id_custom_game_opts",
-     +[]() -> std::string { return bool_str(shellui_settings().onionhen_game_opts); }},
+     +[]() -> std::string { return bool_str(shellui_settings().maxhen_game_opts); }},
     {"id_unlock_hfr_vrr",
      +[]() -> std::string { return bool_str(shellui_settings().unlock_hfr_vrr); }},
     {"id_force_120hz",
@@ -108,37 +106,37 @@ const ExactValueEntry kExactValues[] = {
     {"id_overlay_fps_order",
      +[]() -> std::string {
        return int_str(
-           onion::overlay_metric_position(shellui_settings().overlay_order,
-                                          onion::kOverlayMetricFps));
+           max::overlay_metric_position(shellui_settings().overlay_order,
+                                          max::kOverlayMetricFps));
      }},
     {"id_overlay_cpu_order",
      +[]() -> std::string {
        return int_str(
-           onion::overlay_metric_position(shellui_settings().overlay_order,
-                                          onion::kOverlayMetricCpu));
+           max::overlay_metric_position(shellui_settings().overlay_order,
+                                          max::kOverlayMetricCpu));
      }},
     {"id_overlay_gpu_order",
      +[]() -> std::string {
        return int_str(
-           onion::overlay_metric_position(shellui_settings().overlay_order,
-                                          onion::kOverlayMetricGpu));
+           max::overlay_metric_position(shellui_settings().overlay_order,
+                                          max::kOverlayMetricGpu));
      }},
     {"id_overlay_ram_order",
      +[]() -> std::string {
-       return int_str(onion::overlay_metric_position(
-           shellui_settings().overlay_order, onion::kOverlayMetricMemory));
+       return int_str(max::overlay_metric_position(
+           shellui_settings().overlay_order, max::kOverlayMetricMemory));
      }},
     {"id_overlay_ip_order",
      +[]() -> std::string {
        return int_str(
-           onion::overlay_metric_position(shellui_settings().overlay_order,
-                                          onion::kOverlayMetricIp));
+           max::overlay_metric_position(shellui_settings().overlay_order,
+                                          max::kOverlayMetricIp));
      }},
     {"id_overlay_fan_order",
      +[]() -> std::string {
        return int_str(
-           onion::overlay_metric_position(shellui_settings().overlay_order,
-                                          onion::kOverlayMetricFan));
+           max::overlay_metric_position(shellui_settings().overlay_order,
+                                          max::kOverlayMetricFan));
      }},
     /* Exact list id only — not id_toolbox_shortcut_N list_items. */
     {"id_toolbox_shortcut",
@@ -183,7 +181,7 @@ bool try_payload_control_value(const std::string &id, std::string &out) {
       continue;
     if (is_priority || is_delay) {
       OnionPayloadConfig config;
-      onion_payload_config_load(entry.shellui_path.c_str(), &config);
+      max_payload_config_load(entry.shellui_path.c_str(), &config);
       out = int_str(is_priority ? config.priority : config.delay_seconds);
       return true;
     }
@@ -213,9 +211,9 @@ bool try_patch_value(const std::string &id, std::string &out) {
 }
 
 bool try_external_plugin_value(const std::string &id, std::string &out) {
-  using onion::shellui::plugin_pages::kPluginAutoStartPrefix;
-  using onion::shellui::plugin_pages::kPluginRunPrefix;
-  using onion::shellui::plugin_pages::split_control_id;
+  using max::shellui::plugin_pages::kPluginAutoStartPrefix;
+  using max::shellui::plugin_pages::kPluginRunPrefix;
+  using max::shellui::plugin_pages::split_control_id;
 
   std::string plugin_id;
   bool is_run = false;
@@ -233,9 +231,9 @@ bool try_external_plugin_value(const std::string &id, std::string &out) {
 }
 
 bool try_external_sprx_value(const std::string &id, std::string &out) {
-  using onion::shellui::plugin_pages::kSprxAutoStartPrefix;
-  using onion::shellui::plugin_pages::kSprxEnabledPrefix;
-  using onion::shellui::plugin_pages::split_control_id;
+  using max::shellui::plugin_pages::kSprxAutoStartPrefix;
+  using max::shellui::plugin_pages::kSprxEnabledPrefix;
+  using max::shellui::plugin_pages::split_control_id;
 
   std::string sprx_id;
   bool is_enabled = false;
@@ -253,7 +251,7 @@ bool try_external_sprx_value(const std::string &id, std::string &out) {
 }
 
 bool try_dynamic_control_value(const std::string &id, std::string &out) {
-  return onion::shellui::dynamic_ui::resolve_control_value(id, out);
+  return max::shellui::dynamic_ui::resolve_control_value(id, out);
 }
 
 } // namespace

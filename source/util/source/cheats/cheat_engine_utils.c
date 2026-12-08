@@ -1,4 +1,4 @@
-#include <onion/log.h>
+#include <max/log.h>
 #include "cheats/cheat_engine_internal.h"
 
 #include <ctype.h>
@@ -18,7 +18,7 @@
  * @param out_len 输出参数，实际解码的字节数。
  * @return 成功返回 0，失败返回 -1。
  */
-int onion_cheat_hex_decode(const char *hex, uint8_t *out, size_t max_len,
+int max_cheat_hex_decode(const char *hex, uint8_t *out, size_t max_len,
                            size_t *out_len) {
   size_t len = strlen(hex);
   size_t i = 0;
@@ -57,7 +57,7 @@ int onion_cheat_hex_decode(const char *hex, uint8_t *out, size_t max_len,
  * @param size_out 输出参数，文件大小（字节）。
  * @return 指向文件内容的缓冲区指针（需调用者 free），失败返回 NULL。
  */
-char *onion_cheat_load_file_buffer(const char *path, long *size_out) {
+char *max_cheat_load_file_buffer(const char *path, long *size_out) {
   char *buf = NULL;
   size_t buf_size = 0;
 
@@ -83,7 +83,7 @@ char *onion_cheat_load_file_buffer(const char *path, long *size_out) {
  * @param to 替换后的目标子串。
  * @return 无返回值。
  */
-void onion_cheat_replace_all(char *text, size_t cap, const char *from,
+void max_cheat_replace_all(char *text, size_t cap, const char *from,
                              const char *to) {
   size_t text_len = strlen(text);
   size_t tmp_cap = (text_len + 1) * 4;
@@ -116,7 +116,7 @@ void onion_cheat_replace_all(char *text, size_t cap, const char *from,
   }
   *dst = '\0';
   snprintf(text, cap, "%s", tmp);
-  onion_cheat_secure_zero(tmp, tmp_cap);
+  max_cheat_secure_zero(tmp, tmp_cap);
   free(tmp);
 }
 
@@ -126,7 +126,7 @@ void onion_cheat_replace_all(char *text, size_t cap, const char *from,
  *
  * @param text 待处理的字符串，可为 NULL。
  */
-void onion_cheat_xml_unescape(char *text) {
+void max_cheat_xml_unescape(char *text) {
   static const struct {
     const char *entity;
     size_t len;

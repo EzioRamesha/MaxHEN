@@ -15,9 +15,9 @@
 #include "bootstrap_cache.h"
 #include "sha1.h"
 
-#include <onion/fs.h>
-#include <onion/runtime_bins.h>
-#include <onion/tree.h>
+#include <max/fs.h>
+#include <max/runtime_bins.h>
+#include <max/tree.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,7 +88,7 @@ static int test_load_size_mismatch(void) {
   uint8_t *out = NULL;
 
   TEST_ASSERT_EQ_INT(0, make_temp_dir(dir, sizeof(dir)));
-  snprintf(path, sizeof(path), "%s/onionhen.elf", dir);
+  snprintf(path, sizeof(path), "%s/maxhen.elf", dir);
   TEST_ASSERT_TRUE(write_file_atomic(path, kPayload, sizeof(kPayload) - 1));
   sha1_hash(kPayload, sizeof(kPayload) - 1, digest);
 
@@ -111,7 +111,7 @@ static int test_load_sha1_mismatch(void) {
   uint8_t *out = NULL;
 
   TEST_ASSERT_EQ_INT(0, make_temp_dir(dir, sizeof(dir)));
-  snprintf(path, sizeof(path), "%s/onionhen.elf", dir);
+  snprintf(path, sizeof(path), "%s/maxhen.elf", dir);
   TEST_ASSERT_TRUE(write_file_atomic(path, kPayload, sizeof(kPayload) - 1));
   sha1_hash(kPayload, sizeof(kPayload) - 1, digest);
 
@@ -132,7 +132,7 @@ static int test_commit_then_load_round_trip(void) {
   uint8_t *out = NULL;
 
   TEST_ASSERT_EQ_INT(0, make_temp_dir(dir, sizeof(dir)));
-  snprintf(path, sizeof(path), "%s/onionhen.elf", dir);
+  snprintf(path, sizeof(path), "%s/maxhen.elf", dir);
 
   TEST_ASSERT_TRUE(!bootstrap_cache_commit(NULL, kPayload, sizeof(kPayload)));
   TEST_ASSERT_TRUE(!bootstrap_cache_commit(path, NULL, sizeof(kPayload)));
@@ -172,7 +172,7 @@ static int test_try_load_hit_and_miss(void) {
   uint8_t *out = NULL;
 
   TEST_ASSERT_EQ_INT(0, make_temp_dir(dir, sizeof(dir)));
-  snprintf(path, sizeof(path), "%s/onionhen.elf", dir);
+  snprintf(path, sizeof(path), "%s/maxhen.elf", dir);
   sha1_hash(kPayload, sizeof(kPayload) - 1, digest);
 
   /* No cache yet: a miss is a NULL return, not an error. */
@@ -202,7 +202,7 @@ static int test_store_if_valid_size_gate(void) {
   uint8_t *out = NULL;
 
   TEST_ASSERT_EQ_INT(0, make_temp_dir(dir, sizeof(dir)));
-  snprintf(path, sizeof(path), "%s/onionhen.elf", dir);
+  snprintf(path, sizeof(path), "%s/maxhen.elf", dir);
 
   /* A decompressed size that disagrees with pack time must not be cached. */
   bootstrap_cache_store_if_valid(path, kPayload, sizeof(kPayload), 999);
@@ -248,41 +248,41 @@ static int test_runtime_bins_stage_dedup_and_verify(void) {
   make_fake_elf(util_img, sizeof(util_img), 0x22);
   make_fake_elf(shellui_img, sizeof(shellui_img), 0x33);
 
-  const onion_runtime_bin_spec_t specs[] = {
-      {ONION_RUNTIME_BIN_ELFLDR, elfldr_img, sizeof(elfldr_img)},
-      {ONION_RUNTIME_BIN_UTIL, util_img, sizeof(util_img)},
-      {ONION_RUNTIME_BIN_SHELLUI, shellui_img, sizeof(shellui_img)},
+  const max_runtime_bin_spec_t specs[] = {
+      {MAX_RUNTIME_BIN_ELFLDR, elfldr_img, sizeof(elfldr_img)},
+      {MAX_RUNTIME_BIN_UTIL, util_img, sizeof(util_img)},
+      {MAX_RUNTIME_BIN_SHELLUI, shellui_img, sizeof(shellui_img)},
   };
 
   /* Initial boot stages all 3 binaries and writes manifest. */
   size_t written = 99;
-  TEST_ASSERT_TRUE(onion_runtime_bins_stage_ex(bin_dir, manifest_path, specs, 3,
+  TEST_ASSERT_TRUE(max_runtime_bins_stage_ex(bin_dir, manifest_path, specs, 3,
                                                &written));
   TEST_ASSERT_EQ_INT(3, (int)written);
 
   /* Second boot with identical binaries skips SSD rewrites (written == 0). */
   written = 99;
-  TEST_ASSERT_TRUE(onion_runtime_bins_stage_ex(bin_dir, manifest_path, specs, 3,
+  TEST_ASSERT_TRUE(max_runtime_bins_stage_ex(bin_dir, manifest_path, specs, 3,
                                                &written));
   TEST_ASSERT_EQ_INT(0, (int)written);
 
   /* Updating one binary rewrites only that changed binary (written == 1). */
   util_img[80] ^= 0xff;
-  TEST_ASSERT_TRUE(onion_runtime_bins_stage_ex(bin_dir, manifest_path, specs, 3,
+  TEST_ASSERT_TRUE(max_runtime_bins_stage_ex(bin_dir, manifest_path, specs, 3,
                                                &written));
   TEST_ASSERT_EQ_INT(1, (int)written);
 
   /* Verify path resolution for :9020 file: URI launch and heap load for 9021/ShellUI. */
   char util_path[256] = {0};
-  TEST_ASSERT_TRUE(onion_runtime_bin_verify_ex(
-      bin_dir, manifest_path, ONION_RUNTIME_BIN_UTIL, util_path,
+  TEST_ASSERT_TRUE(max_runtime_bin_verify_ex(
+      bin_dir, manifest_path, MAX_RUNTIME_BIN_UTIL, util_path,
       sizeof(util_path)));
   TEST_ASSERT_TRUE(strstr(util_path, "/bin/util.elf") != NULL);
 
   uint8_t *loaded = NULL;
   size_t loaded_size = 0;
-  TEST_ASSERT_TRUE(onion_runtime_bin_load_ex(
-      bin_dir, manifest_path, ONION_RUNTIME_BIN_SHELLUI, &loaded, &loaded_size));
+  TEST_ASSERT_TRUE(max_runtime_bin_load_ex(
+      bin_dir, manifest_path, MAX_RUNTIME_BIN_SHELLUI, &loaded, &loaded_size));
   TEST_ASSERT_EQ_INT((int)sizeof(shellui_img), (int)loaded_size);
   TEST_ASSERT_MEMEQ(shellui_img, loaded, sizeof(shellui_img));
   free(loaded);
@@ -290,26 +290,26 @@ static int test_runtime_bins_stage_dedup_and_verify(void) {
   /* On-disk tampering (1-byte flip) must fail closed on both verify and load. */
   util_img[80] ^= 0x55;
   TEST_ASSERT_TRUE(write_file_atomic(util_path, util_img, sizeof(util_img)));
-  TEST_ASSERT_TRUE(!onion_runtime_bin_verify_ex(
-      bin_dir, manifest_path, ONION_RUNTIME_BIN_UTIL, util_path,
+  TEST_ASSERT_TRUE(!max_runtime_bin_verify_ex(
+      bin_dir, manifest_path, MAX_RUNTIME_BIN_UTIL, util_path,
       sizeof(util_path)));
-  TEST_ASSERT_TRUE(!onion_runtime_bin_load_ex(
-      bin_dir, manifest_path, ONION_RUNTIME_BIN_UTIL, &loaded, &loaded_size));
+  TEST_ASSERT_TRUE(!max_runtime_bin_load_ex(
+      bin_dir, manifest_path, MAX_RUNTIME_BIN_UTIL, &loaded, &loaded_size));
   TEST_ASSERT_TRUE(loaded == NULL);
 
   /* Reject path traversal, non-ELF payloads, and missing manifests. */
-  TEST_ASSERT_TRUE(!onion_runtime_bin_verify_ex(
+  TEST_ASSERT_TRUE(!max_runtime_bin_verify_ex(
       bin_dir, manifest_path, "../evil.elf", util_path, sizeof(util_path)));
   uint8_t bad_magic[128] = {0};
-  const onion_runtime_bin_spec_t bad_spec[] = {
+  const max_runtime_bin_spec_t bad_spec[] = {
       {"bad.elf", bad_magic, sizeof(bad_magic)},
   };
-  TEST_ASSERT_TRUE(!onion_runtime_bins_stage_ex(bin_dir, manifest_path,
+  TEST_ASSERT_TRUE(!max_runtime_bins_stage_ex(bin_dir, manifest_path,
                                                 bad_spec, 1, &written));
 
   unlink(manifest_path);
-  TEST_ASSERT_TRUE(!onion_runtime_bin_load_ex(
-      bin_dir, manifest_path, ONION_RUNTIME_BIN_ELFLDR, &loaded, &loaded_size));
+  TEST_ASSERT_TRUE(!max_runtime_bin_load_ex(
+      bin_dir, manifest_path, MAX_RUNTIME_BIN_ELFLDR, &loaded, &loaded_size));
 
   TEST_ASSERT_TRUE(rmtree(dir));
   return 0;
@@ -317,21 +317,21 @@ static int test_runtime_bins_stage_dedup_and_verify(void) {
 
 int test_bootstrap_cache_suite(void) {
   int failures = 0;
-  failures += onion_test_run("bootstrap_cache_load_bad_args",
+  failures += max_test_run("bootstrap_cache_load_bad_args",
                              test_load_rejects_bad_args);
-  failures += onion_test_run("bootstrap_cache_load_missing_and_dir",
+  failures += max_test_run("bootstrap_cache_load_missing_and_dir",
                              test_load_missing_and_not_a_file);
-  failures += onion_test_run("bootstrap_cache_load_size_mismatch",
+  failures += max_test_run("bootstrap_cache_load_size_mismatch",
                              test_load_size_mismatch);
-  failures += onion_test_run("bootstrap_cache_load_sha1_mismatch",
+  failures += max_test_run("bootstrap_cache_load_sha1_mismatch",
                              test_load_sha1_mismatch);
-  failures += onion_test_run("bootstrap_cache_commit_round_trip",
+  failures += max_test_run("bootstrap_cache_commit_round_trip",
                              test_commit_then_load_round_trip);
-  failures += onion_test_run("bootstrap_cache_try_load_hit_and_miss",
+  failures += max_test_run("bootstrap_cache_try_load_hit_and_miss",
                              test_try_load_hit_and_miss);
-  failures += onion_test_run("bootstrap_cache_store_if_valid_size_gate",
+  failures += max_test_run("bootstrap_cache_store_if_valid_size_gate",
                              test_store_if_valid_size_gate);
-  failures += onion_test_run("runtime_bins_stage_dedup_and_verify",
+  failures += max_test_run("runtime_bins_stage_dedup_and_verify",
                              test_runtime_bins_stage_dedup_and_verify);
   return failures;
 }

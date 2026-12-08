@@ -1,4 +1,4 @@
-﻿/* Copyright (C) 2025 OnionHEN / LightningMods
+﻿/* Copyright (C) 2025 MaxHEN / LightningMods
 
 This program is free software; you can redistribute it and/or modify it
 under the terms of the GNU General Public License as published by the
@@ -19,7 +19,7 @@ along with this program; see the file COPYING. If not, see
 #include "settings_bundle_patch.hpp"
 #include "startup_guard.hpp"
 #include "toolbox_i18n.hpp"
-#include <onion/platform.h>
+#include <max/platform.h>
 #include "detour.h"
 #include <climits>
 #include <msg.hpp>
@@ -39,7 +39,7 @@ extern "C"{
 }
 
 // UI runtime state: g_ui (shellui_state.hpp / shellui_globals.cpp)
-// Hook trampolines & Mono refs: onion::shellui::runtime() (shellui_runtime.hpp)
+// Hook trampolines & Mono refs: max::shellui::runtime() (shellui_runtime.hpp)
 
 // widgets → shellui_overlay_widgets.cpp
 extern "C"{
@@ -61,7 +61,7 @@ static MonoString *mono_str_ui(const char *utf8) {
 }
 
 MonoString *GetString_Hook(MonoObject *Instance, MonoString *str) {
-    const auto &hooks = onion::shellui::runtime().hooks;
+    const auto &hooks = max::shellui::runtime().hooks;
     if (!shellui_hooks_are_ready())
       return hooks.get_string ? hooks.get_string(Instance, str) : str;
 
@@ -106,7 +106,7 @@ MonoString *GetString_Hook(MonoObject *Instance, MonoString *str) {
       return mono_str_ui(toolbox_i18n::tr("pkg.msg.select_all"));
     }
 
-    // XML title/description literals (e.g. "★OnionHEN 工具箱") are already valid
+    // XML title/description literals (e.g. "★MaxHEN 工具箱") are already valid
     // MonoStrings. Re-allocating with mono_string_new(Root_Domain, ...) on the UI
     // thread has crashed ShellUI (wrong domain / GC). Pass the original through.
     if (resourceName.rfind("msg_", 0) != 0) {
@@ -144,14 +144,14 @@ int ioctl_hook(int fd, unsigned long request, void *argp) {
       unsigned char *buffer = static_cast<unsigned char *>(args->buffer);
       patch_settings_bundle(buffer, args->size);
       patch_homeui_top_nav(buffer, &args->size, args->size);
-      onion::shellui::shellui_startup_on_rnps_bundle_decrypted();
+      max::shellui::shellui_startup_on_rnps_bundle_decrypted();
   }
   return ret;
 }
 
 // threads → hook_background.cpp
 MonoString * CxmlUri_Hook(MonoObject * Instance, MonoString * uri) {
-  const auto &hooks = onion::shellui::runtime().hooks;
+  const auto &hooks = max::shellui::runtime().hooks;
   if (!shellui_hooks_are_ready())
     return hooks.cxml_uri ? hooks.cxml_uri(Instance, uri) : uri;
 
@@ -165,14 +165,14 @@ MonoString * CxmlUri_Hook(MonoObject * Instance, MonoString * uri) {
   /*
    * NPXS40008 registers its Debug Settings icon as icon_setting.png.  Do not
    * rewrite that asset on disk (or mutate the RNPS string table): the stock
-   * file must remain visible whenever OnionHEN is not loaded.  CxmlUri is the
+   * file must remain visible whenever MaxHEN is not loaded.  CxmlUri is the
    * SettingsPlugin asset resolver, so redirect only this request while our
    * hooks are ready.
    */
   if (uri_string.find("icon_setting") != std::string::npos) {
     LOG_DEBUG("CxmlUri_Hook: intercepted Settings icon -> "
-              "/system_ex/vsh_asset/onionhen.png");
-    return mono_str_ui("/system_ex/vsh_asset/onionhen.png");
+              "/system_ex/vsh_asset/maxhen.png");
+    return mono_str_ui("/system_ex/vsh_asset/maxhen.png");
   }
   if (uri_string.rfind("//usb") != std::string::npos || uri_string.rfind("//data") != std::string::npos || uri_string.rfind("//user//data") != std::string::npos){
     //replace // with//
@@ -213,7 +213,7 @@ void Patch_Main_thread_Check(MonoImage * image_core) {
                  "Diagnostics.CheckRunningOnMainThread");
         return;
     }
-    onion::shellui::runtime().record_detour(
+    max::shellui::runtime().record_detour(
         "Diagnostics.CheckRunningOnMainThread", handle);
     LOG_DEBUG("Main thread check patched");
 

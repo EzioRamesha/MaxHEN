@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * Remote Music Player: streams 48kHz stereo S16 PCM from browser (mobile/PC)
  * straight to PS5 libSceAudioOut in RAM — zero disk copying.
@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <string>
 
-namespace onion::daemon::remote_audio {
+namespace max::daemon::remote_audio {
 
 struct Status {
   bool ready = false;
@@ -33,4 +33,4 @@ void set_volume(int vol_0_100);
 bool push_pcm(uint64_t gen, const uint8_t *data, size_t len_bytes);
 Status status();
 
-} // namespace onion::daemon::remote_audio
+} // namespace max::daemon::remote_audio

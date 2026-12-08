@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Serialized Toolbox ELF inject into one SceShellUI PID.
  * When to inject (immediate vs rest) lives in daemon_inject.cpp.
@@ -9,9 +9,9 @@
 #include <mutex>
 #include <sys/types.h>
 
-#include <onion/ready.h>
+#include <max/ready.h>
 
-namespace onion {
+namespace max {
 
 enum class ToolboxInjectionResult {
   AlreadyReady,
@@ -35,7 +35,7 @@ struct ToolboxInjectionOutcome {
 class ToolboxInject final {
 public:
   bool is_ready_for(pid_t pid) const noexcept {
-    return onion_ready_matches_pid(ONION_READY_TOOLBOX, pid);
+    return max_ready_matches_pid(MAX_READY_TOOLBOX, pid);
   }
 
   template <typename ResolvePid, typename InjectFn>
@@ -60,19 +60,19 @@ public:
     }
 
     /* Stale marker is another PID; ready file is not the rest-resume signal. */
-    onion_ready_clear(ONION_READY_TOOLBOX);
+    max_ready_clear(MAX_READY_TOOLBOX);
     if (!inject_fn(pid)) {
-      onion_ready_clear(ONION_READY_TOOLBOX);
+      max_ready_clear(MAX_READY_TOOLBOX);
       return {ToolboxInjectionResult::InjectFailed, pid};
     }
-    if (!onion_ready_wait_pid(ONION_READY_TOOLBOX, pid, timeout_ms, poll_ms)) {
-      onion_ready_clear(ONION_READY_TOOLBOX);
+    if (!max_ready_wait_pid(MAX_READY_TOOLBOX, pid, timeout_ms, poll_ms)) {
+      max_ready_clear(MAX_READY_TOOLBOX);
       return {ToolboxInjectionResult::ReadyTimeout, pid};
     }
 
     const pid_t resolved_after = resolve_pid();
     if (resolved_after > 1 && resolved_after != pid) {
-      onion_ready_clear(ONION_READY_TOOLBOX);
+      max_ready_clear(MAX_READY_TOOLBOX);
       return {ToolboxInjectionResult::TargetChanged, pid};
     }
     return {ToolboxInjectionResult::Injected, pid};
@@ -123,4 +123,4 @@ private:
   std::atomic_bool deferred_while_sleeping_{false};
 };
 
-} // namespace onion
+} // namespace max

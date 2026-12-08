@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods — OnPress cheats domain */
+/* Copyright (C) 2025 MaxHEN / LightningMods — OnPress cheats domain */
 #include "onpress.hpp"
 #include "plugin_progress.hpp"
 #include "shellui_state.hpp"
@@ -51,7 +51,7 @@ static OnPressResult prefix_id_cheat(OnPressContext &ctx) {
           const char *name =
               !ctrl_title.empty() ? ctrl_title.c_str() : reply.c_str();
           notify("notify.cheats.toggle_banner", name,
-                 onion_notify_tr(enabled ? "notify.common.on"
+                 max_notify_tr(enabled ? "notify.common.on"
                                          : "notify.common.off"));
         } else {
           g_ui.set_cheat_toggle(ctrl_id, !enabled);

@@ -2,8 +2,8 @@
  * TargetPatchEngine under full multi-feature concurrency. */
 #include "test_harness.h"
 
-#include <onion/patch_engine.hpp>
-#include <onion/target_coordinator.hpp>
+#include <max/patch_engine.hpp>
+#include <max/target_coordinator.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -16,22 +16,22 @@
 
 namespace {
 
-using onion::cheats::ICheatRuntime;
-using onion::cheats::IMemoryBackend;
-using onion::patch::OwnedCheatFile;
-using onion::patch::SourceSignature;
-using onion::patch::TargetPatchEngine;
-using onion::patch::TargetProcessDesc;
-using onion::target::BigAppPipelineCallbacks;
-using onion::target::BigAppSessionCoordinator;
-using onion::target::Force120HzStageResult;
-using onion::target::ITargetKernelOps;
-using onion::target::LaunchPatchProgress;
-using onion::target::PipelineTimings;
-using onion::target::SessionCancelToken;
-using onion::target::TargetCredManager;
-using onion::target::TargetCredSnapshot;
-using onion::target::TargetIdentity;
+using max::cheats::ICheatRuntime;
+using max::cheats::IMemoryBackend;
+using max::patch::OwnedCheatFile;
+using max::patch::SourceSignature;
+using max::patch::TargetPatchEngine;
+using max::patch::TargetProcessDesc;
+using max::target::BigAppPipelineCallbacks;
+using max::target::BigAppSessionCoordinator;
+using max::target::Force120HzStageResult;
+using max::target::ITargetKernelOps;
+using max::target::LaunchPatchProgress;
+using max::target::PipelineTimings;
+using max::target::SessionCancelToken;
+using max::target::TargetCredManager;
+using max::target::TargetCredSnapshot;
+using max::target::TargetIdentity;
 
 struct FakeProcState {
   bool alive = false;
@@ -496,16 +496,16 @@ int test_patch_engine_hex_codec_and_cross_source_conflict() {
   std::snprintf(xml_src.file.name, sizeof(xml_src.file.name), "Demo Game");
   std::snprintf(xml_src.file.process, sizeof(xml_src.file.process),
                 "eboot.bin");
-  TEST_ASSERT_EQ_INT(0, onion_cheat_file_add_author(&xml_src.file, "illusion"));
-  TEST_ASSERT_EQ_INT(0, onion_cheat_file_ensure_cheat(&xml_src.file));
-  onion_cheat_entry_t &xml_entry =
+  TEST_ASSERT_EQ_INT(0, max_cheat_file_add_author(&xml_src.file, "illusion"));
+  TEST_ASSERT_EQ_INT(0, max_cheat_file_ensure_cheat(&xml_src.file));
+  max_cheat_entry_t &xml_entry =
       xml_src.file.cheats[xml_src.file.cheat_count++];
   std::snprintf(xml_entry.name, sizeof(xml_entry.name), "60 FPS");
   std::snprintf(xml_entry.module_name, sizeof(xml_entry.module_name),
                 "eboot.bin");
-  TEST_ASSERT_EQ_INT(0, onion_cheat_entry_ensure_patch(&xml_entry));
-  onion_patch_t &xp = xml_entry.patches[xml_entry.patch_count++];
-  xp.kind = ONION_PATCH_DIRECT;
+  TEST_ASSERT_EQ_INT(0, max_cheat_entry_ensure_patch(&xml_entry));
+  max_patch_t &xp = xml_entry.patches[xml_entry.patch_count++];
+  xp.kind = MAX_PATCH_DIRECT;
   xp.offset = 0x100;
   xp.on_len = 4;
   xp.on[0] = 0x90;
@@ -515,24 +515,24 @@ int test_patch_engine_hex_codec_and_cross_source_conflict() {
   xp.restore_original = true;
 
   /* Round-trip wire codec check. */
-  const std::string hex = onion::patch::encode_cheat_file_hex(xml_src.file);
+  const std::string hex = max::patch::encode_cheat_file_hex(xml_src.file);
   TEST_ASSERT_TRUE(!hex.empty());
   OwnedCheatFile xml_decoded;
-  TEST_ASSERT_TRUE(onion::patch::decode_cheat_file_hex(hex, xml_decoded.file));
+  TEST_ASSERT_TRUE(max::patch::decode_cheat_file_hex(hex, xml_decoded.file));
   TEST_ASSERT_STREQ("Demo Game", xml_decoded.file.name);
   TEST_ASSERT_EQ_INT(1, static_cast<int>(xml_decoded.file.author_count));
   TEST_ASSERT_STREQ("illusion", xml_decoded.file.authors[0]);
 
   OwnedCheatFile cheat_src;
-  TEST_ASSERT_EQ_INT(0, onion_cheat_file_ensure_cheat(&cheat_src.file));
-  onion_cheat_entry_t &cheat_entry =
+  TEST_ASSERT_EQ_INT(0, max_cheat_file_ensure_cheat(&cheat_src.file));
+  max_cheat_entry_t &cheat_entry =
       cheat_src.file.cheats[cheat_src.file.cheat_count++];
   std::snprintf(cheat_entry.name, sizeof(cheat_entry.name), "Overlapping Mod");
   std::snprintf(cheat_entry.module_name, sizeof(cheat_entry.module_name),
                 "eboot.bin");
-  TEST_ASSERT_EQ_INT(0, onion_cheat_entry_ensure_patch(&cheat_entry));
-  onion_patch_t &cp = cheat_entry.patches[cheat_entry.patch_count++];
-  cp.kind = ONION_PATCH_DIRECT;
+  TEST_ASSERT_EQ_INT(0, max_cheat_entry_ensure_patch(&cheat_entry));
+  max_patch_t &cp = cheat_entry.patches[cheat_entry.patch_count++];
+  cp.kind = MAX_PATCH_DIRECT;
   cp.offset = 0x102; /* Overlaps 0x100..0x103! */
   cp.on_len = 4;
   cp.on[0] = 0xCC;
@@ -580,16 +580,16 @@ int test_patch_engine_hex_codec_and_cross_source_conflict() {
 
 extern "C" int test_target_coordinator_suite(void) {
   int failures = 0;
-  failures += onion_test_run(
+  failures += max_test_run(
       "target_coordinator.all_features_strictly_serialized",
       test_all_features_enabled_pipeline_strictly_serialized);
-  failures += onion_test_run(
+  failures += max_test_run(
       "target_coordinator.transient_sprx_vs_permanent_jailbreak",
       test_retail_transient_sprx_vs_midflight_jailbreak);
-  failures += onion_test_run(
+  failures += max_test_run(
       "target_coordinator.rapid_exit_and_generation_isolation",
       test_rapid_exit_cancellation_and_pid_generation_isolation);
-  failures += onion_test_run(
+  failures += max_test_run(
       "target_coordinator.hex_codec_and_cross_source_conflict",
       test_patch_engine_hex_codec_and_cross_source_conflict);
   return failures;

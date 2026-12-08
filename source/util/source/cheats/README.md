@@ -1,4 +1,4 @@
-# OnionHEN Cheats (C++ orchestration)
+# MaxHEN Cheats (C++ orchestration)
 
 ## Architecture
 
@@ -6,7 +6,7 @@ See [docs/util_arch/cheats_cpp.md](../../../../docs/util_arch/cheats_cpp.md).
 
 ```text
 IPC / main
-  └─ onion::cheats::CheatService          # Facade + mutex + hot-reload state
+  └─ max::cheats::CheatService          # Facade + mutex + hot-reload state
        ├─ CheatRepository                 # path resolve, load, flatten
        │    └─ CheatParserFactory         # Strategy by extension
        │         ├─ JsonCheatParser
@@ -21,7 +21,7 @@ IPC / main
        └─ C helpers                       # utils / ShnExt crypto / flatten
 
 IPC DOWNLOAD_CHEATS
-  └─ onion::cheats::sync::CheatSyncService
+  └─ max::cheats::sync::CheatSyncService
        ├─ CheatCatalogRegistry / ICheatCatalog
        ├─ CheatMirrorFactory / ICheatMirror
        ├─ IHttpTransport + miniz archive extractor
@@ -42,9 +42,9 @@ IPC DOWNLOAD_CHEATS
 ## Formats / paths
 
 ```text
-/data/OnionHEN/cheats/<TITLE_ID>_<VERSION>[_<PROCESS>][_<SOURCE_ID>].{json,shn,mc4,ShnExt}
-/data/OnionHEN/cheats/<TITLE_ID>_<VERSION>.xml
-/data/OnionHEN/cheats/<TITLE_ID>.xml
+/data/MaxHEN/cheats/<TITLE_ID>_<VERSION>[_<PROCESS>][_<SOURCE_ID>].{json,shn,mc4,ShnExt}
+/data/MaxHEN/cheats/<TITLE_ID>_<VERSION>.xml
+/data/MaxHEN/cheats/<TITLE_ID>.xml
 ```
 
 `PROCESS` and 8-hex `SOURCE_ID` are optional. `SOURCE_ID` identifies a
@@ -79,7 +79,7 @@ Integer values accept decimal or prefixed hexadecimal (`0x`, `#`, `$`) input
 and must fit the selected type width. UTF string values support `\n`, `\t`,
 `\r`, `\0`, `\\`, and `\xHH` escapes.
 
-Example local file `/data/OnionHEN/cheats/CUSA00001_01.00.xml`:
+Example local file `/data/MaxHEN/cheats/CUSA00001_01.00.xml`:
 
 ```xml
 <Patch>
@@ -94,7 +94,7 @@ Example local file `/data/OnionHEN/cheats/CUSA00001_01.00.xml`:
 
 ## Execution Boundary
 
-`util` only parses, indexes, syncs, and compiles cheat / XML patch definitions in unprivileged userland. All target process memory R/W (`mdbg` / `kdirect`), code-cave allocation, and per-PID exclusive locking execute inside `daemon` via `libonion_patch` (`TargetPatchEngine` + `TargetCredManager`).
+`util` only parses, indexes, syncs, and compiles cheat / XML patch definitions in unprivileged userland. All target process memory R/W (`mdbg` / `kdirect`), code-cave allocation, and per-PID exclusive locking execute inside `daemon` via `libmax_patch` (`TargetPatchEngine` + `TargetCredManager`).
 
 ## Host tests (parser)
 

@@ -2,9 +2,9 @@
 #include "plugin_host_services.hpp"
 #include "plugin_ui_bridge_server.hpp"
 
-#include <onion/ipc_server.hpp>
-#include <onion/log.h>
-#include <onion/system_tmp.h>
+#include <max/ipc_server.hpp>
+#include <max/log.h>
+#include <max/system_tmp.h>
 
 #include <algorithm>
 #include <atomic>
@@ -23,7 +23,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace onion::daemon::plugin_ipc {
+namespace max::daemon::plugin_ipc {
 namespace {
 
 constexpr size_t kMaxClients = 32;
@@ -238,7 +238,7 @@ void *server_thread(void *) {
   auto try_bind = [&]() {
     if (listener_fd >= 0 || !g_running.load(std::memory_order_acquire))
       return;
-    const int s = ipc_network_listen(ONION_SYSTEM_TMP_PLUGIN_SOCKET);
+    const int s = ipc_network_listen(MAX_SYSTEM_TMP_PLUGIN_SOCKET);
     if (s < 0) {
       LOG_ERROR("[plugin-ipc] listen failed: %s", strerror(errno));
       arm_relisten();
@@ -255,7 +255,7 @@ void *server_thread(void *) {
     }
     listener_fd = s;
     g_listener.store(s, std::memory_order_release);
-    LOG_INFO("[plugin-ipc] listening on %s", ONION_SYSTEM_TMP_PLUGIN_SOCKET);
+    LOG_INFO("[plugin-ipc] listening on %s", MAX_SYSTEM_TMP_PLUGIN_SOCKET);
   };
 
   auto pump_client = [&](int fd) {
@@ -521,7 +521,7 @@ void stop() {
   if (!pthread_equal(pthread_self(), g_server_thread)) {
     (void)pthread_join(g_server_thread, nullptr);
   }
-  unlink(ONION_SYSTEM_TMP_PLUGIN_SOCKET);
+  unlink(MAX_SYSTEM_TMP_PLUGIN_SOCKET);
   g_started = false;
 }
 
@@ -556,4 +556,4 @@ size_t disconnect_owner(std::string_view owner) {
   return disconnected;
 }
 
-} // namespace onion::daemon::plugin_ipc
+} // namespace max::daemon::plugin_ipc

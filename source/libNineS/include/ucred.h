@@ -1,3 +1,3 @@
-/* Compatibility shim — implementation is libonion_proc. */
+/* Compatibility shim — implementation is libmax_proc. */
 #pragma once
-#include <onion/ucred.h>
+#include <max/ucred.h>

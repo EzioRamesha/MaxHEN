@@ -9,7 +9,7 @@
 #include <unistd.h>
 
 namespace fs = std::filesystem;
-using namespace onion::shellui::usb_payloads;
+using namespace max::shellui::usb_payloads;
 
 namespace {
 
@@ -184,7 +184,7 @@ int test_native_access_directory() {
 
 } // namespace
 
-extern "C" int onion_test_usb_link(const char *, const char *) {
+extern "C" int max_test_usb_link(const char *, const char *) {
   ++link_calls;
   errno = EOPNOTSUPP;
   return -1;
@@ -192,16 +192,16 @@ extern "C" int onion_test_usb_link(const char *, const char *) {
 
 extern "C" int test_usb_payload_importer_suite(void) {
   int failures = 0;
-  failures += onion_test_run("usb_payloads.import_without_hard_links",
+  failures += max_test_run("usb_payloads.import_without_hard_links",
                              test_import_without_hard_links);
-  failures += onion_test_run("usb_payloads.scan_import_replace",
+  failures += max_test_run("usb_payloads.scan_import_replace",
                              test_scan_and_import);
-  failures += onion_test_run("usb_payloads.native_access_directory",
+  failures += max_test_run("usb_payloads.native_access_directory",
                              test_native_access_directory);
   return failures;
 }
 
-#ifdef ONION_USB_PAYLOAD_TEST_MAIN
+#ifdef MAX_USB_PAYLOAD_TEST_MAIN
 int main() {
   return test_usb_payload_importer_suite();
 }

@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods
+/* Copyright (C) 2026 MaxHEN / LightningMods
  *
  * ShellUI runtime entry points for the lightweight file browser.
  */
@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-namespace onion::shellui::file_browser {
+namespace max::shellui::file_browser {
 
 void generate_root_xml(std::string &xml_buffer, std::string_view mode_key);
 void generate_node_xml(std::string &xml_buffer, std::uint64_t token);
@@ -18,4 +18,4 @@ void generate_node_xml(std::string &xml_buffer, std::uint64_t token);
 bool leave_active_page();
 OnPressResult onpress(OnPressContext &ctx);
 
-} // namespace onion::shellui::file_browser
+} // namespace max::shellui::file_browser

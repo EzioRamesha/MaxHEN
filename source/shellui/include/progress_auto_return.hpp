@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Reusable progress auto-return and dwell timing controller.
  * Handles post-completion dwell duration, stack transition guards,

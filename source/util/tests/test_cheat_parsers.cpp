@@ -16,15 +16,15 @@ extern "C" {
 #include "sha256.h"
 }
 
-using onion::cheats::CheatParserFactory;
+using max::cheats::CheatParserFactory;
 
 namespace {
 
-int load_path(const char *path, onion_cheat_file_t &file) {
+int load_path(const char *path, max_cheat_file_t &file) {
   return CheatParserFactory::load_file(path, file);
 }
 
-int load_buf(const char *format, const char *data, onion_cheat_file_t &file) {
+int load_buf(const char *format, const char *data, max_cheat_file_t &file) {
   return CheatParserFactory::load_buffer(
       format, reinterpret_cast<const uint8_t *>(data), std::strlen(data), file);
 }
@@ -57,7 +57,7 @@ int test_parse_json_buffer_success() {
       "}],"
       "\"credits\":[\"Alice\",\"Bob\"]"
       "}";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
   const uint8_t on_expected[] = {0xAA, 0xBB, 0xCC, 0xDD};
   const uint8_t off_expected[] = {0x11, 0x22, 0x33, 0x44};
 
@@ -76,7 +76,7 @@ int test_parse_json_buffer_success() {
                     sizeof(on_expected));
   TEST_ASSERT_MEMEQ(off_expected, file.cheats[0].patches[0].off,
                     sizeof(off_expected));
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -96,37 +96,37 @@ int test_parse_json_authors_alias_and_dedup() {
       "\"credits\":[\"Same\"],"
       "\"authors\":[\"Same\",\"Extra\"]"
       "}";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(0, load_buf("json", json, file));
   TEST_ASSERT_EQ_INT(2, static_cast<int>(file.author_count));
   TEST_ASSERT_STREQ("Same", file.authors[0]);
   TEST_ASSERT_STREQ("Extra", file.authors[1]);
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
 int test_parse_json_decodes_escaped_strings() {
   const char *json =
       R"({"process":"eboot.bin","name":"Game \u014d","mods":[{"name":"Quote \" and slash \\","description":"Line\nBreak","memory":[{"offset":"10","on":"AA","off":"BB"}]}],"credits":["A\u006cice"]})";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(0, load_buf("json", json, file));
   TEST_ASSERT_STREQ("Game \u014d", file.name);
   TEST_ASSERT_STREQ("Alice", file.authors[0]);
   TEST_ASSERT_STREQ(R"(Quote " and slash \)", file.cheats[0].name);
   TEST_ASSERT_STREQ("Line\nBreak", file.cheats[0].description);
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
 int test_parse_json_rejects_trailing_garbage() {
   const char *json =
       R"({"process":"eboot.bin","name":"Demo","mods":[]} trailing)";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(-1, load_buf("json", json, file));
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -144,18 +144,18 @@ int test_parse_json_buffer_rejects_invalid_hex() {
       "}]"
       "}]"
       "}";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(-1, load_buf("json", json, file));
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
-int add_direct_patch(onion_cheat_entry_t &entry, uint64_t offset, size_t len) {
-  if (onion_cheat_entry_ensure_patch(&entry) != 0) {
+int add_direct_patch(max_cheat_entry_t &entry, uint64_t offset, size_t len) {
+  if (max_cheat_entry_ensure_patch(&entry) != 0) {
     return -1;
   }
-  onion_patch_t &patch = entry.patches[entry.patch_count];
+  max_patch_t &patch = entry.patches[entry.patch_count];
   patch.offset = offset;
   patch.on_len = len;
   patch.off_len = len;
@@ -164,45 +164,45 @@ int add_direct_patch(onion_cheat_entry_t &entry, uint64_t offset, size_t len) {
 }
 
 int test_master_code_overlap_helpers() {
-  static onion_cheat_file_t file;
-  onion_cheat_file_clear(&file);
+  static max_cheat_file_t file;
+  max_cheat_file_clear(&file);
 
-  TEST_ASSERT_EQ_INT(0, onion_cheat_file_ensure_cheat(&file));
-  onion_cheat_entry_t &master = file.cheats[file.cheat_count];
+  TEST_ASSERT_EQ_INT(0, max_cheat_file_ensure_cheat(&file));
+  max_cheat_entry_t &master = file.cheats[file.cheat_count];
   std::snprintf(master.name, sizeof(master.name), "Master Code");
   std::snprintf(master.module_name, sizeof(master.module_name), "eboot.bin");
   TEST_ASSERT_EQ_INT(0, add_direct_patch(master, 0x5A5BF00, 1));
   TEST_ASSERT_EQ_INT(0, add_direct_patch(master, 0x401F000, 16));
   ++file.cheat_count;
 
-  TEST_ASSERT_EQ_INT(0, onion_cheat_file_ensure_cheat(&file));
-  onion_cheat_entry_t &hp = file.cheats[file.cheat_count];
+  TEST_ASSERT_EQ_INT(0, max_cheat_file_ensure_cheat(&file));
+  max_cheat_entry_t &hp = file.cheats[file.cheat_count];
   std::snprintf(hp.name, sizeof(hp.name), "--Inf Hp");
   std::snprintf(hp.module_name, sizeof(hp.module_name), "eboot.bin");
   TEST_ASSERT_EQ_INT(0, add_direct_patch(hp, 0x5A5BF00, 1));
   ++file.cheat_count;
 
-  TEST_ASSERT_EQ_INT(0, onion_cheat_file_ensure_cheat(&file));
-  onion_cheat_entry_t &energy = file.cheats[file.cheat_count];
+  TEST_ASSERT_EQ_INT(0, max_cheat_file_ensure_cheat(&file));
+  max_cheat_entry_t &energy = file.cheats[file.cheat_count];
   std::snprintf(energy.name, sizeof(energy.name), "Inf Energy");
   std::snprintf(energy.module_name, sizeof(energy.module_name), "eboot.bin");
   TEST_ASSERT_EQ_INT(0, add_direct_patch(energy, 0x28C9ECF, 6));
   ++file.cheat_count;
 
-  TEST_ASSERT_EQ_INT(0, onion_cheat_file_ensure_cheat(&file));
-  onion_cheat_entry_t &other = file.cheats[file.cheat_count];
+  TEST_ASSERT_EQ_INT(0, max_cheat_file_ensure_cheat(&file));
+  max_cheat_entry_t &other = file.cheats[file.cheat_count];
   std::snprintf(other.name, sizeof(other.name), "Other module");
   std::snprintf(other.module_name, sizeof(other.module_name), "other.prx");
   TEST_ASSERT_EQ_INT(0, add_direct_patch(other, 0x5A5BF00, 1));
   ++file.cheat_count;
 
-  TEST_ASSERT_EQ_INT(-1, onion::cheats::preceding_cave_master(file, 0));
-  TEST_ASSERT_EQ_INT(0, onion::cheats::preceding_cave_master(file, 1));
-  TEST_ASSERT_TRUE(onion::cheats::overlaps_preceding_master(file, 1));
-  TEST_ASSERT_TRUE(!onion::cheats::overlaps_preceding_master(file, 2));
-  TEST_ASSERT_TRUE(!onion::cheats::overlaps_preceding_master(file, 3));
+  TEST_ASSERT_EQ_INT(-1, max::cheats::preceding_cave_master(file, 0));
+  TEST_ASSERT_EQ_INT(0, max::cheats::preceding_cave_master(file, 1));
+  TEST_ASSERT_TRUE(max::cheats::overlaps_preceding_master(file, 1));
+  TEST_ASSERT_TRUE(!max::cheats::overlaps_preceding_master(file, 2));
+  TEST_ASSERT_TRUE(!max::cheats::overlaps_preceding_master(file, 3));
 
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -224,14 +224,14 @@ int test_parse_json_honors_mod_module_name() {
       "\"memory\":[{\"offset\":\"30\",\"on\":\"EE\",\"off\":\"FF\"}]"
       "}]"
       "}";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(0, load_buf("json", json, file));
   TEST_ASSERT_EQ_INT(3, static_cast<int>(file.cheat_count));
   TEST_ASSERT_STREQ("eboot.bin", file.cheats[0].module_name);
   TEST_ASSERT_STREQ("Il2CppUserAssemblies.prx", file.cheats[1].module_name);
   TEST_ASSERT_STREQ("eboot.bin", file.cheats[2].module_name);
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -250,11 +250,11 @@ int test_parse_json_ignores_out_of_range_section() {
       "}]"
       "}]"
       "}";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(0, load_buf("json", json, file));
   TEST_ASSERT_EQ_INT(0, file.cheats[0].patches[0].section);
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -266,7 +266,7 @@ int test_parse_xml_buffer_success() {
       "<ValueOn>AA-BB</ValueOn><ValueOff>00-11</ValueOff></Cheatline>"
       "</Cheat>"
       "</Trainer>";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
   const uint8_t on_expected[] = {0xAA, 0xBB};
   const uint8_t off_expected[] = {0x00, 0x11};
 
@@ -284,7 +284,7 @@ int test_parse_xml_buffer_success() {
                     sizeof(on_expected));
   TEST_ASSERT_MEMEQ(off_expected, file.cheats[0].patches[0].off,
                     sizeof(off_expected));
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -296,7 +296,7 @@ int test_parse_xml_preserves_large_patch_values() {
       "<Cheatline><Offset>1234</Offset><ValueOn>" + value +
       "</ValueOn><ValueOff>" + value +
       "</ValueOff></Cheatline></Cheat></Trainer>";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(0, load_buf("shn", xml.c_str(), file));
   TEST_ASSERT_EQ_INT(393,
@@ -309,22 +309,22 @@ int test_parse_xml_preserves_large_patch_values() {
     TEST_ASSERT_EQ_INT(static_cast<int>(i & 0xFF),
                        file.cheats[0].patches[0].off[i]);
   }
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
 int test_parse_xml_rejects_oversized_patch_values() {
-  const std::string value = make_dashed_value(ONION_MAX_PATCH_BYTES + 1);
+  const std::string value = make_dashed_value(MAX_MAX_PATCH_BYTES + 1);
   const std::string xml =
       "<Trainer Process=\"eboot.bin\" Game=\"Demo\">"
       "<Cheat Text=\"Oversized patch\">"
       "<Cheatline><Offset>1234</Offset><ValueOn>" + value +
       "</ValueOn><ValueOff>AA</ValueOff></Cheatline></Cheat></Trainer>";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(-1, load_buf("shn", xml.c_str(), file));
   TEST_ASSERT_EQ_INT(0, static_cast<int>(file.cheat_count));
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -337,7 +337,7 @@ int test_parse_xml_unescapes_ampersand() {
       "<ValueOn>AA</ValueOn><ValueOff>BB</ValueOff></Cheatline>"
       "</Cheat>"
       "</Trainer>";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(0, load_buf("shn", xml, file));
   TEST_ASSERT_STREQ("Ratchet & Clank", file.name);
@@ -346,7 +346,7 @@ int test_parse_xml_unescapes_ampersand() {
   TEST_ASSERT_EQ_INT(1, static_cast<int>(file.cheat_count));
   TEST_ASSERT_STREQ("Inf Health & Ammo", file.cheats[0].name);
   TEST_ASSERT_STREQ("HP & ammo", file.cheats[0].description);
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -358,11 +358,11 @@ int test_parse_xml_ignores_out_of_range_section() {
       "<ValueOn>AA</ValueOn><ValueOff>BB</ValueOff></Cheatline>"
       "</Cheat>"
       "</Trainer>";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(0, load_buf("shn", xml, file));
   TEST_ASSERT_EQ_INT(0, file.cheats[0].patches[0].section);
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -376,7 +376,7 @@ int test_parse_xml_long_strings_keep_utf8_boundaries() {
       long_description + "氧\">"
       "<Cheatline><Offset>10</Offset><ValueOn>AA</ValueOn>"
       "<ValueOff>BB</ValueOff></Cheatline></Cheat></Trainer>";
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(0, load_buf("shn", xml.c_str(), file));
   TEST_ASSERT_EQ_INT(1, static_cast<int>(file.cheat_count));
@@ -387,7 +387,7 @@ int test_parse_xml_long_strings_keep_utf8_boundaries() {
   TEST_ASSERT_TRUE(std::strchr(file.name, '\xE6') == nullptr);
   TEST_ASSERT_TRUE(std::strchr(file.cheats[0].name, '\xE6') == nullptr);
   TEST_ASSERT_TRUE(std::strchr(file.cheats[0].description, '\xE6') == nullptr);
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -400,24 +400,24 @@ int test_load_file_mc4_success() {
       "</Cheat>"
       "</Trainer>";
   char path[256];
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
-  TEST_ASSERT_EQ_INT(0, onion_test_write_temp_mc4_file(xml, path, sizeof(path)));
+  TEST_ASSERT_EQ_INT(0, max_test_write_temp_mc4_file(xml, path, sizeof(path)));
   TEST_ASSERT_EQ_INT(0, load_path(path, file));
   TEST_ASSERT_STREQ("eboot.bin", file.process);
   TEST_ASSERT_EQ_INT(1, static_cast<int>(file.cheat_count));
   TEST_ASSERT_STREQ("Master Code", file.cheats[0].name);
-  onion_cheat_file_clear(&file);
-  onion_test_remove_file(path);
+  max_cheat_file_clear(&file);
+  max_test_remove_file(path);
   return 0;
 }
 
 int test_fixture_json_file_loads() {
   char path[512];
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(
-      0, onion_test_fixture_path("fixtures/cheats/PPSA26344_01.008.000.json",
+      0, max_test_fixture_path("fixtures/cheats/PPSA26344_01.008.000.json",
                                  path, sizeof(path)));
   TEST_ASSERT_EQ_INT(0, load_path(path, file));
   TEST_ASSERT_STREQ("Ghost of Y\u014dtei", file.name);
@@ -426,16 +426,16 @@ int test_fixture_json_file_loads() {
   TEST_ASSERT_STREQ("Yharnam", file.authors[0]);
   TEST_ASSERT_EQ_INT(3, static_cast<int>(file.cheat_count));
   TEST_ASSERT_STREQ("Infi Health", file.cheats[0].name);
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
 int test_fixture_shn_file_loads() {
   char path[512];
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(
-      0, onion_test_fixture_path("fixtures/cheats/PPSA21159_01.001.000.shn",
+      0, max_test_fixture_path("fixtures/cheats/PPSA21159_01.001.000.shn",
                                  path, sizeof(path)));
   TEST_ASSERT_EQ_INT(0, load_path(path, file));
   TEST_ASSERT_STREQ("Silent Hill f", file.name);
@@ -444,29 +444,29 @@ int test_fixture_shn_file_loads() {
   TEST_ASSERT_STREQ("Yharnam", file.authors[0]);
   TEST_ASSERT_EQ_INT(9, static_cast<int>(file.cheat_count));
   TEST_ASSERT_STREQ("Infi Health", file.cheats[0].name);
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
 int test_fixture_mc4_file_loads() {
   char path[512];
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
 
   TEST_ASSERT_EQ_INT(
-      0, onion_test_fixture_path("fixtures/cheats/PPSA08710_01.005.000.mc4",
+      0, max_test_fixture_path("fixtures/cheats/PPSA08710_01.005.000.mc4",
                                  path, sizeof(path)));
   TEST_ASSERT_EQ_INT(0, load_path(path, file));
   TEST_ASSERT_STREQ("eboot.bin", file.process);
   TEST_ASSERT_TRUE(file.cheat_count > 0);
   TEST_ASSERT_TRUE(file.name[0] != '\0');
   TEST_ASSERT_TRUE(file.cheats[0].name[0] != '\0');
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
 int test_fixture_shnext_file_loads() {
   char path[512];
-  static onion_cheat_file_t file;
+  static max_cheat_file_t file;
   uint8_t nop3[3];
   uint8_t nop6[6];
   uint8_t nop8[8];
@@ -476,7 +476,7 @@ int test_fixture_shnext_file_loads() {
   std::memset(nop8, 0x90, 8);
 
   TEST_ASSERT_EQ_INT(
-      0, onion_test_fixture_path(
+      0, max_test_fixture_path(
              "fixtures/cheats/"
              "Assassins-Creed-Mirage_PPSA07230_01.012.000_Aigars_Uze.ShnExt",
              path, sizeof(path)));
@@ -513,7 +513,7 @@ int test_fixture_shnext_file_loads() {
   TEST_ASSERT_TRUE(file.cheats[3].patches[0].on_len > 0);
   TEST_ASSERT_TRUE(file.cheats[3].patches[0].off_len > 0);
 
-  onion_cheat_file_clear(&file);
+  max_cheat_file_clear(&file);
   return 0;
 }
 
@@ -561,7 +561,7 @@ std::string make_shnext_process_blob(const uint8_t *plain, size_t plain_len) {
   return out;
 }
 
-int parse_shnext_json(const std::string &json, onion_cheat_file_t &file) {
+int parse_shnext_json(const std::string &json, max_cheat_file_t &file) {
   size_t comp_len = 0;
   void *comp = tdefl_compress_mem_to_heap(json.data(), json.size(), &comp_len,
                                           128);
@@ -583,11 +583,11 @@ int test_shnext_rejects_process_name_len_overflow() {
     const std::string json =
         "{\"Game\":\"Valid\",\"ProcessName\":\"" + blob +
         "\",\"patchEntries\":[]}";
-    static onion_cheat_file_t file;
+    static max_cheat_file_t file;
     (void)parse_shnext_json(json, file);
     TEST_ASSERT_STREQ("Valid", file.name);
     TEST_ASSERT_STREQ("eboot.bin", file.process);
-    onion_cheat_file_clear(&file);
+    max_cheat_file_clear(&file);
   }
 
   /* Crafted uint32 lengths >= 0xFFFFFFE9 used to wrap (23 + str_len) past check. */
@@ -604,11 +604,11 @@ int test_shnext_rejects_process_name_len_overflow() {
     const std::string json =
         "{\"Game\":\"Overflow\",\"ProcessName\":\"" + blob +
         "\",\"patchEntries\":[]}";
-    static onion_cheat_file_t file;
+    static max_cheat_file_t file;
     (void)parse_shnext_json(json, file);
     TEST_ASSERT_STREQ("Overflow", file.name);
     TEST_ASSERT_STREQ("", file.process);
-    onion_cheat_file_clear(&file);
+    max_cheat_file_clear(&file);
   }
   return 0;
 }
@@ -618,47 +618,47 @@ int test_shnext_rejects_process_name_len_overflow() {
 extern "C" int test_cheat_parsers_suite(void) {
   int failures = 0;
 
-  failures += onion_test_run("cheat json parse success",
+  failures += max_test_run("cheat json parse success",
                              test_parse_json_buffer_success);
-  failures += onion_test_run("cheat json authors alias and dedup",
+  failures += max_test_run("cheat json authors alias and dedup",
                              test_parse_json_authors_alias_and_dedup);
-  failures += onion_test_run("cheat json decodes escaped strings",
+  failures += max_test_run("cheat json decodes escaped strings",
                              test_parse_json_decodes_escaped_strings);
-  failures += onion_test_run("cheat json rejects trailing garbage",
+  failures += max_test_run("cheat json rejects trailing garbage",
                              test_parse_json_rejects_trailing_garbage);
-  failures += onion_test_run("cheat json rejects invalid hex",
+  failures += max_test_run("cheat json rejects invalid hex",
                              test_parse_json_buffer_rejects_invalid_hex);
-  failures += onion_test_run("cheat json honors mod module_name",
+  failures += max_test_run("cheat json honors mod module_name",
                              test_parse_json_honors_mod_module_name);
-  failures += onion_test_run("master code overlap helpers",
+  failures += max_test_run("master code overlap helpers",
                              test_master_code_overlap_helpers);
-  failures += onion_test_run("cheat json ignores out-of-range section",
+  failures += max_test_run("cheat json ignores out-of-range section",
                              test_parse_json_ignores_out_of_range_section);
   failures +=
-      onion_test_run("cheat xml parse success", test_parse_xml_buffer_success);
-  failures += onion_test_run("cheat xml preserves large patch values",
+      max_test_run("cheat xml parse success", test_parse_xml_buffer_success);
+  failures += max_test_run("cheat xml preserves large patch values",
                              test_parse_xml_preserves_large_patch_values);
-  failures += onion_test_run("cheat xml rejects oversized patch values",
+  failures += max_test_run("cheat xml rejects oversized patch values",
                              test_parse_xml_rejects_oversized_patch_values);
-  failures += onion_test_run("cheat xml unescapes ampersand",
+  failures += max_test_run("cheat xml unescapes ampersand",
                              test_parse_xml_unescapes_ampersand);
-  failures += onion_test_run("cheat xml ignores out-of-range section",
+  failures += max_test_run("cheat xml ignores out-of-range section",
                              test_parse_xml_ignores_out_of_range_section);
-  failures += onion_test_run("cheat xml long strings keep utf8 boundaries",
+  failures += max_test_run("cheat xml long strings keep utf8 boundaries",
                              test_parse_xml_long_strings_keep_utf8_boundaries);
   failures +=
-      onion_test_run("cheat mc4 load success", test_load_file_mc4_success);
+      max_test_run("cheat mc4 load success", test_load_file_mc4_success);
   failures +=
-      onion_test_run("fixture json file loads", test_fixture_json_file_loads);
+      max_test_run("fixture json file loads", test_fixture_json_file_loads);
   failures +=
-      onion_test_run("fixture shn file loads", test_fixture_shn_file_loads);
+      max_test_run("fixture shn file loads", test_fixture_shn_file_loads);
   failures +=
-      onion_test_run("fixture mc4 file loads", test_fixture_mc4_file_loads);
-  failures += onion_test_run("fixture shnext file loads",
+      max_test_run("fixture mc4 file loads", test_fixture_mc4_file_loads);
+  failures += max_test_run("fixture shnext file loads",
                              test_fixture_shnext_file_loads);
-  failures += onion_test_run("shnext rejects process_name length overflow",
+  failures += max_test_run("shnext rejects process_name length overflow",
                              test_shnext_rejects_process_name_len_overflow);
-  failures += onion_test_run("parser factory extension routing",
+  failures += max_test_run("parser factory extension routing",
                              test_factory_extension_routing);
   return failures;
 }

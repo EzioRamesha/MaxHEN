@@ -1,9 +1,9 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods */
+/* Copyright (C) 2025 MaxHEN / LightningMods */
 
 #include "util_language.h"
 
-#include <onion/log.h>
-#include <onion/notify_i18n.h>
+#include <max/log.h>
+#include <max/notify_i18n.h>
 
 #include <stdatomic.h>
 
@@ -35,5 +35,5 @@ int util_cached_system_language(void) {
 }
 
 void util_apply_ui_language(int ui_language) {
-  onion_notify_apply_ui_language(ui_language, util_cached_system_language());
+  max_notify_apply_ui_language(ui_language, util_cached_system_language());
 }

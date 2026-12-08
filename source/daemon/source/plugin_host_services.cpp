@@ -1,8 +1,8 @@
 #include "plugin_host_services.hpp"
 
-#include <onion/log.h>
-#include <onion/notify.h>
-#include <onion/plugin_manager.hpp>
+#include <max/log.h>
+#include <max/notify.h>
+#include <max/plugin_manager.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -14,7 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace onion::daemon::plugin_host {
+namespace max::daemon::plugin_host {
 namespace {
 
 constexpr size_t kMaxConfigFile = 64u * 1024u;
@@ -244,7 +244,7 @@ plugin_ui::Status PluginHostServices::log(std::string_view owner,
 plugin_ui::Status PluginHostServices::notify(std::string_view owner,
                                              std::string_view message) {
   (void)owner;
-  onion_notify(false, "%.*s", static_cast<int>(message.size()),
+  max_notify(false, "%.*s", static_cast<int>(message.size()),
                message.data());
   return plugin_ui::Status::Ok;
 }
@@ -267,4 +267,4 @@ PluginHostServices &host_services() {
   return services;
 }
 
-} // namespace onion::daemon::plugin_host
+} // namespace max::daemon::plugin_host

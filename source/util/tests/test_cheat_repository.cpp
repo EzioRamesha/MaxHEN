@@ -1,4 +1,4 @@
-#include <onion/fs.h>
+#include <max/fs.h>
 
 #include <cstdio>
 #include <initializer_list>
@@ -12,9 +12,9 @@
 #include "cheats/runtime.h"
 #include "test_harness.h"
 
-using onion::cheats::CheatRepository;
-using onion::cheats::GameKey;
-using onion::cheats::ProcessIdentity;
+using max::cheats::CheatRepository;
+using max::cheats::GameKey;
+using max::cheats::ProcessIdentity;
 
 namespace {
 
@@ -39,7 +39,7 @@ public:
   }
 
   static std::string path(const char *name) {
-    return std::string(ONION_CHEATS_DIR) + "/" + name;
+    return std::string(MAX_CHEATS_DIR) + "/" + name;
   }
 
 private:
@@ -60,7 +60,7 @@ TestGame makeGame(const char *title_id, const char *version,
 }
 
 std::vector<std::string> resolveAllPaths(const TestGame &game) {
-  std::vector<onion::cheats::CheatSourceDescriptor> sources;
+  std::vector<max::cheats::CheatSourceDescriptor> sources;
   if (game.process.process_name.empty()) {
     sources = CheatRepository::resolve_browse(game.key);
   } else {
@@ -468,8 +468,8 @@ int test_file_signature_identity() {
   ScopedCheatFiles files({name});
   TEST_ASSERT_TRUE(files.create(name));
 
-  onion::cheats::FileSignature first;
-  onion::cheats::FileSignature second;
+  max::cheats::FileSignature first;
+  max::cheats::FileSignature second;
   const std::string path = ScopedCheatFiles::path(name);
   TEST_ASSERT_TRUE(CheatRepository::stat_signature(path, first));
   TEST_ASSERT_TRUE(CheatRepository::stat_signature(path, second));
@@ -485,52 +485,52 @@ int test_file_signature_identity() {
 
 extern "C" int test_cheat_repository_suite(void) {
   int failures = 0;
-  failures += onion_test_run("repository.battlefield_browse_and_running",
+  failures += max_test_run("repository.battlefield_browse_and_running",
                              test_battlefield_browse_and_running);
-  failures += onion_test_run("repository.standard_empty_source_id",
+  failures += max_test_run("repository.standard_empty_source_id",
                              test_standard_source_has_stable_empty_source_id);
-  failures += onion_test_run("repository.compatibility_alias",
+  failures += max_test_run("repository.compatibility_alias",
                              test_compatibility_alias_for_eboot);
-  failures += onion_test_run("repository.standard_priority",
+  failures += max_test_run("repository.standard_priority",
                              test_standard_name_has_priority);
-  failures += onion_test_run("repository.process_priority",
+  failures += max_test_run("repository.process_priority",
                              test_process_name_has_priority);
-  failures += onion_test_run("repository.source_id_generic_process",
+  failures += max_test_run("repository.source_id_generic_process",
                              test_source_id_generic_matches_processes);
-  failures += onion_test_run("repository.multiple_source_ids_lexicographic",
+  failures += max_test_run("repository.multiple_source_ids_lexicographic",
                              test_multiple_source_ids_pick_lexicographic);
-  failures += onion_test_run("repository.multiple_source_ids_all_resolve",
+  failures += max_test_run("repository.multiple_source_ids_all_resolve",
                              test_multiple_source_ids_all_resolve);
-  failures += onion_test_run("repository.resolve_paths_all_formats",
+  failures += max_test_run("repository.resolve_paths_all_formats",
                              test_resolve_paths_returns_all_formats);
-  failures += onion_test_run("repository.resolve_paths_process_filter",
+  failures += max_test_run("repository.resolve_paths_process_filter",
                              test_resolve_paths_keep_generic_and_matching_process);
-  failures += onion_test_run("repository.deleted_cache_rescan",
+  failures += max_test_run("repository.deleted_cache_rescan",
                              test_deleted_cached_alias_is_rescanned);
-  failures += onion_test_run("repository.thousands_standard_name",
+  failures += max_test_run("repository.thousands_standard_name",
                              test_thousands_of_files_do_not_block_standard_name);
   failures +=
-      onion_test_run("repository.thousands_compatibility_alias",
+      max_test_run("repository.thousands_compatibility_alias",
                      test_thousands_of_files_do_not_block_compatibility_alias);
-  failures += onion_test_run("repository.unknown_version",
+  failures += max_test_run("repository.unknown_version",
                              test_unknown_version_is_rejected);
-  failures += onion_test_run("repository.json_outranks_shn_alias",
+  failures += max_test_run("repository.json_outranks_shn_alias",
                              test_json_alias_outranks_shn_alias);
-  failures += onion_test_run("repository.worker_bin_not_eboot_alias",
+  failures += max_test_run("repository.worker_bin_not_eboot_alias",
                              test_real_process_file_is_not_eboot_alias);
-  failures += onion_test_run("repository.eboot_without_bin",
+  failures += max_test_run("repository.eboot_without_bin",
                              test_eboot_without_bin_suffix_uses_alias);
-  failures += onion_test_run("repository.file_signature",
+  failures += max_test_run("repository.file_signature",
                              test_file_signature_identity);
-  failures += onion_test_run("repository.process_beats_generic_source_id",
+  failures += max_test_run("repository.process_beats_generic_source_id",
                              test_process_scoped_beats_generic_source_id);
-  failures += onion_test_run("repository.process_beats_generic",
+  failures += max_test_run("repository.process_beats_generic",
                              test_process_scoped_beats_generic);
-  failures += onion_test_run("repository.generic_fallback_process",
+  failures += max_test_run("repository.generic_fallback_process",
                              test_generic_fallback_for_unknown_process);
-  failures += onion_test_run("repository.underscored_process_source_id",
+  failures += max_test_run("repository.underscored_process_source_id",
                              test_underscored_process_source_id);
-  failures += onion_test_run("repository.game_name_prefix",
+  failures += max_test_run("repository.game_name_prefix",
                              test_game_name_prefix_resolves);
   return failures;
 }

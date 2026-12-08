@@ -1,7 +1,7 @@
 /* Host regression tests for unique same-page trampoline allocation. */
 #include "test_harness.h"
 
-#include <onion/trampoline_arena.hpp>
+#include <max/trampoline_arena.hpp>
 
 #include <cstdint>
 #include <sys/mman.h>
@@ -10,7 +10,7 @@
 namespace {
 
 int test_same_page_allocations_are_unique() {
-  onion::TrampolineArena arena;
+  max::TrampolineArena arena;
   void *target_page = mmap(nullptr, 4096, PROT_READ | PROT_WRITE,
                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   TEST_ASSERT_TRUE(target_page != MAP_FAILED);
@@ -33,7 +33,7 @@ int test_same_page_allocations_are_unique() {
 }
 
 int test_arena_rejects_invalid_requests() {
-  onion::TrampolineArena arena;
+  max::TrampolineArena arena;
   TEST_ASSERT_TRUE(arena.allocate_near(0, 1) == nullptr);
   TEST_ASSERT_TRUE(arena.allocate_near(256, 0) == nullptr);
   TEST_ASSERT_TRUE(!arena.owns(nullptr));
@@ -44,9 +44,9 @@ int test_arena_rejects_invalid_requests() {
 
 extern "C" int test_trampoline_arena_suite(void) {
   int failures = 0;
-  failures += onion_test_run("trampoline_arena.same_page_unique",
+  failures += max_test_run("trampoline_arena.same_page_unique",
                              test_same_page_allocations_are_unique);
-  failures += onion_test_run("trampoline_arena.invalid_requests",
+  failures += max_test_run("trampoline_arena.invalid_requests",
                              test_arena_rejects_invalid_requests);
   return failures;
 }

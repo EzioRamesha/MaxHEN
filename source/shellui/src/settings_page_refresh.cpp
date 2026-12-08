@@ -5,13 +5,13 @@
 #include "settings_page_update.hpp"
 #include "shellui_state.hpp"
 
-#include <onion/platform.h>
+#include <max/platform.h>
 #include <algorithm>
 #include <map>
 #include <memory>
 #include <mutex>
 
-namespace onion::shellui::settings {
+namespace max::shellui::settings {
 namespace {
 
 class Pinned {
@@ -31,7 +31,7 @@ private:
 
 MonoClass *klass(const char *name) {
   // All runtime view calls run on the UI thread in the ShellUI root domain.
-  const std::string &legacy = onion::shellui::runtime().names.legacy_dec;
+  const std::string &legacy = max::shellui::runtime().names.legacy_dec;
   if (legacy.empty()) return nullptr;
   MonoImage *image = getDLLimage(legacy.c_str());
   return image && mono_class_from_name ? mono_class_from_name(
@@ -213,7 +213,7 @@ std::map<MonoObject *, std::shared_ptr<Bound>> pages;
 } // namespace
 
 std::string publish(const ps5ui::Node &model, PageSource source) {
-  const auto &hooks = onion::shellui::runtime().hooks;
+  const auto &hooks = max::shellui::runtime().hooks;
   if (hooks.setting_page_on_activated && hooks.setting_list_cleanup &&
       valid_live_model(model)) {
     std::lock_guard lock(bindings_mutex);
@@ -304,4 +304,4 @@ bool set_enabled(MonoObject *element, bool enabled) {
       invoke(method("SettingElement", "set_Enabled", 1), element, args);
 }
 
-} // namespace onion::shellui::settings
+} // namespace max::shellui::settings

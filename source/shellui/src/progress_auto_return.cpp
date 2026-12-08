@@ -1,4 +1,4 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Reusable progress auto-return controller.
  */
@@ -7,10 +7,10 @@
 
 #include <ctime>
 
-#ifndef ONION_HOST_TEST
+#ifndef MAX_HOST_TEST
 #include "toolbox_navigation.hpp"
 #include "shellui_state.hpp"
-#include <onion/platform.h>
+#include <max/platform.h>
 #endif
 
 namespace toolbox {
@@ -21,7 +21,7 @@ uint64_t IPageStackNavigator::now_ms() const {
   return static_cast<uint64_t>(ts.tv_sec) * 1000 + (ts.tv_nsec / 1000000);
 }
 
-#ifndef ONION_HOST_TEST
+#ifndef MAX_HOST_TEST
 bool DefaultPageStackNavigator::is_under_transition() const {
   return toolbox_is_stack_under_transition();
 }
@@ -72,7 +72,7 @@ bool ProgressAutoReturn::poll(ProgressOutcome outcome, uint64_t now_monotonic_ms
 
   if (completed_time_ms_ == 0) {
     completed_time_ms_ = current_time;
-#ifndef ONION_HOST_TEST
+#ifndef MAX_HOST_TEST
     LOG_DEBUG("progress_auto_return: outcome=%d reached, dwell timer started",
               static_cast<int>(outcome));
 #endif
@@ -93,7 +93,7 @@ bool ProgressAutoReturn::poll(ProgressOutcome outcome, uint64_t now_monotonic_ms
   // Dwell timer expired: verify page affinity
   if (config_.target_page != Page::None &&
       navigator_->current_active_page() != config_.target_page) {
-#ifndef ONION_HOST_TEST
+#ifndef MAX_HOST_TEST
     LOG_DEBUG("progress_auto_return: active_page=%u != target_page=%u, skip pop",
               static_cast<unsigned>(navigator_->current_active_page()),
               static_cast<unsigned>(config_.target_page));
@@ -104,13 +104,13 @@ bool ProgressAutoReturn::poll(ProgressOutcome outcome, uint64_t now_monotonic_ms
 
   // Verify transition safety
   if (navigator_->is_under_transition()) {
-#ifndef ONION_HOST_TEST
+#ifndef MAX_HOST_TEST
     LOG_DEBUG("progress_auto_return: stack under transition, deferring pop");
 #endif
     return false;
   }
 
-#ifndef ONION_HOST_TEST
+#ifndef MAX_HOST_TEST
   LOG_DEBUG("progress_auto_return: executing pop after %llu ms dwell",
             static_cast<unsigned long long>(elapsed));
 #endif

@@ -1,4 +1,4 @@
-#include <onion/log.h>
+#include <max/log.h>
 #include "cheats/i_cheat_parser.hpp"
 
 #include <cstdlib>
@@ -12,10 +12,10 @@ extern "C" {
 }
 
 
-namespace onion::cheats {
+namespace max::cheats {
 
 /* Defined in xml_cheat_parser.cpp */
-int parse_xml_buffer(char *xml, onion_cheat_file_t &out);
+int parse_xml_buffer(char *xml, max_cheat_file_t &out);
 
 namespace {
 
@@ -34,25 +34,25 @@ char *mc4_decrypt(const char *encoded, size_t encoded_size) {
     return nullptr;
   }
   if (bin_size == 0 || (bin_size % 16) != 0) {
-    onion_cheat_secure_zero(bin, bin_size);
+    max_cheat_secure_zero(bin, bin_size);
     free(bin);
     return nullptr;
   }
 
   auto *buf = static_cast<uint8_t *>(std::calloc(bin_size + 0x100 + 1, 1));
   if (buf == nullptr) {
-    onion_cheat_secure_zero(bin, bin_size);
+    max_cheat_secure_zero(bin, bin_size);
     free(bin);
     return nullptr;
   }
   std::memcpy(buf, bin, bin_size);
-  onion_cheat_secure_zero(bin, bin_size);
+  max_cheat_secure_zero(bin, bin_size);
   free(bin);
 
   struct AES_ctx ctx {};
   AES_init_ctx_iv(&ctx, kMc4AesKey, kMc4AesIv);
   AES_CBC_decrypt_buffer(&ctx, buf, bin_size);
-  onion_cheat_secure_zero(&ctx, sizeof(ctx));
+  max_cheat_secure_zero(&ctx, sizeof(ctx));
   buf[bin_size] = '\0';
   return reinterpret_cast<char *>(buf);
 }
@@ -63,7 +63,7 @@ class Mc4CheatParser final : public ICheatParser {
 public:
   const char *name() const override { return "mc4"; }
 
-  int parse(const uint8_t *data, size_t size, onion_cheat_file_t &out) override {
+  int parse(const uint8_t *data, size_t size, max_cheat_file_t &out) override {
     if (data == nullptr || size == 0) {
       return -1;
     }
@@ -73,7 +73,7 @@ public:
       return -1;
     }
     const int rc = parse_xml_buffer(xml, out);
-    onion_cheat_secure_zero(xml, std::strlen(xml));
+    max_cheat_secure_zero(xml, std::strlen(xml));
     free(xml);
     LOG_DEBUG("[engine] mc4 cheats=%zu rc=%d", out.cheat_count, rc);
     return rc;
@@ -84,4 +84,4 @@ std::unique_ptr<ICheatParser> make_mc4_cheat_parser() {
   return std::make_unique<Mc4CheatParser>();
 }
 
-} // namespace onion::cheats
+} // namespace max::cheats

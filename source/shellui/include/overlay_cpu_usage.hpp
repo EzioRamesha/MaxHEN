@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace onion::overlay {
+namespace max::overlay {
 
 struct KernelTimespec {
   int64_t tv_sec;
@@ -88,4 +88,4 @@ inline void calc_cpu_usage(const unsigned int idle_tid[kCpuCores],
   }
 }
 
-} // namespace onion::overlay
+} // namespace max::overlay

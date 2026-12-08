@@ -1,4 +1,4 @@
-#include <onion/fs.h>
+#include <max/fs.h>
 #include "cheats/cheat_repository.hpp"
 
 #include <cctype>
@@ -11,12 +11,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <onion/log.h>
+#include <max/log.h>
 #include "cheats/i_cheat_parser.hpp"
 #include "cheats/cheat_engine.h"
 #include "cheats/runtime.h"
 
-namespace onion::cheats {
+namespace max::cheats {
 
 namespace {
 
@@ -58,7 +58,7 @@ void fill_signature(FileSignature &out, const std::string &path,
 
 bool cheat_directory_available() {
   struct stat st {};
-  if (::stat(ONION_CHEATS_DIR, &st) != 0 || !S_ISDIR(st.st_mode)) {
+  if (::stat(MAX_CHEATS_DIR, &st) != 0 || !S_ISDIR(st.st_mode)) {
     return false;
   }
   return true;
@@ -90,7 +90,7 @@ bool is_regular_entry(const char *directory, const struct dirent *entry) {
 }
 
 struct ScannedCandidate {
-  onion_cheat_filename_t parts{};
+  max_cheat_filename_t parts{};
   std::string name;
 };
 
@@ -98,7 +98,7 @@ std::vector<ScannedCandidate> scan_matching_paths(
     const char *title_id, const std::string &version, std::string_view process,
     bool allow_any_process) {
   std::vector<ScannedCandidate> matches;
-  DIR *directory = ::opendir(ONION_CHEATS_DIR);
+  DIR *directory = ::opendir(MAX_CHEATS_DIR);
   if (directory == nullptr) {
     return matches;
   }
@@ -107,14 +107,14 @@ std::vector<ScannedCandidate> scan_matching_paths(
     if (entry->d_name[0] == '.') {
       continue;
     }
-    onion_cheat_filename_t parts{};
-    if (onion_cheat_parse_filename(entry->d_name, &parts) < 0) {
+    max_cheat_filename_t parts{};
+    if (max_cheat_parse_filename(entry->d_name, &parts) < 0) {
       LOG_DEBUG("[cheats] skip %s: filename parse failed", entry->d_name);
       continue;
     }
     const char *extension =
-        onion_cheat_extension_for_rank(parts.extension_rank);
-    /* XML game patches live in /data/OnionHEN/patches/xml/ with their own lifecycle. */
+        max_cheat_extension_for_rank(parts.extension_rank);
+    /* XML game patches live in /data/MaxHEN/patches/xml/ with their own lifecycle. */
     if (extension != nullptr && std::strcmp(extension, "xml") == 0) {
       continue;
     }
@@ -122,12 +122,12 @@ std::vector<ScannedCandidate> scan_matching_paths(
         std::strcmp(parts.version, version.c_str()) != 0) {
       continue;
     }
-    if (!is_regular_entry(ONION_CHEATS_DIR, entry)) {
+    if (!is_regular_entry(MAX_CHEATS_DIR, entry)) {
       LOG_DEBUG("[cheats] skip %s: not a regular file", entry->d_name);
       continue;
     }
     if (!allow_any_process &&
-        !onion_cheat_filename_compatible(&parts, process.data())) {
+        !max_cheat_filename_compatible(&parts, process.data())) {
       LOG_DEBUG("[cheats] skip %s: process mismatch file_process='%s' "
                 "runtime_process='%s' suffix='%s' source_id='%s'",
                 entry->d_name, parts.process, process.data(), parts.suffix,
@@ -142,7 +142,7 @@ std::vector<ScannedCandidate> scan_matching_paths(
   ::closedir(directory);
   std::sort(matches.begin(), matches.end(),
             [](const ScannedCandidate &lhs, const ScannedCandidate &rhs) {
-              return onion_cheat_filename_compare(&lhs.parts, lhs.name.c_str(),
+              return max_cheat_filename_compare(&lhs.parts, lhs.name.c_str(),
                                                   &rhs.parts,
                                                   rhs.name.c_str()) < 0;
             });
@@ -155,7 +155,7 @@ std::vector<CheatSourceDescriptor> to_descriptors(
   result.reserve(candidates.size());
   for (const ScannedCandidate &candidate : candidates) {
     CheatSourceDescriptor descriptor;
-    descriptor.path = std::string(ONION_CHEATS_DIR) + "/" + candidate.name;
+    descriptor.path = std::string(MAX_CHEATS_DIR) + "/" + candidate.name;
     descriptor.source_id = candidate.parts.source_id;
     descriptor.process = candidate.parts.process;
     descriptor.extension_rank = candidate.parts.extension_rank;
@@ -174,7 +174,7 @@ bool normalize_game(const GameKey &game, std::string &title_id,
   char ver[32];
   std::snprintf(title, sizeof(title), "%s", game.title_id.c_str());
   uppercase_ascii(title);
-  onion_cheat_normalize_filename_token(game.version.c_str(), ver, sizeof(ver));
+  max_cheat_normalize_filename_token(game.version.c_str(), ver, sizeof(ver));
   title_id = title;
   version = ver;
   return !title_id.empty() && !version.empty();
@@ -198,8 +198,8 @@ std::vector<CheatSourceDescriptor> CheatRepository::resolve_runtime(
     const GameKey &game, const ProcessIdentity &process_identity) {
   std::string title_id;
   std::string version;
-  char process[ONION_CHEAT_PROCESS_LEN] = {};
-  onion_cheat_normalize_filename_token(process_identity.process_name.c_str(),
+  char process[MAX_CHEAT_PROCESS_LEN] = {};
+  max_cheat_normalize_filename_token(process_identity.process_name.c_str(),
                                         process, sizeof(process));
   if (!normalize_game(game, title_id, version) || process[0] == '\0' ||
       !cheat_directory_available()) {
@@ -223,7 +223,7 @@ bool CheatRepository::stat_signature(const std::string &path,
   return true;
 }
 
-int CheatRepository::load_file(const std::string &path, onion_cheat_file_t &out,
+int CheatRepository::load_file(const std::string &path, max_cheat_file_t &out,
                               const GameKey &game) {
   std::string title_id;
   std::string version;
@@ -235,17 +235,17 @@ int CheatRepository::load_file(const std::string &path, onion_cheat_file_t &out,
 }
 
 void CheatRepository::ensure_cheats_dir() {
-  ::mkdir(ONION_DATA_ROOT, 0777);
-  ::mkdir(ONION_CHEATS_DIR, 0777);
+  ::mkdir(MAX_DATA_ROOT, 0777);
+  ::mkdir(MAX_CHEATS_DIR, 0777);
 }
 
 int CheatRepository::flatten_install_tree(const std::string &root,
-                                        onion_cheat_progress_fn progress,
+                                        max_cheat_progress_fn progress,
                                         void *progress_user,
-                                        onion_cheat_cancel_fn should_cancel,
+                                        max_cheat_cancel_fn should_cancel,
                                         void *cancel_user) {
-  return onion_cheat_flatten_install_tree_cancellable(
+  return max_cheat_flatten_install_tree_cancellable(
       root.c_str(), progress, progress_user, should_cancel, cancel_user);
 }
 
-} // namespace onion::cheats
+} // namespace max::cheats

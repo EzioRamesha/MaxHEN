@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 
-namespace onion::cheats::sync {
+namespace max::cheats::sync {
 
 /** One HTTPS archive source. Repository identity remains in ICheatCatalog. */
 class ICheatMirror {
@@ -22,4 +22,4 @@ public:
 std::unique_ptr<ICheatMirror> make_github_mirror();
 std::unique_ptr<ICheatMirror> make_cnb_mirror();
 
-} // namespace onion::cheats::sync
+} // namespace max::cheats::sync

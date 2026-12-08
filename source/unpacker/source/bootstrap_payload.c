@@ -1,8 +1,8 @@
-/* Copyright (C) 2026 OnionHEN / LightningMods */
+/* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "bootstrap_payload.h"
 
-#include <onion/log.h>
+#include <max/log.h>
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -11,58 +11,58 @@
 
 #define LZMA_CLI_HEADER_SIZE 13
 
-#ifndef ONIONHEN_BOOTSTRAPPER_LZMA
-#define ONIONHEN_BOOTSTRAPPER_LZMA "../../bin/bootstrapper.elf.lzma"
+#ifndef MAXHEN_BOOTSTRAPPER_LZMA
+#define MAXHEN_BOOTSTRAPPER_LZMA "../../bin/bootstrapper.elf.lzma"
 #endif
-#ifndef ONIONHEN_BOOTSTRAPPER_SIZE
-#define ONIONHEN_BOOTSTRAPPER_SIZE "../../bin/bootstrapper.elf.lzma.size"
+#ifndef MAXHEN_BOOTSTRAPPER_SIZE
+#define MAXHEN_BOOTSTRAPPER_SIZE "../../bin/bootstrapper.elf.lzma.size"
 #endif
-#ifndef ONIONHEN_BOOTSTRAPPER_SHA1
-#define ONIONHEN_BOOTSTRAPPER_SHA1 "../../bin/bootstrapper.elf.sha1"
+#ifndef MAXHEN_BOOTSTRAPPER_SHA1
+#define MAXHEN_BOOTSTRAPPER_SHA1 "../../bin/bootstrapper.elf.sha1"
 #endif
 
 __asm__(".intel_syntax noprefix\n"
         ".section .data\n"
-        ".global onionhen_compressed\n"
-        ".type   onionhen_compressed, @object\n"
+        ".global maxhen_compressed\n"
+        ".type   maxhen_compressed, @object\n"
         ".align  16\n"
-        "onionhen_compressed:\n"
-        ".incbin \"" ONIONHEN_BOOTSTRAPPER_LZMA "\"\n"
-        "onionhen_compressed_end:\n"
-        ".global onionhen_compressed_size\n"
-        ".type  onionhen_compressed_size, @object\n"
+        "maxhen_compressed:\n"
+        ".incbin \"" MAXHEN_BOOTSTRAPPER_LZMA "\"\n"
+        "maxhen_compressed_end:\n"
+        ".global maxhen_compressed_size\n"
+        ".type  maxhen_compressed_size, @object\n"
         ".align  4\n"
-        "onionhen_compressed_size:\n"
-        ".int    onionhen_compressed_end - onionhen_compressed\n"
-        ".global onionhen_decompressed_size\n"
-        ".type   onionhen_decompressed_size, @object\n"
+        "maxhen_compressed_size:\n"
+        ".int    maxhen_compressed_end - maxhen_compressed\n"
+        ".global maxhen_decompressed_size\n"
+        ".type   maxhen_decompressed_size, @object\n"
         ".align  16\n"
-        "onionhen_decompressed_size:\n"
-        ".incbin \"" ONIONHEN_BOOTSTRAPPER_SIZE "\"\n"
+        "maxhen_decompressed_size:\n"
+        ".incbin \"" MAXHEN_BOOTSTRAPPER_SIZE "\"\n"
         ".byte 0\n"
-        ".global onionhen_sha1_hex\n"
-        ".type   onionhen_sha1_hex, @object\n"
+        ".global maxhen_sha1_hex\n"
+        ".type   maxhen_sha1_hex, @object\n"
         ".align  16\n"
-        "onionhen_sha1_hex:\n"
-        ".incbin \"" ONIONHEN_BOOTSTRAPPER_SHA1 "\"\n"
+        "maxhen_sha1_hex:\n"
+        ".incbin \"" MAXHEN_BOOTSTRAPPER_SHA1 "\"\n"
         ".byte 0\n");
 
-extern uint32_t onionhen_compressed_size;
-extern uint8_t onionhen_compressed[];
-extern uint8_t onionhen_decompressed_size[];
-extern uint8_t onionhen_sha1_hex[];
+extern uint32_t maxhen_compressed_size;
+extern uint8_t maxhen_compressed[];
+extern uint8_t maxhen_decompressed_size[];
+extern uint8_t maxhen_sha1_hex[];
 
 size_t bootstrap_payload_expected_size(void) {
   char *end = NULL;
   const unsigned long n =
-      strtoul((const char *)onionhen_decompressed_size, &end, 10);
-  if (end == (char *)onionhen_decompressed_size || n == 0)
+      strtoul((const char *)maxhen_decompressed_size, &end, 10);
+  if (end == (char *)maxhen_decompressed_size || n == 0)
     return 0;
   return (size_t)n;
 }
 
 bool bootstrap_payload_expected_sha1(uint8_t digest[SHA1_DIGEST_SIZE]) {
-  return sha1_parse_hex((const char *)onionhen_sha1_hex, digest);
+  return sha1_parse_hex((const char *)maxhen_sha1_hex, digest);
 }
 
 bootstrap_payload_status bootstrap_payload_decompress(uint8_t **out,
@@ -72,7 +72,7 @@ bootstrap_payload_status bootstrap_payload_decompress(uint8_t **out,
   *out = NULL;
   *out_size = 0;
 
-  if (onionhen_compressed_size <= LZMA_CLI_HEADER_SIZE)
+  if (maxhen_compressed_size <= LZMA_CLI_HEADER_SIZE)
     return BOOTSTRAP_PAYLOAD_INVALID;
 
   const size_t expected = bootstrap_payload_expected_size();
@@ -84,10 +84,10 @@ bootstrap_payload_status bootstrap_payload_decompress(uint8_t **out,
     return BOOTSTRAP_PAYLOAD_NOMEM;
 
   size_t dest_len = expected;
-  size_t src_len = (size_t)onionhen_compressed_size - LZMA_CLI_HEADER_SIZE;
+  size_t src_len = (size_t)maxhen_compressed_size - LZMA_CLI_HEADER_SIZE;
   const int res =
-      LzmaUncompress(buf, &dest_len, onionhen_compressed + LZMA_CLI_HEADER_SIZE,
-                     &src_len, onionhen_compressed, LZMA_PROPS_SIZE);
+      LzmaUncompress(buf, &dest_len, maxhen_compressed + LZMA_CLI_HEADER_SIZE,
+                     &src_len, maxhen_compressed, LZMA_PROPS_SIZE);
   if (res != 0 || dest_len != expected) {
     LOG_ERROR("LzmaUncompress failed: %d (got=%zu expected=%zu)", res,
               dest_len, expected);

@@ -1,7 +1,7 @@
-/* Copyright (C) 2025 OnionHEN / LightningMods
+/* Copyright (C) 2025 MaxHEN / LightningMods
  *
  * Unpacker composition root. Wires the notification sink, refuses to start
- * when another OnionHEN is already running, then hands whatever
+ * when another MaxHEN is already running, then hands whatever
  * bootstrap_acquire() returns to the external elfldr on 9021.
  *
  * Everything else — the cache-vs-LZMA fallback ladder, the cache refresh, and
@@ -11,9 +11,9 @@
  */
 
 #include <elfldr_remote.h>
-#include <onion/conflict.h>
-#include <onion/log.h>
-#include <onion/notify.h>
+#include <max/conflict.h>
+#include <max/log.h>
+#include <max/notify.h>
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -24,12 +24,12 @@ int32_t sceKernelSendNotificationRequest(int32_t device, void *req, size_t size,
                                          int32_t blocking);
 
 int main(void) {
-  onion_notify_set_send(sceKernelSendNotificationRequest);
+  max_notify_set_send(sceKernelSendNotificationRequest);
 
-  const char *conflict = onion_conflict_detect();
+  const char *conflict = max_conflict_detect();
   if (conflict) {
     LOG_ERROR("refusing start: %s already running", conflict);
-    onion_notify(0, "notify.boot.conflict", conflict);
+    max_notify(0, "notify.boot.conflict", conflict);
     return 0;
   }
 
@@ -39,7 +39,7 @@ int main(void) {
     return -1;
 
   if (!elfldr_remote_send_bytes_to(ELFLDR_REMOTE_PORT, elf, elf_size)) {
-    onion_notify(0, "notify.elfldr.need_9021");
+    max_notify(0, "notify.elfldr.need_9021");
     free(elf);
     return -1;
   }

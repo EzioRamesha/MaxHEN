@@ -10,9 +10,9 @@
 
 namespace {
 
-using onion::shellui::OverlayBarCache;
-using onion::shellui::OverlayBarMetricsInput;
-using onion::shellui::OverlaySlot;
+using max::shellui::OverlayBarCache;
+using max::shellui::OverlayBarMetricsInput;
+using max::shellui::OverlaySlot;
 
 struct FakeMonoObject {
   const char *tag = "";
@@ -122,8 +122,8 @@ int test_steady_state_zero_allocs_and_incremental_diff() {
   root.tag = "root";
   FakeMonoObject bg{};
   bg.tag = "bg";
-  FakeMonoObject cells[onion::shellui::kOverlaySlotCount];
-  FakeMonoObject labels[onion::shellui::kOverlaySlotCount];
+  FakeMonoObject cells[max::shellui::kOverlaySlotCount];
+  FakeMonoObject labels[max::shellui::kOverlaySlotCount];
 
   TEST_ASSERT_TRUE(cache.bind_root(as_mono(root), ops));
   TEST_ASSERT_TRUE(cache.bind_bg_panel(as_mono(bg), ops));
@@ -149,7 +149,7 @@ int test_steady_state_zero_allocs_and_incremental_diff() {
   /* 1 root + 1 bg + 10 * (cell + label) = 22 GCHandles. */
   TEST_ASSERT_EQ_U64(22, ops.active_handles.size());
 
-  onion::Settings cfg{};
+  max::Settings cfg{};
   cfg.overlay_enabled = true;
   cfg.overlay_fps = true;
   cfg.overlay_cpu = true;
@@ -157,10 +157,10 @@ int test_steady_state_zero_allocs_and_incremental_diff() {
   cfg.overlay_gpu = false;
   cfg.overlay_ip = false;
   cfg.overlay_fan = false;
-  cfg.overlay_font_size = onion::kOverlayFontMedium;
+  cfg.overlay_font_size = max::kOverlayFontMedium;
   cfg.overlay_align = 1; // Center
 
-  onion::overlay::Layout layout{};
+  max::overlay::Layout layout{};
   layout.screen_w = 1920.0f;
   layout.screen_h = 1080.0f;
   layout.bar_w = 1920.0f;
@@ -231,7 +231,7 @@ int test_steady_state_zero_allocs_and_incremental_diff() {
 
 extern "C" int test_overlay_bar_cache_suite(void) {
   int fails = 0;
-  fails += onion_test_run("overlay_bar_cache.steady_state_and_teardown",
+  fails += max_test_run("overlay_bar_cache.steady_state_and_teardown",
                           test_steady_state_zero_allocs_and_incremental_diff);
   return fails;
 }
