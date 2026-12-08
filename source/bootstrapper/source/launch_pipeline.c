@@ -187,12 +187,64 @@ static bool launch_staged_service(LaunchContext *context, const char *bin_name,
   return true;
 }
 
+static bool stop_other_hens(void) {
+  static const char *const kOtherPrefixes[] = {
+      "etaHEN",
+      "onion_",
+      "nexHEN",
+      "PIZZA",
+      "pizza",
+  };
+  const pid_t self = getpid();
+  bool took_over = false;
+
+  for (int round = 0; round < 30; ++round) {
+    bool alive_any = false;
+    for (size_t i = 0; i < sizeof(kOtherPrefixes) / sizeof(kOtherPrefixes[0]);
+         ++i) {
+      const pid_t pid = max_find_pid_substr(kOtherPrefixes[i]);
+      if (pid <= 1 || pid == self)
+        continue;
+      alive_any = true;
+      took_over = true;
+      LOG_INFO("Stopping existing HEN process '%s' pid=%d", kOtherPrefixes[i],
+               (int)pid);
+      (void)kill(pid, SIGKILL);
+    }
+    if (!alive_any)
+      break;
+    usleep(100 * 1000);
+  }
+  return took_over;
+}
+
+static void restart_shellui_for_takeover(void) {
+  const pid_t old_pid = max_find_pid("SceShellUI");
+  if (old_pid <= 1)
+    return;
+  LOG_INFO("Restarting SceShellUI pid=%d for clean HEN takeover", (int)old_pid);
+  (void)kill(old_pid, SIGKILL);
+  for (int waited = 0; waited < 15000; waited += 100) {
+    const pid_t fresh = max_find_pid("SceShellUI");
+    if (fresh > 1 && fresh != old_pid) {
+      LOG_INFO("SceShellUI restarted pid=%d", (int)fresh);
+      sleep(3);
+      return;
+    }
+    usleep(100 * 1000);
+  }
+  LOG_WARN("Timed out waiting for SceShellUI restart");
+}
+
 static void prepare_service_markers(void) {
+  const bool took_over = stop_other_hens();
   stop_owned_service(MAX_READY_DAEMON, "max_daemon.elf");
   stop_owned_service(MAX_READY_UTIL, "max_util.elf");
   max_ready_clear(MAX_READY_KSTUFF);
   max_ready_clear(MAX_FLAG_UTIL_BOOTED);
   max_ready_clear(MAX_FLAG_FPS_OVERLAY);
+  if (took_over)
+    restart_shellui_for_takeover();
 }
 
 static bool launch_util(LaunchContext *context) {

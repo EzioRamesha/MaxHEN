@@ -429,7 +429,7 @@ struct Settings {
   // Per-file rotation threshold in bytes. Raising it is what keeps a TRACE run
   // from evicting its own startup records. Clamped by clamp_log_max_bytes().
   int log_max_bytes = kLogMaxBytesDefault;
-  bool klog_server_enabled = false;
+  bool klog_server_enabled = true;
 
   // Meta
   int schema_version = kSettingsSchemaVersion;
