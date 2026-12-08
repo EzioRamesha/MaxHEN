@@ -139,6 +139,10 @@ void *klog_worker(void *) {
         const int flags = ::fcntl(cfd, F_GETFL, 0);
         if (flags >= 0)
           (void)::fcntl(cfd, F_SETFL, flags | O_NONBLOCK);
+#ifdef SO_NOSIGPIPE
+        const int one = 1;
+        (void)::setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
         uint64_t cur_seq = 0;
         {
           std::lock_guard<std::mutex> lock(g_mu);
@@ -178,7 +182,7 @@ void *klog_worker(void *) {
       pfd.events = POLLIN;
       (void)::poll(&pfd, 1, 100);
     } else {
-      ::usleep(200 * 1000);
+      ::usleep(want_tcp ? 200 * 1000 : 1000 * 1000);
     }
   }
 

@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #include <mutex>
 #include <pthread.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -235,10 +236,24 @@ void *freeze_worker(void *) {
       }
       snap = g_freezes;
     }
+    std::vector<pid_t> dead_pids;
     for (const auto &fe : snap) {
       if (fe.pid > 1 && fe.addr != 0) {
-        (void)max_proc_copyin(fe.pid, fe.addr, fe.raw, fe.size);
+        if (max_proc_copyin(fe.pid, fe.addr, fe.raw, fe.size) != 0) {
+          if (::kill(fe.pid, 0) != 0 && errno == ESRCH)
+            dead_pids.push_back(fe.pid);
+        }
       }
+    }
+    if (!dead_pids.empty()) {
+      std::lock_guard<std::mutex> lock(g_freeze_mu);
+      g_freezes.erase(
+          std::remove_if(g_freezes.begin(), g_freezes.end(),
+                         [&](const FreezeEntry &e) {
+                           return std::find(dead_pids.begin(), dead_pids.end(),
+                                            e.pid) != dead_pids.end();
+                         }),
+          g_freezes.end());
     }
     ::usleep(200 * 1000);
   }

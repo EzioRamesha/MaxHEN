@@ -158,7 +158,8 @@ body{
 .pills{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .pill{
   font-size:12px;padding:6px 11px;border-radius:999px;background:var(--panel);
-  border:1px solid var(--border);color:var(--muted);backdrop-filter:blur(10px);transition:.2s;
+  border:1px solid var(--border);color:var(--muted);backdrop-filter:blur(10px);
+  font-variant-numeric:tabular-nums;transition:.2s;
 }
 .pill b{color:var(--text)}
 .tabs{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap}
@@ -176,9 +177,11 @@ body{
 @media(min-width:760px){.grid.two{grid-template-columns:1.15fr .85fr}}
 .card{
   background:var(--panel);backdrop-filter:blur(16px);border:1px solid var(--border);
-  border-radius:var(--rad);padding:var(--pad);box-shadow:0 12px 32px rgba(0,0,0,.22);
+  border-radius:var(--rad);padding:var(--pad);
+  box-shadow:0 12px 32px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.07);
   transition:border-color .2s ease,box-shadow .2s ease;
 }
+.card:hover{border-color:rgba(56,189,248,.24)}
 .card h2{margin:0 0 12px;font-size:15px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .drop{
   border:2px dashed var(--border);border-radius:14px;padding:28px 16px;text-align:center;
