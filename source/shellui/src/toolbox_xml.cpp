@@ -780,24 +780,6 @@ constexpr const char* kIconSave =
     "/user/data/MaxHEN/assets/icon_xml_save.png";
 constexpr const char* kIconFolder =
     "/user/data/MaxHEN/assets/icon_xml_folder.png";
-constexpr const char* kIconDonations =
-    "/user/data/MaxHEN/assets/icon_xml_donations.png";
-constexpr const char* kIconThanks =
-    "/user/data/MaxHEN/assets/icon_xml_thanks.png";
-constexpr const char* kIconProject =
-    "/user/data/MaxHEN/assets/icon_xml_project.png";
-constexpr const char* kIconAuthorAvatar =
-    "/user/data/MaxHEN/assets/icon_xml_author_avatar.png";
-constexpr const char* kIconDonatorLjf =
-    "/user/data/MaxHEN/assets/icon_xml_donator_ljf.png";
-constexpr const char* kIconDonatorSzx =
-    "/user/data/MaxHEN/assets/icon_xml_donator_szx.png";
-constexpr const char* kIconDonatorAglx =
-    "/user/data/MaxHEN/assets/icon_xml_donator_aglx.png";
-constexpr const char* kIconDonatorXiaomao =
-    "/user/data/MaxHEN/assets/icon_xml_donator_xiaomao.png";
-constexpr const char* kIconDonatorXie =
-    "/user/data/MaxHEN/assets/icon_xml_donator_xie.png";
 
 bool toolbox_on(const char* id) {
   return resolve_toolbox_control_value(id) == "1";
