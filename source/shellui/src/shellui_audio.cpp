@@ -1,5 +1,6 @@
 #include "shellui_audio.hpp"
 
+#include <max/detour.h>
 #include <max/log.h>
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -34,6 +36,9 @@ struct SceAudioOutPortState {
   uint64_t flag;
 };
 int sceAudioOutGetPortState(int handle, SceAudioOutPortState *state);
+int sceKernelLoadStartModule(const char *path, size_t args, const void *argp,
+                             uint32_t flags, void *opt, int *res);
+int sceKernelDlsym(int handle, const char *symbol, void **addr);
 }
 
 namespace max::shellui::audio {
@@ -57,11 +62,73 @@ struct PacketHeader {
 #pragma pack(pop)
 
 std::atomic<bool> g_running{false};
+std::atomic<bool> g_remote_playing{false};
+std::atomic<int> g_active_port{-1};
 pthread_t g_thread{};
 bool g_thread_started = false;
 int g_port_handle = -1;
 int g_volume = 85;
 bool g_inited = false;
+
+using AudioOutFn = int (*)(int handle, const void *ptr);
+DetourHandle g_audio_detour{};
+AudioOutFn g_orig_audio_out = nullptr;
+std::mutex g_mute_mu;
+std::vector<int> g_muted_handles;
+
+int audio_out_hook(int handle, const void *ptr) {
+  if (g_remote_playing.load(std::memory_order_acquire) &&
+      handle != g_active_port.load(std::memory_order_acquire)) {
+    bool already = false;
+    {
+      std::lock_guard<std::mutex> lk(g_mute_mu);
+      for (int h : g_muted_handles) {
+        if (h == handle) {
+          already = true;
+          break;
+        }
+      }
+      if (!already && g_muted_handles.size() < 16)
+        g_muted_handles.push_back(handle);
+    }
+    if (!already) {
+      int zero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+      (void)sceAudioOutSetVolume(handle, 0x3, zero);
+    }
+  }
+  return g_orig_audio_out ? g_orig_audio_out(handle, ptr)
+                          : sceAudioOutOutput(handle, ptr);
+}
+
+void install_bgm_mute_hook() {
+  if (g_orig_audio_out)
+    return;
+  const int mod = sceKernelLoadStartModule(
+      "/system/common/lib/libSceAudioOut.sprx", 0, nullptr, 0, nullptr, nullptr);
+  if (mod < 0)
+    return;
+  void *addr = nullptr;
+  if (sceKernelDlsym(mod, "sceAudioOutOutput", &addr) != 0 || !addr)
+    return;
+  if (DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(addr),
+                               reinterpret_cast<void *>(&audio_out_hook),
+                               &g_audio_detour)) {
+    g_orig_audio_out = reinterpret_cast<AudioOutFn>(g_audio_detour.trampoline);
+    LOG_INFO("[shellui_audio] hooked sceAudioOutOutput for Home BGM ducking");
+  }
+}
+
+void restore_muted_bgm_handles() {
+  g_remote_playing.store(false, std::memory_order_release);
+  std::vector<int> handles;
+  {
+    std::lock_guard<std::mutex> lk(g_mute_mu);
+    handles.swap(g_muted_handles);
+  }
+  int full[8] = {32768, 32768, 32768, 32768, 32768, 32768, 32768, 32768};
+  for (int h : handles)
+    (void)sceAudioOutSetVolume(h, 0x3, full);
+}
 
 void apply_volume(int handle, int vol_0_100) {
   if (handle < 0)
@@ -109,6 +176,7 @@ int ensure_audio_port() {
       if (fallback >= 0)
         (void)sceAudioOutClose(fallback);
       g_port_handle = h;
+      g_active_port.store(h, std::memory_order_release);
       return h;
     }
     if (fallback < 0)
@@ -118,12 +186,15 @@ int ensure_audio_port() {
   }
   if (fallback >= 0) {
     g_port_handle = fallback;
+    g_active_port.store(fallback, std::memory_order_release);
     return fallback;
   }
   return -1;
 }
 
 void close_audio_port() {
+  restore_muted_bgm_handles();
+  g_active_port.store(-1, std::memory_order_release);
   if (g_port_handle >= 0) {
     (void)sceAudioOutClose(g_port_handle);
     g_port_handle = -1;
@@ -185,9 +256,13 @@ void *audio_server_worker(void *) {
         break;
 
       if (hdr.cmd == kCmdPcm && hdr.len == kFrameBytes) {
+        install_bgm_mute_hook();
+        g_remote_playing.store(true, std::memory_order_release);
         const int h = ensure_audio_port();
         if (h >= 0) {
-          if (sceAudioOutOutput(h, buf.data()) < 0)
+          const int rc = g_orig_audio_out ? g_orig_audio_out(h, buf.data())
+                                          : sceAudioOutOutput(h, buf.data());
+          if (rc < 0)
             close_audio_port();
         }
       } else if (hdr.cmd == kCmdVol && hdr.len == sizeof(int32_t)) {
