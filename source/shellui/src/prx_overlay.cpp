@@ -17,7 +17,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
 #include <memory>
+#include <unistd.h>
 
 using OrbisKernelTimespec = max::overlay::KernelTimespec;
 using ProcStats = max::overlay::ProcStats;
@@ -88,6 +90,8 @@ struct OverlaySessionState {
   char ip_address[64] = {};
   char fan_str[32] = "--%";
   char fps_str[16] = "--";
+  bool vr_hidden = false;
+  int frames_until_vr_check = 0;
 
   std::unique_ptr<CpuUsageSampler> cpu_sampler;
 };
@@ -398,7 +402,30 @@ void OnRender_Hook(MonoObject *instance) {
   }
 
   const max::Settings &cfg = snap.settings;
-  if (cfg.overlay_enabled) {
+  if (g_overlay.frames_until_vr_check <= 0) {
+    g_overlay.frames_until_vr_check = kOverlayUpdateIntervalFrames;
+    bool next_vr = false;
+    const int vfd = ::open("/data/MaxHEN/tmp/vr_active", O_RDONLY);
+    if (vfd >= 0) {
+      char ch = '0';
+      if (::read(vfd, &ch, 1) == 1 && ch == '1')
+        next_vr = true;
+      ::close(vfd);
+    }
+    if (next_vr != g_overlay.vr_hidden) {
+      g_overlay.vr_hidden = next_vr;
+      if (next_vr) {
+        max::shellui::shellui_overlay_bar_cache().teardown(
+            max::shellui::shellui_overlay_mono_ops());
+      } else {
+        g_overlay.has_built_cfg = false;
+      }
+    }
+  } else {
+    --g_overlay.frames_until_vr_check;
+  }
+
+  if (cfg.overlay_enabled && !g_overlay.vr_hidden) {
     if (g_overlay.frames_until_update <= 0) {
       update_overlay_metrics(cfg);
       g_overlay.frames_until_update = kOverlayUpdateIntervalFrames;

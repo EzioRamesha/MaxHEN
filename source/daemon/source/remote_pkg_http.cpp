@@ -43,9 +43,11 @@
 #include <pthread.h>
 #include <string>
 #include <string_view>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/time.h>
 #include <unistd.h>
 #include <vector>
 
@@ -699,6 +701,8 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <button class="btn sec" style="font-size:11px" onclick="backupDb('local')">🛡️ Backup DB→Local</button>
         <button class="btn sec" style="font-size:11px" onclick="restoreDb()">♻️ Restore DB</button>
         <button class="btn sec" style="font-size:11px" onclick="cleanTmp()">🧹 Clean Temp</button>
+        <button class="btn sec" style="font-size:11px" onclick="syncClock()">🕒 Sync Clock</button>
+        <button class="btn sec" style="font-size:11px" onclick="ejectDisc()">⏏️ Eject Disc</button>
         <button class="btn" style="font-size:11px" onclick="location.href='/api/system/diag_zip'">📦 Export Diag .zip</button>
       </div>
       <div class="row" style="margin-bottom:14px">
@@ -1833,6 +1837,14 @@ async function restoreDb(){
 async function cleanTmp(){
   const r=await fetch("/api/system/clean_tmp",{method:"POST"});const d=await r.json();
   toast(d.ok?("Cleaned "+fmtBytes(d.freed||0)):"Clean failed");refresh();
+}
+async function syncClock(){
+  const r=await fetch("/api/system/sync_clock",{method:"POST"});const d=await r.json();
+  toast(d.ok?("Clock synced: "+d.utc):(d.message||"Clock sync failed"));
+}
+async function ejectDisc(){
+  const r=await fetch("/api/system/eject_disc",{method:"POST"});const d=await r.json();
+  toast(d.ok?"Disc eject requested":(d.message||"Eject failed"));
 }
 $("notifySendBtn").onclick=async()=>{
   const m=$("notifyMsgInput").value.trim();if(!m)return;
@@ -5854,6 +5866,75 @@ void handle_client(int fd) {
     send_json(fd, 200, out.empty() ? "{\"ok\":false}" : out);
     return;
   }
+  if (method == "POST" && path == "/api/system/sync_clock") {
+    static constexpr const char *kNtpServers[] = {"216.239.35.0", "216.239.35.4"};
+    int64_t unix_sec = 0;
+    for (const char *srv : kNtpServers) {
+      const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+      if (s < 0)
+        continue;
+      sockaddr_in addr{};
+      addr.sin_family = AF_INET;
+      addr.sin_port = htons(123);
+      uint8_t pkt[48]{};
+      pkt[0] = 0x1b;
+      bool ok = (::inet_pton(AF_INET, srv, &addr.sin_addr) == 1) &&
+                (::sendto(s, pkt, sizeof(pkt), 0,
+                          reinterpret_cast<const sockaddr *>(&addr),
+                          sizeof(addr)) == static_cast<ssize_t>(sizeof(pkt)));
+      struct pollfd pfd{s, POLLIN, 0};
+      ok = ok && (::poll(&pfd, 1, 2000) == 1) &&
+           (::recv(s, pkt, sizeof(pkt), 0) == static_cast<ssize_t>(sizeof(pkt)));
+      ::close(s);
+      if (ok && (pkt[0] & 7) == 4 && pkt[1] != 0) {
+        const uint32_t stamp = (static_cast<uint32_t>(pkt[40]) << 24) |
+                               (static_cast<uint32_t>(pkt[41]) << 16) |
+                               (static_cast<uint32_t>(pkt[42]) << 8) |
+                               static_cast<uint32_t>(pkt[43]);
+        const int64_t sec = static_cast<int64_t>(stamp) - 2208988800LL;
+        if (sec > 1700000000LL) {
+          unix_sec = sec;
+          break;
+        }
+      }
+    }
+    if (unix_sec <= 0) {
+      send_json(fd, 502, "{\"ok\":false,\"message\":\"NTP time server unreachable\"}");
+      return;
+    }
+    struct timeval tv {};
+    tv.tv_sec = static_cast<time_t>(unix_sec);
+    tv.tv_usec = 0;
+    if (::settimeofday(&tv, nullptr) != 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"settimeofday failed\"}");
+      return;
+    }
+    char utc[64]{};
+    const time_t t = static_cast<time_t>(unix_sec);
+    struct tm tm_utc {};
+    (void)::gmtime_r(&t, &tm_utc);
+    std::snprintf(utc, sizeof(utc), "%04d-%02d-%02d %02d:%02d:%02d UTC",
+                  tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday,
+                  tm_utc.tm_hour, tm_utc.tm_min, tm_utc.tm_sec);
+    send_json(fd, 200, "{\"ok\":true,\"unix\":" + std::to_string(unix_sec) + ",\"utc\":\"" + std::string(utc) + "\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/system/eject_disc") {
+    const int cfd = ::open("/dev/cd0", O_RDONLY | O_NONBLOCK);
+    if (cfd < 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Could not open /dev/cd0\"}");
+      return;
+    }
+    constexpr unsigned long kCdIocEject = 0x20006318UL;
+    const int rc = ::ioctl(cfd, kCdIocEject);
+    ::close(cfd);
+    if (rc != 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Disc eject ioctl failed\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
   if (method == "POST" && path == "/api/system/download_update") {
     std::string url;
     if (!extract_json_string(body, "url", url) || url.empty()) {
@@ -7416,6 +7497,75 @@ void handle_client(int fd) {
       return;
     }
     send_json(fd, 200, out.empty() ? "{\"ok\":false}" : out);
+    return;
+  }
+  if (method == "POST" && path == "/api/system/sync_clock") {
+    static constexpr const char *kNtpServers[] = {"216.239.35.0", "216.239.35.4"};
+    int64_t unix_sec = 0;
+    for (const char *srv : kNtpServers) {
+      const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+      if (s < 0)
+        continue;
+      sockaddr_in addr{};
+      addr.sin_family = AF_INET;
+      addr.sin_port = htons(123);
+      uint8_t pkt[48]{};
+      pkt[0] = 0x1b;
+      bool ok = (::inet_pton(AF_INET, srv, &addr.sin_addr) == 1) &&
+                (::sendto(s, pkt, sizeof(pkt), 0,
+                          reinterpret_cast<const sockaddr *>(&addr),
+                          sizeof(addr)) == static_cast<ssize_t>(sizeof(pkt)));
+      struct pollfd pfd{s, POLLIN, 0};
+      ok = ok && (::poll(&pfd, 1, 2000) == 1) &&
+           (::recv(s, pkt, sizeof(pkt), 0) == static_cast<ssize_t>(sizeof(pkt)));
+      ::close(s);
+      if (ok && (pkt[0] & 7) == 4 && pkt[1] != 0) {
+        const uint32_t stamp = (static_cast<uint32_t>(pkt[40]) << 24) |
+                               (static_cast<uint32_t>(pkt[41]) << 16) |
+                               (static_cast<uint32_t>(pkt[42]) << 8) |
+                               static_cast<uint32_t>(pkt[43]);
+        const int64_t sec = static_cast<int64_t>(stamp) - 2208988800LL;
+        if (sec > 1700000000LL) {
+          unix_sec = sec;
+          break;
+        }
+      }
+    }
+    if (unix_sec <= 0) {
+      send_json(fd, 502, "{\"ok\":false,\"message\":\"NTP time server unreachable\"}");
+      return;
+    }
+    struct timeval tv {};
+    tv.tv_sec = static_cast<time_t>(unix_sec);
+    tv.tv_usec = 0;
+    if (::settimeofday(&tv, nullptr) != 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"settimeofday failed\"}");
+      return;
+    }
+    char utc[64]{};
+    const time_t t = static_cast<time_t>(unix_sec);
+    struct tm tm_utc {};
+    (void)::gmtime_r(&t, &tm_utc);
+    std::snprintf(utc, sizeof(utc), "%04d-%02d-%02d %02d:%02d:%02d UTC",
+                  tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday,
+                  tm_utc.tm_hour, tm_utc.tm_min, tm_utc.tm_sec);
+    send_json(fd, 200, "{\"ok\":true,\"unix\":" + std::to_string(unix_sec) + ",\"utc\":\"" + std::string(utc) + "\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/system/eject_disc") {
+    const int cfd = ::open("/dev/cd0", O_RDONLY | O_NONBLOCK);
+    if (cfd < 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Could not open /dev/cd0\"}");
+      return;
+    }
+    constexpr unsigned long kCdIocEject = 0x20006318UL;
+    const int rc = ::ioctl(cfd, kCdIocEject);
+    ::close(cfd);
+    if (rc != 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Disc eject ioctl failed\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
     return;
   }
   if (method == "POST" && path == "/api/system/download_update") {
