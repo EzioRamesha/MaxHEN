@@ -11,12 +11,17 @@
 #include <max/proc_query.h>
 
 #include <algorithm>
+#include <arpa/inet.h>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -50,6 +55,80 @@ constexpr uint32_t kSampleRate = 48000;
 constexpr uint32_t kFrameSamples = 1024;
 constexpr size_t kFrameBytes = kFrameSamples * 4; // S16 stereo = 4 bytes/frame
 constexpr size_t kRingCapacity = 48000 * 4 * 5;   // 5 seconds = 960 KB
+constexpr uint16_t kShelluiAudioPort = 9081;
+constexpr uint32_t kRelayMagic = 0x4D584155u; // "MXAU"
+constexpr uint32_t kRelayCmdPcm = 1;
+constexpr uint32_t kRelayCmdVol = 2;
+constexpr uint32_t kRelayCmdStop = 3;
+
+#pragma pack(push, 1)
+struct RelayHeader {
+  uint32_t magic;
+  uint32_t cmd;
+  uint32_t len;
+};
+#pragma pack(pop)
+
+int g_relay_fd = -1;
+int g_relay_last_vol = -1;
+
+bool send_all_fd(int fd, const void *data, size_t len) {
+  const auto *p = static_cast<const uint8_t *>(data);
+  size_t sent = 0;
+  while (sent < len) {
+    const ssize_t n = ::send(fd, p + sent, len - sent, MSG_NOSIGNAL);
+    if (n > 0) {
+      sent += static_cast<size_t>(n);
+      continue;
+    }
+    if (n < 0 && errno == EINTR)
+      continue;
+    return false;
+  }
+  return true;
+}
+
+bool send_relay_pkt(int fd, uint32_t cmd, const void *payload, uint32_t len) {
+  const RelayHeader hdr{kRelayMagic, cmd, len};
+  if (!send_all_fd(fd, &hdr, sizeof(hdr)))
+    return false;
+  if (len > 0 && payload && !send_all_fd(fd, payload, len))
+    return false;
+  return true;
+}
+
+int connect_shellui_relay() {
+  if (g_relay_fd >= 0)
+    return g_relay_fd;
+  const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+  if (s < 0)
+    return -1;
+  const int one = 1;
+  (void)::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+#ifdef SO_NOSIGPIPE
+  (void)::setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  addr.sin_port = htons(kShelluiAudioPort);
+  if (::connect(s, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) != 0) {
+    ::close(s);
+    return -1;
+  }
+  g_relay_fd = s;
+  g_relay_last_vol = -1;
+  return s;
+}
+
+void close_shellui_relay() {
+  if (g_relay_fd >= 0) {
+    (void)send_relay_pkt(g_relay_fd, kRelayCmdStop, nullptr, 0);
+    ::close(g_relay_fd);
+    g_relay_fd = -1;
+    g_relay_last_vol = -1;
+  }
+}
 
 std::mutex g_mtx;
 std::condition_variable g_cv;
@@ -212,6 +291,8 @@ void audio_worker() {
     {
       std::unique_lock<std::mutex> lk(g_mtx);
       while (!g_playing) {
+        if (g_relay_fd >= 0)
+          close_shellui_relay();
         if (g_port_handle >= 0) {
           ++idle_ticks;
           if (idle_ticks > 20)
@@ -220,6 +301,43 @@ void audio_worker() {
         g_cv.wait_for(lk, std::chrono::milliseconds(200));
       }
       idle_ticks = 0;
+
+      const int cur_vol = g_volume;
+      int relay = connect_shellui_relay();
+      if (relay >= 0) {
+        if (g_port_handle >= 0)
+          close_port_locked();
+        g_error.clear();
+        g_port_info = "shellui:9081 (TV/HDMI)";
+        if (g_used >= kFrameBytes && !g_paused) {
+          const size_t first = std::min(kFrameBytes, kRingCapacity - g_rpos);
+          std::memcpy(frame.data(), g_ring.data() + g_rpos, first);
+          if (first < kFrameBytes) {
+            std::memcpy(frame.data() + first, g_ring.data(), kFrameBytes - first);
+          }
+          g_rpos = (g_rpos + kFrameBytes) % kRingCapacity;
+          g_used -= kFrameBytes;
+          g_played_bytes += kFrameBytes;
+          have_audio = true;
+        }
+        lk.unlock();
+
+        if (cur_vol != g_relay_last_vol) {
+          const int32_t v32 = cur_vol;
+          if (!send_relay_pkt(relay, kRelayCmdVol, &v32, sizeof(v32))) {
+            close_shellui_relay();
+            continue;
+          }
+          g_relay_last_vol = cur_vol;
+        }
+        if (!have_audio)
+          std::memset(frame.data(), 0, kFrameBytes);
+        if (!send_relay_pkt(relay, kRelayCmdPcm, frame.data(), kFrameBytes)) {
+          close_shellui_relay();
+          ::usleep(20 * 1000);
+        }
+        continue;
+      }
 
       if (++focus_check_frames >= 24) { // ~0.5s @ 48kHz
         focus_check_frames = 0;

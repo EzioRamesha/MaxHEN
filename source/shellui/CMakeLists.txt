@@ -50,4 +50,5 @@ target_link_libraries(shellui PRIVATE
   SceSystemService
   SceUserService
   SceNetCtl
+  SceAudioOut
 )
