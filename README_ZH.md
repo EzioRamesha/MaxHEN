@@ -37,19 +37,7 @@
 
 <p align="center">
   MaxHEN 是一套模块化的 PS5 payload。一个入口 ELF 完成系统准备、注入<br/>
-  ShellUI 工具箱，再拉起监控条、金手指、用户 payload 和后台服务。
-</p>
-
-<p align="center">
-  <img src="assets/screenshot_01.png" alt="MaxHEN 主界面入口"/>
-</p>
-
-<p align="center">
-  <img src="assets/screenshot_02.png" alt="MaxHEN 游戏监视条"/>
-</p>
-
-<p align="center">
-  <img src="assets/screenshot_03.png" alt="MaxHEN Toolbox"/>
+  ShellUI 工具箱，再拉起监控条、金手指、用户 payload、WebUI 工具和后台服务。
 </p>
 
 <br>
@@ -58,22 +46,26 @@
 
 MaxHEN 面向已越狱的 PS5，提供一套能日常使用、也方便维护的自制环境。
 
-- **ShellUI 工具箱** — 注入 PS5 ShellUI 的设置页
+- **ShellUI 工具箱** — 注入 PS5 ShellUI 的设置页，支持多选操作与彩色图标
 - **系统准备** — 提权、重新挂载文件系统、阻断系统更新分区
 - **fSELF / fPKG** — 使用你自己加载的 kstuff；MaxHEN 不再内嵌，启动时也不再拉起它
-- **插件运行时** — 发现、校验、启动、停止和删除带 descriptor 的插件 ELF
+- **插件与 SPRX 运行时** — 发现、校验、启动、停止和删除带 descriptor 的插件 ELF，并支持管理 `.sprx` 模块
 - **PS5 FTP 服务器** — 由可选的外部 `maxHEN-ftpsrv-plugin` 提供
 - **ShadowMount+** — 由可选的外部 `maxHEN-shadowmountplus-plugin` 提供
+- **DPI v2** — 由可选的外部 `maxHEN-dpiv2-plugin` 提供
 - **远程游玩配对** — 在网络菜单中启用 PS5 原生远程游玩服务、生成配对 PIN 并注册客户端
-- **用户 Payload 管理** — 启动和停止用户添加的普通 `.elf` payload，可选自动启动
+- **用户 Payload 管理与 USB 导入** — 启动和停止用户添加的 `.elf` payload（可选自动启动），并支持从 USB 存储直接导入 `.elf`
+- **自定义 PKG 安装器** — 扫描最多 8 个已配置的 `/data` 或 `/mnt` 目录中的 PS4 PKG 文件并提交到系统安装器
+- **远程 PKG 安装与 Web UI（`:9080`）** — 在局域网浏览器打开 `http://<PS5-IP>:9080/`，支持拖拽上传 `.pkg`（或粘贴 HTTP URL）自动安装、同步金手指及在线编辑 `config.ini`
+- **Web 与 ShellUI 文件管理器** — 在浏览器（`:9080`）或工具箱内浏览、复制、移动、删除、上传和在线预览 PS5 文件
+- **远程音乐播放器（`:9080`）** — 内置音乐库扫描、10 段均衡器、频谱可视化、定时睡眠及 Hi-Res AudioOut 串流播放
 - **游戏监控条** — 游戏中显示 FPS、CPU、GPU、内存、温度和网络信息
 - **金手指** — 位于 `/data/MaxHEN/cheats/` 的本地 JSON、SHN、MC4 与 ShnExt 文件，游戏运行中即可开关
 - **游戏补丁 (XML)** — 独立于金手指菜单与生命周期，面向 `/data/MaxHEN/patches/xml/` 的 `PS-Game-Patch` XML 文件，在 `/data/MaxHEN/patches/state/` 持久化开关状态并在启动游戏时自动生效
-- **强制 120Hz 输出** — 可选全局开关（默认关闭），在 `SceShellCore` 解锁 `kHFR`/`kVRR` 应用属性并在游戏启动时强制启用 `120Hz` VideoOut 输出（该技术方案并非 MaxHEN 原创，源自 [illusionyy / ps-patch-system](https://github.com/illusionyy/ps-patch-system)）
+- **强制 120Hz 输出** — 可选全局开关（默认关闭），在 `SceShellCore` 解锁 `kHFR`/`kVRR` 应用属性并在游戏启动时强制启用 `120Hz` VideoOut 输出
 - **主机工具** — 账号激活、外接硬盘、Title ID、风扇、快捷键和游戏选项
-- **DPI v2** — 由可选的外部 `maxHEN-dpiv2-plugin` 提供
 - **应用越狱** — 白名单自制软件可通过守护进程沙盒 FIFO 申请提权
-- **可恢复运行时** — 关键守护进程和工具守护进程分开；主进程可以拉起工具进程
+- **可恢复运行时与休息模式恢复** — 关键守护进程和工具守护进程分开；主进程可拉起工具进程，并在休息模式唤醒后自动恢复 ShellUI/IPC
 - **统一配置** — 工具箱和守护进程共用一份带版本号的 `config.ini`
 
 MaxHEN 不内置内核漏洞。第一次引导仍需要外部 **9021** 上的 `elfldr`。

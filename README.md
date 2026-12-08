@@ -38,19 +38,7 @@
 <p align="center">
   MaxHEN is a modular payload stack for the PS5. One entry ELF prepares
   the system, injects a ShellUI Toolbox,<br/>and then runs overlays, cheats,
-  payloads, and background services.
-</p>
-
-<p align="center">
-  <img src="assets/screenshot_01.png" alt="MaxHEN home-screen entry"/>
-</p>
-
-<p align="center">
-  <img src="assets/screenshot_02.png" alt="MaxHEN in-game monitor bar"/>
-</p>
-
-<p align="center">
-  <img src="assets/screenshot_03.png" alt="MaxHEN Toolbox"/>
+  payloads, WebUI tools, and background services.
 </p>
 
 <br>
@@ -59,24 +47,26 @@
 
 MaxHEN is a practical homebrew stack for jailbroken PS5 consoles.
 
-- **ShellUI Toolbox** — a settings page injected into the PS5 ShellUI
+- **ShellUI Toolbox** — a settings page injected into the PS5 ShellUI with multi-select support and colorful icons
 - **System preparation** — raise privileges, remount filesystems, and block the update partition
 - **fSELF / fPKG** — uses the kstuff you load yourself; MaxHEN does not bundle or start it
-- **Plugin runtime** — discovers, validates, starts, stops, and removes descriptor-bearing plugin ELFs
+- **Plugin & SPRX runtime** — discovers, validates, starts, stops, and removes descriptor-bearing plugin ELFs and manages `.sprx` modules
 - **PS5 FTP server** — available as the optional external `maxHEN-ftpsrv-plugin`
 - **ShadowMount+** — available as the optional external `maxHEN-shadowmountplus-plugin`
+- **DPI v2** — available as the optional external `maxHEN-dpiv2-plugin`
 - **Remote Play pairing** — enable the native PS5 Remote Play service, generate a pairing PIN, and register a client from the Network section
-- **User payload manager** — start and stop user-provided `.elf` payloads, with optional auto-start
+- **User payload manager & USB importer** — start and stop user-provided `.elf` payloads (with optional auto-start) and import `.elf` payloads from USB storage
 - **Custom PKG Installer** — scan up to eight configured `/data` or `/mnt` folders for PS4 PKG files and submit them to the system installer
-- **Remote PKG Installer & Web UI (`:9080`)** — open `http://<PS5-IP>:9080/` in any browser on the same LAN to drag-and-drop upload `.pkg` files (or paste an HTTP `.pkg` URL) for auto-install, manage PS5 files, sync cheats, and edit `config.ini` live (also viewable in `★ MaxHEN > Packages > Remote PKG & Web UI (:9080)`)
+- **Remote PKG Installer & Web UI (`:9080`)** — open `http://<PS5-IP>:9080/` in any browser on the same LAN to drag-and-drop upload `.pkg` files (or paste an HTTP `.pkg` URL) for auto-install, sync cheats, and edit `config.ini` live
+- **Web & ShellUI File Manager** — browse, copy, move, delete, upload, and inline-preview PS5 files from the browser (`:9080`) or directly in the Toolbox
+- **Remote Music Player (`:9080`)** — built-in music library scanner, 10-band EQ, spectrum visualizer, sleep timer, and Hi-Res AudioOut streaming
 - **Game overlay** — an in-game bar for FPS, CPU, GPU, RAM, temperatures, and network info
 - **Cheat engine** — local JSON, SHN, MC4, and ShnExt files in `/data/MaxHEN/cheats/` that can be toggled while a game is running
 - **Game Patches (XML)** — standalone menu and lifecycle for `PS-Game-Patch` XML files in `/data/MaxHEN/patches/xml/`, with persistent per-game toggle state and automatic application on game launch
-- **Forced 120Hz output** — optional global switch (off by default) that unlocks `kHFR`/`kVRR` app attributes in `SceShellCore` and forces `120Hz` VideoOut on game launch (credit: [illusionyy / ps-patch-system](https://github.com/illusionyy/ps-patch-system))
-- **DPI v2** — available as the optional external `maxHEN-dpiv2-plugin`
+- **Forced 120Hz output** — optional global switch (off by default) that unlocks `kHFR`/`kVRR` app attributes in `SceShellCore` and forces `120Hz` VideoOut on game launch
 - **Console tools** — account activation, external HDD, Title IDs, fan control, shortcuts, and game options
 - **App jailbreak** — allowlisted homebrew can ask the daemon for extra privileges through a sandbox FIFO
-- **Resilient runtime** — the critical daemon and utility daemon run apart; the main daemon can restart the utility
+- **Resilient runtime & Rest Mode recovery** — the critical daemon and utility daemon run apart; the main daemon can restart the utility and automatically recovers ShellUI/IPC after Rest Mode
 - **Shared configuration** — the Toolbox and daemons use one versioned `config.ini`
 
 MaxHEN does not include a kernel exploit. The first hop still needs an
