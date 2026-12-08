@@ -20,6 +20,7 @@ along with this program; see the file COPYING. If not, see
 #include <max/net.h>
 #include <max/proc_query.h>
 #include <max/platform.h>
+#include "daemon_klog.hpp"
 #include "daemon_ops.hpp"
 #include "remote_pkg_http.hpp"
 #include <stdio.h>
@@ -155,6 +156,9 @@ bool start_daemon_services() {
 
   if (!max::daemon::remote_pkg_http::start())
     LOG_WARN("[daemon] Remote PKG Web UI failed to start");
+
+  if (!max::daemon::klog::start())
+    LOG_WARN("[daemon] klog streamer failed to start");
 
   return true;
 }

@@ -56,6 +56,11 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
         
         return true; // Signal to redirect
     }
+    else if (uri_string == "MaxHEN?QuickMenu") {
+      LOG_DEBUG("quick_menu_shortcut URI detected");
+      g_ui.quick_menu_shortcut_activated = true;
+      return true;
+    }
     else if (is_home_top_nav_uri(uri_string)) {
       LOG_DEBUG("HomeUI top-nav MaxHEN URI detected");
       return true;
@@ -152,6 +157,12 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
     static bool toolbox_pressed = false;
     static std::chrono::steady_clock::time_point toolbox_press_start;
     static bool toolbox_long_press_triggered = false;
+
+    // Static variables for Quick Menu shortcut hold detection (L1 + R1 + Options)
+    static bool quick_menu_pressed = false;
+    static std::chrono::steady_clock::time_point quick_menu_press_start;
+    static bool quick_menu_long_press_triggered = false;
+    bool quick_menu_sc_activated = false;
 
     const max::Settings cfg = shellui_settings();
     // Cheats Shortcut
@@ -260,6 +271,38 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
         LOG_DEBUG("Toolbox Shortcut Activated");
         GoToURI(shellui_debug_settings_toolbox_uri());
         result.Buttons = None; // Clear the Select button to prevent triggering other actions
+      }
+    }
+
+    // Quick Menu Shortcut (L1 + R1 + Options)
+    if (cfg.quick_menu_shortcut_opt != 0) {
+      const bool quick_menu_buttons_held =
+          (result.Buttons & L1) && (result.Buttons & R1) &&
+          (result.Buttons & Option);
+      if (quick_menu_buttons_held) {
+        if (!quick_menu_pressed) {
+          quick_menu_pressed = true;
+          quick_menu_press_start = std::chrono::steady_clock::now();
+          quick_menu_long_press_triggered = false;
+        } else {
+          auto hold_duration =
+              std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::steady_clock::now() - quick_menu_press_start);
+          if (hold_duration >= std::chrono::milliseconds(600) &&
+              !quick_menu_long_press_triggered) {
+            quick_menu_sc_activated = true;
+            quick_menu_long_press_triggered = true;
+          }
+        }
+      } else {
+        quick_menu_pressed = false;
+        quick_menu_long_press_triggered = false;
+      }
+
+      if (quick_menu_sc_activated) {
+        LOG_DEBUG("Quick Menu Shortcut Activated");
+        GoToURI("MaxHEN?QuickMenu");
+        result.Buttons = None;
       }
     }
   

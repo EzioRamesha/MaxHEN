@@ -82,6 +82,8 @@ enum DaemonCommands : unsigned int {
   BREW_UTIL_SET_GAME_PATCH = 0x800001Cu,
   BREW_UTIL_COMPILE_LAUNCH_PATCHES = 0x800001Du,
   BREW_UTIL_UNUSED_CLEAR_GAME_PATCHES = 0x800001Eu,
+  BREW_UTIL_CHECK_UPDATE = 0x800001Fu,
+  BREW_UTIL_DOWNLOAD_UPDATE = 0x8000020u,
 
   // Crit daemon plugin management. Payloads contain only validated plugin IDs;
   // filesystem paths never cross the IPC boundary.

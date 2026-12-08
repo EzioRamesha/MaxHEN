@@ -37,8 +37,12 @@ RouteResult resolve_resource(const RouteInput &in) {
   out.flags.is_plugin_progress = (in.resource == kPluginProgressXml);
   out.flags.is_remote_play = (in.resource == kRemotePlayXml);
   out.flags.is_su_menu = (in.resource == kSuperuserXml);
+  out.flags.is_quick_menu = (in.resource == "quick_menu.xml");
 
-  if (in.patches_shortcut_not_open) {
+  if (in.quick_menu_shortcut) {
+    out.flags.is_debug_settings = false;
+    out.flags.is_quick_menu = true;
+  } else if (in.patches_shortcut_not_open) {
     out.flags.is_debug_settings = false;
     out.flags.is_patches = true;
     out.shortcut_forced_patches = true;
@@ -86,6 +90,9 @@ RouteResult resolve_resource(const RouteInput &in) {
     out.page = Page::PluginProgress;
   } else if (out.flags.is_remote_play) {
     out.page = Page::RemotePlay;
+  } else if (out.flags.is_quick_menu) {
+    out.page = Page::QuickMenu;
+    out.clear_quick_menu_shortcut_after = true;
   } else if (out.flags.is_su_menu) {
     out.page = Page::SuperuserPass;
   } else {

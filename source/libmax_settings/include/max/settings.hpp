@@ -380,6 +380,8 @@ struct Settings {
   // [cooling]
   bool enable_fan_speed = false;
   int fan_threshold = kFanAutomaticThresholdCelsius;
+  bool fan_curve_enabled = false;
+  std::array<char, 64> fan_curve = {"55:75,65:68,75:60,82:52"};
 
   // [overlay]
   /** Master visibility switch for the complete ShellUI game monitor bar. */
@@ -409,6 +411,7 @@ struct Settings {
   // [shortcuts]
   int cheats_shortcut_opt = 0;
   int toolbox_shortcut_opt = 0;
+  int quick_menu_shortcut_opt = 0;
 
   // [toolbox]
   // 0 = system (default), 1 = zh-Hans, 2 = en, 3 = ar, 4 = zh-Hant,
@@ -426,6 +429,7 @@ struct Settings {
   // Per-file rotation threshold in bytes. Raising it is what keeps a TRACE run
   // from evicting its own startup records. Clamped by clamp_log_max_bytes().
   int log_max_bytes = kLogMaxBytesDefault;
+  bool klog_server_enabled = false;
 
   // Meta
   int schema_version = kSettingsSchemaVersion;

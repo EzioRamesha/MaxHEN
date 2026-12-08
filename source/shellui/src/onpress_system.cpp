@@ -287,6 +287,24 @@ static OnPressResult id_toolbox_shortcut(OnPressContext &ctx) {
   return OnPressResult::Handled;
 }
 
+static OnPressResult id_fan_curve_enabled(OnPressContext &ctx) {
+  const bool next_enabled = (atol(ctx.value.c_str()) != 0);
+  if (next_enabled == ctx.pending.fan_curve_enabled) {
+    return OnPressResult::EarlyReturn;
+  }
+  ctx.pending.fan_curve_enabled = next_enabled;
+  return OnPressResult::Handled;
+}
+
+static OnPressResult id_quick_menu_shortcut(OnPressContext &ctx) {
+  const int opt = atoi(ctx.value.c_str());
+  if (opt == ctx.pending.quick_menu_shortcut_opt) {
+    return OnPressResult::EarlyReturn;
+  }
+  ctx.pending.quick_menu_shortcut_opt = opt;
+  return OnPressResult::Handled;
+}
+
 static const OnPressExactEntry kExact[] = {
     {"id_start_opt", id_start_opt},
     {"id_log_level", id_log_level},
@@ -299,10 +317,12 @@ static const OnPressExactEntry kExact[] = {
     {"id_ui_lang", id_ui_lang},
     {"id_rest_1", id_rest_1},
     {"id_enable_fan_speed", id_enable_fan_speed},
+    {"id_fan_curve_enabled", id_fan_curve_enabled},
     {"id_fan_speed", id_fan_speed},
     {"id_cheats_mirror", id_cheats_mirror},
     {"id_cheats_shortcut", id_cheats_shortcut},
     {"id_toolbox_shortcut", id_toolbox_shortcut},
+    {"id_quick_menu_shortcut", id_quick_menu_shortcut},
 };
 
 const OnPressExactEntry *onpress_system_exact(size_t *count) {

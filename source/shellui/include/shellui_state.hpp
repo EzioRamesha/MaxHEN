@@ -23,6 +23,7 @@ struct ToolboxUiState {
   bool cheats_shortcut_activated = false;
   bool cheats_shortcut_activated_not_open = false;
   bool patches_shortcut_activated_not_open = false;
+  bool quick_menu_shortcut_activated = false;
 
   bool is_game_open = true;
   bool is_current_game_open = true;
@@ -82,6 +83,10 @@ struct ToolboxUiState {
 
   void clear_patch_shortcuts() {
     patches_shortcut_activated_not_open = false;
+  }
+
+  void clear_quick_menu_shortcut() {
+    quick_menu_shortcut_activated = false;
   }
 
   bool any_cheat_shortcut() const {

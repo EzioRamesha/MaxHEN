@@ -670,6 +670,21 @@ bool IPC_Client::download_cheats(const char *catalog, const char *mirror,
   return true;
 }
 
+bool IPC_Client::check_update(std::string &out) {
+  if (!require_util("check_update"))
+    return false;
+  return ipc_send_command(BREW_UTIL_CHECK_UPDATE, out, "", 20000);
+}
+
+bool IPC_Client::download_update(const std::string &url, std::string &out) {
+  if (!require_util("download_update"))
+    return false;
+  cJSON *j = cJSON_CreateObject();
+  cJSON_AddStringToObject(j, "url", url.c_str());
+  std::string json = json_object_str(j);
+  return ipc_send_command(BREW_UTIL_DOWNLOAD_UPDATE, out, json, 65000);
+}
+
 bool IPC_Client::cheat_sync_status(std::string &out) {
   if (!require_util("cheat_sync_status")) {
     return false;

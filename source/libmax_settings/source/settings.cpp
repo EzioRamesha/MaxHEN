@@ -883,6 +883,18 @@ void apply_doc_fields(const IniDoc *parser, Settings *out) {
       parse_int_range(ini_get(parser, "cooling.temperature_threshold_celsius"),
                       out->fan_threshold, kFanThresholdMinCelsius,
                       kFanThresholdMaxCelsius);
+  out->fan_curve_enabled = parse_bool(ini_get(parser, "cooling.fan_curve_enabled"),
+                                      out->fan_curve_enabled);
+  if (const char *fc = ini_get(parser, "cooling.fan_curve")) {
+    if (fc[0] != '\0') {
+      snprintf(out->fan_curve.data(), out->fan_curve.size(), "%s", fc);
+    }
+  }
+  out->klog_server_enabled = parse_bool(
+      ini_get(parser, "logging.klog_server_enabled"), out->klog_server_enabled);
+  out->quick_menu_shortcut_opt =
+      parse_int_range(ini_get(parser, "shortcuts.quick_menu"),
+                      out->quick_menu_shortcut_opt, 0, 1);
   out->overlay_enabled =
       parse_bool(ini_get(parser, "overlay.enabled"), out->overlay_enabled);
   out->overlay_background = parse_bool(
@@ -940,6 +952,7 @@ bool is_known_settings_key(std::string_view k) {
       "startup.show_thanks",
       "logging.level",
       "logging.max_bytes",
+      "logging.klog_server_enabled",
       "home_screen.show_title_ids",
       "game_menu.show_maxhen_options",
       "display.unlock_hfr_vrr",
@@ -952,6 +965,8 @@ bool is_known_settings_key(std::string_view k) {
       "app_jailbreak.title_id_prefixes",
       "cooling.fan_control",
       "cooling.temperature_threshold_celsius",
+      "cooling.fan_curve_enabled",
+      "cooling.fan_curve",
       "overlay.enabled",
       "overlay.background",
       "overlay.edge",
@@ -969,6 +984,7 @@ bool is_known_settings_key(std::string_view k) {
       "overlay.order",
       "shortcuts.cheats_menu",
       "shortcuts.toolbox",
+      "shortcuts.quick_menu",
   };
   for (std::string_view known : kKeys) {
     if (k == known)
@@ -1163,6 +1179,8 @@ std::string settings_serialize(const Settings &in) {
   b += "# temperature_threshold_celsius is used when fan_control is temperature_threshold.\n";
   b += "# Available values: 0 through 100\n";
   b += "temperature_threshold_celsius=" + std::to_string(in.fan_threshold) + "\n";
+  b += "fan_curve_enabled=" + bool_text(in.fan_curve_enabled) + "\n";
+  b += "fan_curve=" + std::string(in.fan_curve.data()) + "\n";
   b += "\n";
   b += "[overlay]\n";
   b += "# enabled shows or hides the complete game monitor bar.\n";
@@ -1218,6 +1236,7 @@ std::string settings_serialize(const Settings &in) {
   b += "# Available values: off, l2_r3, long_share, share\n";
   b += "toolbox=" + std::string(toolbox_shortcut_name(in.toolbox_shortcut_opt)) +
        "\n";
+  b += "quick_menu=" + std::to_string(in.quick_menu_shortcut_opt) + "\n";
   return b;
 }
 
@@ -1384,6 +1403,14 @@ std::vector<SettingsKeyValue> settings_diff_kv(const Settings &before,
   if (before.fan_threshold != after.fan_threshold)
     push("cooling.temperature_threshold_celsius",
          std::to_string(clamp_fan_threshold(after.fan_threshold)));
+  if (before.fan_curve_enabled != after.fan_curve_enabled)
+    push("cooling.fan_curve_enabled", bool_text(after.fan_curve_enabled));
+  if (std::strcmp(before.fan_curve.data(), after.fan_curve.data()) != 0)
+    push("cooling.fan_curve", after.fan_curve.data());
+  if (before.klog_server_enabled != after.klog_server_enabled)
+    push("logging.klog_server_enabled", bool_text(after.klog_server_enabled));
+  if (before.quick_menu_shortcut_opt != after.quick_menu_shortcut_opt)
+    push("shortcuts.quick_menu", std::to_string(after.quick_menu_shortcut_opt));
   if (before.overlay_enabled != after.overlay_enabled)
     push("overlay.enabled", bool_text(after.overlay_enabled));
   if (before.overlay_background != after.overlay_background)

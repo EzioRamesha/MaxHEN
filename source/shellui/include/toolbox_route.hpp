@@ -33,6 +33,7 @@ enum class Page : unsigned char {
   DynamicPlugin,     /**< SDK-provided UI contribution page */
   PluginProgress,    /**< external plugin start/stop progress transition page */
   FileBrowser,        /**< reusable lightweight file browser (All/PKG/Payload/Patch) */
+  QuickMenu,          /**< in-game quick menu (L1+R1+Options) */
   SuperuserPass,      /**< recognized; still use original stream */
   RedirectOgDebug,    /**< og_debug.xml → debug_settings resource */
 };
@@ -49,6 +50,7 @@ struct RouteInput {
   bool cheats_shortcut = false;
   bool cheats_shortcut_not_open = false;
   bool patches_shortcut_not_open = false;
+  bool quick_menu_shortcut = false;
 };
 
 /** Flag snapshot after matching resource. */
@@ -71,6 +73,7 @@ struct RouteFlags {
   bool is_cheat_progress = false;
   bool is_remote_play = false;
   bool is_plugin_progress = false;
+  bool is_quick_menu = false;
 };
 
 struct RouteResult {
@@ -80,6 +83,7 @@ struct RouteResult {
   bool clear_cheat_shortcuts_after = false;
   bool shortcut_forced_patches = false;
   bool clear_patch_shortcuts_after = false;
+  bool clear_quick_menu_shortcut_after = false;
 };
 
 RouteResult resolve_resource(const RouteInput &in);

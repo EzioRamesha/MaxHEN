@@ -28,6 +28,7 @@ void generate_sprx_xml(std::string &xml_buffer);
 void generate_plugin_config_xml(std::string &xml_buffer);
 void generate_account_xml(std::string &xml_buffer);
 void generate_toolbox_xml(std::string &new_xml);
+void generate_quick_menu_xml(std::string &new_xml);
 void generate_cheats_xml(std::string &new_xml, std::string &not_open_tid,
                          bool running_as_debug_settings,
                          bool show_while_not_open);
@@ -75,6 +76,7 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
         .cheats_shortcut = g_ui.cheats_shortcut_activated,
         .cheats_shortcut_not_open = g_ui.cheats_shortcut_activated_not_open,
         .patches_shortcut_not_open = g_ui.patches_shortcut_activated_not_open,
+        .quick_menu_shortcut = g_ui.quick_menu_shortcut_activated,
     });
 
     g_ui.set_active_page(toolbox::active_page_after_resource(
@@ -187,6 +189,11 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
                         shortcut_not_open);
     if (route.clear_cheat_shortcuts_after)
       g_ui.clear_cheat_shortcuts();
+    break;
+  case toolbox::Page::QuickMenu:
+    generate_quick_menu_xml(new_xml_string);
+    if (route.clear_quick_menu_shortcut_after)
+      g_ui.clear_quick_menu_shortcut();
     break;
   case toolbox::Page::Patches:
     generate_patches_xml(new_xml_string, g_ui.current_menu_tid,

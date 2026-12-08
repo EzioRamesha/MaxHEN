@@ -5,6 +5,7 @@
  */
 #include "util_ipc_routes.hpp"
 
+#include "cheats/sync/http_transport_ps5.hpp"
 #include "common_utils.h"
 #include "faulthandler.h"
 #include "ipc.hpp"
@@ -16,8 +17,12 @@
 #include <max/payload.h>
 #include <max/platform.h>
 #include <max/ready.h>
+#include <max/version.h>
 
+#include <cerrno>
+#include <fcntl.h>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace max::util::ipc_routes {
@@ -108,6 +113,133 @@ Reply handle_retired_util_command(const RequestContext &ctx) {
   return Reply::invalid("unsupported legacy command");
 }
 
+Reply handle_check_update(const RequestContext &) {
+  max::cheats::sync::Ps5HttpTransport http;
+  max::cheats::sync::HttpRequest req{};
+  req.url = "https://api.github.com/repos/EzioRamesha/MaxHEN/releases/latest";
+  req.method = "GET";
+  req.accept = "application/vnd.github+json";
+  req.user_agent = "MaxHEN-Updater/1.0";
+  req.timeout_ms = 15000;
+  req.max_body_bytes = 256 * 1024;
+
+  std::string body;
+  const auto st = http.perform(req, [&](const void *p, size_t n) {
+    body.append(static_cast<const char *>(p), n);
+    return max::cheats::sync::SyncStatus::ok();
+  });
+  if (!st) {
+    return Reply::error("Update check failed: " + st.message);
+  }
+
+  cJSON *root = cJSON_Parse(body.c_str());
+  if (!root) {
+    return Reply::error("Invalid GitHub release JSON");
+  }
+  const cJSON *tag_item = cJSON_GetObjectItemCaseSensitive(root, "tag_name");
+  const cJSON *html_item = cJSON_GetObjectItemCaseSensitive(root, "html_url");
+  const cJSON *pub_item = cJSON_GetObjectItemCaseSensitive(root, "published_at");
+  const cJSON *assets = cJSON_GetObjectItemCaseSensitive(root, "assets");
+  std::string dl_url;
+  if (cJSON_IsArray(assets)) {
+    const int n = cJSON_GetArraySize(assets);
+    for (int i = 0; i < n; ++i) {
+      const cJSON *a = cJSON_GetArrayItem(assets, i);
+      const cJSON *an = cJSON_GetObjectItemCaseSensitive(a, "name");
+      const cJSON *au =
+          cJSON_GetObjectItemCaseSensitive(a, "browser_download_url");
+      if (cJSON_IsString(an) && cJSON_IsString(au) &&
+          std::string(an->valuestring) == "MaxHEN.elf") {
+        dl_url = au->valuestring;
+        break;
+      }
+    }
+  }
+  cJSON *out = cJSON_CreateObject();
+  cJSON_AddBoolToObject(out, "ok", 1);
+  cJSON_AddStringToObject(out, "current", MAXHEN_VERSION);
+  cJSON_AddStringToObject(
+      out, "latest", cJSON_IsString(tag_item) ? tag_item->valuestring : "");
+  cJSON_AddStringToObject(
+      out, "url", cJSON_IsString(html_item) ? html_item->valuestring : "");
+  cJSON_AddStringToObject(
+      out, "published_at", cJSON_IsString(pub_item) ? pub_item->valuestring : "");
+  cJSON_AddStringToObject(out, "download_url", dl_url.c_str());
+  char *printed = cJSON_PrintUnformatted(out);
+  std::string resp = printed ? printed : "{}";
+  if (printed)
+    cJSON_free(printed);
+  cJSON_Delete(out);
+  cJSON_Delete(root);
+  return Reply::ok(std::move(resp));
+}
+
+Reply handle_download_update(const RequestContext &ctx) {
+  if (!ctx.json)
+    return Reply::invalid("Invalid JSON");
+  const cJSON *url_item = cJSON_GetObjectItemCaseSensitive(ctx.json, "url");
+  if (!cJSON_IsString(url_item) || !url_item->valuestring)
+    return Reply::invalid("Missing url");
+  const std::string url = url_item->valuestring;
+  if (url.rfind("https://github.com/EzioRamesha/MaxHEN/", 0) != 0 &&
+      url.rfind("https://objects.githubusercontent.com/", 0) != 0) {
+    return Reply::invalid("Untrusted update URL");
+  }
+
+  (void)::mkdir("/data/MaxHEN/updates", 0777);
+  const std::string tmp_path = "/data/MaxHEN/updates/MaxHEN.elf.tmp";
+  const std::string final_path = "/data/MaxHEN/updates/MaxHEN.elf";
+  const int fd =
+      ::open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0)
+    return Reply::error("Cannot open update staging file");
+
+  max::cheats::sync::Ps5HttpTransport http;
+  max::cheats::sync::HttpRequest req{};
+  req.url = url.c_str();
+  req.method = "GET";
+  req.user_agent = "MaxHEN-Updater/1.0";
+  req.timeout_ms = 60000;
+  req.max_body_bytes = 32 * 1024 * 1024;
+
+  size_t total_bytes = 0;
+  bool write_err = false;
+  const auto st = http.perform(req, [&](const void *p, size_t n) {
+    const auto *cur = static_cast<const char *>(p);
+    size_t rem = n;
+    while (rem > 0) {
+      const ssize_t w = ::write(fd, cur, rem);
+      if (w < 0) {
+        if (errno == EINTR)
+          continue;
+        write_err = true;
+        return max::cheats::sync::SyncStatus::fail(
+            max::cheats::sync::SyncError::IoError, "Write failed");
+      }
+      if (w == 0) {
+        write_err = true;
+        return max::cheats::sync::SyncStatus::fail(
+            max::cheats::sync::SyncError::IoError, "Short write");
+      }
+      cur += w;
+      rem -= static_cast<size_t>(w);
+    }
+    total_bytes += n;
+    return max::cheats::sync::SyncStatus::ok();
+  });
+  const int close_rc = ::close(fd);
+  if (!st || write_err || close_rc != 0 || total_bytes == 0) {
+    (void)::unlink(tmp_path.c_str());
+    return Reply::error("Update download failed: " + st.message);
+  }
+  if (::rename(tmp_path.c_str(), final_path.c_str()) != 0) {
+    (void)::unlink(tmp_path.c_str());
+    return Reply::error("Failed to stage update ELF");
+  }
+  return Reply::ok("{\"ok\":true,\"path\":\"" + final_path +
+                   "\",\"bytes\":" + std::to_string(total_bytes) + "}");
+}
+
 constexpr RouteEntry kSystemRoutes[] = {
     {BREW_UTIL_TEST_CONNECTION, PayloadKind::None, handle_test_connection,
      "BREW_UTIL_TEST_CONNECTION"},
@@ -155,6 +287,10 @@ constexpr RouteEntry kSystemRoutes[] = {
      handle_retired_util_command, "BREW_UTIL_UNUSED_SET_SYSTEM_LANG"},
     {BREW_UTIL_UNUSED_CLEAR_GAME_PATCHES, PayloadKind::None,
      handle_retired_util_command, "BREW_UTIL_UNUSED_CLEAR_GAME_PATCHES"},
+    {BREW_UTIL_CHECK_UPDATE, PayloadKind::None, handle_check_update,
+     "BREW_UTIL_CHECK_UPDATE"},
+    {BREW_UTIL_DOWNLOAD_UPDATE, PayloadKind::Json, handle_download_update,
+     "BREW_UTIL_DOWNLOAD_UPDATE"},
 };
 
 } // namespace

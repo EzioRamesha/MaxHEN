@@ -154,6 +154,8 @@ public:
                        std::string &out);
   bool cheat_sync_status(std::string &out);
   bool cancel_cheat_sync(uint32_t task_id, std::string &out);
+  bool check_update(std::string &out);
+  bool download_update(const std::string &url, std::string &out);
   void reload_daemon_settings();
   bool update_settings(
       const std::vector<std::pair<std::string, std::string>> &changes);

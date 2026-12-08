@@ -58,6 +58,10 @@ const ExactValueEntry kExactValues[] = {
      +[]() -> std::string { return bool_str(shellui_settings().display_tids); }},
     {"id_enable_fan_speed",
      +[]() -> std::string { return bool_str(shellui_settings().enable_fan_speed); }},
+    {"id_fan_curve_enabled",
+     +[]() -> std::string { return bool_str(shellui_settings().fan_curve_enabled); }},
+    {"id_quick_menu_shortcut",
+     +[]() -> std::string { return int_str(shellui_settings().quick_menu_shortcut_opt); }},
     {"id_rest_1",
      +[]() -> std::string {
        return int_str(static_cast<int>(shellui_settings().rest_mode_delay_seconds));

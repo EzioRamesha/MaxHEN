@@ -5,6 +5,8 @@
  */
 #include "remote_pkg_http.hpp"
 
+#include "daemon_klog.hpp"
+#include "daemon_mem_scan.hpp"
 #include "daemon_ops.hpp"
 #include "elfldr_remote.h"
 #include "globalconf.hpp"
@@ -455,6 +457,30 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <button class="btn" id="fmEditSave">Save File</button>
       </div>
     </div>
+    <div class="grid two">
+      <div class="card">
+        <h2>
+          <span>💾 Save Restore &amp; Profile Copy</span>
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savRefreshBtn">Refresh</button>
+        </h2>
+        <div class="row" style="margin-bottom:8px">
+          <input id="savTid" type="text" placeholder="Title ID (e.g. CUSA00001)" style="max-width:160px">
+          <select id="savSrcUid" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px;border-radius:8px;font-size:12px"></select>
+          <span>→</span>
+          <select id="savDstUid" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px;border-radius:8px;font-size:12px"></select>
+          <button class="btn" style="padding:7px 11px;font-size:12px" id="savCopyProfBtn">Copy Profile</button>
+        </div>
+        <div class="list" id="savBackupList" style="max-height:200px"></div>
+      </div>
+      <div class="card">
+        <h2>🌐 Remote LAN Share Browser</h2>
+        <div class="row" style="margin-bottom:8px">
+          <input id="remUrl" type="text" placeholder="http://192.168.1.10:8000/">
+          <button class="btn" style="padding:8px 12px;font-size:12px" id="remBrowseBtn">Browse</button>
+        </div>
+        <div class="list" id="remList" style="max-height:200px"></div>
+      </div>
+    </div>
   </div>
 
   <div id="tab-games" class="grid two hidden">
@@ -526,6 +552,26 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         </span>
       </h2>
       <div class="list" id="cheatFilesList" style="max-height:220px"></div>
+    </div>
+    <div class="card" style="grid-column:1/-1">
+      <h2>
+        <span>🔬 Live Memory Scanner / Cheat Maker</span>
+        <span class="sub" id="memStatus">Idle</span>
+      </h2>
+      <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
+        <select id="memType" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px 9px;border-radius:8px;font-size:12px">
+          <option value="u32">u32</option><option value="u16">u16</option><option value="u8">u8</option>
+          <option value="u64">u64</option><option value="f32">f32</option><option value="f64">f64</option>
+        </select>
+        <input id="memVal" type="text" placeholder="Value (e.g. 100 or 0x64)" style="max-width:190px">
+        <button class="btn" style="padding:7px 11px;font-size:12px" id="memScanBtn">Initial Scan</button>
+        <button class="btn sec" style="padding:7px 11px;font-size:12px" onclick="memNext('exact')">Next Exact</button>
+        <button class="btn sec" style="padding:7px 11px;font-size:12px" onclick="memNext('changed')">Changed</button>
+        <button class="btn sec" style="padding:7px 11px;font-size:12px" onclick="memNext('unchanged')">Unchanged</button>
+        <button class="btn sec" style="padding:7px 11px;font-size:12px" onclick="memNext('increased')">Increased</button>
+        <button class="btn sec" style="padding:7px 11px;font-size:12px" onclick="memNext('decreased')">Decreased</button>
+      </div>
+      <div class="list" id="memHitsList" style="max-height:220px"></div>
     </div>
   </div>
 
@@ -698,6 +744,17 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       </div>
       <textarea id="logView" readonly style="width:100%;min-height:380px;background:#070b12;color:#cbd5e1;border:1px solid var(--border);border-radius:10px;padding:10px;font-family:monospace;font-size:11px"></textarea>
     </div>
+    <div class="card">
+      <h2>
+        <span>⚡ Live Kernel Log (/dev/klog &amp; TCP :3232)</span>
+        <span class="row">
+          <label class="row" style="gap:5px;font-size:12px"><input type="checkbox" id="klogTcpEn"> TCP :3232 Server</label>
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="klogToggleBtn">Start Stream</button>
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="klogClearBtn">Clear</button>
+        </span>
+      </h2>
+      <textarea id="klogView" readonly style="width:100%;min-height:220px;background:#070b12;color:#a7f3d0;border:1px solid var(--border);border-radius:10px;padding:10px;font-family:monospace;font-size:11px"></textarea>
+    </div>
   </div>
 
   <div id="tab-cfg" class="grid hidden">
@@ -711,6 +768,14 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <span>Fan Target Temp: <b id="fanVal">65</b>&deg;C</span>
         <input type="range" id="cfgFanTemp" min="45" max="85" value="65">
       </div>
+      <div class="switch">
+        <span>Dynamic Fan Curve</span>
+        <input type="checkbox" id="cfgFanCurveEn">
+      </div>
+      <div class="row" style="margin-bottom:8px">
+        <input id="cfgFanCurve" type="text" placeholder="55:75,65:68,75:60,82:52" style="font-family:monospace;font-size:12px">
+      </div>
+      <div class="switch"><span>In-Game Quick Menu (L1+R1+Options)</span><input type="checkbox" id="cfgQuickMenu"></div>
       <div class="switch"><span>Force 120Hz Output</span><input type="checkbox" id="cfg120"></div>
       <div class="switch"><span>Unlock HFR / VRR Attributes</span><input type="checkbox" id="cfgHfrVrr"></div>
       <div class="switch"><span>Display Title IDs on Home</span><input type="checkbox" id="cfgTids"></div>
@@ -737,7 +802,11 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         </div>
       </div>
       <div class="switch"><span>App Jailbreak Listener</span><input type="checkbox" id="cfgAppJb"></div>
-      <div class="row" style="margin-top:14px;justify-content:flex-end">
+      <div class="row" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap">
+        <div class="row">
+          <button class="btn sec" id="updCheckBtn">🔄 Check MaxHEN Update</button>
+          <span class="sub" id="updStatus"></span>
+        </div>
         <button class="btn" id="saveCfgBtn">Save Settings</button>
       </div>
     </div>
@@ -992,7 +1061,10 @@ $("saveCfgBtn").onclick=async()=>{
     overlay_enabled:$("cfgOverlay").checked,
     overlay_offset_x:Number($("cfgOvX").value),
     overlay_offset_y:Number($("cfgOvY").value),
-    app_jailbreak_enabled:$("cfgAppJb").checked
+    app_jailbreak_enabled:$("cfgAppJb").checked,
+    fan_curve_enabled:$("cfgFanCurveEn").checked,
+    fan_curve:$("cfgFanCurve").value.trim(),
+    quick_menu_shortcut_opt:$("cfgQuickMenu").checked?1:0
   };
   const res=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const d=await res.json();toast(d.ok?"Settings saved":"Failed to save");refresh();
@@ -1053,6 +1125,10 @@ async function refresh(){
     $("cfgOvX").value=d.cfg.overlay_offset_x||0;$("ovXVal").textContent=$("cfgOvX").value;
     $("cfgOvY").value=d.cfg.overlay_offset_y||0;$("ovYVal").textContent=$("cfgOvY").value;
     $("cfgAppJb").checked=!!d.cfg.app_jailbreak_enabled;
+    $("cfgFanCurveEn").checked=!!d.cfg.fan_curve_enabled;
+    if(!$("cfgFanCurve").matches(":focus"))$("cfgFanCurve").value=d.cfg.fan_curve||"55:75,65:68,75:60,82:52";
+    $("cfgQuickMenu").checked=!!d.cfg.quick_menu_shortcut_opt;
+    $("klogTcpEn").checked=!!d.cfg.klog_server_enabled;
     const list=$("pkgList");list.innerHTML="";
     pkgSel.clear();$("pkgInstallSelBtn").disabled=true;
     fetch("/api/fs/list?path=%2Fdata").then(r=>r.json()).then(fd=>{
@@ -2793,6 +2869,152 @@ $("cheatFileUpIn").onchange=async e=>{
 };
 
 applyPrefs();refresh().then(ovPreviewUpdate);
+
+/* ---- Live Klog Streamer ---- */
+let klogTimer=null,klogSeq=0;
+async function pollKlog(){
+  try{
+    const r=await fetch("/api/klog/tail?since="+klogSeq);const d=await r.json();
+    if(d.seq!==undefined)klogSeq=d.seq;
+    if(d.text){const v=$("klogView");v.value+=d.text;if(v.value.length>120000)v.value=v.value.slice(-100000);v.scrollTop=v.scrollHeight;}
+  }catch{}
+}
+$("klogToggleBtn").onclick=()=>{
+  if(klogTimer){clearInterval(klogTimer);klogTimer=null;$("klogToggleBtn").textContent="Start Stream";return;}
+  pollKlog();klogTimer=setInterval(pollKlog,800);$("klogToggleBtn").textContent="Stop Stream";
+};
+$("klogClearBtn").onclick=()=>{$("klogView").value="";};
+$("klogTcpEn").onchange=async()=>{
+  const en=$("klogTcpEn").checked;
+  const r=await fetch("/api/klog/tcp",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:en})});
+  const d=await r.json();toast(d.ok?(en?"TCP :3232 klog enabled":"TCP :3232 klog disabled"):"Failed");
+};
+
+/* ---- Save Restore & Cross-Profile Copy ---- */
+async function savLoad(){
+  try{
+    const [pr,br]=await Promise.all([fetch("/api/saves/profiles"),fetch("/api/saves/backups")]);
+    const pd=await pr.json(),bd=await br.json();
+    const profs=pd.profiles||[];
+    for(const id of ["savSrcUid","savDstUid"]){
+      const sel=$(id);const prev=sel.value;sel.innerHTML="";
+      for(const u of profs){const o=document.createElement("option");o.value=u;o.textContent=u;sel.append(o);}
+      if(prev)sel.value=prev;
+    }
+    if(profs.length>1&&$("savSrcUid").value===$("savDstUid").value)$("savDstUid").selectedIndex=1;
+    const bl=$("savBackupList");bl.innerHTML="";
+    for(const b of (bd.backups||[])){
+      const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+      el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(b.tid)} (${escHtml(b.uid)})</div><div class="meta">${escHtml(b.source)} • ${escHtml(b.path)}</div></div>`;
+      const rb=document.createElement("button");rb.className="btn";rb.style.cssText="padding:4px 9px;font-size:11px";rb.textContent="Restore";
+      rb.onclick=async()=>{
+        if(!confirm("Restore "+b.tid+" to user "+b.uid+"?"))return;
+        const r=await fetch("/api/saves/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+        const d=await r.json();toast(d.ok?"Restore started":"Restore failed: "+(d.message||""));
+      };
+      el.append(rb);bl.append(el);
+    }
+    if(!(bd.backups||[]).length)bl.innerHTML='<div class="sub">No save backups found</div>';
+  }catch{}
+}
+$("savRefreshBtn").onclick=savLoad;
+$("savCopyProfBtn").onclick=async()=>{
+  const tid=$("savTid").value.trim().toUpperCase(),src_uid=$("savSrcUid").value,dst_uid=$("savDstUid").value;
+  const r=await fetch("/api/saves/copy_profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({src_uid,dst_uid,tid})});
+  const d=await r.json();toast(d.ok?"Profile save copy started":(d.message||"Copy failed"));
+};
+savLoad();
+
+/* ---- Remote LAN Share Browser ---- */
+async function remBrowse(u){
+  $("remUrl").value=u;
+  const rl=$("remList");rl.innerHTML='<div class="sub">Loading...</div>';
+  try{
+    const r=await fetch("/api/remote/list",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u})});
+    const d=await r.json();rl.innerHTML="";
+    if(!d.ok){rl.innerHTML='<div class="sub">'+escHtml(d.message||"Failed")+'</div>';return;}
+    for(const e of (d.entries||[])){
+      const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+      el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${e.is_dir?"📁 ":"📄 "}${escHtml(e.name)}</div></div>`;
+      if(e.is_dir){
+        el.style.cursor="pointer";el.onclick=()=>remBrowse(e.url);
+      }else if(e.name.toLowerCase().endsWith(".pkg")){
+        const b=document.createElement("button");b.className="btn";b.style.cssText="padding:4px 9px;font-size:11px";b.textContent="Install PKG";
+        b.onclick=async()=>{
+          const ir=await fetch("/api/install-url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:e.url})});
+          const id=await ir.json();toast(id.ok?"PKG download & install started":(id.message||"Failed"));
+        };
+        el.append(b);
+      }
+      rl.append(el);
+    }
+  }catch{rl.innerHTML='<div class="sub">Connection failed</div>';}
+}
+$("remBrowseBtn").onclick=()=>remBrowse($("remUrl").value.trim());
+
+/* ---- Live Memory Scanner ---- */
+function renderMemHits(d){
+  $("memStatus").textContent=d.ok?`Matches: ${d.total} (showing ${(d.hits||[]).length})`:"Error";
+  const hl=$("memHitsList");hl.innerHTML="";
+  const vt=$("memType").value;
+  for(const h of (d.hits||[])){
+    const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+    el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(h.addr)} <span class="sub">(+${escHtml(h.offset)})</span></div><div class="meta">Value: ${escHtml(h.value)}</div></div>`;
+    const wb=document.createElement("button");wb.className="btn sec";wb.style.cssText="padding:4px 8px;font-size:11px";wb.textContent="Write";
+    wb.onclick=async()=>{
+      const nv=prompt("New value for "+h.addr,h.value);if(nv===null)return;
+      const wr=await fetch("/api/mem/write",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({addr:h.addr,type:vt,value:nv})});
+      const wd=await wr.json();toast(wd.ok?"Written":"Write failed");
+    };
+    const fb=document.createElement("button");fb.className="btn sec";fb.style.cssText="padding:4px 8px;font-size:11px";fb.textContent="Freeze";
+    fb.onclick=async()=>{
+      const nv=prompt("Freeze value for "+h.addr,h.value);if(nv===null)return;
+      await fetch("/api/mem/freeze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({addr:h.addr,type:vt,value:nv,enable:true})});
+      toast("Frozen "+h.addr+" = "+nv);
+    };
+    const eb=document.createElement("button");eb.className="btn";eb.style.cssText="padding:4px 8px;font-size:11px";eb.textContent="Save Cheat";
+    eb.onclick=async()=>{
+      const cn=prompt("Cheat name","Custom Cheat");if(!cn)return;
+      const nv=prompt("Cheat value",h.value);if(nv===null)return;
+      const er=await fetch("/api/mem/export",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({addr:h.addr,type:vt,value:nv,name:cn})});
+      const ed=await er.json();toast(ed.ok?"Saved: "+ed.path:(ed.message||"Export failed"));
+      if(ed.ok)cheatsLoad();
+    };
+    el.append(wb,fb,eb);hl.append(el);
+  }
+}
+$("memScanBtn").onclick=async()=>{
+  $("memStatus").textContent="Scanning...";
+  const r=await fetch("/api/mem/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:$("memType").value,value:$("memVal").value.trim()})});
+  const d=await r.json();if(!d.ok){$("memStatus").textContent=d.message||"Scan failed";return;}
+  renderMemHits(d);
+};
+window.memNext=async(cmp)=>{
+  $("memStatus").textContent="Filtering...";
+  const r=await fetch("/api/mem/next",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmp,value:$("memVal").value.trim()})});
+  const d=await r.json();if(!d.ok){$("memStatus").textContent=d.message||"Filter failed";return;}
+  renderMemHits(d);
+};
+
+/* ---- Self-Updater ---- */
+$("updCheckBtn").onclick=async()=>{
+  $("updStatus").textContent="Checking GitHub...";
+  try{
+    const r=await fetch("/api/system/check_update");const d=await r.json();
+    if(!d.ok){$("updStatus").textContent=d.message||"Check failed";return;}
+    $("updStatus").innerHTML=`Current: <b>${escHtml(d.current)}</b> • Latest: <b>${escHtml(d.latest)}</b> `;
+    if(d.download_url&&d.latest&&d.latest!==d.current){
+      const b=document.createElement("button");b.className="btn";b.style.cssText="padding:4px 9px;font-size:11px;margin-left:6px";b.textContent="Download Update";
+      b.onclick=async()=>{
+        b.disabled=true;b.textContent="Downloading...";
+        const dr=await fetch("/api/system/download_update",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:d.download_url})});
+        const dd=await dr.json();toast(dd.ok?"Staged to "+dd.path:(dd.message||"Download failed"));
+        b.textContent=dd.ok?"Staged!":"Retry";b.disabled=false;
+      };
+      $("updStatus").append(b);
+    }
+  }catch{$("updStatus").textContent="Update check failed";}
+};
 </script>
 </body>
 </html>
@@ -3768,6 +3990,13 @@ void handle_info(int fd) {
   json += "\"enable_fan_speed\":" +
           std::string(cfg.enable_fan_speed ? "true" : "false") + ",";
   json += "\"fan_threshold\":" + std::to_string(cfg.fan_threshold) + ",";
+  json += "\"fan_curve_enabled\":" +
+          std::string(cfg.fan_curve_enabled ? "true" : "false") + ",";
+  json += "\"fan_curve\":\"" + json_escape(cfg.fan_curve.data()) + "\",";
+  json += "\"klog_server_enabled\":" +
+          std::string(cfg.klog_server_enabled ? "true" : "false") + ",";
+  json += "\"quick_menu_shortcut_opt\":" +
+          std::to_string(cfg.quick_menu_shortcut_opt) + ",";
   json +=
       "\"force_120hz\":" + std::string(cfg.force_120hz ? "true" : "false") + ",";
   json +=
@@ -5027,7 +5256,357 @@ void handle_client(int fd) {
     }
     struct stat st {};
     if (::lstat(fpath.c_str(), &st) != 0) {
-      send_json(fd, 404, "{\"ok\":false,\"message\":\"Not found\"}");
+      if (method == "GET" && path == "/api/klog/tail") {
+    uint64_t since = 0;
+    const std::string sq = query_param(query, "since");
+    if (!sq.empty())
+      since = std::strtoull(sq.c_str(), nullptr, 10);
+    uint64_t out_seq = since;
+    const std::string txt = max::daemon::klog::tail(since, 65536, out_seq);
+    std::string j = "{\"ok\":true,\"klog_open\":";
+    j += max::daemon::klog::is_klog_open() ? "true" : "false";
+    j += ",\"tcp_enabled\":";
+    j += max::daemon::klog::is_tcp_enabled() ? "true" : "false";
+    j += ",\"seq\":" + std::to_string(out_seq) + ",\"text\":\"" +
+         json_escape(txt) + "\"}";
+    send_json(fd, 200, j);
+    return;
+  }
+  if (method == "POST" && path == "/api/klog/tcp") {
+    bool en = false;
+    if (!extract_json_bool(body, "enabled", en)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing enabled\"}");
+      return;
+    }
+    max::daemon::klog::set_tcp_enabled(en);
+    (void)update_settings_kv({{"logging.klog_server_enabled", en ? "1" : "0"}});
+    send_json(fd, 200, en ? "{\"ok\":true,\"tcp_enabled\":true}" : "{\"ok\":true,\"tcp_enabled\":false}");
+    return;
+  }
+  if (method == "GET" && path == "/api/saves/profiles") {
+    std::string j = "{\"ok\":true,\"profiles\":[";
+    bool first = true;
+    DIR *d = ::opendir("/user/home");
+    if (d) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] == '.')
+          continue;
+        const std::string full = std::string("/user/home/") + de->d_name;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+          if (!first) j += ",";
+          first = false;
+          j += "\"" + json_escape(de->d_name) + "\"";
+        }
+      }
+      ::closedir(d);
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+  if (method == "POST" && path == "/api/saves/copy_profile") {
+    std::string src_uid, dst_uid, tid;
+    if (!extract_json_string(body, "src_uid", src_uid) ||
+        !extract_json_string(body, "dst_uid", dst_uid) ||
+        !extract_json_string(body, "tid", tid) ||
+        !is_safe_segment(src_uid) || !is_safe_segment(dst_uid) ||
+        !is_valid_tid(tid) || src_uid == dst_uid) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid profile copy parameters\"}");
+      return;
+    }
+    const std::string src_sd = "/user/home/" + src_uid + "/savedata/" + tid;
+    const std::string src_md = "/user/home/" + src_uid + "/savedata_meta/" + tid;
+    struct stat st {};
+    if (::stat(src_sd.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Source savedata not found\"}");
+      return;
+    }
+    const std::string dst_sd = "/user/home/" + dst_uid + "/savedata/" + tid;
+    const std::string dst_md = "/user/home/" + dst_uid + "/savedata_meta/" + tid;
+    if (::stat(dst_sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+      const std::string snap = "/data/MaxHEN/backups/savedata/.pre_copy/" + dst_uid + "/savedata/" + tid;
+      mkdirs_for_parent(snap);
+      (void)copy_recursive(dst_sd, snap, true, false);
+    }
+    mkdirs_for_parent(dst_sd);
+    std::vector<FsTaskItem> items;
+    items.push_back({src_sd, dst_sd});
+    if (::stat(src_md.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+      mkdirs_for_parent(dst_md);
+      items.push_back({src_md, dst_md});
+    }
+    int st_code = 200;
+    std::string err;
+    if (!start_fs_task("copy", true, std::move(items), false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+  if (method == "GET" && path == "/api/mem/status") {
+    std::string tid;
+    int appid = 0;
+    const bool has_game = get_running_app_tid(tid, appid);
+    const int gpid = has_game ? get_game_pid() : -1;
+    const auto freezes = max::daemon::mem_scan::list_freezes();
+    std::string j = "{\"ok\":true,\"pid\":" + std::to_string(gpid) +
+                    ",\"title_id\":\"" + json_escape(tid) + "\",\"freezes\":[";
+    for (size_t i = 0; i < freezes.size(); ++i) {
+      if (i > 0) j += ",";
+      char abuf[32]{};
+      std::snprintf(abuf, sizeof(abuf), "0x%llx",
+                    static_cast<unsigned long long>(freezes[i].addr));
+      j += "{\"addr\":\"" + std::string(abuf) + "\",\"type\":\"" +
+           max::daemon::mem_scan::value_type_name(freezes[i].type) +
+           "\",\"value\":\"" + json_escape(freezes[i].value_str) + "\"}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+  if (method == "POST" && path == "/api/mem/scan") {
+    std::string tstr, val;
+    max::daemon::mem_scan::ValueType vt{};
+    if (!extract_json_string(body, "type", tstr) ||
+        !extract_json_string(body, "value", val) ||
+        !max::daemon::mem_scan::parse_value_type(tstr, vt)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid type or value\"}");
+      return;
+    }
+    std::string tid;
+    int appid = 0;
+    if (!get_running_app_tid(tid, appid)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
+      return;
+    }
+    const int gpid = get_game_pid();
+    if (gpid <= 1) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Game PID unavailable\"}");
+      return;
+    }
+    std::vector<max::daemon::mem_scan::ScanHit> hits;
+    size_t total = 0;
+    uint64_t base = 0;
+    std::string err;
+    if (!max::daemon::mem_scan::initial_scan(gpid, vt, val, hits, total, base, err)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    std::string j = "{\"ok\":true,\"total\":" + std::to_string(total) +
+                    ",\"hits\":[";
+    for (size_t i = 0; i < hits.size(); ++i) {
+      if (i > 0) j += ",";
+      char abuf[32]{}, obuf[32]{};
+      std::snprintf(abuf, sizeof(abuf), "0x%llx", static_cast<unsigned long long>(hits[i].addr));
+      std::snprintf(obuf, sizeof(obuf), "0x%llx", static_cast<unsigned long long>(hits[i].offset));
+      j += "{\"addr\":\"" + std::string(abuf) + "\",\"offset\":\"" +
+           std::string(obuf) + "\",\"value\":\"" + json_escape(hits[i].value) + "\"}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+  if (method == "POST" && path == "/api/mem/next") {
+    std::string cstr, val;
+    max::daemon::mem_scan::NextCmp cmp{};
+    if (!extract_json_string(body, "cmp", cstr) ||
+        !max::daemon::mem_scan::parse_next_cmp(cstr, cmp)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid comparison\"}");
+      return;
+    }
+    (void)extract_json_string(body, "value", val);
+    std::string tid;
+    int appid = 0;
+    const int gpid = get_running_app_tid(tid, appid) ? get_game_pid() : -1;
+    if (gpid <= 1) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
+      return;
+    }
+    std::vector<max::daemon::mem_scan::ScanHit> hits;
+    size_t total = 0;
+    uint64_t base = 0;
+    std::string err;
+    if (!max::daemon::mem_scan::next_scan(gpid, cmp, val, hits, total, base, err)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    std::string j = "{\"ok\":true,\"total\":" + std::to_string(total) + ",\"hits\":[";
+    for (size_t i = 0; i < hits.size(); ++i) {
+      if (i > 0) j += ",";
+      char abuf[32]{}, obuf[32]{};
+      std::snprintf(abuf, sizeof(abuf), "0x%llx", static_cast<unsigned long long>(hits[i].addr));
+      std::snprintf(obuf, sizeof(obuf), "0x%llx", static_cast<unsigned long long>(hits[i].offset));
+      j += "{\"addr\":\"" + std::string(abuf) + "\",\"offset\":\"" +
+           std::string(obuf) + "\",\"value\":\"" + json_escape(hits[i].value) + "\"}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+  if (method == "POST" && path == "/api/mem/write") {
+    std::string addr_s, tstr, val;
+    max::daemon::mem_scan::ValueType vt{};
+    if (!extract_json_string(body, "addr", addr_s) ||
+        !extract_json_string(body, "type", tstr) ||
+        !extract_json_string(body, "value", val) ||
+        !max::daemon::mem_scan::parse_value_type(tstr, vt)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid parameters\"}");
+      return;
+    }
+    const uint64_t addr = std::strtoull(addr_s.c_str(), nullptr, 0);
+    std::string tid;
+    int appid = 0;
+    const int gpid = get_running_app_tid(tid, appid) ? get_game_pid() : -1;
+    if (gpid <= 1 || addr == 0) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
+      return;
+    }
+    std::string err;
+    if (!max::daemon::mem_scan::write_value(gpid, addr, vt, val, err)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+  if (method == "POST" && path == "/api/mem/freeze") {
+    std::string addr_s, tstr, val;
+    bool en = false;
+    max::daemon::mem_scan::ValueType vt{};
+    if (!extract_json_string(body, "addr", addr_s) ||
+        !extract_json_string(body, "type", tstr) ||
+        !extract_json_bool(body, "enable", en) ||
+        !max::daemon::mem_scan::parse_value_type(tstr, vt)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid freeze parameters\"}");
+      return;
+    }
+    (void)extract_json_string(body, "value", val);
+    const uint64_t addr = std::strtoull(addr_s.c_str(), nullptr, 0);
+    std::string tid;
+    int appid = 0;
+    const int gpid = get_running_app_tid(tid, appid) ? get_game_pid() : -1;
+    max::daemon::mem_scan::set_freeze(gpid, addr, vt, val, en);
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+  if (method == "POST" && path == "/api/mem/export") {
+    std::string addr_s, tstr, val, cname;
+    max::daemon::mem_scan::ValueType vt{};
+    if (!extract_json_string(body, "addr", addr_s) ||
+        !extract_json_string(body, "type", tstr) ||
+        !extract_json_string(body, "value", val) ||
+        !max::daemon::mem_scan::parse_value_type(tstr, vt)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid export parameters\"}");
+      return;
+    }
+    (void)extract_json_string(body, "name", cname);
+    const uint64_t addr = std::strtoull(addr_s.c_str(), nullptr, 0);
+    std::string tid;
+    int appid = 0;
+    if (!get_running_app_tid(tid, appid)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
+      return;
+    }
+    std::string out_path, err;
+    if (!max::daemon::mem_scan::export_cheat_json(tid, "01.00", cname, addr, vt, val, out_path, err)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"path\":\"" + json_escape(out_path) + "\"}");
+    return;
+  }
+  if (method == "GET" && path == "/api/system/check_update") {
+    std::string out;
+    if (!IPC_Client::get_instance(true).check_update(out)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Update check failed\"}");
+      return;
+    }
+    send_json(fd, 200, out.empty() ? "{\"ok\":false}" : out);
+    return;
+  }
+  if (method == "POST" && path == "/api/system/download_update") {
+    std::string url;
+    if (!extract_json_string(body, "url", url) || url.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing url\"}");
+      return;
+    }
+    std::string out;
+    if (!IPC_Client::get_instance(true).download_update(url, out)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Update download failed\"}");
+      return;
+    }
+    send_json(fd, 200, out.empty() ? "{\"ok\":false}" : out);
+    return;
+  }
+  if (method == "POST" && path == "/api/remote/list") {
+    std::string url;
+    if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// LAN share URLs are supported\"}");
+      return;
+    }
+    if (url.back() != '/') {
+      const size_t sl = url.find_last_of('/');
+      if (sl == std::string::npos || url.find('.', sl) == std::string::npos)
+        url += '/';
+    }
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string tmp_p = "/data/MaxHEN/tmp/remote_dir.html";
+    std::string err;
+    if (!download_http_pkg(url, tmp_p, err, false)) {
+      send_json(fd, 502, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    std::string html;
+    struct stat st {};
+    if (::stat(tmp_p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= 512 * 1024) {
+      const int hfd = ::open(tmp_p.c_str(), O_RDONLY);
+      if (hfd >= 0) {
+        html.resize(static_cast<size_t>(st.st_size));
+        if (!html.empty() && !read_at(hfd, 0, html.data(), html.size()))
+          html.clear();
+        ::close(hfd);
+      }
+    }
+    (void)::unlink(tmp_p.c_str());
+    std::string j = "{\"ok\":true,\"url\":\"" + json_escape(url) + "\",\"entries\":[";
+    bool first = true;
+    size_t pos = 0;
+    int count = 0;
+    while (count < 300) {
+      const size_t hp = html.find("href=\"", pos);
+      if (hp == std::string::npos) break;
+      const size_t q2 = html.find('"', hp + 6);
+      if (q2 == std::string::npos) break;
+      std::string href = html.substr(hp + 6, q2 - (hp + 6));
+      pos = q2 + 1;
+      if (href.empty() || href[0] == '?' || href[0] == '#' || href == "../" || href == "./" || href == "/")
+        continue;
+      const bool is_dir = (href.back() == '/');
+      std::string full_url = href;
+      if (href.rfind("http://", 0) != 0) {
+        if (href[0] == '/') {
+          const size_t host_end = url.find('/', 7);
+          full_url = (host_end == std::string::npos ? url : url.substr(0, host_end)) + href;
+        } else {
+          full_url = url + href;
+        }
+      }
+      if (!first) j += ",";
+      first = false;
+      ++count;
+      j += "{\"name\":\"" + json_escape(href) + "\",\"url\":\"" +
+           json_escape(full_url) + "\",\"is_dir\":" +
+           (is_dir ? "true" : "false") + "}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+
+  send_json(fd, 404, "{\"ok\":false,\"message\":\"Not found\"}");
       return;
     }
     const bool is_dir = S_ISDIR(st.st_mode);
@@ -5459,6 +6038,17 @@ void handle_client(int fd) {
       kvs.push_back({"overlay.offset_y", std::to_string(iv)});
     if (extract_json_bool(body, "app_jailbreak_enabled", b))
       kvs.push_back({"app_jailbreak_enabled", b ? "1" : "0"});
+    if (extract_json_bool(body, "fan_curve_enabled", b))
+      kvs.push_back({"cooling.fan_curve_enabled", b ? "1" : "0"});
+    std::string sv;
+    if (extract_json_string(body, "fan_curve", sv) && !sv.empty())
+      kvs.push_back({"cooling.fan_curve", sv});
+    if (extract_json_bool(body, "klog_server_enabled", b)) {
+      kvs.push_back({"logging.klog_server_enabled", b ? "1" : "0"});
+      max::daemon::klog::set_tcp_enabled(b);
+    }
+    if (extract_json_int(body, "quick_menu_shortcut_opt", iv))
+      kvs.push_back({"shortcuts.quick_menu", std::to_string(iv)});
     const bool ok = fan_ok && (kvs.empty() || update_settings_kv(kvs));
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
@@ -6551,6 +7141,356 @@ void handle_client(int fd) {
       return;
     }
     send_json(fd, 200, raw);
+    return;
+  }
+
+  if (method == "GET" && path == "/api/klog/tail") {
+    uint64_t since = 0;
+    const std::string sq = query_param(query, "since");
+    if (!sq.empty())
+      since = std::strtoull(sq.c_str(), nullptr, 10);
+    uint64_t out_seq = since;
+    const std::string txt = max::daemon::klog::tail(since, 65536, out_seq);
+    std::string j = "{\"ok\":true,\"klog_open\":";
+    j += max::daemon::klog::is_klog_open() ? "true" : "false";
+    j += ",\"tcp_enabled\":";
+    j += max::daemon::klog::is_tcp_enabled() ? "true" : "false";
+    j += ",\"seq\":" + std::to_string(out_seq) + ",\"text\":\"" +
+         json_escape(txt) + "\"}";
+    send_json(fd, 200, j);
+    return;
+  }
+  if (method == "POST" && path == "/api/klog/tcp") {
+    bool en = false;
+    if (!extract_json_bool(body, "enabled", en)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing enabled\"}");
+      return;
+    }
+    max::daemon::klog::set_tcp_enabled(en);
+    (void)update_settings_kv({{"logging.klog_server_enabled", en ? "1" : "0"}});
+    send_json(fd, 200, en ? "{\"ok\":true,\"tcp_enabled\":true}" : "{\"ok\":true,\"tcp_enabled\":false}");
+    return;
+  }
+  if (method == "GET" && path == "/api/saves/profiles") {
+    std::string j = "{\"ok\":true,\"profiles\":[";
+    bool first = true;
+    DIR *d = ::opendir("/user/home");
+    if (d) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] == '.')
+          continue;
+        const std::string full = std::string("/user/home/") + de->d_name;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+          if (!first) j += ",";
+          first = false;
+          j += "\"" + json_escape(de->d_name) + "\"";
+        }
+      }
+      ::closedir(d);
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+  if (method == "POST" && path == "/api/saves/copy_profile") {
+    std::string src_uid, dst_uid, tid;
+    if (!extract_json_string(body, "src_uid", src_uid) ||
+        !extract_json_string(body, "dst_uid", dst_uid) ||
+        !extract_json_string(body, "tid", tid) ||
+        !is_safe_segment(src_uid) || !is_safe_segment(dst_uid) ||
+        !is_valid_tid(tid) || src_uid == dst_uid) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid profile copy parameters\"}");
+      return;
+    }
+    const std::string src_sd = "/user/home/" + src_uid + "/savedata/" + tid;
+    const std::string src_md = "/user/home/" + src_uid + "/savedata_meta/" + tid;
+    struct stat st {};
+    if (::stat(src_sd.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Source savedata not found\"}");
+      return;
+    }
+    const std::string dst_sd = "/user/home/" + dst_uid + "/savedata/" + tid;
+    const std::string dst_md = "/user/home/" + dst_uid + "/savedata_meta/" + tid;
+    if (::stat(dst_sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+      const std::string snap = "/data/MaxHEN/backups/savedata/.pre_copy/" + dst_uid + "/savedata/" + tid;
+      mkdirs_for_parent(snap);
+      (void)copy_recursive(dst_sd, snap, true, false);
+    }
+    mkdirs_for_parent(dst_sd);
+    std::vector<FsTaskItem> items;
+    items.push_back({src_sd, dst_sd});
+    if (::stat(src_md.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+      mkdirs_for_parent(dst_md);
+      items.push_back({src_md, dst_md});
+    }
+    int st_code = 200;
+    std::string err;
+    if (!start_fs_task("copy", true, std::move(items), false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+  if (method == "GET" && path == "/api/mem/status") {
+    std::string tid;
+    int appid = 0;
+    const bool has_game = get_running_app_tid(tid, appid);
+    const int gpid = has_game ? get_game_pid() : -1;
+    const auto freezes = max::daemon::mem_scan::list_freezes();
+    std::string j = "{\"ok\":true,\"pid\":" + std::to_string(gpid) +
+                    ",\"title_id\":\"" + json_escape(tid) + "\",\"freezes\":[";
+    for (size_t i = 0; i < freezes.size(); ++i) {
+      if (i > 0) j += ",";
+      char abuf[32]{};
+      std::snprintf(abuf, sizeof(abuf), "0x%llx",
+                    static_cast<unsigned long long>(freezes[i].addr));
+      j += "{\"addr\":\"" + std::string(abuf) + "\",\"type\":\"" +
+           max::daemon::mem_scan::value_type_name(freezes[i].type) +
+           "\",\"value\":\"" + json_escape(freezes[i].value_str) + "\"}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+  if (method == "POST" && path == "/api/mem/scan") {
+    std::string tstr, val;
+    max::daemon::mem_scan::ValueType vt{};
+    if (!extract_json_string(body, "type", tstr) ||
+        !extract_json_string(body, "value", val) ||
+        !max::daemon::mem_scan::parse_value_type(tstr, vt)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid type or value\"}");
+      return;
+    }
+    std::string tid;
+    int appid = 0;
+    if (!get_running_app_tid(tid, appid)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
+      return;
+    }
+    const int gpid = get_game_pid();
+    if (gpid <= 1) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Game PID unavailable\"}");
+      return;
+    }
+    std::vector<max::daemon::mem_scan::ScanHit> hits;
+    size_t total = 0;
+    uint64_t base = 0;
+    std::string err;
+    if (!max::daemon::mem_scan::initial_scan(gpid, vt, val, hits, total, base, err)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    std::string j = "{\"ok\":true,\"total\":" + std::to_string(total) +
+                    ",\"hits\":[";
+    for (size_t i = 0; i < hits.size(); ++i) {
+      if (i > 0) j += ",";
+      char abuf[32]{}, obuf[32]{};
+      std::snprintf(abuf, sizeof(abuf), "0x%llx", static_cast<unsigned long long>(hits[i].addr));
+      std::snprintf(obuf, sizeof(obuf), "0x%llx", static_cast<unsigned long long>(hits[i].offset));
+      j += "{\"addr\":\"" + std::string(abuf) + "\",\"offset\":\"" +
+           std::string(obuf) + "\",\"value\":\"" + json_escape(hits[i].value) + "\"}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+  if (method == "POST" && path == "/api/mem/next") {
+    std::string cstr, val;
+    max::daemon::mem_scan::NextCmp cmp{};
+    if (!extract_json_string(body, "cmp", cstr) ||
+        !max::daemon::mem_scan::parse_next_cmp(cstr, cmp)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid comparison\"}");
+      return;
+    }
+    (void)extract_json_string(body, "value", val);
+    std::string tid;
+    int appid = 0;
+    const int gpid = get_running_app_tid(tid, appid) ? get_game_pid() : -1;
+    if (gpid <= 1) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
+      return;
+    }
+    std::vector<max::daemon::mem_scan::ScanHit> hits;
+    size_t total = 0;
+    uint64_t base = 0;
+    std::string err;
+    if (!max::daemon::mem_scan::next_scan(gpid, cmp, val, hits, total, base, err)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    std::string j = "{\"ok\":true,\"total\":" + std::to_string(total) + ",\"hits\":[";
+    for (size_t i = 0; i < hits.size(); ++i) {
+      if (i > 0) j += ",";
+      char abuf[32]{}, obuf[32]{};
+      std::snprintf(abuf, sizeof(abuf), "0x%llx", static_cast<unsigned long long>(hits[i].addr));
+      std::snprintf(obuf, sizeof(obuf), "0x%llx", static_cast<unsigned long long>(hits[i].offset));
+      j += "{\"addr\":\"" + std::string(abuf) + "\",\"offset\":\"" +
+           std::string(obuf) + "\",\"value\":\"" + json_escape(hits[i].value) + "\"}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+  if (method == "POST" && path == "/api/mem/write") {
+    std::string addr_s, tstr, val;
+    max::daemon::mem_scan::ValueType vt{};
+    if (!extract_json_string(body, "addr", addr_s) ||
+        !extract_json_string(body, "type", tstr) ||
+        !extract_json_string(body, "value", val) ||
+        !max::daemon::mem_scan::parse_value_type(tstr, vt)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid parameters\"}");
+      return;
+    }
+    const uint64_t addr = std::strtoull(addr_s.c_str(), nullptr, 0);
+    std::string tid;
+    int appid = 0;
+    const int gpid = get_running_app_tid(tid, appid) ? get_game_pid() : -1;
+    if (gpid <= 1 || addr == 0) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
+      return;
+    }
+    std::string err;
+    if (!max::daemon::mem_scan::write_value(gpid, addr, vt, val, err)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+  if (method == "POST" && path == "/api/mem/freeze") {
+    std::string addr_s, tstr, val;
+    bool en = false;
+    max::daemon::mem_scan::ValueType vt{};
+    if (!extract_json_string(body, "addr", addr_s) ||
+        !extract_json_string(body, "type", tstr) ||
+        !extract_json_bool(body, "enable", en) ||
+        !max::daemon::mem_scan::parse_value_type(tstr, vt)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid freeze parameters\"}");
+      return;
+    }
+    (void)extract_json_string(body, "value", val);
+    const uint64_t addr = std::strtoull(addr_s.c_str(), nullptr, 0);
+    std::string tid;
+    int appid = 0;
+    const int gpid = get_running_app_tid(tid, appid) ? get_game_pid() : -1;
+    max::daemon::mem_scan::set_freeze(gpid, addr, vt, val, en);
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+  if (method == "POST" && path == "/api/mem/export") {
+    std::string addr_s, tstr, val, cname;
+    max::daemon::mem_scan::ValueType vt{};
+    if (!extract_json_string(body, "addr", addr_s) ||
+        !extract_json_string(body, "type", tstr) ||
+        !extract_json_string(body, "value", val) ||
+        !max::daemon::mem_scan::parse_value_type(tstr, vt)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid export parameters\"}");
+      return;
+    }
+    (void)extract_json_string(body, "name", cname);
+    const uint64_t addr = std::strtoull(addr_s.c_str(), nullptr, 0);
+    std::string tid;
+    int appid = 0;
+    if (!get_running_app_tid(tid, appid)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
+      return;
+    }
+    std::string out_path, err;
+    if (!max::daemon::mem_scan::export_cheat_json(tid, "01.00", cname, addr, vt, val, out_path, err)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"path\":\"" + json_escape(out_path) + "\"}");
+    return;
+  }
+  if (method == "GET" && path == "/api/system/check_update") {
+    std::string out;
+    if (!IPC_Client::get_instance(true).check_update(out)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Update check failed\"}");
+      return;
+    }
+    send_json(fd, 200, out.empty() ? "{\"ok\":false}" : out);
+    return;
+  }
+  if (method == "POST" && path == "/api/system/download_update") {
+    std::string url;
+    if (!extract_json_string(body, "url", url) || url.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing url\"}");
+      return;
+    }
+    std::string out;
+    if (!IPC_Client::get_instance(true).download_update(url, out)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Update download failed\"}");
+      return;
+    }
+    send_json(fd, 200, out.empty() ? "{\"ok\":false}" : out);
+    return;
+  }
+  if (method == "POST" && path == "/api/remote/list") {
+    std::string url;
+    if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// LAN share URLs are supported\"}");
+      return;
+    }
+    if (url.back() != '/') {
+      const size_t sl = url.find_last_of('/');
+      if (sl == std::string::npos || url.find('.', sl) == std::string::npos)
+        url += '/';
+    }
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string tmp_p = "/data/MaxHEN/tmp/remote_dir.html";
+    std::string err;
+    if (!download_http_pkg(url, tmp_p, err, false)) {
+      send_json(fd, 502, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    std::string html;
+    struct stat st {};
+    if (::stat(tmp_p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= 512 * 1024) {
+      const int hfd = ::open(tmp_p.c_str(), O_RDONLY);
+      if (hfd >= 0) {
+        html.resize(static_cast<size_t>(st.st_size));
+        if (!html.empty() && !read_at(hfd, 0, html.data(), html.size()))
+          html.clear();
+        ::close(hfd);
+      }
+    }
+    (void)::unlink(tmp_p.c_str());
+    std::string j = "{\"ok\":true,\"url\":\"" + json_escape(url) + "\",\"entries\":[";
+    bool first = true;
+    size_t pos = 0;
+    int count = 0;
+    while (count < 300) {
+      const size_t hp = html.find("href=\"", pos);
+      if (hp == std::string::npos) break;
+      const size_t q2 = html.find('"', hp + 6);
+      if (q2 == std::string::npos) break;
+      std::string href = html.substr(hp + 6, q2 - (hp + 6));
+      pos = q2 + 1;
+      if (href.empty() || href[0] == '?' || href[0] == '#' || href == "../" || href == "./" || href == "/")
+        continue;
+      const bool is_dir = (href.back() == '/');
+      std::string full_url = href;
+      if (href.rfind("http://", 0) != 0) {
+        if (href[0] == '/') {
+          const size_t host_end = url.find('/', 7);
+          full_url = (host_end == std::string::npos ? url : url.substr(0, host_end)) + href;
+        } else {
+          full_url = url + href;
+        }
+      }
+      if (!first) j += ",";
+      first = false;
+      ++count;
+      j += "{\"name\":\"" + json_escape(href) + "\",\"url\":\"" +
+           json_escape(full_url) + "\",\"is_dir\":" +
+           (is_dir ? "true" : "false") + "}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
     return;
   }
 
