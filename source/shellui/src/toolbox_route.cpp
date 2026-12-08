@@ -38,6 +38,7 @@ RouteResult resolve_resource(const RouteInput &in) {
   out.flags.is_remote_play = (in.resource == kRemotePlayXml);
   out.flags.is_su_menu = (in.resource == kSuperuserXml);
   out.flags.is_quick_menu = (in.resource == "quick_menu.xml");
+  out.flags.is_music_focus = (in.resource == "music_focus.xml");
 
   if (in.quick_menu_shortcut) {
     out.flags.is_debug_settings = false;
@@ -93,6 +94,8 @@ RouteResult resolve_resource(const RouteInput &in) {
   } else if (out.flags.is_quick_menu) {
     out.page = Page::QuickMenu;
     out.clear_quick_menu_shortcut_after = true;
+  } else if (out.flags.is_music_focus) {
+    out.page = Page::MusicFocus;
   } else if (out.flags.is_su_menu) {
     out.page = Page::SuperuserPass;
   } else {

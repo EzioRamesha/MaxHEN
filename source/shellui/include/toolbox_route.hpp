@@ -34,6 +34,7 @@ enum class Page : unsigned char {
   PluginProgress,    /**< external plugin start/stop progress transition page */
   FileBrowser,        /**< reusable lightweight file browser (All/PKG/Payload/Patch) */
   QuickMenu,          /**< in-game quick menu (L1+R1+Options) */
+  MusicFocus,         /**< silent Music Focus screen (no game-tile BGM) */
   SuperuserPass,      /**< recognized; still use original stream */
   RedirectOgDebug,    /**< og_debug.xml → debug_settings resource */
 };
@@ -74,6 +75,7 @@ struct RouteFlags {
   bool is_remote_play = false;
   bool is_plugin_progress = false;
   bool is_quick_menu = false;
+  bool is_music_focus = false;
 };
 
 struct RouteResult {

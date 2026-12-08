@@ -1263,8 +1263,29 @@ void generate_quick_menu_xml(std::string& new_xml) {
               "Force 120Hz output when supported")
       .link("id_cheats", toolbox_i18n::tr("cheats.link"), "cheats.xml",
             "Browse and toggle cheats for the running game", kIconGame)
+      .link("id_music_focus", "Music Focus Mode", "music_focus.xml",
+            "Silent screen for Remote Music playback (no game-tile BGM)",
+            kIconSettings)
       .link("id_file_browser", toolbox_i18n::tr("file_browser.title"),
             "file_browser.xml",
             "Browse files, install PKGs, and backup saves", kIconFolder);
+  new_xml = page.build();
+}
+
+void generate_music_focus_xml(std::string& new_xml) {
+  ps5ui::Page page("id_music_focus_page", "MaxHEN Music Focus");
+  page.root_focus("id_music_focus_info");
+  page.label("id_music_focus_info",
+             "Silent Mode Active — Home & Game-Tile BGM Disabled",
+             ps5ui::Style::Center)
+      .label("id_music_focus_url",
+             "Control playback from http://<PS5-IP>:9080 -> Remote Music",
+             ps5ui::Style::Center)
+      .toggle("id_overlay_enabled", toolbox_i18n::tr("overlay.enabled"),
+              toolbox_on("id_overlay_enabled"),
+              "Show or hide the performance overlay")
+      .toggle("id_enable_fan_speed", toolbox_i18n::tr("fan.enable"),
+              toolbox_on("id_enable_fan_speed"),
+              toolbox_i18n::tr("fan.enable.sub"));
   new_xml = page.build();
 }

@@ -71,50 +71,76 @@ int g_volume = 85;
 bool g_inited = false;
 
 using AudioOutFn = int (*)(int handle, const void *ptr);
+using AudioSetVolFn = int (*)(int handle, int flag, int *vol);
 DetourHandle g_audio_detour{};
+DetourHandle g_vol_detour{};
 AudioOutFn g_orig_audio_out = nullptr;
+AudioSetVolFn g_orig_set_vol = nullptr;
 std::mutex g_mute_mu;
 std::vector<int> g_muted_handles;
+
+void track_muted_handle(int handle) {
+  std::lock_guard<std::mutex> lk(g_mute_mu);
+  for (int h : g_muted_handles) {
+    if (h == handle)
+      return;
+  }
+  if (g_muted_handles.size() < 16)
+    g_muted_handles.push_back(handle);
+}
+
+int audio_set_vol_hook(int handle, int flag, int *vol) {
+  if (g_remote_playing.load(std::memory_order_acquire) &&
+      handle != g_active_port.load(std::memory_order_acquire)) {
+    track_muted_handle(handle);
+    int zero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    return g_orig_set_vol ? g_orig_set_vol(handle, flag, zero)
+                          : sceAudioOutSetVolume(handle, flag, zero);
+  }
+  return g_orig_set_vol ? g_orig_set_vol(handle, flag, vol)
+                        : sceAudioOutSetVolume(handle, flag, vol);
+}
 
 int audio_out_hook(int handle, const void *ptr) {
   if (g_remote_playing.load(std::memory_order_acquire) &&
       handle != g_active_port.load(std::memory_order_acquire)) {
-    bool already = false;
-    {
-      std::lock_guard<std::mutex> lk(g_mute_mu);
-      for (int h : g_muted_handles) {
-        if (h == handle) {
-          already = true;
-          break;
-        }
-      }
-      if (!already && g_muted_handles.size() < 16)
-        g_muted_handles.push_back(handle);
-    }
-    if (!already) {
-      int zero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    track_muted_handle(handle);
+    int zero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    if (g_orig_set_vol)
+      (void)g_orig_set_vol(handle, 0x3, zero);
+    else
       (void)sceAudioOutSetVolume(handle, 0x3, zero);
-    }
   }
   return g_orig_audio_out ? g_orig_audio_out(handle, ptr)
                           : sceAudioOutOutput(handle, ptr);
 }
 
 void install_bgm_mute_hook() {
-  if (g_orig_audio_out)
+  if (g_orig_audio_out && g_orig_set_vol)
     return;
   const int mod = sceKernelLoadStartModule(
       "/system/common/lib/libSceAudioOut.sprx", 0, nullptr, 0, nullptr, nullptr);
   if (mod < 0)
     return;
-  void *addr = nullptr;
-  if (sceKernelDlsym(mod, "sceAudioOutOutput", &addr) != 0 || !addr)
-    return;
-  if (DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(addr),
-                               reinterpret_cast<void *>(&audio_out_hook),
-                               &g_audio_detour)) {
-    g_orig_audio_out = reinterpret_cast<AudioOutFn>(g_audio_detour.trampoline);
-    LOG_INFO("[shellui_audio] hooked sceAudioOutOutput for Home BGM ducking");
+  if (!g_orig_set_vol) {
+    void *vaddr = nullptr;
+    if (sceKernelDlsym(mod, "sceAudioOutSetVolume", &vaddr) == 0 && vaddr &&
+        DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(vaddr),
+                                 reinterpret_cast<void *>(&audio_set_vol_hook),
+                                 &g_vol_detour)) {
+      g_orig_set_vol = reinterpret_cast<AudioSetVolFn>(g_vol_detour.trampoline);
+      LOG_INFO("[shellui_audio] hooked sceAudioOutSetVolume for BGM lock");
+    }
+  }
+  if (!g_orig_audio_out) {
+    void *addr = nullptr;
+    if (sceKernelDlsym(mod, "sceAudioOutOutput", &addr) == 0 && addr &&
+        DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(addr),
+                                 reinterpret_cast<void *>(&audio_out_hook),
+                                 &g_audio_detour)) {
+      g_orig_audio_out = reinterpret_cast<AudioOutFn>(g_audio_detour.trampoline);
+      LOG_INFO("[shellui_audio] hooked sceAudioOutOutput for Home BGM ducking");
+    }
   }
 }
 
@@ -126,8 +152,12 @@ void restore_muted_bgm_handles() {
     handles.swap(g_muted_handles);
   }
   int full[8] = {32768, 32768, 32768, 32768, 32768, 32768, 32768, 32768};
-  for (int h : handles)
-    (void)sceAudioOutSetVolume(h, 0x3, full);
+  for (int h : handles) {
+    if (g_orig_set_vol)
+      (void)g_orig_set_vol(h, 0x3, full);
+    else
+      (void)sceAudioOutSetVolume(h, 0x3, full);
+  }
 }
 
 void apply_volume(int handle, int vol_0_100) {
@@ -135,7 +165,10 @@ void apply_volume(int handle, int vol_0_100) {
     return;
   const int v = (std::clamp(vol_0_100, 0, 100) * 32768) / 100;
   int vol[8] = {v, v, v, v, v, v, v, v};
-  (void)sceAudioOutSetVolume(handle, 0x3, vol);
+  if (g_orig_set_vol)
+    (void)g_orig_set_vol(handle, 0x3, vol);
+  else
+    (void)sceAudioOutSetVolume(handle, 0x3, vol);
 }
 
 int ensure_audio_port() {

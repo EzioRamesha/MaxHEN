@@ -55,6 +55,7 @@ void generate_overlay_metric_xml(std::string& xml_buffer,
 void generate_account_xml(std::string& xml_buffer);
 void generate_toolbox_xml(std::string& new_xml);
 void generate_quick_menu_xml(std::string& new_xml);
+void generate_music_focus_xml(std::string& new_xml);
 void Patch_Main_thread_Check(MonoImage * image_core);
 uint64_t Get_Address_of_Method(MonoImage* Assembly_Image, const char* Name_Space,
                                const char* Class_Name, const char* Method_Name,

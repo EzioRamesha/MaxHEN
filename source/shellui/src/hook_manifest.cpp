@@ -29,6 +29,7 @@ void generate_plugin_config_xml(std::string &xml_buffer);
 void generate_account_xml(std::string &xml_buffer);
 void generate_toolbox_xml(std::string &new_xml);
 void generate_quick_menu_xml(std::string &new_xml);
+void generate_music_focus_xml(std::string &new_xml);
 void generate_cheats_xml(std::string &new_xml, std::string &not_open_tid,
                          bool running_as_debug_settings,
                          bool show_while_not_open);
@@ -194,6 +195,9 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
     generate_quick_menu_xml(new_xml_string);
     if (route.clear_quick_menu_shortcut_after)
       g_ui.clear_quick_menu_shortcut();
+    break;
+  case toolbox::Page::MusicFocus:
+    generate_music_focus_xml(new_xml_string);
     break;
   case toolbox::Page::Patches:
     generate_patches_xml(new_xml_string, g_ui.current_menu_tid,
