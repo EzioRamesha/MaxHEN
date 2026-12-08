@@ -23,6 +23,11 @@ int sceAudioOutInit(void);
 int sceAudioOutOpen(int userId, int type, int index, uint32_t len,
                     uint32_t freq, uint32_t param);
 int sceAudioOutOutput(int handle, const void *ptr);
+struct SceAudioOutOutputParam {
+  int32_t handle;
+  const void *ptr;
+};
+int sceAudioOutOutputs(SceAudioOutOutputParam *param, uint32_t num);
 int sceAudioOutSetVolume(int handle, int flag, int *vol);
 int sceAudioOutClose(int handle);
 int sceUserServiceGetForegroundUser(int32_t *userId);
@@ -63,6 +68,7 @@ struct PacketHeader {
 
 std::atomic<bool> g_running{false};
 std::atomic<bool> g_remote_playing{false};
+std::atomic<bool> g_focus_mode{false};
 std::atomic<int> g_active_port{-1};
 pthread_t g_thread{};
 bool g_thread_started = false;
@@ -71,10 +77,13 @@ int g_volume = 85;
 bool g_inited = false;
 
 using AudioOutFn = int (*)(int handle, const void *ptr);
+using AudioOutsFn = int (*)(SceAudioOutOutputParam *param, uint32_t num);
 using AudioSetVolFn = int (*)(int handle, int flag, int *vol);
 DetourHandle g_audio_detour{};
+DetourHandle g_audios_detour{};
 DetourHandle g_vol_detour{};
 AudioOutFn g_orig_audio_out = nullptr;
+AudioOutsFn g_orig_audio_outs = nullptr;
 AudioSetVolFn g_orig_set_vol = nullptr;
 std::mutex g_mute_mu;
 std::vector<int> g_muted_handles;
@@ -89,8 +98,22 @@ void track_muted_handle(int handle) {
     g_muted_handles.push_back(handle);
 }
 
+bool should_mute_bgm() noexcept {
+  return g_remote_playing.load(std::memory_order_acquire) ||
+         g_focus_mode.load(std::memory_order_acquire);
+}
+
+void mute_handle(int handle) {
+  track_muted_handle(handle);
+  int zero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  if (g_orig_set_vol)
+    (void)g_orig_set_vol(handle, 0x3, zero);
+  else
+    (void)sceAudioOutSetVolume(handle, 0x3, zero);
+}
+
 int audio_set_vol_hook(int handle, int flag, int *vol) {
-  if (g_remote_playing.load(std::memory_order_acquire) &&
+  if (should_mute_bgm() &&
       handle != g_active_port.load(std::memory_order_acquire)) {
     track_muted_handle(handle);
     int zero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
@@ -102,21 +125,28 @@ int audio_set_vol_hook(int handle, int flag, int *vol) {
 }
 
 int audio_out_hook(int handle, const void *ptr) {
-  if (g_remote_playing.load(std::memory_order_acquire) &&
+  if (should_mute_bgm() &&
       handle != g_active_port.load(std::memory_order_acquire)) {
-    track_muted_handle(handle);
-    int zero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    if (g_orig_set_vol)
-      (void)g_orig_set_vol(handle, 0x3, zero);
-    else
-      (void)sceAudioOutSetVolume(handle, 0x3, zero);
+    mute_handle(handle);
   }
   return g_orig_audio_out ? g_orig_audio_out(handle, ptr)
                           : sceAudioOutOutput(handle, ptr);
 }
 
+int audio_outputs_hook(SceAudioOutOutputParam *param, uint32_t num) {
+  if (param && should_mute_bgm()) {
+    const int active = g_active_port.load(std::memory_order_acquire);
+    for (uint32_t i = 0; i < num; ++i) {
+      if (param[i].handle >= 0 && param[i].handle != active)
+        mute_handle(param[i].handle);
+    }
+  }
+  return g_orig_audio_outs ? g_orig_audio_outs(param, num)
+                           : sceAudioOutOutputs(param, num);
+}
+
 void install_bgm_mute_hook() {
-  if (g_orig_audio_out && g_orig_set_vol)
+  if (g_orig_audio_out && g_orig_audio_outs && g_orig_set_vol)
     return;
   const int mod = sceKernelLoadStartModule(
       "/system/common/lib/libSceAudioOut.sprx", 0, nullptr, 0, nullptr, nullptr);
@@ -142,10 +172,23 @@ void install_bgm_mute_hook() {
       LOG_INFO("[shellui_audio] hooked sceAudioOutOutput for Home BGM ducking");
     }
   }
+  if (!g_orig_audio_outs) {
+    void *saddr = nullptr;
+    if (sceKernelDlsym(mod, "sceAudioOutOutputs", &saddr) == 0 && saddr &&
+        DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(saddr),
+                                 reinterpret_cast<void *>(&audio_outputs_hook),
+                                 &g_audios_detour)) {
+      g_orig_audio_outs =
+          reinterpret_cast<AudioOutsFn>(g_audios_detour.trampoline);
+      LOG_INFO("[shellui_audio] hooked sceAudioOutOutputs for Home BGM ducking");
+    }
+  }
 }
 
 void restore_muted_bgm_handles() {
   g_remote_playing.store(false, std::memory_order_release);
+  if (g_focus_mode.load(std::memory_order_acquire))
+    return;
   std::vector<int> handles;
   {
     std::lock_guard<std::mutex> lk(g_mute_mu);
@@ -327,6 +370,15 @@ bool start() noexcept {
   }
   g_thread_started = true;
   return true;
+}
+
+void set_focus_mode(bool active) noexcept {
+  g_focus_mode.store(active, std::memory_order_release);
+  if (active) {
+    install_bgm_mute_hook();
+  } else if (!g_remote_playing.load(std::memory_order_acquire)) {
+    restore_muted_bgm_handles();
+  }
 }
 
 void stop() noexcept {

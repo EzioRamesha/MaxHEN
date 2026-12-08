@@ -1277,20 +1277,16 @@ void generate_quick_menu_xml(std::string& new_xml) {
 }
 
 void generate_music_focus_xml(std::string& new_xml) {
-  load_settings();
   ps5ui::Page page("id_music_focus_page", "MaxHEN Music Focus");
-  page.root_focus("id_overlay_enabled");
+  page.root_focus("id_music_focus_status");
   page.label("id_music_focus_info",
-             "Silent Mode Active — Home & Game-Tile BGM Disabled",
+             "Silent Mode Active — Home & Game-Tile BGM Muted",
              ps5ui::Style::Center)
       .label("id_music_focus_url",
              "Control playback from http://<PS5-IP>:9080 -> Remote Music",
              ps5ui::Style::Center)
-      .toggle("id_overlay_enabled", toolbox_i18n::tr("overlay.enabled"),
-              toolbox_on("id_overlay_enabled"),
-              "Show or hide the performance overlay")
-      .toggle("id_enable_fan_speed", toolbox_i18n::tr("fan.enable"),
-              toolbox_on("id_enable_fan_speed"),
-              toolbox_i18n::tr("fan.enable.sub"));
+      .button("id_music_focus_status", "Music Focus Active",
+              "System BGM is muted while on this screen. Press Circle to return.",
+              std::nullopt, kIconSettings);
   new_xml = page.build();
 }

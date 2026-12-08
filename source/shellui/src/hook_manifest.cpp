@@ -9,6 +9,7 @@
 #include "progress_dialog.hpp"
 #include "plugin_progress.hpp"
 #include "remote_play.hpp"
+#include "shellui_audio.hpp"
 #include "toolbox_route.hpp"
 #include "dynamic_ui_runtime.hpp"
 #include "external_plugin_ui.hpp"
@@ -197,6 +198,7 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
       g_ui.clear_quick_menu_shortcut();
     break;
   case toolbox::Page::MusicFocus:
+    max::shellui::audio::set_focus_mode(true);
     generate_music_focus_xml(new_xml_string);
     break;
   case toolbox::Page::Patches:
