@@ -20,6 +20,9 @@
 #include <max/version.h>
 
 #include <cerrno>
+#include <cctype>
+#include <cstring>
+#include <dirent.h>
 #include <fcntl.h>
 #include <string>
 #include <sys/stat.h>
@@ -225,6 +228,52 @@ static void copy_file_atomic(const std::string &src, const std::string &dst) {
   }
 }
 
+static bool contains_ci(const char *hay, const char *needle) {
+  if (!hay || !needle)
+    return false;
+  const size_t nlen = std::strlen(needle);
+  for (const char *p = hay; *p; ++p) {
+    size_t i = 0;
+    while (i < nlen && p[i] &&
+           std::tolower(static_cast<unsigned char>(p[i])) ==
+               std::tolower(static_cast<unsigned char>(needle[i]))) {
+      ++i;
+    }
+    if (i == nlen)
+      return true;
+  }
+  return false;
+}
+
+static bool sync_existing_elf_in_dir(const std::string &dir,
+                                     const std::string &src, int depth) {
+  if (depth > 3)
+    return false;
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return false;
+  bool updated_any = false;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (de->d_name[0] == '.')
+      continue;
+    const std::string full = dir + "/" + de->d_name;
+    struct stat st {};
+    if (::stat(full.c_str(), &st) != 0)
+      continue;
+    if (S_ISDIR(st.st_mode)) {
+      if (sync_existing_elf_in_dir(full, src, depth + 1))
+        updated_any = true;
+    } else if (S_ISREG(st.st_mode) && contains_ci(de->d_name, "maxhen") &&
+               contains_ci(de->d_name, ".elf")) {
+      copy_file_atomic(src, full);
+      updated_any = true;
+    }
+  }
+  ::closedir(d);
+  return updated_any;
+}
+
 Reply handle_download_update(const RequestContext &ctx) {
   if (!ctx.json)
     return Reply::invalid("Invalid JSON");
@@ -295,6 +344,16 @@ Reply handle_download_update(const RequestContext &ctx) {
   struct stat eta_st {};
   if (::stat("/data/etaHEN/payloads", &eta_st) == 0 && S_ISDIR(eta_st.st_mode))
     copy_file_atomic(final_path, "/data/etaHEN/payloads/MaxHEN.elf");
+  struct stat pld_st {};
+  if (::stat("/data/pldmgr/payloads", &pld_st) == 0 && S_ISDIR(pld_st.st_mode)) {
+    if (!sync_existing_elf_in_dir("/data/pldmgr/payloads", final_path, 0)) {
+      (void)::mkdir("/data/pldmgr/payloads/local", 0777);
+      copy_file_atomic(final_path, "/data/pldmgr/payloads/local/MaxHEN.elf");
+    }
+  }
+  struct stat auto_st {};
+  if (::stat("/data/ps5_autoloader", &auto_st) == 0 && S_ISDIR(auto_st.st_mode))
+    (void)sync_existing_elf_in_dir("/data/ps5_autoloader", final_path, 0);
   return Reply::ok("{\"ok\":true,\"path\":\"" + final_path +
                    "\",\"bytes\":" + std::to_string(total_bytes) + "}");
 }
