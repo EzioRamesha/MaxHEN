@@ -258,7 +258,7 @@ void *guard_worker(void *) {
 } // namespace
 } // namespace max::shellui::ps4
 
-extern "C" int main(void) {
+int main(void) {
   LOG_INFO("[MaxHEN-PS4] ShellUI payload starting on %s", MAX_CONSOLE_NAME);
   max::shellui::ps4::install_debug_gates();
 
