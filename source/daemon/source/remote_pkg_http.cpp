@@ -37,6 +37,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <netdb.h>
+#include <mutex>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -2663,8 +2664,9 @@ async function rmStartControl(f,gen){
   const title=(m&&m.title)?m.title:f.name;
   const artist=(m&&m.artist)?m.artist:"";
   const album=(m&&m.album)?m.album:"";
+  const r=await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"start",gen,title,artist,album})});
   rmSyncCover(f);
-  return fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"start",gen,title,artist,album})});
+  return r;
 }
 async function rmStartLiveFallback(f,myGen){
   const ctx=rmEnsureCtx();
@@ -5367,6 +5369,74 @@ void handle_system_diag_zip(int fd) {
   (void)::unlink(zip_path.c_str());
 }
 
+std::mutex g_np_mu;
+std::string g_np_title;
+std::string g_np_artist;
+std::string g_np_album;
+std::string g_np_cover;
+
+void write_now_playing_locked() {
+  if (FILE *fp = std::fopen("/data/MaxHEN/now_playing.txt.tmp", "w")) {
+    std::fprintf(fp, "%s\n%s\n%s\n%s\n", g_np_title.c_str(),
+                 g_np_artist.c_str(), g_np_album.c_str(), g_np_cover.c_str());
+    std::fclose(fp);
+    (void)::chmod("/data/MaxHEN/now_playing.txt.tmp", 0666);
+    (void)::rename("/data/MaxHEN/now_playing.txt.tmp",
+                   "/data/MaxHEN/now_playing.txt");
+  }
+}
+
+void now_playing_set_meta(const std::string &title, const std::string &artist,
+                          const std::string &album) {
+  std::lock_guard<std::mutex> lk(g_np_mu);
+  g_np_title = title;
+  g_np_artist = artist;
+  g_np_album = album;
+  write_now_playing_locked();
+}
+
+void now_playing_set_cover(const std::vector<uint8_t> &img) {
+  std::lock_guard<std::mutex> lk(g_np_mu);
+  (void)::unlink("/data/MaxHEN/now_playing_cover.png");
+  (void)::unlink("/data/MaxHEN/now_playing_cover.jpg");
+  g_np_cover.clear();
+  if (img.size() >= 8) {
+    const bool is_png = (img[0] == 0x89 && img[1] == 0x50 && img[2] == 0x4E &&
+                         img[3] == 0x47);
+    const char *dest = is_png ? "/data/MaxHEN/now_playing_cover.png"
+                              : "/data/MaxHEN/now_playing_cover.jpg";
+    const int cfd = ::open(dest, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (cfd >= 0) {
+      size_t off = 0;
+      while (off < img.size()) {
+        const ssize_t w = ::write(cfd, img.data() + off, img.size() - off);
+        if (w <= 0)
+          break;
+        off += static_cast<size_t>(w);
+      }
+      ::close(cfd);
+      if (off == img.size()) {
+        (void)::chmod(dest, 0666);
+        g_np_cover = is_png ? "/user/data/MaxHEN/now_playing_cover.png"
+                            : "/user/data/MaxHEN/now_playing_cover.jpg";
+      }
+    }
+  }
+  if (!g_np_title.empty() || !g_np_cover.empty())
+    write_now_playing_locked();
+}
+
+void now_playing_clear() {
+  std::lock_guard<std::mutex> lk(g_np_mu);
+  g_np_title.clear();
+  g_np_artist.clear();
+  g_np_album.clear();
+  g_np_cover.clear();
+  (void)::unlink("/data/MaxHEN/now_playing.txt");
+  (void)::unlink("/data/MaxHEN/now_playing_cover.png");
+  (void)::unlink("/data/MaxHEN/now_playing_cover.jpg");
+}
+
 void handle_client(int fd) {
   std::string req;
   req.reserve(2048);
@@ -5840,47 +5910,7 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false}");
       return;
     }
-    (void)::unlink("/data/MaxHEN/now_playing_cover.png");
-    (void)::unlink("/data/MaxHEN/now_playing_cover.jpg");
-    std::string cover_path;
-    if (img.size() >= 8) {
-      const bool is_png =
-          (img[0] == 0x89 && img[1] == 0x50 && img[2] == 0x4E && img[3] == 0x47);
-      const char *dest = is_png ? "/data/MaxHEN/now_playing_cover.png"
-                                : "/data/MaxHEN/now_playing_cover.jpg";
-      const int cfd = ::open(dest, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-      if (cfd >= 0) {
-        size_t off = 0;
-        while (off < img.size()) {
-          const ssize_t w = ::write(cfd, img.data() + off, img.size() - off);
-          if (w <= 0)
-            break;
-          off += static_cast<size_t>(w);
-        }
-        ::close(cfd);
-        if (off == img.size())
-          cover_path = dest;
-      }
-    }
-    // Preserve title/artist/album lines 1-3, update line 4 (cover_path)
-    std::string lines[3];
-    if (FILE *fp = std::fopen("/data/MaxHEN/now_playing.txt", "r")) {
-      char buf[512];
-      for (int i = 0; i < 3 && std::fgets(buf, sizeof(buf), fp); ++i) {
-        std::string s(buf);
-        while (!s.empty() && (s.back() == '\n' || s.back() == '\r'))
-          s.pop_back();
-        lines[i] = std::move(s);
-      }
-      std::fclose(fp);
-    }
-    if (FILE *fp = std::fopen("/data/MaxHEN/now_playing.txt.tmp", "w")) {
-      std::fprintf(fp, "%s\n%s\n%s\n%s\n", lines[0].c_str(), lines[1].c_str(),
-                   lines[2].c_str(), cover_path.c_str());
-      std::fclose(fp);
-      (void)::rename("/data/MaxHEN/now_playing.txt.tmp",
-                     "/data/MaxHEN/now_playing.txt");
-    }
+    now_playing_set_cover(img);
     send_json(fd, 200, "{\"ok\":true}");
     return;
   }
@@ -6523,38 +6553,15 @@ void handle_client(int fd) {
         }
         return s;
       };
-      std::string existing_cover;
-      if (FILE *fp = std::fopen("/data/MaxHEN/now_playing.txt", "r")) {
-        char buf[512];
-        for (int i = 0; i < 4 && std::fgets(buf, sizeof(buf), fp); ++i) {
-          if (i == 3) {
-            existing_cover = buf;
-            while (!existing_cover.empty() &&
-                   (existing_cover.back() == '\n' ||
-                    existing_cover.back() == '\r')) {
-              existing_cover.pop_back();
-            }
-          }
-        }
-        std::fclose(fp);
-      }
-      if (FILE *fp = std::fopen("/data/MaxHEN/now_playing.txt.tmp", "w")) {
-        std::fprintf(fp, "%s\n%s\n%s\n%s\n", clean_line(title).c_str(),
-                     clean_line(artist).c_str(), clean_line(album).c_str(),
-                     existing_cover.c_str());
-        std::fclose(fp);
-        (void)::rename("/data/MaxHEN/now_playing.txt.tmp",
-                       "/data/MaxHEN/now_playing.txt");
-      }
+      now_playing_set_meta(clean_line(title), clean_line(artist),
+                           clean_line(album));
       max::daemon::remote_audio::start(gen, title);
     } else if (cmd == "pause") {
       max::daemon::remote_audio::pause();
     } else if (cmd == "resume") {
       max::daemon::remote_audio::resume();
     } else if (cmd == "stop") {
-      (void)::unlink("/data/MaxHEN/now_playing.txt");
-      (void)::unlink("/data/MaxHEN/now_playing_cover.png");
-      (void)::unlink("/data/MaxHEN/now_playing_cover.jpg");
+      now_playing_clear();
       max::daemon::remote_audio::stop();
     } else if (cmd == "volume") {
       int vol = 85;

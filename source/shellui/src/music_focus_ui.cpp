@@ -178,8 +178,28 @@ NowPlayingInfo read_now_playing() {
   }
   std::fclose(fp);
 
-  if (!info.cover_path.empty() && ::access(info.cover_path.c_str(), R_OK) != 0)
+  if (!info.cover_path.empty() && info.cover_path.rfind("/data/", 0) == 0) {
+    const std::string user_path = "/user" + info.cover_path;
+    if (::access(user_path.c_str(), R_OK) == 0)
+      info.cover_path = user_path;
+  }
+  if (info.cover_path.empty() || ::access(info.cover_path.c_str(), R_OK) != 0) {
     info.cover_path.clear();
+    const char *cover_candidates[] = {
+        "/user/data/MaxHEN/now_playing_cover.png",
+        "/user/data/MaxHEN/now_playing_cover.jpg",
+        "/data/MaxHEN/now_playing_cover.png",
+        "/data/MaxHEN/now_playing_cover.jpg",
+    };
+    for (const char *c : cover_candidates) {
+      if (::access(c, R_OK) == 0) {
+        info.cover_path = c;
+        break;
+      }
+    }
+  }
+  LOG_INFO("[music_focus] read_now_playing title='%s' artist='%s' cover='%s'",
+           info.title.c_str(), info.artist.c_str(), info.cover_path.c_str());
   return info;
 }
 
