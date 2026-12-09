@@ -5,7 +5,7 @@
 
 extern "C" {
 #include <max/proc.h>
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 }
 
 #include <cstdint>

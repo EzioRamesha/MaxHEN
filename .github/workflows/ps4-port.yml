@@ -124,4 +124,6 @@ jobs:
             -DCMAKE_CXX_COMPILER=orbis-clang++ \
             -DMAXHEN_PLATFORM=PS4 \
             -DPS4_PAYLOAD_SDK="$PS4_PAYLOAD_SDK"
-          cmake --build build-ps4 --target max_cjson max_x64_reloc max_platform -- -j"$(nproc)"
+          cmake --build build-ps4 --target \
+            max_cjson max_x64_reloc max_platform max_proc max_ready \
+            max_settings max_ipc max_conflict max_payload max_detour -- -j"$(nproc)"

@@ -6,7 +6,7 @@
  */
 #include <max/proc_dmap.h>
 
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 
 #include <cstdint>
 
@@ -16,6 +16,7 @@ constexpr uint64_t kPtePresent = 1;
 constexpr uint64_t kPteLarge = 128;
 constexpr uint64_t kPhysMask52 = (1ULL << 52) - 1ULL;
 
+#if !defined(__ORBIS__) && !defined(PS4)
 int pmap_offset(uint32_t fw_raw) {
   /* kernel_get_fw_version is 0xAABB0000; util_system_fw_major is >> 16. */
   const uint32_t major = (fw_raw > 0xFFFFu) ? (fw_raw >> 16) : fw_raw;
@@ -25,8 +26,15 @@ int pmap_offset(uint32_t fw_raw) {
     return 0x2E0;
   return 0x2C0; /* 1.xx — kstuff-lite shellui_patch.c */
 }
+#endif
 
 int get_proc_cr3(pid_t pid, uint64_t *cr3, uint64_t *dmap_base) {
+#if defined(__ORBIS__) || defined(PS4)
+  (void)pid;
+  (void)cr3;
+  (void)dmap_base;
+  return -1;
+#else
   const intptr_t proc = kernel_get_proc(pid);
   if (proc == 0)
     return -1;
@@ -54,6 +62,7 @@ int get_proc_cr3(pid_t pid, uint64_t *cr3, uint64_t *dmap_base) {
   if (dmap_base)
     *dmap_base = ptrs[0] - ptrs[1];
   return 0;
+#endif
 }
 
 uint64_t virt2phys(uintptr_t addr, uint64_t dmap, uint64_t pml,

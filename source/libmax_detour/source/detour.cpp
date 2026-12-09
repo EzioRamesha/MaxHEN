@@ -29,7 +29,7 @@ along with this program; see the file COPYING. If not, see
 
 #include <machine/param.h>
 #include <sys/mman.h>
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 
 /*
  * Host (shellui) exports sceKernelMprotect as a *function pointer*
