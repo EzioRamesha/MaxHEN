@@ -3725,7 +3725,11 @@ bool copy_file_buf(const std::string &src, const std::string &dst,
     }
     pthread_join(rt, nullptr);
     if (ok && since_sync > 0) {
+#if defined(__ORBIS__) || defined(PS4)
+      (void)fsync(out_fd);
+#else
       (void)fdatasync(out_fd);
+#endif
       (void)posix_fadvise(out_fd, sync_off, since_sync, POSIX_FADV_DONTNEED);
     }
   }

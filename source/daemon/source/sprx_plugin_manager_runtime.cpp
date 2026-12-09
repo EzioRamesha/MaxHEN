@@ -177,8 +177,17 @@ bool read_ucred_snapshot(pid_t pid,
   snap.rgid = kernel_get_ucred_rgid(pid);
   snap.svgid = kernel_get_ucred_svgid(pid);
   snap.authid = kernel_get_ucred_authid(pid);
+#if defined(__ORBIS__) || defined(PS4)
+  {
+    const intptr_t ucred = kernel_get_proc_ucred(pid);
+    if (!ucred || kernel_copyout(ucred + 0x80, snap.attrs, sizeof(snap.attrs)) != 0)
+      return false;
+  }
+  return snap.authid != 0 && kernel_get_ucred_caps(pid, snap.caps) == 0;
+#else
   return snap.authid != 0 && kernel_get_ucred_caps(pid, snap.caps) == 0 &&
          kernel_get_ucred_attrs(pid, snap.attrs) == 0;
+#endif
 }
 
 bool write_ucred_snapshot(
@@ -186,11 +195,22 @@ bool write_ucred_snapshot(
   if (pid <= 1 || kernel_get_proc(pid) == 0)
     return false;
   bool ok = true;
+#if defined(__ORBIS__) || defined(PS4)
+  {
+    const intptr_t ucred = kernel_get_proc_ucred(pid);
+    if (!ucred || kernel_copyin(snap.attrs, ucred + 0x80, sizeof(snap.attrs)) != 0) {
+      LOG_ERROR("[sprx-manager] restore attrs failed pid=%d",
+                static_cast<int>(pid));
+      ok = false;
+    }
+  }
+#else
   if (kernel_set_ucred_attrs(pid, snap.attrs) != 0) {
     LOG_ERROR("[sprx-manager] restore attrs failed pid=%d",
               static_cast<int>(pid));
     ok = false;
   }
+#endif
   if (kernel_set_ucred_caps(pid, snap.caps) != 0) {
     LOG_ERROR("[sprx-manager] restore caps failed pid=%d",
               static_cast<int>(pid));
