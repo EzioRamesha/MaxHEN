@@ -819,7 +819,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       </div>
       <div class="switch"><span>App Jailbreak Listener</span><input type="checkbox" id="cfgAppJb"></div>
       <div style="margin:10px 0;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
-        <div style="font-weight:700;font-size:13px;margin-bottom:6px">🎨 Overlay Customization (nexHEN-Style)</div>
+        <div style="font-weight:700;font-size:13px;margin-bottom:6px">🎨 Overlay Customization</div>
         <div class="row" style="flex-wrap:wrap;gap:10px;margin-bottom:8px;font-size:12px">
           <label><input type="checkbox" id="cfgOvFps"> FPS</label>
           <label><input type="checkbox" id="cfgOvCpu"> CPU</label>

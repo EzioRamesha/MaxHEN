@@ -89,34 +89,71 @@ void close_clients(std::vector<TcpClient> &clients) {
 
 void *klog_worker(void *) {
   int kfd = -1;
+  int proxy_fd = -1;
   int listen_fd = -1;
   std::vector<TcpClient> clients;
   char buf[4096];
 
   while (g_running.load(std::memory_order_acquire)) {
-    if (kfd < 0) {
+    if (kfd < 0 && proxy_fd < 0) {
       kfd = ::open("/dev/klog", O_RDONLY | O_NONBLOCK, 0);
-      g_klog_open.store(kfd >= 0, std::memory_order_release);
+      if (kfd >= 0) {
+        g_klog_open.store(true, std::memory_order_release);
+        LOG_INFO("[klog] opened /dev/klog directly");
+      } else if (listen_fd < 0) {
+        // If /dev/klog is busy (external klogsrv holds it), mirror 127.0.0.1:3232.
+        const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (s >= 0) {
+          timeval tv{};
+          tv.tv_usec = 200000;
+          (void)::setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+          sockaddr_in addr{};
+          addr.sin_family = AF_INET;
+          addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+          addr.sin_port = htons(kKlogTcpPort);
+          if (::connect(s, reinterpret_cast<const sockaddr *>(&addr),
+                        sizeof(addr)) == 0) {
+            const int flags = ::fcntl(s, F_GETFL, 0);
+            if (flags >= 0)
+              (void)::fcntl(s, F_SETFL, flags | O_NONBLOCK);
+            proxy_fd = s;
+            g_klog_open.store(true, std::memory_order_release);
+            LOG_INFO("[klog] mirroring external klogsrv on 127.0.0.1:%u",
+                     kKlogTcpPort);
+          } else {
+            ::close(s);
+            g_klog_open.store(false, std::memory_order_release);
+          }
+        }
+      }
     }
 
-    if (kfd >= 0) {
+    const int src_fd = (kfd >= 0) ? kfd : proxy_fd;
+    if (src_fd >= 0) {
       for (int iter = 0; iter < 16; ++iter) {
-        const ssize_t n = ::read(kfd, buf, sizeof(buf));
+        const ssize_t n = (kfd >= 0) ? ::read(kfd, buf, sizeof(buf))
+                                     : ::recv(proxy_fd, buf, sizeof(buf), 0);
         if (n > 0) {
           std::lock_guard<std::mutex> lock(g_mu);
           append_bytes_locked(buf, static_cast<size_t>(n));
           continue;
         }
         if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-          ::close(kfd);
-          kfd = -1;
+          if (kfd >= 0) {
+            ::close(kfd);
+            kfd = -1;
+          } else if (proxy_fd >= 0) {
+            ::close(proxy_fd);
+            proxy_fd = -1;
+          }
           g_klog_open.store(false, std::memory_order_release);
         }
         break;
       }
     }
 
-    const bool want_tcp = g_tcp_enabled.load(std::memory_order_acquire);
+    const bool want_tcp =
+        g_tcp_enabled.load(std::memory_order_acquire) && (proxy_fd < 0);
     if (want_tcp && listen_fd < 0) {
       listen_fd = open_tcp_listener();
       if (listen_fd >= 0)
@@ -176,9 +213,9 @@ void *klog_worker(void *) {
       }
     }
 
-    if (kfd >= 0) {
+    if (src_fd >= 0) {
       struct pollfd pfd {};
-      pfd.fd = kfd;
+      pfd.fd = src_fd;
       pfd.events = POLLIN;
       (void)::poll(&pfd, 1, 100);
     } else {
@@ -188,6 +225,8 @@ void *klog_worker(void *) {
 
   if (kfd >= 0)
     ::close(kfd);
+  if (proxy_fd >= 0)
+    ::close(proxy_fd);
   if (listen_fd >= 0)
     ::close(listen_fd);
   close_clients(clients);

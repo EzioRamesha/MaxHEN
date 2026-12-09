@@ -943,7 +943,7 @@ void append_toolbox_network_group(ps5ui::Group& g) {
                     toolbox_on("id_svc_rpcsrv"),
                     "Start/stop rpcsrv.elf RPC server");
       },
-      "Manage bundled/staged payload servers (nexHEN-style)", kIconNetwork,
+      "Manage optional payload servers", kIconNetwork,
       "id_svc_ftpsrv");
 }
 
@@ -1020,7 +1020,7 @@ void append_toolbox_display_group(ps5ui::Group& g) {
                      "Display CPU/SoC temperatures in °F instead of °C")
              .list("id_overlay_label_color", "Label Color",
                    [](ps5ui::ListBuilder& L) {
-                     L.item("id_ovlc_mag", "Magenta (nexHEN)", "0")
+                     L.item("id_ovlc_mag", "Magenta", "0")
                          .item("id_ovlc_cya", "Cyan", "1")
                          .item("id_ovlc_grn", "Green", "2")
                          .item("id_ovlc_yel", "Yellow", "3")
