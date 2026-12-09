@@ -42,7 +42,7 @@ extern "C"
 #define LOOB_BUILDER_SIZE 21
 #define LOOP_BUILDER_TARGET_OFFSET 3
 #define USLEEP_NID "QcteRwbsnV0"
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 
 }
 

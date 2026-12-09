@@ -35,12 +35,12 @@ target_link_libraries(daemon PRIVATE
   max_elfldr
   max_sprx
   max_elfldr_remote
-  NineS
-  SceSystemService
-  SceNotification
-  SceUserService
-  SceAudioOut
-  SceNetCtl
-  SceSysCore
-  kernel_sys
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:NineS>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceSystemService>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceNotification>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceUserService>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceAudioOut>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceNetCtl>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceSysCore>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:kernel_sys>
 )

@@ -9,8 +9,10 @@
 #include <cstring>
 #include <sys/mman.h>
 
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
+#if !defined(__ORBIS__) && !defined(PS4)
 #include <ps5/mdbg.h>
+#endif
 
 #include <max/pt.h>
 #include <max/proc_query.h>
@@ -219,10 +221,18 @@ int map_code_cave_common(pid_t pid, uint64_t addr, size_t len) {
 class MdbgBackend final : public IMemoryBackend {
 public:
   int read(pid_t pid, uint64_t addr, void *buf, size_t len) override {
+#if defined(__ORBIS__) || defined(PS4)
+    return pt_copyout(pid, static_cast<intptr_t>(addr), buf, len);
+#else
     return mdbg_copyout(pid, static_cast<intptr_t>(addr), buf, len);
+#endif
   }
   int write(pid_t pid, uint64_t addr, const void *buf, size_t len) override {
+#if defined(__ORBIS__) || defined(PS4)
+    return pt_copyin(pid, buf, static_cast<intptr_t>(addr), len);
+#else
     return mdbg_copyin(pid, buf, static_cast<intptr_t>(addr), len);
+#endif
   }
   int map_code_cave(pid_t pid, uint64_t addr, size_t len) override {
     return map_code_cave_common(pid, addr, len);

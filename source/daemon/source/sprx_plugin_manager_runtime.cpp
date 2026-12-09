@@ -8,7 +8,7 @@
 #include <max/pt.h>
 #include <max/sprx_plugin_manager.hpp>
 
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 
 #include <chrono>
 #include <cerrno>

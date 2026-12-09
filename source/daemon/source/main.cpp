@@ -42,7 +42,7 @@ along with this program; see the file COPYING. If not, see
 #include <sys/_pthreadtypes.h>
 #include <sys/signal.h>
 #include <netinet/in.h>
-#include <ps5/klog.h>
+#include <max/klog_sdk.h>
 
 // Project includes
 #include "daemon_housekeeping.hpp"
@@ -102,7 +102,11 @@ extern "C" {
     int sceKernelGetAppInfo(int pid, app_info_t *info);
 
     // PayloadAPI definitions
+#if defined(__ORBIS__) || defined(PS4)
+    #include <ps4/payload.h>
+#else
     #include <ps5/payload.h>
+#endif
 
     int sceNotificationSend(int userId, bool isLogged, const char* payload);
 }

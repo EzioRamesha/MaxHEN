@@ -67,7 +67,7 @@ typedef struct app_info {
 } app_info_t;
 
 extern "C" {
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 
 int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
 int sceKernelGetProcessName(int pid, char *name);

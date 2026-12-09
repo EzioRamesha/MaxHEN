@@ -14,7 +14,7 @@
 #include <max/ready.h>
 #include <max/runtime_bins.h>
 #include <max/settings.hpp>
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -25,7 +25,15 @@
 #include <unistd.h>
 
 extern "C" {
+#if defined(__ORBIS__) || defined(PS4)
+bool inject_toolbox(int pid, uint8_t *elf) {
+  (void)pid;
+  (void)elf;
+  return false;
+}
+#else
 bool inject_toolbox(int pid, uint8_t *elf);
+#endif
 }
 
 namespace {

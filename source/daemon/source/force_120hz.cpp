@@ -13,6 +13,21 @@
  */
 
 #include "force_120hz.hpp"
+
+#if defined(__ORBIS__) || defined(PS4)
+namespace max::daemon::force_120hz {
+void init(uint32_t, bool) {}
+bool sync_settings(bool) { return true; }
+bool want_game_hooks(std::string_view) { return false; }
+bool is_videoout_mapped(pid_t) { return false; }
+max::target::Force120HzStageResult
+apply_game_hooks_locked(pid_t, const std::string &, uint64_t) {
+  return max::target::Force120HzStageResult::Done;
+}
+void on_big_app_exited(pid_t) {}
+} // namespace max::daemon::force_120hz
+#else
+
 #include "globalconf.hpp"
 
 #include <max/log.h>
@@ -1192,3 +1207,4 @@ void on_big_app_exited(pid_t pid) {
 }
 
 } // namespace max::daemon::force_120hz
+#endif

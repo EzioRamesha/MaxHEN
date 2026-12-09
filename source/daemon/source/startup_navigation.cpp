@@ -4,7 +4,7 @@
 
 #include <max/platform.h>
 #include <max/settings.hpp>
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 
 #include <cstddef>
 #include <cstdint>
