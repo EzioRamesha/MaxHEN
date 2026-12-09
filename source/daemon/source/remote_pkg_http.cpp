@@ -2334,7 +2334,7 @@ async function rmReadTags(f){
   m.tagsDone=true;
   if(!m.artUrl&&rmFolderArt.has(m.folder))m.artUrl=rmFolderArt.get(m.folder);
   try{
-    const buf=new Uint8Array(await f.slice(0,262144).arrayBuffer());
+    const buf=new Uint8Array(await f.slice(0,1048576).arrayBuffer());
     if(buf.length>=10&&buf[0]===0x49&&buf[1]===0x44&&buf[2]===0x33){
       const ver=buf[3];
       const tagSz=((buf[6]&0x7f)<<21)|((buf[7]&0x7f)<<14)|((buf[8]&0x7f)<<7)|(buf[9]&0x7f);

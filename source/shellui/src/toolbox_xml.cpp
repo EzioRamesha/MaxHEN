@@ -779,8 +779,6 @@ constexpr const char* kIconNetwork =
     "/user/data/MaxHEN/assets/icon_xml_network.png";
 constexpr const char* kIconSave =
     "/user/data/MaxHEN/assets/icon_xml_save.png";
-constexpr const char* kIconFolder =
-    "/user/data/MaxHEN/assets/icon_xml_folder.png";
 
 bool toolbox_on(const char* id) {
   return resolve_toolbox_control_value(id) == "1";
@@ -1299,11 +1297,11 @@ void generate_toolbox_xml(std::string& new_xml) {
       .link("id_file_browser", toolbox_i18n::tr("file_browser.title"),
             "file_browser.xml",
             "Browse, Copy, Move, Delete, Zip & Backup Saves",
-            kIconFolder)
+            kIconHardDrive)
       .link("id_music_focus", "Music Focus Mode",
             "music_focus.xml",
-            "Silent screen for Remote Music playback (no game-tile BGM)",
-            kIconSettings)
+            "Music Player view with album art & 8-ch BGM mute",
+            kIconMenuOption)
       .group(
           "id_group_payloads", toolbox_i18n::tr("group.payloads"),
           [](ps5ui::Group& g) { append_toolbox_payloads_group(g); },
@@ -1370,21 +1368,21 @@ void generate_quick_menu_xml(std::string& new_xml) {
       .link("id_cheats", toolbox_i18n::tr("cheats.link"), "cheats.xml",
             "Browse and toggle cheats for the running game", kIconGame)
       .link("id_music_focus", "Music Focus Mode", "music_focus.xml",
-            "Silent screen for Remote Music playback (no game-tile BGM)",
-            kIconSettings)
+            "Music Player view with album art & 8-ch BGM mute",
+            kIconMenuOption)
       .link("id_file_browser", toolbox_i18n::tr("file_browser.title"),
             "file_browser.xml",
-            "Browse files, install PKGs, and backup saves", kIconFolder);
+            "Browse files, install PKGs, and backup saves", kIconHardDrive);
   new_xml = page.build();
 }
 
 void generate_music_focus_xml(std::string& new_xml) {
   const auto np = max::shellui::music_focus::read_now_playing();
-  ps5ui::Page page("id_music_focus_page", "MaxHEN Music Focus");
+  ps5ui::Page page("id_music_focus_page", "MaxHEN Music Player");
   page.root_focus("id_music_focus_status");
   page.user_custom("id_music_focus_art");
   const std::string title =
-      np.title.empty() ? "Music Focus Active" : np.title;
+      np.title.empty() ? "No Track Playing" : np.title;
   std::string sub;
   if (!np.artist.empty() && !np.album.empty())
     sub = np.artist + " — " + np.album;
@@ -1393,9 +1391,13 @@ void generate_music_focus_xml(std::string& new_xml) {
   else if (!np.album.empty())
     sub = np.album;
   else
-    sub = "System BGM is muted while on this screen. Press Circle to return.";
+    sub = "Start playback in WebUI Studio (:9080) → Remote Music";
   const std::string row_icon =
-      np.cover_path.empty() ? std::string(kIconSettings) : np.cover_path;
-  page.button("id_music_focus_status", title, sub, std::nullopt, row_icon);
+      np.cover_path.empty() ? std::string("/user/data/MaxHEN/maxhen.png")
+                            : np.cover_path;
+  page.button("id_music_focus_status", title, sub, std::nullopt, row_icon)
+      .label("id_music_focus_hint",
+             "8-Channel Home/Game BGM Muted • Control playback & EQ from WebUI (:9080)",
+             ps5ui::Style::Center);
   new_xml = page.build();
 }
