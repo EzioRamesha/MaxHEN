@@ -26,15 +26,59 @@ function(max_define_base_targets)
 			"MaxHEN must be built with Clang (got: ${_max_compiler_id})")
 	endif()
 
+	if(NOT DEFINED MAXHEN_PLATFORM)
+		set(MAXHEN_PLATFORM "PS5")
+	endif()
+
 	add_library(max_ps5_base INTERFACE)
-	target_compile_options(max_ps5_base INTERFACE
-		--target=x86_64-sie-ps5
-	)
-	target_compile_definitions(max_ps5_base INTERFACE
-		PPR
-		PS5
-		$<$<NOT:$<CONFIG:Release>>:DEBUG>
-	)
+	add_library(max_platform_base ALIAS max_ps5_base)
+
+	if(MAXHEN_PLATFORM STREQUAL "PS4")
+		if(NOT DEFINED PS4_PAYLOAD_SDK AND DEFINED ENV{PS4_PAYLOAD_SDK})
+			set(PS4_PAYLOAD_SDK "$ENV{PS4_PAYLOAD_SDK}")
+		endif()
+		set(_max_arch "btver2")
+		target_compile_options(max_ps5_base INTERFACE
+			--target=x86_64-scei-ps4
+		)
+		target_compile_definitions(max_ps5_base INTERFACE
+			__ORBIS__
+			PS4
+			$<$<NOT:$<CONFIG:Release>>:DEBUG>
+		)
+		if(DEFINED PS4_PAYLOAD_SDK)
+			target_include_directories(max_ps5_base SYSTEM INTERFACE
+				"${PS4_PAYLOAD_SDK}"
+				"${PS4_PAYLOAD_SDK}/include"
+				"${PS4_PAYLOAD_SDK}/target/include"
+			)
+		endif()
+		target_link_directories(max_ps5_base INTERFACE
+			"${MAXHEN_OUT_LIB}"
+			"${MAXHEN_PS4_STUB_DIR}"
+		)
+	else()
+		set(_max_arch "znver2")
+		target_compile_options(max_ps5_base INTERFACE
+			--target=x86_64-sie-ps5
+		)
+		target_compile_definitions(max_ps5_base INTERFACE
+			PPR
+			PS5
+			$<$<NOT:$<CONFIG:Release>>:DEBUG>
+		)
+		target_include_directories(max_ps5_base SYSTEM INTERFACE
+			"${PS5_PAYLOAD_SDK}"
+			"${PS5_PAYLOAD_SDK}/include"
+		)
+		target_link_directories(max_ps5_base INTERFACE
+			"${MAXHEN_OUT_LIB}"
+			"${MAXHEN_PS5_STUB_DIR}"
+		)
+	endif()
+
+	set(MAXHEN_TARGET_ARCH "${_max_arch}" PARENT_SCOPE)
+
 	if(DEFINED MAXHEN_GENERATED_INCLUDE_DIR)
 		target_include_directories(max_ps5_base BEFORE INTERFACE
 			"${MAXHEN_GENERATED_INCLUDE_DIR}"
@@ -42,14 +86,6 @@ function(max_define_base_targets)
 	endif()
 	target_include_directories(max_ps5_base INTERFACE
 		"${MAXHEN_SOURCE_DIR}/include"
-	)
-	target_include_directories(max_ps5_base SYSTEM INTERFACE
-		"${PS5_PAYLOAD_SDK}"
-		"${PS5_PAYLOAD_SDK}/include"
-	)
-	target_link_directories(max_ps5_base INTERFACE
-		"${MAXHEN_OUT_LIB}"
-		"${MAXHEN_PS5_STUB_DIR}"
 	)
 
 	add_library(max_ps5_gc_sections INTERFACE)
@@ -124,7 +160,7 @@ function(max_configure_library target)
 
 	if(_lib_PROFILE STREQUAL "standard")
 		target_compile_options(${target} PRIVATE
-			-march=znver2
+			-march=${MAXHEN_TARGET_ARCH}
 			-fPIC
 			-fstack-protector-all
 			$<$<NOT:$<CONFIG:Release>>:-O2>
@@ -150,7 +186,7 @@ function(max_configure_library target)
 			__XSI_VISIBLE=500
 		)
 		target_compile_options(${target} PRIVATE
-			-march=znver2
+			-march=${MAXHEN_TARGET_ARCH}
 			-fno-builtin
 			-nostdlib
 			-fPIC
@@ -201,7 +237,7 @@ function(max_configure_executable target)
 	endif()
 
 	target_compile_options(${target} PRIVATE
-		-march=znver2
+		-march=${MAXHEN_TARGET_ARCH}
 		-fPIC
 		-fPIE
 		-fstack-protector-all
