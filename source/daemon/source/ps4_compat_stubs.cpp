@@ -13,13 +13,14 @@
 #include <signal.h>
 #include <sys/types.h>
 
+extern "C" int sceKernelLoadStartModule(const char *, size_t, const void *,
+                                        uint32_t, void *, int *);
+
 namespace {
 int g_audio_mod = -1;
 int ensure_audio_mod() {
   if (g_audio_mod >= 0)
     return g_audio_mod;
-  extern "C" int sceKernelLoadStartModule(const char *, size_t, const void *,
-                                          uint32_t, void *, int *);
   g_audio_mod = sceKernelLoadStartModule(
       "/system/common/lib/libSceAudioOut.sprx", 0, nullptr, 0, nullptr, nullptr);
   return g_audio_mod;
