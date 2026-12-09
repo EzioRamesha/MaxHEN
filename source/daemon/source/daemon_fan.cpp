@@ -31,7 +31,9 @@ extern "C" int sceKernelGetSocSensorTemperature(int sensorId, int *soctime);
 namespace {
 
 constexpr unsigned long kFanSetIoctl = 0xC01C8F07UL;
+#if defined(__ORBIS__) || defined(PS4)
 constexpr unsigned long kFanGetIoctl = 0xC01C8F08UL;
+#endif
 constexpr uint32_t kFanRewriteIntervalMs = 2000;
 
 enum class FanWriteResult {
