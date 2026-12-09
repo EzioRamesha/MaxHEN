@@ -15,6 +15,7 @@
 #include <max/log.h>
 #include <max/notify.h>
 #include <max/proc.h>
+#include <elfldr_remote.h>
 #include <max/pt.h>
 #include <max/settings.hpp>
 #include <max/version.h>
@@ -48,11 +49,24 @@ __asm__(
     ".type ps4_shellui_elf_size, @object\n"
     ".align 4\n"
     "ps4_shellui_elf_size:\n"
-    ".int ps4_shellui_elf_end - ps4_shellui_elf_start\n");
+    ".int ps4_shellui_elf_end - ps4_shellui_elf_start\n"
+    ".global ps4_daemon_elf_start\n"
+    ".type ps4_daemon_elf_start, @object\n"
+    ".align 16\n"
+    "ps4_daemon_elf_start:\n"
+    ".incbin \"" MAXHEN_PS4_DAEMON_ELF "\"\n"
+    "ps4_daemon_elf_end:\n"
+    ".global ps4_daemon_elf_size\n"
+    ".type ps4_daemon_elf_size, @object\n"
+    ".align 4\n"
+    "ps4_daemon_elf_size:\n"
+    ".int ps4_daemon_elf_end - ps4_daemon_elf_start\n");
 
 extern "C" {
 extern const uint8_t ps4_shellui_elf_start[];
 extern const int ps4_shellui_elf_size;
+extern const uint8_t ps4_daemon_elf_start[];
+extern const int ps4_daemon_elf_size;
 }
 
 namespace {
@@ -61,6 +75,7 @@ constexpr uint16_t kGuardPort = 9088;
 constexpr size_t kPs4PageSize = 0x4000;
 constexpr const char *kStageDir = "/data/MaxHEN/bin";
 constexpr const char *kStageShellui = "/data/MaxHEN/bin/shellui.elf";
+constexpr const char *kStageDaemon = "/data/MaxHEN/bin/daemon.elf";
 
 size_t align_up(size_t v, size_t a) { return (v + a - 1) & ~(a - 1); }
 
@@ -90,25 +105,31 @@ bool probe_shellui_guard() {
   return alive;
 }
 
-bool stage_shellui_elf() {
+bool stage_blob(const char *path, const uint8_t *data, int sz) {
   (void)::mkdir("/data/MaxHEN", 0777);
   (void)::mkdir(kStageDir, 0777);
-  const int sz = ps4_shellui_elf_size;
-  if (sz <= 0)
+  if (!data || sz <= 0)
     return false;
-  const int fd = ::open(kStageShellui, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+  const int fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0755);
   if (fd < 0)
     return false;
   size_t off = 0;
   while (off < static_cast<size_t>(sz)) {
-    const ssize_t w =
-        ::write(fd, ps4_shellui_elf_start + off, static_cast<size_t>(sz) - off);
+    const ssize_t w = ::write(fd, data + off, static_cast<size_t>(sz) - off);
     if (w <= 0)
       break;
     off += static_cast<size_t>(w);
   }
   ::close(fd);
   return off == static_cast<size_t>(sz);
+}
+
+bool stage_shellui_elf() {
+  return stage_blob(kStageShellui, ps4_shellui_elf_start, ps4_shellui_elf_size);
+}
+
+bool stage_daemon_elf() {
+  return stage_blob(kStageDaemon, ps4_daemon_elf_start, ps4_daemon_elf_size);
 }
 
 pid_t find_shellui_pid() {
@@ -308,12 +329,20 @@ int main(void) {
               MAX_CONSOLE_NAME, MAXHEN_VERSION, fw,
               fw_info ? fw_info->label : "generic");
 
-  if (!stage_shellui_elf()) {
-    klog_printf("[MaxHEN-PS4] ERROR: failed to stage %s\n", kStageShellui);
+  if (!stage_shellui_elf() || !stage_daemon_elf()) {
+    klog_printf("[MaxHEN-PS4] ERROR: failed to stage PS4 binaries\n");
     return 1;
   }
-  klog_printf("[MaxHEN-PS4] Staged %s (%d bytes)\n", kStageShellui,
-              ps4_shellui_elf_size);
+  klog_printf("[MaxHEN-PS4] Staged shellui.elf (%d B) + daemon.elf (%d B)\n",
+              ps4_shellui_elf_size, ps4_daemon_elf_size);
+
+  if (elfldr_remote_send_bytes_to(9021, ps4_daemon_elf_start,
+                                  static_cast<size_t>(ps4_daemon_elf_size))) {
+    klog_printf("[MaxHEN-PS4] Launched daemon.elf (WebUI :9080, FTP, PKG, Fan, Music)\n");
+  } else {
+    klog_printf("[MaxHEN-PS4] Note: :9021 elfldr unavailable; daemon.elf staged at %s\n",
+                kStageDaemon);
+  }
 
   if (probe_shellui_guard()) {
     klog_printf("[MaxHEN-PS4] ShellUI toolbox already active on :%u\n",

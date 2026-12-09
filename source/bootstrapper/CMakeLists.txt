@@ -1,5 +1,6 @@
 if(MAXHEN_PLATFORM STREQUAL "PS4")
   set(_ps4_shellui_elf "${MAXHEN_OUT_BIN}/shellui.elf")
+  set(_ps4_daemon_elf "${MAXHEN_OUT_BIN}/daemon.elf")
   add_executable(MaxHEN-PS4
     "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_bootstrapper.cpp"
   )
@@ -10,18 +11,20 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
   )
   set_source_files_properties(
     "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_bootstrapper.cpp"
-    PROPERTIES OBJECT_DEPENDS "${_ps4_shellui_elf}"
+    PROPERTIES OBJECT_DEPENDS "${_ps4_shellui_elf};${_ps4_daemon_elf}"
   )
   target_compile_definitions(MaxHEN-PS4 PRIVATE
     MAXHEN_PS4_SHELLUI_ELF="${_ps4_shellui_elf}"
+    MAXHEN_PS4_DAEMON_ELF="${_ps4_daemon_elf}"
   )
   target_link_libraries(MaxHEN-PS4 PRIVATE
     max_proc
     max_platform
     max_settings
     max_elfldr
+    max_elfldr_remote
   )
-  add_dependencies(MaxHEN-PS4 max_version shellui)
+  add_dependencies(MaxHEN-PS4 max_version shellui daemon)
   return()
 endif()
 
