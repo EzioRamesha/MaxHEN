@@ -185,7 +185,6 @@ bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
     return false;
   }
 
-  uintptr_t min_vaddr = ~uintptr_t{0};
   if (ehdr->e_phentsize < sizeof(Elf64_Phdr) || ehdr->e_phnum == 0 ||
       ehdr->e_phoff > elf_size) {
     return false;

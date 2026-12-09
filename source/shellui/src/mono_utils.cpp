@@ -88,8 +88,7 @@ std::string base64_decode(const std::string &encoded_string) {
 int ItemzLaunchByUri(const char *uri)
 {
 
-  if (!uri || !sceShellUIUtilInitialize || !sceShellUIUtilLaunchByUri ||
-      !sceUserServiceGetForegroundUser)
+  if (!uri || !sceShellUIUtilInitialize || !sceShellUIUtilLaunchByUri)
     return -1;
 
   SceShellUIUtilLaunchByUriParam Param{};
