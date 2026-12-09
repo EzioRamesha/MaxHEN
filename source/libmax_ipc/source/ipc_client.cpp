@@ -410,8 +410,6 @@ bool IPC_Client::ipc_send_command(DaemonCommands cmd, std::string &ipc_msg1,
   if (!raw_reply.empty()) {
     ipc_msg1.assign(reinterpret_cast<const char *>(raw_reply.data()),
                     raw_reply.size());
-  } else {
-    ipc_msg1.clear();
   }
   return false;
 }
