@@ -154,10 +154,17 @@ MonoObject *load_image_asset(const std::string &path) {
     return nullptr;
   }
 
+  // ImageAsset lives in Sce.PlayStation.PUI (root PUI namespace) on PS5.
   MonoClass *asset_class =
-      mono_class_from_name(pui, kPuiUi3Namespace, "ImageAsset");
+      mono_class_from_name(pui, "Sce.PlayStation.PUI", "ImageAsset");
   if (!asset_class)
+    asset_class = mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "ImageAsset");
+  if (!asset_class)
+    asset_class = mono_class_from_name(pui, kPuiUi3Namespace, "ImageAsset");
+  if (!asset_class) {
+    LOG_WARN("[music_focus] ImageAsset class not found in PUI");
     return nullptr;
+  }
 
   MonoMethodDesc *ctor_desc = mono_method_desc_new(":.ctor(string)", 1);
   MonoMethod *ctor =
