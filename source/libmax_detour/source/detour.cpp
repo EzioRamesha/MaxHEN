@@ -91,8 +91,12 @@ int mprotect_rwx(void *addr, size_t len) {
   } else if (mprotect_user(addr, len) >= 0) {
     return 0;
   }
+#if defined(__ORBIS__) || defined(PS4)
+  return -1;
+#else
   return kernel_mprotect(getpid(), reinterpret_cast<uint64_t>(addr), len,
                          kProtRwx);
+#endif
 }
 
 /** Make the page(s) covering [addr, addr+len) RWX. */
