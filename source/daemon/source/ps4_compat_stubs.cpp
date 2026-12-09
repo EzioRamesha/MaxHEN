@@ -13,6 +13,26 @@
 #include <signal.h>
 #include <sys/types.h>
 
+namespace {
+int g_audio_mod = -1;
+int ensure_audio_mod() {
+  if (g_audio_mod >= 0)
+    return g_audio_mod;
+  extern "C" int sceKernelLoadStartModule(const char *, size_t, const void *,
+                                          uint32_t, void *, int *);
+  g_audio_mod = sceKernelLoadStartModule(
+      "/system/common/lib/libSceAudioOut.sprx", 0, nullptr, 0, nullptr, nullptr);
+  return g_audio_mod;
+}
+template <typename Fn> Fn resolve_audio(const char *sym) {
+  const int mod = ensure_audio_mod();
+  if (mod < 0)
+    return nullptr;
+  return reinterpret_cast<Fn>(
+      kernel_dynlib_dlsym(-1, static_cast<uint32_t>(mod), sym));
+}
+} // namespace
+
 extern "C" {
 
 typedef struct {
@@ -47,6 +67,37 @@ int sceLncUtilLaunchApp(const char *, const char *const *, void *) {
 
 int sceAudioOutAttachToApplicationByPid(int) { return 0; }
 int sceAudioOutDetachFromApplicationByPid(int) { return 0; }
+
+int sceAudioOutInit(void) {
+  static auto fn = resolve_audio<int (*)(void)>("sceAudioOutInit");
+  return fn ? fn() : -1;
+}
+int sceAudioOutOpen(int uid, int type, int index, uint32_t len, uint32_t freq,
+                    uint32_t param) {
+  static auto fn =
+      resolve_audio<int (*)(int, int, int, uint32_t, uint32_t, uint32_t)>(
+          "sceAudioOutOpen");
+  return fn ? fn(uid, type, index, len, freq, param) : -1;
+}
+int sceAudioOutOutput(int handle, const void *ptr) {
+  static auto fn =
+      resolve_audio<int (*)(int, const void *)>("sceAudioOutOutput");
+  return fn ? fn(handle, ptr) : -1;
+}
+int sceAudioOutSetVolume(int handle, int flag, int *vol) {
+  static auto fn =
+      resolve_audio<int (*)(int, int, int *)>("sceAudioOutSetVolume");
+  return fn ? fn(handle, flag, vol) : -1;
+}
+int sceAudioOutGetPortState(int handle, void *state) {
+  static auto fn =
+      resolve_audio<int (*)(int, void *)>("sceAudioOutGetPortState");
+  return fn ? fn(handle, state) : -1;
+}
+int sceAudioOutClose(int handle) {
+  static auto fn = resolve_audio<int (*)(int)>("sceAudioOutClose");
+  return fn ? fn(handle) : -1;
+}
 
 int _sceApplicationGetAppId(int, uint32_t *app_id) {
   if (app_id)

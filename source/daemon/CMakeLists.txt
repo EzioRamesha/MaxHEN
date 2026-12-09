@@ -42,7 +42,7 @@ target_link_libraries(daemon PRIVATE
   SceSystemService
   $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceNotification>
   SceUserService
-  SceAudioOut
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceAudioOut>
   SceNetCtl
   $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceSysCore>
   kernel_sys
