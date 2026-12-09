@@ -260,7 +260,7 @@ bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
           val = static_cast<uint64_t>(remote_base) +
                 static_cast<uint64_t>(relas[i].r_addend - min_vaddr);
         } else if ((rtype == R_X86_64_GLOB_DAT ||
-                    rtype == R_X86_64_JUMP_SLOT) &&
+                    rtype == R_X86_64_JMP_SLOT) &&
                    syms && strs) {
           const char *name = strs + syms[rsym].st_name;
           val = resolve_remote_symbol(pid, name);
