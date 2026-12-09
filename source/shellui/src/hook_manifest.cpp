@@ -255,6 +255,10 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
   }
 
   MonoObject *stream = New_Mono_XML_From_String(new_xml_string, domain);
+  if (route.page == toolbox::Page::FolderPick ||
+      route.page == toolbox::Page::FolderEdit) {
+    LOG_INFO("[Folders] New_Mono_XML_From_String -> stream=%p", (void *)stream);
+  }
   if (!stream) {
     return orig ? orig(inst, FileName) : 0;
   }

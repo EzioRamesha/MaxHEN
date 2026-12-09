@@ -69,6 +69,10 @@ void SettingPageStackOnPopping_Hook(MonoObject *instance,
 }
 
 void SettingPageOnActivated_Hook(MonoObject *page, int transition) {
+  if (g_ui.active_page == toolbox::Page::FolderPick ||
+      g_ui.active_page == toolbox::Page::FolderEdit) {
+    LOG_INFO("[Folders] OnActivated page=%p transition=%d", (void *)page, transition);
+  }
   const auto &hooks = max::shellui::runtime().hooks;
   if (hooks.setting_page_on_activated)
     hooks.setting_page_on_activated(page, transition);

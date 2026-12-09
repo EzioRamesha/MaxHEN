@@ -82,6 +82,10 @@ int OnPreCreate_Hook(MonoObject *Instance, MonoObject *element) {
 
   max::shellui::settings::bind(Instance);
   const std::string id = GetPropertyValue(element, "Id");
+  if (g_ui.active_page == toolbox::Page::FolderPick ||
+      g_ui.active_page == toolbox::Page::FolderEdit) {
+    LOG_INFO("[Folders] OnPreCreate id='%s'", id.c_str());
+  }
 
   if (!toolbox::toolbox_owns_settings_page(g_ui.active_page)) {
     return call_original(Instance, element);
