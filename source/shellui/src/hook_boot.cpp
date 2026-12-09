@@ -72,7 +72,7 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
     else if (uri_string == "MaxHEN?CloseGame") {
       max_bigapp_process_t proc{};
       if (max_resolve_running_bigapp(&proc) == 0 && proc.pid > 1)
-        IPC_Client::get_instance().force_kill_pid(proc.pid);
+        IPC_Client::get_instance(false).force_kill_pid(proc.pid);
       return false;
     }
     else {
