@@ -268,6 +268,8 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     LOG_WARN("[music_focus] UI3.Panel unavailable");
     return;
   }
+  set_float(item, "Widget", "Width", 1300.0f);
+  set_float(item, "Widget", "Height", 560.0f);
   set_float(panel, "Widget", "Width", 1300.0f);
   set_float(panel, "Widget", "Height", 560.0f);
 

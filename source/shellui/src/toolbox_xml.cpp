@@ -1400,31 +1400,12 @@ void generate_quick_menu_xml(std::string& new_xml) {
 }
 
 void generate_music_focus_xml(std::string& new_xml) {
-  const auto np = max::shellui::music_focus::read_now_playing();
   ps5ui::Page page("id_music_focus_page", "MaxHEN Music Player");
   page.root_list_size("1340,740")
       .root_focus("id_music_focus_bgm_mute")
-      .user_custom("id_music_focus_art");
-  const std::string title =
-      np.title.empty() ? "No Track Playing" : np.title;
-  std::string sub;
-  if (!np.artist.empty() && !np.album.empty())
-    sub = np.artist + " — " + np.album;
-  else if (!np.artist.empty())
-    sub = np.artist;
-  else if (!np.album.empty())
-    sub = np.album;
-  else
-    sub = "Start playback in WebUI Studio (:9080) → Remote Music";
-  const std::string row_icon =
-      np.cover_path.empty() ? std::string("/user/data/MaxHEN/maxhen.png")
-                            : np.cover_path;
-  page.toggle("id_music_focus_bgm_mute", "Mute PS5 Home & Game BGM",
+      .toggle("id_music_focus_bgm_mute", "Mute PS5 Home & Game BGM",
               toolbox_on("id_music_focus_bgm_mute"),
               "Keep 8-channel BGM muted even when browsing the PS5 Home Screen")
-      .button("id_music_focus_status", title, sub, std::nullopt, row_icon)
-      .label("id_music_focus_hint",
-             "Auto-updates live on track change • Control playback & EQ from WebUI (:9080)",
-             ps5ui::Style::Center);
+      .user_custom("id_music_focus_art");
   new_xml = page.build();
 }
