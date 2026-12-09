@@ -1,15 +1,15 @@
 /* Copyright (C) 2026 MaxHEN / Ezio/Ramesh
  *
- * Music Focus Mode UI2 Music Player Hero Card:
- * Displays track title, artist, album, and audio status on the LEFT,
- * and crisp album art (or MaxHEN rounded emblem fallback) on the RIGHT
- * inside the Legacy Settings <user_custom id="id_music_focus_art"> slot.
+ * Music Focus Mode UI3 Music Player Hero Card:
+ * Legacy Settings UserCustomElementUI.Reset passes a Sce.PlayStation.PUI.UI3
+ * ListPanelItem. This builds a pure UI3 Panel with Track Title/Artist/Album on
+ * the LEFT and 312x312 Album Art on the RIGHT, and updates live every ~1s when
+ * /data/MaxHEN/now_playing.txt or the cover image changes.
  */
 
 #include "music_focus_ui.hpp"
 
 #include "external_symbols.hpp"
-#include "hooked_funcs.hpp"
 #include "shellui_runtime.hpp"
 
 #include <max/log.h>
@@ -22,7 +22,7 @@
 namespace max::shellui::music_focus {
 namespace {
 
-constexpr const char *kPuiUi2Namespace = "Sce.PlayStation.PUI.UI2";
+constexpr const char *kPuiUi3Namespace = "Sce.PlayStation.PUI.UI3";
 constexpr const char *kCustomElementId = "id_music_focus_art";
 constexpr const char *kFallbackIconPath = "/user/data/MaxHEN/maxhen.png";
 
@@ -66,14 +66,14 @@ MonoDomain *current_domain() {
   return mono_domain_get ? mono_domain_get() : nullptr;
 }
 
-MonoObject *new_ui2_object(const char *class_name) {
+MonoObject *new_ui3_object(const char *class_name) {
   MonoImage *pui = max::shellui::runtime().mono.pui_img;
   MonoDomain *domain = current_domain();
   if (!pui || !domain || !class_name || !mono_class_from_name ||
       !mono_object_new || !mono_runtime_object_init) {
     return nullptr;
   }
-  MonoClass *klass = mono_class_from_name(pui, kPuiUi2Namespace, class_name);
+  MonoClass *klass = mono_class_from_name(pui, kPuiUi3Namespace, class_name);
   if (!klass)
     return nullptr;
   MonoObject *obj = mono_object_new(domain, klass);
@@ -90,7 +90,7 @@ bool set_prop(MonoObject *obj, const char *class_name, const char *prop_name,
       !mono_runtime_invoke) {
     return false;
   }
-  MonoClass *klass = mono_class_from_name(pui, kPuiUi2Namespace, class_name);
+  MonoClass *klass = mono_class_from_name(pui, kPuiUi3Namespace, class_name);
   MonoProperty *prop =
       klass ? mono_class_get_property_from_name(klass, prop_name) : nullptr;
   MonoMethod *setter = prop ? mono_property_get_set_method(prop) : nullptr;
@@ -107,9 +107,12 @@ bool set_float(MonoObject *obj, const char *class_name, const char *prop_name,
   return set_prop(obj, class_name, prop_name, &val);
 }
 
-bool set_bool(MonoObject *obj, const char *class_name, const char *prop_name,
-              bool val) {
-  return set_prop(obj, class_name, prop_name, &val);
+bool set_label_text(MonoObject *label, const std::string &text) {
+  MonoDomain *domain = current_domain();
+  if (!label || !domain || !mono_string_new)
+    return false;
+  MonoString *s = mono_string_new(domain, text.c_str());
+  return s && set_prop(label, "Label", "Text", s);
 }
 
 bool append_child(MonoObject *parent, MonoObject *child) {
@@ -120,9 +123,9 @@ bool append_child(MonoObject *parent, MonoObject *child) {
     return false;
   }
   MonoClass *widget_class =
-      mono_class_from_name(pui, kPuiUi2Namespace, "Widget");
+      mono_class_from_name(pui, kPuiUi3Namespace, "Widget");
   MonoMethodDesc *desc = mono_method_desc_new(
-      ":AppendChild(Sce.PlayStation.PUI.UI2.Widget)", 1);
+      ":AppendChild(Sce.PlayStation.PUI.UI3.Widget)", 1);
   MonoMethod *method = (widget_class && desc)
                            ? mono_method_desc_search_in_class(desc, widget_class)
                            : nullptr;
@@ -147,7 +150,7 @@ MonoObject *load_image_asset(const std::string &path) {
   }
 
   MonoClass *asset_class =
-      mono_class_from_name(pui, kPuiUi2Namespace, "ImageAsset");
+      mono_class_from_name(pui, kPuiUi3Namespace, "ImageAsset");
   if (!asset_class)
     return nullptr;
 
@@ -169,29 +172,22 @@ MonoObject *load_image_asset(const std::string &path) {
   MonoObject *exc = nullptr;
   mono_runtime_invoke(ctor, asset, args, &exc);
   if (exc) {
-    LOG_WARN("[music_focus] UI2.ImageAsset(%s) threw", path.c_str());
+    LOG_WARN("[music_focus] UI3.ImageAsset(%s) threw", path.c_str());
     return nullptr;
   }
   return asset;
 }
 
 MonoObject *make_label(float x, float y, float w, float h,
-                       const std::string &text, int font_pt, float r, float g,
-                       float b, float a) {
-  MonoDomain *domain = current_domain();
-  MonoObject *lbl = new_ui2_object("Label");
-  if (!lbl || !domain || !mono_string_new)
+                       const std::string &text) {
+  MonoObject *lbl = new_ui3_object("Label");
+  if (!lbl)
     return nullptr;
   set_float(lbl, "Widget", "X", x);
   set_float(lbl, "Widget", "Y", y);
   set_float(lbl, "Widget", "Width", w);
   set_float(lbl, "Widget", "Height", h);
-  if (MonoObject *font = CreateUIFont(font_pt, 0, 0))
-    set_prop(lbl, "Label", "Font", font);
-  if (MonoObject *col = CreateUIColor(r, g, b, a))
-    set_prop(lbl, "Label", "TextColor", col);
-  if (MonoString *s = mono_string_new(domain, text.c_str()))
-    set_prop(lbl, "Label", "Text", s);
+  set_label_text(lbl, text);
   return lbl;
 }
 
@@ -241,8 +237,6 @@ NowPlayingInfo read_now_playing() {
       }
     }
   }
-  LOG_INFO("[music_focus] read_now_playing title='%s' artist='%s' cover='%s'",
-           info.title.c_str(), info.artist.c_str(), info.cover_path.c_str());
   return info;
 }
 
@@ -264,17 +258,13 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
 
   detach_panel();
 
-  MonoObject *panel = new_ui2_object("Panel");
+  MonoObject *panel = new_ui3_object("Panel");
   if (!panel) {
-    LOG_WARN("[music_focus] UI2.Panel unavailable");
+    LOG_WARN("[music_focus] UI3.Panel unavailable");
     return;
   }
   set_float(panel, "Widget", "Width", 1140.0f);
-  set_float(panel, "Widget", "Height", 360.0f);
-  if (MonoObject *bg = CreateUIColor(0.05f, 0.08f, 0.14f, 0.85f)) {
-    set_prop(panel, "Panel", "BackgroundColor", bg);
-    set_bool(panel, "Panel", "BackgroundVisibility", true);
-  }
+  set_float(panel, "Widget", "Height", 350.0f);
 
   const NowPlayingInfo np = read_now_playing();
   const std::string title =
@@ -286,50 +276,45 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
 
   // LEFT side: Now Playing Music Player metadata
   if (MonoObject *badge = make_label(
-          36.0f, 28.0f, 700.0f, 36.0f,
-          "NOW PLAYING  •  MUSIC FOCUS (8-CH BGM MUTED)", 20, 0.22f, 0.74f,
-          0.97f, 1.0f)) {
+          32.0f, 22.0f, 700.0f, 40.0f,
+          "NOW PLAYING  •  MUSIC FOCUS (LIVE)")) {
     append_child(panel, badge);
   }
-  if (MonoObject *l_title = make_label(36.0f, 82.0f, 710.0f, 64.0f, title, 34,
-                                       1.0f, 1.0f, 1.0f, 1.0f)) {
+  if (MonoObject *l_title = make_label(32.0f, 78.0f, 710.0f, 64.0f, title)) {
     append_child(panel, l_title);
     g_live.title_handle = pin_handle(l_title);
     g_live.title_obj = g_live.title_handle ? l_title : nullptr;
   }
-  if (MonoObject *l_artist = make_label(36.0f, 158.0f, 710.0f, 46.0f, artist,
-                                        24, 0.86f, 0.78f, 1.0f, 1.0f)) {
+  if (MonoObject *l_artist = make_label(32.0f, 152.0f, 710.0f, 48.0f, artist)) {
     append_child(panel, l_artist);
     g_live.artist_handle = pin_handle(l_artist);
     g_live.artist_obj = g_live.artist_handle ? l_artist : nullptr;
   }
-  if (MonoObject *l_album = make_label(36.0f, 212.0f, 710.0f, 42.0f, album, 20,
-                                       0.72f, 0.78f, 0.86f, 1.0f)) {
+  if (MonoObject *l_album = make_label(32.0f, 208.0f, 710.0f, 44.0f, album)) {
     append_child(panel, l_album);
     g_live.album_handle = pin_handle(l_album);
     g_live.album_obj = g_live.album_handle ? l_album : nullptr;
   }
   if (MonoObject *l_foot = make_label(
-          36.0f, 288.0f, 710.0f, 36.0f,
-          "HDMI 48kHz AudioOut (:9081)  •  Auto-updates live on track change",
-          18, 0.56f, 0.68f, 0.80f, 1.0f)) {
+          32.0f, 276.0f, 710.0f, 40.0f,
+          "HDMI 48kHz AudioOut (:9081)  •  Auto-updates on track change")) {
     append_child(panel, l_foot);
   }
 
-  // RIGHT side: Large square Album Art box (312 x 312)
+  // RIGHT side: Large square Album Art box (304 x 304)
   std::string art_path = np.cover_path;
   if (art_path.empty() || ::access(art_path.c_str(), R_OK) != 0)
     art_path = kFallbackIconPath;
-  if (MonoObject *img_box = new_ui2_object("ImageBox")) {
-    set_float(img_box, "Widget", "X", 792.0f);
-    set_float(img_box, "Widget", "Y", 24.0f);
-    set_float(img_box, "Widget", "Width", 312.0f);
-    set_float(img_box, "Widget", "Height", 312.0f);
+  if (MonoObject *img_box = new_ui3_object("ImageBox")) {
+    set_float(img_box, "Widget", "X", 796.0f);
+    set_float(img_box, "Widget", "Y", 22.0f);
+    set_float(img_box, "Widget", "Width", 304.0f);
+    set_float(img_box, "Widget", "Height", 304.0f);
     if (MonoObject *asset = load_image_asset(art_path)) {
       if (!set_prop(img_box, "ImageBox", "Image", asset))
-        LOG_WARN("[music_focus] UI2.ImageBox.Image setter failed");
+        LOG_WARN("[music_focus] UI3.ImageBox.Image setter failed");
       else
-        LOG_INFO("[music_focus] attached album art: %s", art_path.c_str());
+        LOG_INFO("[music_focus] UI3 attached album art: %s", art_path.c_str());
     }
     append_child(panel, img_box);
     g_live.img_handle = pin_handle(img_box);
@@ -343,14 +328,14 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   g_live.last_cover_mtime = file_mtime(art_path);
 
   if (!append_child(item, panel))
-    LOG_WARN("[music_focus] failed to append UI2 Music Focus panel");
+    LOG_WARN("[music_focus] failed to append UI3 Music Focus panel");
+  else
+    LOG_INFO("[music_focus] UI3 Music Player panel attached (title='%s', art='%s')",
+             title.c_str(), art_path.c_str());
 }
 
 void poll_live_update() {
   if (!g_live.title_obj && !g_live.img_obj)
-    return;
-  MonoDomain *domain = current_domain();
-  if (!domain || !mono_string_new)
     return;
 
   const NowPlayingInfo np = read_now_playing();
@@ -362,24 +347,15 @@ void poll_live_update() {
       np.album.empty() ? "Open WebUI Studio (:9080) -> Remote Music" : np.album;
 
   if (title != g_live.last_title) {
-    if (g_live.title_obj) {
-      if (MonoString *s = mono_string_new(domain, title.c_str()))
-        set_prop(g_live.title_obj, "Label", "Text", s);
-    }
+    (void)set_label_text(g_live.title_obj, title);
     g_live.last_title = title;
   }
   if (artist != g_live.last_artist) {
-    if (g_live.artist_obj) {
-      if (MonoString *s = mono_string_new(domain, artist.c_str()))
-        set_prop(g_live.artist_obj, "Label", "Text", s);
-    }
+    (void)set_label_text(g_live.artist_obj, artist);
     g_live.last_artist = artist;
   }
   if (album != g_live.last_album) {
-    if (g_live.album_obj) {
-      if (MonoString *s = mono_string_new(domain, album.c_str()))
-        set_prop(g_live.album_obj, "Label", "Text", s);
-    }
+    (void)set_label_text(g_live.album_obj, album);
     g_live.last_album = album;
   }
 

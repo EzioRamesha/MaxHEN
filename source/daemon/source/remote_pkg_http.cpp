@@ -2390,18 +2390,25 @@ async function rmReadTags(f){
         }
       }
     }else if(buf.length>=12&&buf[4]===0x66&&buf[5]===0x74&&buf[6]===0x79&&buf[7]===0x70){
-      // MP4 / M4A: locate 'covr' -> 'data' atom
-      for(let i=0;i+24<buf.length;i++){
-        if(buf[i]===0x63&&buf[i+1]===0x6f&&buf[i+2]===0x76&&buf[i+3]===0x72&&
-           buf[i+8]===0x64&&buf[i+9]===0x61&&buf[i+10]===0x74&&buf[i+11]===0x61){
-          const dsz=((buf[i+4]<<24)|(buf[i+5]<<16)|(buf[i+6]<<8)|buf[i+7])>>>0;
-          const imgStart=i+20,imgEnd=Math.min(buf.length,i+4+dsz);
-          if(imgEnd>imgStart+16){
-            const isPng=(buf[imgStart]===0x89&&buf[imgStart+1]===0x50);
-            m.artUrl=URL.createObjectURL(new Blob([buf.subarray(imgStart,imgEnd)],{type:isPng?"image/png":"image/jpeg"}));
+      // MP4 / M4A: locate 'covr' -> 'data' atom in head OR tail (moov-at-end)
+      const scanMp4=(arr)=>{
+        for(let i=0;i+24<arr.length;i++){
+          if(arr[i]===0x63&&arr[i+1]===0x6f&&arr[i+2]===0x76&&arr[i+3]===0x72&&
+             arr[i+8]===0x64&&arr[i+9]===0x61&&arr[i+10]===0x74&&arr[i+11]===0x61){
+            const dsz=((arr[i+4]<<24)|(arr[i+5]<<16)|(arr[i+6]<<8)|arr[i+7])>>>0;
+            const imgStart=i+20,imgEnd=Math.min(arr.length,i+4+dsz);
+            if(imgEnd>imgStart+16){
+              const isPng=(arr[imgStart]===0x89&&arr[imgStart+1]===0x50);
+              m.artUrl=URL.createObjectURL(new Blob([arr.subarray(imgStart,imgEnd)],{type:isPng?"image/png":"image/jpeg"}));
+              return true;
+            }
           }
-          break;
         }
+        return false;
+      };
+      if(!scanMp4(buf)&&f.size>1048576){
+        const tail=new Uint8Array(await f.slice(Math.max(0,f.size-524288)).arrayBuffer());
+        scanMp4(tail);
       }
     }else if(buf.length>=8&&buf[0]===0x66&&buf[1]===0x4c&&buf[2]===0x61&&buf[3]===0x43){
       let pos=4;
@@ -2696,7 +2703,17 @@ async function rmSyncCover(f){
   try{
     const m=await rmReadTags(f);
     if(m&&m.artUrl){
-      const b=await(await fetch(m.artUrl)).arrayBuffer();
+      let b=await(await fetch(m.artUrl)).arrayBuffer();
+      // Downscale oversized covers (>1MB) to crisp 512x512 JPEG for PS5 UI3
+      if(b.byteLength>1000000){
+        try{
+          const bmp=await createImageBitmap(new Blob([b]));
+          const cv=document.createElement("canvas");cv.width=512;cv.height=512;
+          cv.getContext("2d").drawImage(bmp,0,0,512,512);
+          const jb=await new Promise(res=>cv.toBlob(res,"image/jpeg",0.88));
+          if(jb)b=await jb.arrayBuffer();
+        }catch(_){}
+      }
       await fetch("/api/audio/cover",{method:"POST",body:b});
     }else{
       await fetch("/api/audio/cover",{method:"POST",body:""});
