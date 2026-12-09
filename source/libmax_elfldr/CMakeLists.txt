@@ -1,9 +1,11 @@
 # MaxHEN shared ptrace + ELF inject primitives (single authid policy).
 
-add_library(max_elfldr STATIC
-  source/pt.c
-  source/elfldr.c
-)
+set(_elfldr_sources source/pt.c)
+if(MAXHEN_PLATFORM STREQUAL "PS5")
+  list(APPEND _elfldr_sources source/elfldr.c)
+endif()
+
+add_library(max_elfldr STATIC ${_elfldr_sources})
 max_configure_library(max_elfldr C_STANDARD 17 PROFILE nostdlib_c)
 # Authid policy: no per-syscall flip in pt.c; injectors elevate once at entry.
 target_compile_definitions(max_elfldr PRIVATE MAX_ELFLDR_NO_PER_CALL_AUTHID=1)
