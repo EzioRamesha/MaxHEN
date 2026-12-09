@@ -4539,7 +4539,7 @@ bool hook_rn_scripts(MonoImage *image) {
              static_cast<unsigned long long>(run));
     return false;
   }
-  max::shellui::runtime().record_detour(run_handle, "Folders.RunScript");
+  max::shellui::runtime().record_detour("Folders.RunScript", run_handle);
 
   const uint64_t log =
       Get_Address_of_Method(image, klass, "ConsoleLog", 4);
@@ -4548,7 +4548,7 @@ bool hook_rn_scripts(MonoImage *image) {
                  log, reinterpret_cast<void *>(&console_log_detour),
                  reinterpret_cast<void **>(&ConsoleLog_orig), &log_handle,
                  false)) {
-    max::shellui::runtime().record_detour(log_handle, "Folders.ConsoleLog");
+    max::shellui::runtime().record_detour("Folders.ConsoleLog", log_handle);
   } else {
     LOG_WARN("[Folders] ConsoleLog detour failed (addr=0x%llx)",
              static_cast<unsigned long long>(log));
