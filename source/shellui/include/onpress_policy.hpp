@@ -58,6 +58,8 @@ constexpr OnPressDomain onpress_domain_for_page(Page page) {
     return OnPressDomain::Cheats;
   case Page::Patches:
   case Page::PatchGame:
+  case Page::FolderPick:
+  case Page::FolderEdit:
     return OnPressDomain::Patches;
   case Page::Account:
     return OnPressDomain::Account;
