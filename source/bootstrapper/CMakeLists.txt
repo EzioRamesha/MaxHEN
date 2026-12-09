@@ -52,12 +52,12 @@ if(NOT RSVG_CONVERT_EXECUTABLE AND NOT IMAGEMAGICK_EXECUTABLE AND CMAKE_HOST_SYS
 "    NSImage *img = [[NSImage alloc] initWithContentsOfFile:[NSString stringWithUTF8String:argv[1]]];\n"
 "    if (!img || !img.valid) return 2;\n"
 "    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]\n"
-"        initWithBitmapDataPlanes:NULL pixelsWide:64 pixelsHigh:64\n"
+"        initWithBitmapDataPlanes:NULL pixelsWide:128 pixelsHigh:128\n"
 "        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO\n"
 "        colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];\n"
 "    [NSGraphicsContext saveGraphicsState];\n"
 "    [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];\n"
-"    [img drawInRect:NSMakeRect(0, 0, 64, 64) fromRect:NSZeroRect\n"
+"    [img drawInRect:NSMakeRect(0, 0, 128, 128) fromRect:NSZeroRect\n"
 "          operation:NSCompositingOperationSourceOver fraction:1.0];\n"
 "    [NSGraphicsContext restoreGraphicsState];\n"
 "    NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];\n"
@@ -87,7 +87,7 @@ foreach(_svg_file IN LISTS _icon_svg_files)
     add_custom_command(
       OUTPUT "${_png_file}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${_icon_output_dir}"
-      COMMAND "${RSVG_CONVERT_EXECUTABLE}" --width 64 --height 64
+      COMMAND "${RSVG_CONVERT_EXECUTABLE}" --width 128 --height 128
         --output "${_png_file}" "${_svg_file}"
       DEPENDS "${_svg_file}"
       COMMENT "Rasterizing ${_icon_name}.svg"
@@ -98,7 +98,7 @@ foreach(_svg_file IN LISTS _icon_svg_files)
       OUTPUT "${_png_file}"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${_icon_output_dir}"
       COMMAND "${IMAGEMAGICK_EXECUTABLE}" -background none "${_svg_file}"
-        -resize 64x64 "${_png_file}"
+        -resize 128x128 "${_png_file}"
       DEPENDS "${_svg_file}"
       COMMENT "Rasterizing ${_icon_name}.svg"
       VERBATIM
