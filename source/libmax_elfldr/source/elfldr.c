@@ -34,7 +34,7 @@ along with this program; see the file COPYING. If not, see
 #include <sys/user.h>
 #include <sys/wait.h>
 
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 
 #include <max/elfldr.h>
 #include <max/elfldr_log.h>

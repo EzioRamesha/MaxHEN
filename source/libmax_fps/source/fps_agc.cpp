@@ -4,7 +4,7 @@
 #include <max/log.h>
 #include <max/proc_dmap.h>
 
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 
 #include <cstdint>
 

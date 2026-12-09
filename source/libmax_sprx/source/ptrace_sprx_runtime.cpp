@@ -8,7 +8,7 @@
 #include <max/pt.h>
 #include <max/ucred.h>
 
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 
 #include <algorithm>
 #include <array>

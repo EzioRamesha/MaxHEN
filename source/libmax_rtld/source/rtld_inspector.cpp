@@ -4,7 +4,7 @@
 #include <max/log.h>
 
 #ifndef MAX_HOST_TEST
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 #endif
 
 #include <algorithm>

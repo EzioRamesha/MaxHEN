@@ -14,7 +14,7 @@
 #include <max/rtld_inspector.hpp>
 #include <max/x64_relocator.h>
 
-#include <ps5/kernel.h>
+#include <max/kernel_sdk.h>
 
 #include <cctype>
 #include <cerrno>

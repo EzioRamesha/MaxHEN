@@ -28,8 +28,8 @@ along with this program; see the file COPYING. If not, see
 #include <sys/wait.h>
 #include <sys/mman.h>
 
-#include <ps5/kernel.h>
-#include <ps5/klog.h>
+#include <max/kernel_sdk.h>
+#include <max/klog_sdk.h>
 
 #include <max/pt.h>
 
