@@ -82,7 +82,6 @@ constexpr float kFanR = 51.0f / 255.0f, kFanG = 224.0f / 255.0f, kFanB = 1.0f;
 constexpr float kFpsR = 1.0f, kFpsG = 230.0f / 255.0f, kFpsB = 0.0f;
 constexpr float kValR = 1.0f, kValG = 1.0f, kValB = 1.0f;
 constexpr float kSepR = 0.75f, kSepG = 0.75f, kSepB = 0.75f;
-constexpr float kBgR = 0.0f, kBgG = 0.0f, kBgB = 0.0f, kBgA = 180.0f / 255.0f;
 constexpr float kA = 1.0f;
 
 constexpr int kAlignLeft = 0;
@@ -347,7 +346,11 @@ void ensure_bg_panel(MonoObject *root, const ShelluiOverlaySnapshot &snap) {
   Set_Property(panelClass, panel, "Width", layout.bar_w);
   Set_Property(panelClass, panel, "Height", layout.bar_h);
 
-  MonoObject *bg = CreateUIColor(kBgR, kBgG, kBgB, kBgA);
+  const float bg_r = static_cast<float>(cfg.overlay_bg_r) / 255.0f;
+  const float bg_g = static_cast<float>(cfg.overlay_bg_g) / 255.0f;
+  const float bg_b = static_cast<float>(cfg.overlay_bg_b) / 255.0f;
+  const float bg_a = static_cast<float>(cfg.overlay_bg_a) / 255.0f;
+  MonoObject *bg = CreateUIColor(bg_r, bg_g, bg_b, bg_a);
   if (bg)
     Set_Property_Invoke(panelClass, panel, "BackgroundColor", bg);
 
@@ -400,10 +403,19 @@ bool create_configs_on_root(MonoObject *root,
       continue;
     }
 
+    const float text_r = config.bold
+                             ? (static_cast<float>(snap.settings.overlay_label_r) / 255.0f)
+                             : (static_cast<float>(snap.settings.overlay_value_r) / 255.0f);
+    const float text_g = config.bold
+                             ? (static_cast<float>(snap.settings.overlay_label_g) / 255.0f)
+                             : (static_cast<float>(snap.settings.overlay_value_g) / 255.0f);
+    const float text_b = config.bold
+                             ? (static_cast<float>(snap.settings.overlay_label_b) / 255.0f)
+                             : (static_cast<float>(snap.settings.overlay_value_b) / 255.0f);
     MonoObject *label =
         CreateLabel(config.id, 0.0f, snap.layout.label_margin_top, config.text,
-                    bar_font, config.bold, kAlignTop, config.r, config.g,
-                    config.b, config.a);
+                    bar_font, config.bold, kAlignTop, text_r, text_g,
+                    text_b, config.a);
     if (!label) {
       g_overlay_mono_ops.remove_from_parent(cell);
       created_all = false;

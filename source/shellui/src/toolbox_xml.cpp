@@ -923,6 +923,30 @@ void append_toolbox_network_group(ps5ui::Group& g) {
            "remote_play.xml", toolbox_i18n::tr("remote_play.sub"),
            kIconNetwork);
   }
+  g.group(
+      "id_services_group", "Services & Servers",
+      [](ps5ui::Group& s) {
+        s.toggle("id_svc_ftpsrv", "FTP Server (ftpsrv :2121)",
+                 toolbox_on("id_svc_ftpsrv"),
+                 "Start/stop ftpsrv.elf from /data/MaxHEN/services or /data/MaxHEN/payloads")
+            .toggle("id_svc_klogsrv", "Klog Server (klogsrv :3232)",
+                    toolbox_on("id_svc_klogsrv"),
+                    "Enable/disable kernel log TCP server")
+            .toggle("id_svc_binsrv", "BIN/ELF Loader (binsrv :9090)",
+                    toolbox_on("id_svc_binsrv"),
+                    "Start/stop binldr.elf payload server")
+            .toggle("id_svc_shsrv", "Shell Server (shsrv :2323)",
+                    toolbox_on("id_svc_shsrv"),
+                    "Start/stop shsrv.elf remote shell")
+            .toggle("id_svc_gdbsrv", "GDB Server (gdbsrv :2159)",
+                    toolbox_on("id_svc_gdbsrv"),
+                    "Start/stop gdbsrv.elf debugger")
+            .toggle("id_svc_rpcsrv", "RPC Server (rpcsrv :733)",
+                    toolbox_on("id_svc_rpcsrv"),
+                    "Start/stop rpcsrv.elf RPC server");
+      },
+      "Manage bundled/staged payload servers (nexHEN-style)", kIconNetwork,
+      "id_svc_ftpsrv");
 }
 
 void append_toolbox_display_group(ps5ui::Group& g) {
@@ -993,6 +1017,52 @@ void append_toolbox_display_group(ps5ui::Group& g) {
                    },
                    toolbox_i18n::tr("overlay.offset_y.sub"),
                    toolbox_val("id_overlay_offset_y"))
+             .toggle("id_overlay_fahrenheit", "Temperature in Fahrenheit (°F)",
+                     toolbox_on("id_overlay_fahrenheit"),
+                     "Display CPU/SoC temperatures in °F instead of °C")
+             .list("id_overlay_label_color", "Label Color",
+                   [](ps5ui::ListBuilder& L) {
+                     L.item("id_ovlc_mag", "Magenta (nexHEN)", "0")
+                         .item("id_ovlc_cya", "Cyan", "1")
+                         .item("id_ovlc_grn", "Green", "2")
+                         .item("id_ovlc_yel", "Yellow", "3")
+                         .item("id_ovlc_red", "Red", "4")
+                         .item("id_ovlc_org", "Orange", "5")
+                         .item("id_ovlc_blu", "Blue", "6")
+                         .item("id_ovlc_wht", "White", "7");
+                   },
+                   "Customize overlay metric label color",
+                   toolbox_val("id_overlay_label_color"))
+             .list("id_overlay_value_color", "Value Color",
+                   [](ps5ui::ListBuilder& L) {
+                     L.item("id_ovvc_wht", "White", "0")
+                         .item("id_ovvc_cya", "Cyan", "1")
+                         .item("id_ovvc_grn", "Green", "2")
+                         .item("id_ovvc_yel", "Yellow", "3")
+                         .item("id_ovvc_mag", "Magenta", "4")
+                         .item("id_ovvc_org", "Orange", "5");
+                   },
+                   "Customize overlay metric value color",
+                   toolbox_val("id_overlay_value_color"))
+             .list("id_overlay_bg_color", "Background Color",
+                   [](ps5ui::ListBuilder& L) {
+                     L.item("id_ovbc_blk", "Black", "0")
+                         .item("id_ovbc_blu", "Dark Blue", "1")
+                         .item("id_ovbc_pur", "Dark Purple", "2")
+                         .item("id_ovbc_gry", "Dark Gray", "3");
+                   },
+                   "Customize overlay bar background color",
+                   toolbox_val("id_overlay_bg_color"))
+             .list("id_overlay_bg_alpha", "Background Opacity",
+                   [](ps5ui::ListBuilder& L) {
+                     L.item("id_ovba_0", "Transparent (0%)", "0")
+                         .item("id_ovba_64", "Light (25%)", "64")
+                         .item("id_ovba_140", "Medium (55%)", "140")
+                         .item("id_ovba_190", "Strong (75%)", "190")
+                         .item("id_ovba_230", "Solid (90%)", "230");
+                   },
+                   "Adjust overlay background transparency",
+                   toolbox_val("id_overlay_bg_alpha"))
              .link("id_overlay_items", toolbox_i18n::tr("overlay.items"),
                    "overlay_metrics.xml",
                    toolbox_i18n::tr("overlay.items.sub"), kIconOverlay);

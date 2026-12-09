@@ -22,6 +22,7 @@ along with this program; see the file COPYING. If not, see
 #include <max/platform.h>
 #include "daemon_headset.hpp"
 #include "daemon_klog.hpp"
+#include "daemon_services.hpp"
 #include "daemon_ops.hpp"
 #include "remote_pkg_http.hpp"
 #include <stdio.h>
@@ -162,6 +163,8 @@ bool start_daemon_services() {
 
   if (!max::daemon::klog::start())
     LOG_WARN("[daemon] klog streamer failed to start");
+
+  max::daemon::services::sync();
 
   if (!max::daemon::headset::start())
     LOG_WARN("[daemon] VR headset watcher failed to start");

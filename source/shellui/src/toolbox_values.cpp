@@ -107,6 +107,52 @@ const ExactValueEntry kExactValues[] = {
      +[]() -> std::string { return int_str(shellui_settings().overlay_offset_y); }},
     {"id_overlay_font_size",
      +[]() -> std::string { return int_str(shellui_settings().overlay_font_size); }},
+    {"id_overlay_fahrenheit",
+     +[]() -> std::string { return bool_str(shellui_settings().overlay_fahrenheit); }},
+    {"id_overlay_label_color",
+     +[]() -> std::string {
+       const auto &s = shellui_settings();
+       if (s.overlay_label_r == 0 && s.overlay_label_g == 220) return "1";
+       if (s.overlay_label_r == 60 && s.overlay_label_g == 230) return "2";
+       if (s.overlay_label_r == 255 && s.overlay_label_g == 220) return "3";
+       if (s.overlay_label_r == 255 && s.overlay_label_g == 60) return "4";
+       if (s.overlay_label_r == 255 && s.overlay_label_g == 145) return "5";
+       if (s.overlay_label_r == 70 && s.overlay_label_g == 140) return "6";
+       if (s.overlay_label_r == 255 && s.overlay_label_g == 255) return "7";
+       return "0";
+     }},
+    {"id_overlay_value_color",
+     +[]() -> std::string {
+       const auto &s = shellui_settings();
+       if (s.overlay_value_r == 0 && s.overlay_value_g == 220) return "1";
+       if (s.overlay_value_r == 60 && s.overlay_value_g == 230) return "2";
+       if (s.overlay_value_r == 255 && s.overlay_value_g == 220) return "3";
+       if (s.overlay_value_r == 255 && s.overlay_value_g == 0) return "4";
+       if (s.overlay_value_r == 255 && s.overlay_value_g == 145) return "5";
+       return "0";
+     }},
+    {"id_overlay_bg_color",
+     +[]() -> std::string {
+       const auto &s = shellui_settings();
+       if (s.overlay_bg_b == 48) return "1";
+       if (s.overlay_bg_r == 32 && s.overlay_bg_b == 48) return "2";
+       if (s.overlay_bg_r == 36 && s.overlay_bg_g == 36) return "3";
+       return "0";
+     }},
+    {"id_overlay_bg_alpha",
+     +[]() -> std::string { return int_str(shellui_settings().overlay_bg_a); }},
+    {"id_svc_ftpsrv",
+     +[]() -> std::string { return bool_str(shellui_settings().svc_ftpsrv); }},
+    {"id_svc_klogsrv",
+     +[]() -> std::string { return bool_str(shellui_settings().klog_server_enabled); }},
+    {"id_svc_binsrv",
+     +[]() -> std::string { return bool_str(shellui_settings().svc_binsrv); }},
+    {"id_svc_shsrv",
+     +[]() -> std::string { return bool_str(shellui_settings().svc_shsrv); }},
+    {"id_svc_gdbsrv",
+     +[]() -> std::string { return bool_str(shellui_settings().svc_gdbsrv); }},
+    {"id_svc_rpcsrv",
+     +[]() -> std::string { return bool_str(shellui_settings().svc_rpcsrv); }},
     {"id_overlay_fps_order",
      +[]() -> std::string {
        return int_str(

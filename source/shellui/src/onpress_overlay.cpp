@@ -170,6 +170,103 @@ static OnPressResult id_overlay_fan_order(OnPressContext &ctx) {
   return overlay_set_order(ctx, max::kOverlayMetricFan);
 }
 
+static OnPressResult id_overlay_fahrenheit(OnPressContext &ctx) {
+  return toggle_overlay_flag(ctx, ctx.pending.overlay_fahrenheit);
+}
+
+static OnPressResult id_overlay_label_color(OnPressContext &ctx) {
+  static constexpr uint8_t kPal[][3] = {
+      {255, 0, 255},   // 0: Magenta (nexHEN)
+      {0, 220, 255},   // 1: Cyan
+      {60, 230, 100},  // 2: Green
+      {255, 220, 40},  // 3: Yellow
+      {255, 60, 60},   // 4: Red
+      {255, 145, 0},   // 5: Orange
+      {70, 140, 255},  // 6: Blue
+      {255, 255, 255}, // 7: White
+  };
+  const int idx = atoi(ctx.value.c_str());
+  if (idx < 0 || idx >= static_cast<int>(sizeof(kPal) / sizeof(kPal[0])))
+    return OnPressResult::EarlyReturn;
+  ctx.pending.overlay_label_r = kPal[idx][0];
+  ctx.pending.overlay_label_g = kPal[idx][1];
+  ctx.pending.overlay_label_b = kPal[idx][2];
+  ctx.rebuild_overlay = true;
+  return OnPressResult::Handled;
+}
+
+static OnPressResult id_overlay_value_color(OnPressContext &ctx) {
+  static constexpr uint8_t kPal[][3] = {
+      {255, 255, 255}, // 0: White
+      {0, 220, 255},   // 1: Cyan
+      {60, 230, 100},  // 2: Green
+      {255, 220, 40},  // 3: Yellow
+      {255, 0, 255},   // 4: Magenta
+      {255, 145, 0},   // 5: Orange
+  };
+  const int idx = atoi(ctx.value.c_str());
+  if (idx < 0 || idx >= static_cast<int>(sizeof(kPal) / sizeof(kPal[0])))
+    return OnPressResult::EarlyReturn;
+  ctx.pending.overlay_value_r = kPal[idx][0];
+  ctx.pending.overlay_value_g = kPal[idx][1];
+  ctx.pending.overlay_value_b = kPal[idx][2];
+  ctx.rebuild_overlay = true;
+  return OnPressResult::Handled;
+}
+
+static OnPressResult id_overlay_bg_color(OnPressContext &ctx) {
+  static constexpr uint8_t kPal[][3] = {
+      {0, 0, 0},    // 0: Black
+      {8, 20, 48},  // 1: Dark Blue
+      {32, 12, 48}, // 2: Dark Purple
+      {36, 36, 40}, // 3: Dark Gray
+  };
+  const int idx = atoi(ctx.value.c_str());
+  if (idx < 0 || idx >= static_cast<int>(sizeof(kPal) / sizeof(kPal[0])))
+    return OnPressResult::EarlyReturn;
+  ctx.pending.overlay_bg_r = kPal[idx][0];
+  ctx.pending.overlay_bg_g = kPal[idx][1];
+  ctx.pending.overlay_bg_b = kPal[idx][2];
+  ctx.rebuild_overlay = true;
+  return OnPressResult::Handled;
+}
+
+static OnPressResult id_overlay_bg_alpha(OnPressContext &ctx) {
+  const int a = atoi(ctx.value.c_str());
+  if (a < 0 || a > 255 || a == static_cast<int>(ctx.pending.overlay_bg_a))
+    return OnPressResult::EarlyReturn;
+  ctx.pending.overlay_bg_a = static_cast<uint8_t>(a);
+  ctx.rebuild_overlay = true;
+  return OnPressResult::Handled;
+}
+
+static OnPressResult toggle_service_flag(OnPressContext &ctx, bool &flag) {
+  const bool next = atoi(ctx.value.c_str()) != 0;
+  if (next == flag)
+    return OnPressResult::EarlyReturn;
+  flag = next;
+  return OnPressResult::Handled;
+}
+
+static OnPressResult id_svc_ftpsrv(OnPressContext &ctx) {
+  return toggle_service_flag(ctx, ctx.pending.svc_ftpsrv);
+}
+static OnPressResult id_svc_klogsrv(OnPressContext &ctx) {
+  return toggle_service_flag(ctx, ctx.pending.klog_server_enabled);
+}
+static OnPressResult id_svc_binsrv(OnPressContext &ctx) {
+  return toggle_service_flag(ctx, ctx.pending.svc_binsrv);
+}
+static OnPressResult id_svc_shsrv(OnPressContext &ctx) {
+  return toggle_service_flag(ctx, ctx.pending.svc_shsrv);
+}
+static OnPressResult id_svc_gdbsrv(OnPressContext &ctx) {
+  return toggle_service_flag(ctx, ctx.pending.svc_gdbsrv);
+}
+static OnPressResult id_svc_rpcsrv(OnPressContext &ctx) {
+  return toggle_service_flag(ctx, ctx.pending.svc_rpcsrv);
+}
+
 static const OnPressExactEntry kExact[] = {
     {"id_overlay_enabled", id_overlay_enabled},
     {"id_overlay_background", id_overlay_background},
@@ -191,6 +288,17 @@ static const OnPressExactEntry kExact[] = {
     {"id_overlay_ram_order", id_overlay_ram_order},
     {"id_overlay_ip_order", id_overlay_ip_order},
     {"id_overlay_fan_order", id_overlay_fan_order},
+    {"id_overlay_fahrenheit", id_overlay_fahrenheit},
+    {"id_overlay_label_color", id_overlay_label_color},
+    {"id_overlay_value_color", id_overlay_value_color},
+    {"id_overlay_bg_color", id_overlay_bg_color},
+    {"id_overlay_bg_alpha", id_overlay_bg_alpha},
+    {"id_svc_ftpsrv", id_svc_ftpsrv},
+    {"id_svc_klogsrv", id_svc_klogsrv},
+    {"id_svc_binsrv", id_svc_binsrv},
+    {"id_svc_shsrv", id_svc_shsrv},
+    {"id_svc_gdbsrv", id_svc_gdbsrv},
+    {"id_svc_rpcsrv", id_svc_rpcsrv},
 };
 
 const OnPressExactEntry *onpress_overlay_exact(size_t *count) {

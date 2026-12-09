@@ -5,6 +5,7 @@
  */
 
 #include "daemon_housekeeping.hpp"
+#include "daemon_services.hpp"
 #include "daemon_ops.hpp"
 #include "force_120hz.hpp"
 #include "globalconf.hpp"
@@ -76,6 +77,7 @@ void apply_daemon_settings_locked(const max::Settings &previous,
   }
   fan_maintenance_notify_config_changed();
   fps_sampler_notify_state_changed();
+  max::daemon::services::sync();
 
   int system_language = 1;
   if (s.ui_lang == max::kUiLanguageSystem)

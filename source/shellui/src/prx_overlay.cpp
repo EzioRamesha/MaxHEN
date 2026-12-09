@@ -335,7 +335,17 @@ bool overlay_structure_changed(const max::Settings &a,
          a.overlay_offset_x != b.overlay_offset_x ||
          a.overlay_offset_y != b.overlay_offset_y ||
          a.overlay_fahrenheit != b.overlay_fahrenheit ||
-         a.overlay_uptime != b.overlay_uptime;
+         a.overlay_uptime != b.overlay_uptime ||
+         a.overlay_label_r != b.overlay_label_r ||
+         a.overlay_label_g != b.overlay_label_g ||
+         a.overlay_label_b != b.overlay_label_b ||
+         a.overlay_value_r != b.overlay_value_r ||
+         a.overlay_value_g != b.overlay_value_g ||
+         a.overlay_value_b != b.overlay_value_b ||
+         a.overlay_bg_r != b.overlay_bg_r ||
+         a.overlay_bg_g != b.overlay_bg_g ||
+         a.overlay_bg_b != b.overlay_bg_b ||
+         a.overlay_bg_a != b.overlay_bg_a;
 }
 
 } // namespace
