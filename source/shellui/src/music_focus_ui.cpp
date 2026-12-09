@@ -190,6 +190,67 @@ MonoObject *load_image_asset(const std::string &path) {
   return asset;
 }
 
+bool load_image_into_box(MonoObject *img_box, const std::string &path) {
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
+  MonoDomain *domain = current_domain();
+  if (!pui || !domain || !img_box || path.empty() || !mono_class_from_name ||
+      !mono_class_get_method_from_name || !mono_runtime_invoke ||
+      !mono_string_new) {
+    return false;
+  }
+  MonoClass *img_cls =
+      mono_class_from_name(pui, kPuiUi3Namespace, "ImageBox");
+  if (!img_cls)
+    return false;
+
+  // Proven PS5 PUI path: ImageBox.LoadAsync(string) decodes & uploads GPU texture.
+  if (MonoMethod *load_async =
+          mono_class_get_method_from_name(img_cls, "LoadAsync", 1)) {
+    MonoString *uri = mono_string_new(domain, path.c_str());
+    if (uri) {
+      void *args[] = {uri};
+      MonoObject *exc = nullptr;
+      mono_runtime_invoke(load_async, img_box, args, &exc);
+      if (!exc) {
+        LOG_INFO("[music_focus] UI3.ImageBox.LoadAsync(%s) ok", path.c_str());
+        return true;
+      }
+      LOG_WARN("[music_focus] UI3.ImageBox.LoadAsync(%s) threw", path.c_str());
+    }
+  }
+
+  // Fallback to ImageAsset setter if LoadAsync is unavailable.
+  if (MonoObject *asset = load_image_asset(path)) {
+    if (set_prop(img_box, "ImageBox", "Image", asset)) {
+      LOG_INFO("[music_focus] UI3.ImageBox.Image fallback ok: %s",
+               path.c_str());
+      return true;
+    }
+  }
+  return false;
+}
+
+void call_init_elements(MonoObject *obj, const char *class_name) {
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
+  if (!pui || !obj || !class_name || !mono_class_from_name ||
+      !mono_class_get_method_from_name || !mono_runtime_invoke) {
+    return;
+  }
+  MonoClass *cls = mono_class_from_name(pui, kPuiUi3Namespace, class_name);
+  MonoMethod *m =
+      cls ? mono_class_get_method_from_name(cls, "InitializeElements", 0)
+          : nullptr;
+  if (m) {
+    MonoObject *exc = nullptr;
+    mono_runtime_invoke(m, obj, nullptr, &exc);
+  }
+}
+
+bool set_bool(MonoObject *obj, const char *class_name, const char *prop_name,
+              bool val) {
+  return set_prop(obj, class_name, prop_name, &val);
+}
+
 MonoObject *make_label(float x, float y, float w, float h,
                        const std::string &text) {
   MonoObject *lbl = new_ui3_object("Label");
@@ -320,18 +381,14 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   if (art_path.empty() || ::access(art_path.c_str(), R_OK) != 0)
     art_path = kFallbackIconPath;
   if (MonoObject *img_box = new_ui3_object("ImageBox")) {
+    call_init_elements(img_box, "ImageBox");
     set_float(img_box, "Widget", "X", 748.0f);
     set_float(img_box, "Widget", "Y", 20.0f);
     set_float(img_box, "Widget", "Width", 520.0f);
     set_float(img_box, "Widget", "Height", 520.0f);
+    (void)set_bool(img_box, "Widget", "Visible", true);
     (void)set_int(img_box, "ImageBox", "ImageScaleType", 1); // AspectInside
-    if (MonoObject *asset = load_image_asset(art_path)) {
-      if (!set_prop(img_box, "ImageBox", "Image", asset))
-        LOG_WARN("[music_focus] UI3.ImageBox.Image setter failed");
-      else
-        LOG_INFO("[music_focus] UI3 attached 520x520 album art: %s",
-                 art_path.c_str());
-    }
+    (void)load_image_into_box(img_box, art_path);
     append_child(panel, img_box);
     g_live.img_handle = pin_handle(img_box);
     g_live.img_obj = g_live.img_handle ? img_box : nullptr;
@@ -380,10 +437,8 @@ void poll_live_update() {
     art_path = kFallbackIconPath;
   const int64_t mtime = file_mtime(art_path);
   if (art_path != g_live.last_art_path || mtime != g_live.last_cover_mtime) {
-    if (g_live.img_obj) {
-      if (MonoObject *asset = load_image_asset(art_path))
-        (void)set_prop(g_live.img_obj, "ImageBox", "Image", asset);
-    }
+    if (g_live.img_obj)
+      (void)load_image_into_box(g_live.img_obj, art_path);
     g_live.last_art_path = art_path;
     g_live.last_cover_mtime = mtime;
   }

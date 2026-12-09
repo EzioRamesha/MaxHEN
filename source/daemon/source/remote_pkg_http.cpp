@@ -5471,14 +5471,21 @@ void now_playing_set_meta(const std::string &title, const std::string &artist,
 
 void now_playing_set_cover(const std::vector<uint8_t> &img) {
   std::lock_guard<std::mutex> lk(g_np_mu);
+  static uint32_t g_cover_seq = 0;
   (void)::unlink("/data/MaxHEN/now_playing_cover.png");
   (void)::unlink("/data/MaxHEN/now_playing_cover.jpg");
+  (void)::unlink("/data/MaxHEN/now_playing_cover_0.png");
+  (void)::unlink("/data/MaxHEN/now_playing_cover_0.jpg");
+  (void)::unlink("/data/MaxHEN/now_playing_cover_1.png");
+  (void)::unlink("/data/MaxHEN/now_playing_cover_1.jpg");
   g_np_cover.clear();
   if (img.size() >= 8) {
     const bool is_png = (img[0] == 0x89 && img[1] == 0x50 && img[2] == 0x4E &&
                          img[3] == 0x47);
-    const char *dest = is_png ? "/data/MaxHEN/now_playing_cover.png"
-                              : "/data/MaxHEN/now_playing_cover.jpg";
+    const unsigned slot = (g_cover_seq++) & 1u;
+    char dest[128]{};
+    std::snprintf(dest, sizeof(dest), "/data/MaxHEN/now_playing_cover_%u.%s",
+                  slot, is_png ? "png" : "jpg");
     const int cfd = ::open(dest, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (cfd >= 0) {
       size_t off = 0;
@@ -5491,8 +5498,7 @@ void now_playing_set_cover(const std::vector<uint8_t> &img) {
       ::close(cfd);
       if (off == img.size()) {
         (void)::chmod(dest, 0666);
-        g_np_cover = is_png ? "/user/data/MaxHEN/now_playing_cover.png"
-                            : "/user/data/MaxHEN/now_playing_cover.jpg";
+        g_np_cover = std::string("/user") + dest;
       }
     }
   }
