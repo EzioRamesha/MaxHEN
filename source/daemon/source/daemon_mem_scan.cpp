@@ -261,6 +261,7 @@ void *freeze_worker(void *) {
 }
 
 void ensure_freeze_thread() {
+  std::lock_guard<std::mutex> lock(g_freeze_mu);
   if (g_freeze_running.exchange(true, std::memory_order_acq_rel))
     return;
   if (pthread_create(&g_freeze_thread, nullptr, freeze_worker, nullptr) == 0) {

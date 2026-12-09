@@ -74,11 +74,13 @@ std::atomic<bool> g_remote_playing{false};
 std::atomic<bool> g_focus_mode{false};
 std::atomic<bool> g_bgm_mute_lock{false};
 std::atomic<int> g_active_port{-1};
+std::atomic<int> g_client_fd{-1};
 pthread_t g_thread{};
 bool g_thread_started = false;
 int g_port_handle = -1;
-int g_volume = 85;
+std::atomic<int> g_volume{85};
 bool g_inited = false;
+std::mutex g_install_mu;
 
 using AudioOutFn = int (*)(int handle, const void *ptr);
 using AudioOutsFn = int (*)(SceAudioOutOutputParam *param, uint32_t num);
@@ -162,6 +164,7 @@ int audio_outputs_hook(SceAudioOutOutputParam *param, uint32_t num) {
 }
 
 void install_bgm_mute_hook() {
+  std::lock_guard<std::mutex> lk(g_install_mu);
   if (g_orig_audio_out && g_orig_audio_outs && g_orig_set_vol)
     return;
   int mod = get_module_handle(getpid(), "libSceAudioOut.sprx");
@@ -351,6 +354,7 @@ void *audio_server_worker(void *) {
     if (cfd < 0)
       continue;
     (void)::setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    g_client_fd.store(cfd, std::memory_order_release);
 
     while (g_running.load(std::memory_order_acquire)) {
       PacketHeader hdr{};
@@ -376,8 +380,9 @@ void *audio_server_worker(void *) {
       } else if (hdr.cmd == kCmdVol && hdr.len == sizeof(int32_t)) {
         int32_t v = 85;
         std::memcpy(&v, buf.data(), sizeof(v));
-        g_volume = std::clamp<int>(v, 0, 100);
-        apply_volume(g_port_handle, g_volume);
+        const int clamped = std::clamp<int>(v, 0, 100);
+        g_volume.store(clamped, std::memory_order_release);
+        apply_volume(g_port_handle, clamped);
       } else if (hdr.cmd == kCmdStop) {
         close_audio_port();
       } else if (hdr.cmd == kCmdBgmMute && hdr.len == sizeof(int32_t)) {
@@ -386,6 +391,7 @@ void *audio_server_worker(void *) {
         set_bgm_mute_locked(m != 0);
       }
     }
+    g_client_fd.store(-1, std::memory_order_release);
     ::close(cfd);
     close_audio_port();
   }
@@ -435,6 +441,9 @@ bool is_bgm_mute_locked() noexcept {
 void stop() noexcept {
   if (!g_running.exchange(false, std::memory_order_acq_rel))
     return;
+  const int cfd = g_client_fd.load(std::memory_order_acquire);
+  if (cfd >= 0)
+    (void)::shutdown(cfd, SHUT_RDWR);
   if (g_thread_started) {
     (void)pthread_join(g_thread, nullptr);
     g_thread_started = false;

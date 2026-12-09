@@ -1,6 +1,8 @@
 /* Copyright (C) 2025 MaxHEN / LightningMods */
 
+#include "daemon_headset.hpp"
 #include "daemon_housekeeping.hpp"
+#include "daemon_klog.hpp"
 #include "daemon_ops.hpp"
 #include "remote_pkg_http.hpp"
 #include "plugin_ipc_server.hpp"
@@ -321,6 +323,8 @@ static void shutdown_restart_shellui(void) {
   /* Join all daemon background services deterministically in reverse order. */
   toolbox_inject_stop();
   max::daemon::remote_pkg_http::stop();
+  max::daemon::headset::stop();
+  max::daemon::klog::stop();
   max::daemon::plugins::stop();
   fps_sampler_stop();
   max::daemon::housekeeping::stop();

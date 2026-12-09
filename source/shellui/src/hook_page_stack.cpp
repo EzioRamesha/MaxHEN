@@ -84,6 +84,10 @@ void SettingPageOnActivated_Hook(MonoObject *page, int transition) {
 }
 
 void SettingListCleanup_Hook(MonoObject *page) {
+  if (g_ui.active_page == toolbox::Page::MusicFocus) {
+    max::shellui::audio::set_focus_mode(false);
+    max::shellui::music_focus::detach_panel();
+  }
   max::shellui::settings::release(page);
   const auto &hooks = max::shellui::runtime().hooks;
   if (hooks.setting_list_cleanup)

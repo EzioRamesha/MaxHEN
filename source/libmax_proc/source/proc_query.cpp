@@ -273,9 +273,10 @@ extern "C" pid_t max_find_pid_ex(const char *name, bool needle,
     char appinfo_buf[128]{};
     int32_t app_id = 0;
     if (g_get_app_info) {
-      if (g_get_app_info(ki->ki_pid, appinfo_buf) == 0) {
-        app_id = *reinterpret_cast<int32_t *>(appinfo_buf);
+      if (g_get_app_info(ki->ki_pid, appinfo_buf) != 0) {
+        continue;
       }
+      std::memcpy(&app_id, appinfo_buf, sizeof(app_id));
     }
 
     if (g_get_name) {

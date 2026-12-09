@@ -6,6 +6,8 @@
 #include "external_symbols.hpp"
 #include "hook_lifecycle.hpp"
 #include "hooked_funcs.hpp"
+#include "max/shellui/music_focus_ui.hpp"
+#include "max/shellui/shellui_audio.hpp"
 #include "overlay_runtime.hpp"
 #include "plugin_progress.hpp"
 #include "plugin_ui_bridge_client.hpp"
@@ -119,6 +121,7 @@ void ShelluiRuntime::teardown() {
 
   /* 2. Stop and join background worker threads before releasing state. */
   plugin_ui_bridge::stop();
+  audio::stop();
   remote_play_teardown();
 
   /* 3. Revert installed detours in reverse order (trampolines stay valid). */
@@ -126,6 +129,8 @@ void ShelluiRuntime::teardown() {
   LOG_INFO("ShelluiRuntime: reverted %zu detours", reverted);
 
   /* 4. Release UI widgets, pinned Mono GCHandles, and heap allocations. */
+  audio::set_focus_mode(false);
+  music_focus::detach_panel();
   shellui_overlay_teardown();
   plugin_progress_teardown();
   cheat_progress_teardown();

@@ -273,13 +273,16 @@ void update_overlay_metrics(const max::Settings &cfg) {
 
   if (cfg.overlay_gpu) {
     int soc_temp = 0;
-    sceKernelGetSocSensorTemperature(0, &soc_temp);
-    if (cfg.overlay_fahrenheit) {
-      const int f = (soc_temp * 9) / 5 + 32;
-      std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "%dF", f);
+    if (sceKernelGetSocSensorTemperature(0, &soc_temp) == 0) {
+      if (cfg.overlay_fahrenheit) {
+        const int f = (soc_temp * 9) / 5 + 32;
+        std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "%dF", f);
+      } else {
+        std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "%dC",
+                      soc_temp);
+      }
     } else {
-      std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "%dC",
-                    soc_temp);
+      std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "--");
     }
     PageTableMemory vram{};
     if (read_page_table_stats(kVmSystem, kPageTableVram, &vram)) {
@@ -300,12 +303,15 @@ void update_overlay_metrics(const max::Settings &cfg) {
 
   if (cfg.overlay_cpu || cfg.all_cpu_usage) {
     int cpu_t = 0;
-    sceKernelGetCpuTemperature(&cpu_t);
-    if (cfg.overlay_fahrenheit) {
-      const int f = (cpu_t * 9) / 5 + 32;
-      std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "%dF", f);
+    if (sceKernelGetCpuTemperature(&cpu_t) == 0) {
+      if (cfg.overlay_fahrenheit) {
+        const int f = (cpu_t * 9) / 5 + 32;
+        std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "%dF", f);
+      } else {
+        std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "%dC", cpu_t);
+      }
     } else {
-      std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "%dC", cpu_t);
+      std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "--");
     }
   }
 
@@ -429,7 +435,7 @@ void OnRender_Hook(MonoObject *instance) {
     g_overlay.frames_until_vr_check = kOverlayUpdateIntervalFrames;
     max::shellui::music_focus::poll_live_update();
     bool next_vr = false;
-    const int vfd = ::open("/data/MaxHEN/tmp/vr_active", O_RDONLY);
+    const int vfd = ::open("/user/data/MaxHEN/tmp/vr_active", O_RDONLY);
     if (vfd >= 0) {
       char ch = '0';
       if (::read(vfd, &ch, 1) == 1 && ch == '1')

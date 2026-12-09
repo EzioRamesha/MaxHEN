@@ -218,8 +218,9 @@ int main() {
   /* Settings (incl. notify i18n language) before any user-facing toast. */
   load_settings();
 
-  OrbisKernelSwVersion sys_ver;
-  sceKernelGetProsperoSystemSwVersion(&sys_ver);
+  OrbisKernelSwVersion sys_ver{};
+  if (sceKernelGetProsperoSystemSwVersion(&sys_ver) != 0)
+    sys_ver.version = 0;
   const int fw_ver = (sys_ver.version >> 16);
   const auto debug_settings_route =
       max::debug_settings_route::DebugSettingsRoutePolicy::for_system_version(
@@ -276,8 +277,10 @@ int main() {
   LOG_DEBUG("is toolbox only: %s | ver: %x", toolbox_only ? "Yes" : "No",
             sys_ver.version);
 
+#if !defined(__ORBIS__) && !defined(PS4)
   /* Toolbox injection is independent from the optional post-load navigation. */
   cmd_enable_toolbox();
+#endif
 
   const max::Settings boot_settings = g_settings.snapshot();
 

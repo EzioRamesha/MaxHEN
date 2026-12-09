@@ -152,7 +152,8 @@ bool AgcSources::sample_ring(pid_t pid, uint64_t *count,
     uint64_t v = 0;
     uint64_t phys = entries_phys_ + static_cast<uint64_t>(slot) * kSlotBytes +
                     kSlotCountOff;
-    if (ring_size > kWalkAllLimit &&
+    if ((ring_size > kWalkAllLimit ||
+         (va & ~0xFFFULL) != (entries & ~0xFFFULL)) &&
         max_proc_translate(&dmap_, va, &phys, nullptr) != 0) {
       slot_translate_failed = true;
       return false;

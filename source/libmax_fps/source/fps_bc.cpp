@@ -271,7 +271,7 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
   max_x64_relocate_result reloc{};
   if (!max_x64_relocate(code, static_cast<uintptr_t>(fn), block + kIncBytes,
                         static_cast<uintptr_t>(tramp_code + kIncBytes),
-                        kHookMin, sizeof(block) - kIncBytes, &reloc) ||
+                        hook_len, sizeof(block) - kIncBytes, &reloc) ||
       kIncBytes + reloc.trampoline_size > tramp_need) {
     LOG_WARN("fps-bc: prologue relocation failed @0x%llx (%s)",
              static_cast<unsigned long long>(fn),
@@ -302,17 +302,12 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
     reset();
     return BcHookStatus::MprotectFailed;
   }
-  if (kernel_mprotect(pid, fn_page, fn_prot_len, kRwx) != 0) {
-    LOG_WARN("fps-bc: mprotect(RWX) failed @0x%llx errno=%d",
-             static_cast<unsigned long long>(fn_page), errno);
-    reset();
-    return BcHookStatus::MprotectFailed;
-  }
 
   const uint64_t zero64 = 0;
   if (max_proc_copyin(pid, counter_va, &zero64, sizeof(zero64)) != 0) {
     LOG_WARN("fps-bc: counter zero write failed @0x%llx",
              static_cast<unsigned long long>(counter_va));
+    (void)kernel_mprotect(pid, tramp_page, tramp_prot_len, kRx);
     reset();
     return BcHookStatus::WriteFailed;
   }
@@ -320,8 +315,20 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
   if (max_proc_copyin(pid, tramp_code, block, block_bytes) != 0) {
     LOG_WARN("fps-bc: trampoline write failed @0x%llx",
              static_cast<unsigned long long>(tramp_code));
+    (void)kernel_mprotect(pid, tramp_page, tramp_prot_len, kRx);
     reset();
     return BcHookStatus::WriteFailed;
+  }
+
+  if (kernel_mprotect(pid, tramp_page, tramp_prot_len, kRx) != 0)
+    LOG_WARN("fps-bc: tramp mprotect(RX) restore failed @0x%llx errno=%d",
+             static_cast<unsigned long long>(tramp_page), errno);
+
+  if (kernel_mprotect(pid, fn_page, fn_prot_len, kRwx) != 0) {
+    LOG_WARN("fps-bc: mprotect(RWX) failed @0x%llx errno=%d",
+             static_cast<unsigned long long>(fn_page), errno);
+    reset();
+    return BcHookStatus::MprotectFailed;
   }
 
   uint8_t patch[kJmpBytes] = {0xFF, 0x25, 0, 0, 0, 0};
@@ -329,6 +336,7 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
   if (max_proc_copyin(pid, fn, patch, sizeof(patch)) != 0) {
     LOG_WARN("fps-bc: entry patch failed @0x%llx",
              static_cast<unsigned long long>(fn));
+    (void)kernel_mprotect(pid, fn_page, fn_prot_len, kRx);
     reset();
     return BcHookStatus::WriteFailed;
   }

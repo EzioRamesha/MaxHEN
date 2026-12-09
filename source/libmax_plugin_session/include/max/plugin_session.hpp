@@ -122,6 +122,7 @@ private:
   plugin_ui::ProtocolBroker &ui_broker_;
   EventSource *events_ = nullptr;
   HostServices *host_ = nullptr;
+  mutable std::mutex dispatch_mutex_;
   mutable std::mutex mutex_;
   std::string owner_;
   uint32_t capabilities_ = 0;

@@ -110,18 +110,32 @@ bool stage_blob(const char *path, const uint8_t *data, int sz) {
   (void)::mkdir(kStageDir, 0777);
   if (!data || sz <= 0)
     return false;
-  const int fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+  std::string tmp_path = std::string(path) + ".tmp";
+  const int fd = ::open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0755);
   if (fd < 0)
     return false;
   size_t off = 0;
   while (off < static_cast<size_t>(sz)) {
     const ssize_t w = ::write(fd, data + off, static_cast<size_t>(sz) - off);
-    if (w <= 0)
+    if (w < 0) {
+      if (errno == EINTR)
+        continue;
+      break;
+    }
+    if (w == 0)
       break;
     off += static_cast<size_t>(w);
   }
   ::close(fd);
-  return off == static_cast<size_t>(sz);
+  if (off != static_cast<size_t>(sz)) {
+    (void)::unlink(tmp_path.c_str());
+    return false;
+  }
+  if (::rename(tmp_path.c_str(), path) != 0) {
+    (void)::unlink(tmp_path.c_str());
+    return false;
+  }
+  return true;
 }
 
 bool stage_shellui_elf() {
@@ -172,12 +186,28 @@ bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
   }
 
   uintptr_t min_vaddr = ~uintptr_t{0};
+  if (ehdr->e_phentsize < sizeof(Elf64_Phdr) || ehdr->e_phnum == 0 ||
+      ehdr->e_phoff > elf_size) {
+    return false;
+  }
+  const size_t ph_table_bytes =
+      static_cast<size_t>(ehdr->e_phnum) * static_cast<size_t>(ehdr->e_phentsize);
+  if (ph_table_bytes / static_cast<size_t>(ehdr->e_phentsize) != ehdr->e_phnum ||
+      ehdr->e_phoff + ph_table_bytes > elf_size) {
+    return false;
+  }
+
+  uintptr_t min_vaddr = UINTPTR_MAX;
   uintptr_t max_vaddr = 0;
   const Elf64_Phdr *dyn_phdr = nullptr;
   for (uint16_t i = 0; i < ehdr->e_phnum; ++i) {
     const auto *ph = reinterpret_cast<const Elf64_Phdr *>(
         elf + ehdr->e_phoff + static_cast<size_t>(i) * ehdr->e_phentsize);
     if (ph->p_type == PT_LOAD) {
+      if (ph->p_vaddr > UINTPTR_MAX - ph->p_memsz ||
+          ph->p_offset > elf_size || ph->p_filesz > elf_size - ph->p_offset) {
+        return false;
+      }
       if (ph->p_vaddr < min_vaddr)
         min_vaddr = ph->p_vaddr;
       if (ph->p_vaddr + ph->p_memsz > max_vaddr)
@@ -186,18 +216,21 @@ bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
       dyn_phdr = ph;
     }
   }
-  if (min_vaddr >= max_vaddr)
+  if (min_vaddr >= max_vaddr || ehdr->e_entry < min_vaddr ||
+      ehdr->e_entry >= max_vaddr) {
     return false;
+  }
 
   const size_t image_size = align_up(max_vaddr - min_vaddr, kPs4PageSize);
   std::vector<uint8_t> image(image_size, 0);
   for (uint16_t i = 0; i < ehdr->e_phnum; ++i) {
     const auto *ph = reinterpret_cast<const Elf64_Phdr *>(
         elf + ehdr->e_phoff + static_cast<size_t>(i) * ehdr->e_phentsize);
-    if (ph->p_type == PT_LOAD && ph->p_filesz > 0 &&
-        ph->p_offset + ph->p_filesz <= elf_size) {
-      std::memcpy(image.data() + (ph->p_vaddr - min_vaddr), elf + ph->p_offset,
-                  ph->p_filesz);
+    if (ph->p_type == PT_LOAD && ph->p_filesz > 0) {
+      const size_t dst_off = static_cast<size_t>(ph->p_vaddr - min_vaddr);
+      if (dst_off > image_size || ph->p_filesz > image_size - dst_off)
+        return false;
+      std::memcpy(image.data() + dst_off, elf + ph->p_offset, ph->p_filesz);
     }
   }
 
@@ -226,54 +259,85 @@ bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
   }
 
   // Apply R_X86_64_RELATIVE / GLOB_DAT / JUMP_SLOT relocations in local image
+  bool reloc_ok = true;
   if (dyn_phdr) {
-    const auto *dyn = reinterpret_cast<const Elf64_Dyn *>(
-        image.data() + (dyn_phdr->p_vaddr - min_vaddr));
+    if (dyn_phdr->p_vaddr < min_vaddr ||
+        dyn_phdr->p_vaddr - min_vaddr + sizeof(Elf64_Dyn) > image.size()) {
+      reloc_ok = false;
+    }
+    const size_t dyn_off = static_cast<size_t>(dyn_phdr->p_vaddr - min_vaddr);
+    const size_t dyn_max = (image.size() - dyn_off) / sizeof(Elf64_Dyn);
+    const auto *dyn =
+        reinterpret_cast<const Elf64_Dyn *>(image.data() + dyn_off);
     uintptr_t rela_va = 0, jmprel_va = 0, symtab_va = 0, strtab_va = 0;
-    size_t rela_sz = 0, jmprel_sz = 0;
-    for (; dyn->d_tag != DT_NULL; ++dyn) {
-      switch (dyn->d_tag) {
+    size_t rela_sz = 0, jmprel_sz = 0, strtab_sz = 0;
+    for (size_t di = 0; reloc_ok && di < dyn_max && dyn[di].d_tag != DT_NULL;
+         ++di) {
+      switch (dyn[di].d_tag) {
       case DT_RELA:
-        rela_va = dyn->d_un.d_ptr;
+        rela_va = dyn[di].d_un.d_ptr;
         break;
       case DT_RELASZ:
-        rela_sz = dyn->d_un.d_val;
+        rela_sz = dyn[di].d_un.d_val;
         break;
       case DT_JMPREL:
-        jmprel_va = dyn->d_un.d_ptr;
+        jmprel_va = dyn[di].d_un.d_ptr;
         break;
       case DT_PLTRELSZ:
-        jmprel_sz = dyn->d_un.d_val;
+        jmprel_sz = dyn[di].d_un.d_val;
         break;
       case DT_SYMTAB:
-        symtab_va = dyn->d_un.d_ptr;
+        symtab_va = dyn[di].d_un.d_ptr;
         break;
       case DT_STRTAB:
-        strtab_va = dyn->d_un.d_ptr;
+        strtab_va = dyn[di].d_un.d_ptr;
+        break;
+      case DT_STRSZ:
+        strtab_sz = dyn[di].d_un.d_val;
         break;
       default:
         break;
       }
     }
 
-    auto apply_rela_table = [&](uintptr_t table_va, size_t table_sz) {
+    auto apply_rela_table = [&](uintptr_t table_va, size_t table_sz) -> bool {
       if (!table_va || table_sz == 0)
-        return;
-      const auto *relas = reinterpret_cast<const Elf64_Rela *>(
-          image.data() + (table_va - min_vaddr));
+        return true;
+      if (table_va < min_vaddr)
+        return false;
+      const size_t tbl_off = static_cast<size_t>(table_va - min_vaddr);
+      if (tbl_off > image.size() || table_sz > image.size() - tbl_off)
+        return false;
+      const auto *relas =
+          reinterpret_cast<const Elf64_Rela *>(image.data() + tbl_off);
       const size_t count = table_sz / sizeof(Elf64_Rela);
+      size_t sym_off = 0;
+      size_t sym_count = 0;
+      if (symtab_va >= min_vaddr && symtab_va - min_vaddr < image.size()) {
+        sym_off = static_cast<size_t>(symtab_va - min_vaddr);
+        sym_count = (image.size() - sym_off) / sizeof(Elf64_Sym);
+      }
       const auto *syms =
-          symtab_va ? reinterpret_cast<const Elf64_Sym *>(
-                          image.data() + (symtab_va - min_vaddr))
-                    : nullptr;
+          sym_count > 0
+              ? reinterpret_cast<const Elf64_Sym *>(image.data() + sym_off)
+              : nullptr;
+      size_t str_off = 0;
+      size_t str_limit = 0;
+      if (strtab_va >= min_vaddr && strtab_va - min_vaddr < image.size()) {
+        str_off = static_cast<size_t>(strtab_va - min_vaddr);
+        const size_t avail = image.size() - str_off;
+        str_limit = (strtab_sz > 0 && strtab_sz <= avail) ? strtab_sz : avail;
+      }
       const char *strs =
-          strtab_va ? reinterpret_cast<const char *>(
-                          image.data() + (strtab_va - min_vaddr))
-                    : nullptr;
+          str_limit > 0
+              ? reinterpret_cast<const char *>(image.data() + str_off)
+              : nullptr;
       for (size_t i = 0; i < count; ++i) {
         const uint32_t rtype = ELF64_R_TYPE(relas[i].r_info);
         const uint32_t rsym = ELF64_R_SYM(relas[i].r_info);
-        const size_t dst_off = relas[i].r_offset - min_vaddr;
+        if (relas[i].r_offset < min_vaddr)
+          return false;
+        const size_t dst_off = static_cast<size_t>(relas[i].r_offset - min_vaddr);
         if (dst_off + sizeof(uint64_t) > image.size())
           continue;
         uint64_t val = 0;
@@ -282,24 +346,39 @@ bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
                 static_cast<uint64_t>(relas[i].r_addend - min_vaddr);
         } else if ((rtype == R_X86_64_GLOB_DAT ||
                     rtype == R_X86_64_JMP_SLOT) &&
-                   syms && strs) {
+                   syms && strs && rsym < sym_count &&
+                   syms[rsym].st_name < str_limit) {
           const char *name = strs + syms[rsym].st_name;
+          const size_t max_len = str_limit - syms[rsym].st_name;
+          if (::strnlen(name, max_len) == max_len)
+            return false;
           val = resolve_remote_symbol(pid, name);
+          if (val == 0) {
+            klog_printf("[MaxHEN-PS4] unresolved symbol in ShellUI ELF: %s\n",
+                        name);
+            return false;
+          }
+        } else if (rtype == R_X86_64_GLOB_DAT || rtype == R_X86_64_JMP_SLOT) {
+          return false;
         } else {
           continue;
         }
         std::memcpy(image.data() + dst_off, &val, sizeof(val));
       }
+      return true;
     };
-    apply_rela_table(rela_va, rela_sz);
-    apply_rela_table(jmprel_va, jmprel_sz);
+    if (reloc_ok) {
+      reloc_ok = apply_rela_table(rela_va, rela_sz) &&
+                 apply_rela_table(jmprel_va, jmprel_sz);
+    }
   }
 
-  bool ok = (pt_copyin(pid, image.data(), remote_base, image.size()) == 0);
+  bool ok =
+      reloc_ok && (pt_copyin(pid, image.data(), remote_base, image.size()) == 0);
+  intptr_t scratch = 0;
   if (ok) {
-    const intptr_t scratch =
-        pt_mmap(pid, 0, kPs4PageSize, PROT_READ | PROT_WRITE,
-                MAP_PRIVATE | MAP_ANON, -1, 0);
+    scratch = pt_mmap(pid, 0, kPs4PageSize, PROT_READ | PROT_WRITE,
+                      MAP_PRIVATE | MAP_ANON, -1, 0);
     if (scratch > 0) {
       const char thr_name[] = "MaxHEN_PS4_UI";
       (void)pt_copyin(pid, thr_name, scratch + 64, sizeof(thr_name));
@@ -314,6 +393,11 @@ bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
     } else {
       ok = false;
     }
+  }
+  if (!ok) {
+    if (scratch > 0)
+      (void)pt_munmap(pid, scratch, kPs4PageSize);
+    (void)pt_munmap(pid, remote_base, image_size);
   }
 
   (void)pt_detach(pid, 0);

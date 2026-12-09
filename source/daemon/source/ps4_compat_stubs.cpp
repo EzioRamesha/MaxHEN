@@ -163,7 +163,12 @@ bool read_ps4_pkg_meta(const char *raw_path, std::string &canon_path,
   if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 0x2000) {
     while (got < static_cast<ssize_t>(sizeof(hdr))) {
       const ssize_t n = read(fd, hdr + got, sizeof(hdr) - static_cast<size_t>(got));
-      if (n <= 0)
+      if (n < 0) {
+        if (errno == EINTR)
+          continue;
+        break;
+      }
+      if (n == 0)
         break;
       got += n;
     }
@@ -257,8 +262,10 @@ extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
 }
 
 namespace {
+std::mutex g_audio_mod_mu;
 int g_audio_mod = -1;
 int ensure_audio_mod() {
+  std::lock_guard<std::mutex> lk(g_audio_mod_mu);
   if (g_audio_mod >= 0)
     return g_audio_mod;
   g_audio_mod = sceKernelLoadStartModule(
@@ -288,10 +295,11 @@ int sceKernelGetProsperoSystemSwVersion(OrbisSwVerShim *ver) {
     return -1;
   std::memset(ver, 0, sizeof(*ver));
   const uint32_t raw = kernel_get_fw_version();
-  ver->version = raw;
-  const unsigned major = (raw >> 24) & 0xFFu;
-  const unsigned minor = (raw >> 16) & 0xFFu;
-  std::snprintf(ver->version_str, sizeof(ver->version_str), "%02u.%02u", major,
+  const uint32_t normalized = (raw <= 0xFFFFu) ? (raw << 16) : raw;
+  ver->version = normalized;
+  const unsigned major = (normalized >> 24) & 0xFFu;
+  const unsigned minor = (normalized >> 16) & 0xFFu;
+  std::snprintf(ver->version_str, sizeof(ver->version_str), "%02x.%02x", major,
                 minor);
   return 0;
 }

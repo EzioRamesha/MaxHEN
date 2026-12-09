@@ -215,12 +215,12 @@ bool IPC_Client::send_request_on_socket(int socket_fd, DaemonCommands cmd,
   if (socket_fd < 0 || payload.size() > max::wire::kMaxDaemonPayloadSize) {
     return false;
   }
+  struct timeval snd_tv {};
   if (send_timeout_ms > 0) {
-    struct timeval tv {};
-    tv.tv_sec = send_timeout_ms / 1000;
-    tv.tv_usec = (send_timeout_ms % 1000) * 1000;
-    (void)setsockopt(socket_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    snd_tv.tv_sec = send_timeout_ms / 1000;
+    snd_tv.tv_usec = (send_timeout_ms % 1000) * 1000;
   }
+  (void)setsockopt(socket_fd, SOL_SOCKET, SO_SNDTIMEO, &snd_tv, sizeof(snd_tv));
   max::wire::FrameHeader header{};
   header.channel = max::wire::Channel::DaemonRpc;
   header.command = static_cast<uint32_t>(cmd);
@@ -410,6 +410,8 @@ bool IPC_Client::ipc_send_command(DaemonCommands cmd, std::string &ipc_msg1,
   if (!raw_reply.empty()) {
     ipc_msg1.assign(reinterpret_cast<const char *>(raw_reply.data()),
                     raw_reply.size());
+  } else {
+    ipc_msg1.clear();
   }
   return false;
 }

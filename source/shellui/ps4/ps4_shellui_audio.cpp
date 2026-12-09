@@ -184,9 +184,13 @@ int audio_set_vol_hook(int handle, int flag, int *vol) {
       handle != g_active_port.load(std::memory_order_acquire)) {
     track_muted_handle(handle);
     int zero[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    return g_orig_set_vol ? g_orig_set_vol(handle, flag, zero) : 0;
+    if (g_orig_set_vol)
+      return g_orig_set_vol(handle, flag, zero);
+    return g_api.set_vol ? g_api.set_vol(handle, flag, zero) : 0;
   }
-  return g_orig_set_vol ? g_orig_set_vol(handle, flag, vol) : 0;
+  if (g_orig_set_vol)
+    return g_orig_set_vol(handle, flag, vol);
+  return g_api.set_vol ? g_api.set_vol(handle, flag, vol) : 0;
 }
 
 int audio_out_hook(int handle, const void *ptr) {
@@ -194,7 +198,9 @@ int audio_out_hook(int handle, const void *ptr) {
       handle != g_active_port.load(std::memory_order_acquire)) {
     mute_handle(handle);
   }
-  return g_orig_audio_out ? g_orig_audio_out(handle, ptr) : 0;
+  if (g_orig_audio_out)
+    return g_orig_audio_out(handle, ptr);
+  return g_api.output ? g_api.output(handle, ptr) : 0;
 }
 
 int audio_outputs_hook(SceAudioOutOutputParam *param, uint32_t num) {
@@ -205,10 +211,16 @@ int audio_outputs_hook(SceAudioOutOutputParam *param, uint32_t num) {
         mute_handle(param[i].handle);
     }
   }
-  return g_orig_audio_outs ? g_orig_audio_outs(param, num) : 0;
+  if (g_orig_audio_outs)
+    return g_orig_audio_outs(param, num);
+  return g_api.outputs ? g_api.outputs(param, num) : 0;
 }
 
+std::mutex g_ps4_install_mu;
+std::atomic<int> g_ps4_client_fd{-1};
+
 void install_bgm_mute_hook() {
+  std::lock_guard<std::mutex> lk(g_ps4_install_mu);
   if (!ensure_api())
     return;
   if (!g_orig_set_vol && g_api.set_vol &&
@@ -366,6 +378,7 @@ void *audio_server_worker(void *) {
     if (cfd < 0)
       continue;
     (void)::setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    g_ps4_client_fd.store(cfd, std::memory_order_release);
 
     while (g_running.load(std::memory_order_acquire)) {
       PacketHeader hdr{};
@@ -401,6 +414,7 @@ void *audio_server_worker(void *) {
         set_focus_mode(m != 0);
       }
     }
+    g_ps4_client_fd.store(-1, std::memory_order_release);
     ::close(cfd);
     close_audio_port();
   }
@@ -443,6 +457,9 @@ bool is_remote_playing() noexcept {
 void stop() noexcept {
   if (!g_running.exchange(false, std::memory_order_acq_rel))
     return;
+  const int cfd = g_ps4_client_fd.load(std::memory_order_acquire);
+  if (cfd >= 0)
+    (void)::shutdown(cfd, SHUT_RDWR);
   if (g_thread_started) {
     (void)pthread_join(g_thread, nullptr);
     g_thread_started = false;

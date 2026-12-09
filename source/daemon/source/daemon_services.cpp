@@ -97,7 +97,12 @@ bool read_file_bytes(const std::string &path, std::vector<uint8_t> &out) {
   size_t off = 0;
   while (off < out.size()) {
     const ssize_t n = ::read(fd, out.data() + off, out.size() - off);
-    if (n <= 0)
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      break;
+    }
+    if (n == 0)
       break;
     off += static_cast<size_t>(n);
   }
@@ -140,7 +145,7 @@ void reconcile_one(const ServiceSpec &svc, bool want_enabled) {
 
 } // namespace
 
-void sync() noexcept {
+void sync() noexcept try {
   std::lock_guard<std::mutex> lk(g_svc_mu);
   const max::Settings cfg = g_settings.snapshot();
   max::daemon::klog::set_tcp_enabled(cfg.klog_server_enabled);
@@ -155,6 +160,8 @@ void sync() noexcept {
   for (size_t i = 0; i < 5; ++i) {
     reconcile_one(kServices[i], wanted[i]);
   }
+} catch (const std::bad_alloc &) {
+  LOG_ERROR("[services] out of memory during service sync");
 }
 
 } // namespace max::daemon::services

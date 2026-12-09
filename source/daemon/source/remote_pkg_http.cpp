@@ -4217,7 +4217,8 @@ bool download_http_pkg(const std::string &url, const std::string &dest_path,
       req, sizeof(req),
       "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n",
       req_path.c_str(), host.c_str());
-  if (rn <= 0 || send(s, req, static_cast<size_t>(rn), 0) != rn) {
+  if (rn <= 0 || static_cast<size_t>(rn) >= sizeof(req) ||
+      send(s, req, static_cast<size_t>(rn), 0) != rn) {
     close(s);
     err_out = "Send failed";
     return false;
@@ -4252,7 +4253,9 @@ bool download_http_pkg(const std::string &url, const std::string &dest_path,
   const size_t body_off = body_start + 4;
   if (track_task) {
     uint64_t cl = 0;
-    const size_t cl_pos = hdr.find("Content-Length:");
+    size_t cl_pos = hdr.find("Content-Length:");
+    if (cl_pos == std::string::npos)
+      cl_pos = hdr.find("content-length:");
     if (cl_pos != std::string::npos)
       cl = std::strtoull(hdr.c_str() + cl_pos + 15, nullptr, 10);
     pthread_mutex_lock(&g_fs_task.mu);

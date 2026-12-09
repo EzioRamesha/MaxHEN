@@ -604,8 +604,14 @@ void ProtocolBroker::set_snapshot_sink(SnapshotSink sink, void *context) {
 }
 
 void ProtocolBroker::publish_snapshot() {
-  std::lock_guard<std::mutex> lock(sink_mutex_);
-  if (snapshot_sink_) snapshot_sink_(registry_.snapshot(), snapshot_context_);
+  SnapshotSink sink = nullptr;
+  void *context = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(sink_mutex_);
+    sink = snapshot_sink_;
+    context = snapshot_context_;
+  }
+  if (sink) sink(registry_.snapshot(), context);
 }
 
 WireResponse ProtocolBroker::dispatch(std::string_view owner, uint16_t command,

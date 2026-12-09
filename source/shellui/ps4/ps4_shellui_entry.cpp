@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <string>
@@ -118,6 +119,7 @@ using MonoRuntimeInvokeFn = MonoObject *(*)(MonoMethod *, void *, void **,
                                             MonoObject **);
 using MonoStringNewFn = MonoString *(*)(MonoDomain *, const char *);
 using MonoStringToUtf8Fn = char *(*)(MonoString *);
+using MonoFreeFn = void (*)(void *);
 using SendNotifyFn = int (*)(int, OrbisNotifyReq *, size_t, int);
 using PadReadStateFn = int (*)(int, ScePadDataHead *);
 using GetSocTempFn = int (*)(int, int *);
@@ -186,6 +188,7 @@ struct MonoApi {
   MonoRuntimeInvokeFn runtime_invoke = nullptr;
   MonoStringNewFn string_new = nullptr;
   MonoStringToUtf8Fn string_to_utf8 = nullptr;
+  MonoFreeFn mono_free = nullptr;
 };
 
 MonoApi g_mono{};
@@ -270,6 +273,8 @@ bool try_goto_uri(const char *uri) {
   MonoDomain *dom = g_mono.get_root_domain();
   if (!dom)
     return false;
+  if (g_mono.thread_attach)
+    (void)g_mono.thread_attach(dom);
   MonoString *s = g_mono.string_new(dom, uri);
   if (!s)
     return false;
@@ -318,6 +323,7 @@ int pad_read_state_hook(int handle, ScePadDataHead *data) {
   if (rc != 0 || !data || !g_running.load(std::memory_order_acquire))
     return rc;
 
+  static std::mutex g_pad_combo_mu;
   static bool qm_pressed = false;
   static std::chrono::steady_clock::time_point qm_start{};
   static bool qm_fired = false;
@@ -326,64 +332,79 @@ int pad_read_state_hook(int handle, ScePadDataHead *data) {
   static std::chrono::steady_clock::time_point mf_start{};
   static bool mf_fired = false;
 
-  const uint32_t b = data->buttons;
-  const bool qm_held =
-      (b & kPadL1) != 0 && (b & kPadR1) != 0 && (b & kPadOptions) != 0;
-  if (qm_held) {
-    if (!qm_pressed) {
-      qm_pressed = true;
-      qm_start = std::chrono::steady_clock::now();
-      qm_fired = false;
-    } else if (!qm_fired &&
-               (std::chrono::steady_clock::now() - qm_start) >= kComboHoldMs) {
-      qm_fired = true;
-      data->buttons = 0;
-      trigger_quick_menu_shortcut();
-    }
-  } else {
-    qm_pressed = false;
-    qm_fired = false;
-  }
-
-  const bool mf_held =
-      (b & kPadL1) != 0 && (b & kPadR1) != 0 && (b & kPadTriangle) != 0;
-  if (mf_held) {
-    if (!mf_pressed) {
-      mf_pressed = true;
-      mf_start = std::chrono::steady_clock::now();
-      mf_fired = false;
-    } else if (!mf_fired &&
-               (std::chrono::steady_clock::now() - mf_start) >= kComboHoldMs) {
-      mf_fired = true;
-      data->buttons = 0;
-      trigger_music_focus_toggle();
-    }
-  } else {
-    mf_pressed = false;
-    mf_fired = false;
-  }
-
   static bool ov_pressed = false;
   static std::chrono::steady_clock::time_point ov_start{};
   static bool ov_fired = false;
-  const bool ov_held =
-      (b & kPadL1) != 0 && (b & kPadR1) != 0 && (b & kPadSquare) != 0;
-  if (ov_held) {
-    if (!ov_pressed) {
-      ov_pressed = true;
-      ov_start = std::chrono::steady_clock::now();
-      ov_fired = false;
-    } else if (!ov_fired &&
-               (std::chrono::steady_clock::now() - ov_start) >= kComboHoldMs) {
-      ov_fired = true;
-      data->buttons = 0;
-      const std::string line = format_ps4_telemetry_line(false);
-      LOG_INFO("[MaxHEN-PS4] Telemetry: %s", line.c_str());
-      send_ps4_toast(line.c_str());
+
+  bool do_qm = false;
+  bool do_mf = false;
+  bool do_ov = false;
+  const uint32_t b = data->buttons;
+  const auto now = std::chrono::steady_clock::now();
+  {
+    std::lock_guard<std::mutex> lk(g_pad_combo_mu);
+    const bool qm_held =
+        (b & kPadL1) != 0 && (b & kPadR1) != 0 && (b & kPadOptions) != 0;
+    if (qm_held) {
+      if (!qm_pressed) {
+        qm_pressed = true;
+        qm_start = now;
+        qm_fired = false;
+      } else if (!qm_fired && (now - qm_start) >= kComboHoldMs) {
+        qm_fired = true;
+        do_qm = true;
+      }
+    } else {
+      qm_pressed = false;
+      qm_fired = false;
     }
-  } else {
-    ov_pressed = false;
-    ov_fired = false;
+
+    const bool mf_held =
+        (b & kPadL1) != 0 && (b & kPadR1) != 0 && (b & kPadTriangle) != 0;
+    if (mf_held) {
+      if (!mf_pressed) {
+        mf_pressed = true;
+        mf_start = now;
+        mf_fired = false;
+      } else if (!mf_fired && (now - mf_start) >= kComboHoldMs) {
+        mf_fired = true;
+        do_mf = true;
+      }
+    } else {
+      mf_pressed = false;
+      mf_fired = false;
+    }
+
+    const bool ov_held =
+        (b & kPadL1) != 0 && (b & kPadR1) != 0 && (b & kPadSquare) != 0;
+    if (ov_held) {
+      if (!ov_pressed) {
+        ov_pressed = true;
+        ov_start = now;
+        ov_fired = false;
+      } else if (!ov_fired && (now - ov_start) >= kComboHoldMs) {
+        ov_fired = true;
+        do_ov = true;
+      }
+    } else {
+      ov_pressed = false;
+      ov_fired = false;
+    }
+  }
+
+  if (do_qm) {
+    data->buttons = 0;
+    trigger_quick_menu_shortcut();
+  }
+  if (do_mf) {
+    data->buttons = 0;
+    trigger_music_focus_toggle();
+  }
+  if (do_ov) {
+    data->buttons = 0;
+    const std::string line = format_ps4_telemetry_line(false);
+    LOG_INFO("[MaxHEN-PS4] Telemetry: %s", line.c_str());
+    send_ps4_toast(line.c_str());
   }
 
   return rc;
@@ -445,6 +466,8 @@ bool resolve_mono_api() {
       reinterpret_cast<MonoStringNewFn>(sym("mono_string_new"));
   g_mono.string_to_utf8 =
       reinterpret_cast<MonoStringToUtf8Fn>(sym("mono_string_to_utf8"));
+  g_mono.mono_free =
+      reinterpret_cast<MonoFreeFn>(sym("mono_free"));
 
   return g_mono.get_root_domain && g_mono.thread_attach &&
          g_mono.class_from_name && g_mono.class_get_method &&
@@ -476,12 +499,23 @@ MonoString *quick_menu_text_hook(MonoString *prefix, MonoString *id) {
       g_mono.string_new && g_mono.get_root_domain) {
     char *utf8 = g_mono.string_to_utf8(id);
     if (utf8) {
-      MonoDomain *dom = g_mono.get_root_domain();
-      if (std::strcmp(utf8, "maxhen_quickmenu") == 0)
-        return g_mono.string_new(dom, "★ MaxHEN");
-      for (const auto &entry : kQuickMenuEntries) {
-        if (std::strcmp(utf8, entry.id) == 0)
-          return g_mono.string_new(dom, entry.title);
+      const char *match = nullptr;
+      if (std::strcmp(utf8, "maxhen_quickmenu") == 0) {
+        match = "★ MaxHEN";
+      } else {
+        for (const auto &entry : kQuickMenuEntries) {
+          if (std::strcmp(utf8, entry.id) == 0) {
+            match = entry.title;
+            break;
+          }
+        }
+      }
+      if (g_mono.mono_free)
+        g_mono.mono_free(utf8);
+      if (match) {
+        MonoDomain *dom = g_mono.get_root_domain();
+        if (dom)
+          return g_mono.string_new(dom, match);
       }
     }
   }
@@ -732,5 +766,9 @@ int main(void) {
     pthread_join(tid, nullptr);
   }
   max::shellui::ps4::audio::stop();
+  (void)RevertDetour(&max::shellui::ps4::g_pad_detour);
+  (void)RevertDetour(&max::shellui::ps4::g_qm_text_detour);
+  for (auto &d : max::shellui::ps4::g_debug_detours)
+    (void)RevertDetour(&d);
   return 0;
 }

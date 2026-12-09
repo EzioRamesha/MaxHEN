@@ -137,8 +137,11 @@ bool compare_exchange_patch(uintptr_t address,
 
 } // namespace
 
+static std::recursive_mutex g_install_detour_mutex;
+
 bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle,
                    bool log_failure) {
+  std::lock_guard<std::recursive_mutex> lock(g_install_detour_mutex);
   if (!address || !destination || !handle) {
     return false;
   }
@@ -157,6 +160,18 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle,
       LOG_ERROR("DetourFunction: failed to mprotect target decoder window");
     } else {
       LOG_DEBUG("DetourFunction: failed to mprotect target decoder window");
+    }
+    return false;
+  }
+
+  max_x64_atomic_patch patch{};
+  if (!max_x64_build_atomic_patch(
+          address, reinterpret_cast<const uint8_t *>(address),
+          reinterpret_cast<uintptr_t>(destination), &patch)) {
+    if (log_failure) {
+      LOG_ERROR("PrepareDetour: failed to build atomic patch");
+    } else {
+      LOG_DEBUG("PrepareDetour: failed to build atomic patch");
     }
     return false;
   }
@@ -187,18 +202,6 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle,
       LOG_DEBUG("DetourFunction: relocation failed at +%zu: %s",
                 relocation.error_offset,
                 max_x64_relocate_error_string(relocation.error));
-    }
-    return false;
-  }
-
-  max_x64_atomic_patch patch{};
-  if (!max_x64_build_atomic_patch(
-          address, reinterpret_cast<const uint8_t *>(address),
-          reinterpret_cast<uintptr_t>(destination), &patch)) {
-    if (log_failure) {
-      LOG_ERROR("PrepareDetour: failed to build atomic patch");
-    } else {
-      LOG_DEBUG("PrepareDetour: failed to build atomic patch");
     }
     return false;
   }
@@ -248,6 +251,7 @@ void AbortDetour(DetourHandle *handle) {
 }
 
 bool RevertDetour(DetourHandle *handle, bool log_failure) {
+  std::lock_guard<std::recursive_mutex> lock(g_install_detour_mutex);
   if (!handle || !handle->committed || !handle->target) {
     return false;
   }
@@ -281,12 +285,10 @@ bool RevertDetour(DetourHandle *handle, bool log_failure) {
   return true;
 }
 
-static std::mutex g_install_detour_mutex;
-
 bool InstallDetourWithHandle(uint64_t address, void *destination,
                              void **original_storage, DetourHandle *out_handle,
                              bool log_failure) {
-  std::lock_guard<std::mutex> lock(g_install_detour_mutex);
+  std::lock_guard<std::recursive_mutex> lock(g_install_detour_mutex);
   DetourHandle handle{};
   if (!PrepareDetour(address, destination, &handle, log_failure)) {
     return false;
@@ -315,6 +317,7 @@ bool InstallDetourWithHandle(uint64_t address, void *destination,
 
 void *DetourFunctionWithHandle(uint64_t address, void *destination,
                                DetourHandle *out_handle, bool log_failure) {
+  std::lock_guard<std::recursive_mutex> lock(g_install_detour_mutex);
   DetourHandle handle{};
   if (!PrepareDetour(address, destination, &handle, log_failure)) {
     return nullptr;

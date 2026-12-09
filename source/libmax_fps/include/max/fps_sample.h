@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -74,6 +75,11 @@ static inline struct MaxFpsSample *max_fps_map_ro(void) {
   const int fd = open(MAX_SYSTEM_TMP_FPS_SAMPLE, O_RDONLY);
   if (fd < 0)
     return (struct MaxFpsSample *)MAP_FAILED;
+  struct stat st;
+  if (fstat(fd, &st) != 0 || st.st_size < (off_t)MAX_FPS_SAMPLE_BYTES) {
+    close(fd);
+    return (struct MaxFpsSample *)MAP_FAILED;
+  }
   void *p = mmap(NULL, MAX_FPS_SAMPLE_BYTES, PROT_READ, MAP_SHARED, fd, 0);
   close(fd);
   return (struct MaxFpsSample *)p;

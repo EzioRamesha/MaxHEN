@@ -111,9 +111,15 @@ void KqueueReactor::stop() noexcept {
   running_.store(false, std::memory_order_release);
   wake();
 
-  if (!thread_id_valid_.load(std::memory_order_acquire) ||
-      !pthread_equal(pthread_self(), thread_)) {
+  const bool is_self = thread_id_valid_.load(std::memory_order_acquire) &&
+                       pthread_equal(pthread_self(), thread_);
+  if (!is_self && thread_id_valid_.load(std::memory_order_acquire)) {
     (void)pthread_join(thread_, nullptr);
+  }
+  if (is_self) {
+    /* Defer FD teardown when stop() is invoked from inside the reactor thread
+     * so run() can unwind safely and a subsequent external stop()/dtor joins. */
+    return;
   }
   thread_id_valid_.store(false, std::memory_order_release);
 
@@ -223,13 +229,9 @@ void KqueueReactor::cancel_timer(uintptr_t timer_id) noexcept {
   if (it == timers_.end()) {
     return;
   }
-  const bool was_oneshot = it->second.oneshot;
+  (void)it->second.oneshot;
   timers_.erase(it);
-  if (kq_ >= 0 && !was_oneshot) {
-    struct kevent ev {};
-    EV_SET(&ev, timer_id, EVFILT_TIMER, EV_DELETE, 0, 0, nullptr);
-    (void)kevent(kq_, &ev, 1, nullptr, 0, nullptr);
-  } else if (kq_ >= 0) {
+  if (kq_ >= 0) {
     struct kevent ev {};
     EV_SET(&ev, timer_id, EVFILT_TIMER, EV_DELETE, 0, 0, nullptr);
     (void)kevent(kq_, &ev, 1, nullptr, 0, nullptr);

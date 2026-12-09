@@ -86,6 +86,7 @@ ConnectionSession::hello(std::span<const uint8_t> payload) {
 
 plugin_ui::WireResponse
 ConnectionSession::dispatch(uint16_t command, std::span<const uint8_t> payload) {
+  std::lock_guard<std::mutex> dispatch_lock(dispatch_mutex_);
   std::string owner_copy;
   uint32_t caps = 0;
   {
@@ -167,6 +168,7 @@ ConnectionSession::dispatch(uint16_t command, std::span<const uint8_t> payload) 
 }
 
 void ConnectionSession::disconnect() {
+  std::lock_guard<std::mutex> dispatch_lock(dispatch_mutex_);
   std::string owner_copy;
   {
     std::lock_guard<std::mutex> lock(mutex_);

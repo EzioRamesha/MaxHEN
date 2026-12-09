@@ -76,10 +76,10 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
     if (!shellui_hooks_are_ready())
       return orig ? orig(uri, opt, titleIdForBootAction) : false;
 
+    MonoDomain *dom = (mono_domain_get && mono_domain_get()) ? mono_domain_get() : Root_Domain;
     if(handle_uri_boot_common(uri, opt, titleIdForBootAction)) {
-      return orig ? orig(
-          mono_string_new(Root_Domain, shellui_debug_settings_toolbox_uri()), opt,
-          titleIdForBootAction) : false;
+      MonoString *target = dom ? mono_string_new(dom, shellui_debug_settings_toolbox_uri()) : uri;
+      return orig ? orig(target ? target : uri, opt, titleIdForBootAction) : false;
     }
 
     // On 11.6+, appdb Debug Settings and other deeplinks must avoid the RN screen.
@@ -87,8 +87,8 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
     const std::string rewritten = shellui_rewrite_debug_settings_route(original_uri);
     if (rewritten != original_uri) {
       LOG_DEBUG("Boot: rewrite debug_settings → old: %s", rewritten.c_str());
-      return orig ? orig(mono_string_new(Root_Domain, rewritten.c_str()), opt,
-                         titleIdForBootAction) : false;
+      MonoString *target = dom ? mono_string_new(dom, rewritten.c_str()) : uri;
+      return orig ? orig(target ? target : uri, opt, titleIdForBootAction) : false;
     }
 
     return orig ? orig(uri, opt, titleIdForBootAction) : false;
@@ -102,19 +102,18 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
     const std::string original_uri = Mono_to_String(uri);
     LOG_DEBUG("uri_boot_hook_2: %s, opt: %i", original_uri.c_str(), opt);
 
+    MonoDomain *dom = (mono_domain_get && mono_domain_get()) ? mono_domain_get() : Root_Domain;
     if(handle_uri_boot_common(uri, opt, nullptr)) {
       // Redirect to debug settings (no titleId parameter for older fw).
-      return orig ? orig(
-          mono_string_new(Root_Domain,
-                          shellui_debug_settings_toolbox_uri_simple()),
-          opt) : false;
+      MonoString *target = dom ? mono_string_new(dom, shellui_debug_settings_toolbox_uri_simple()) : uri;
+      return orig ? orig(target ? target : uri, opt) : false;
     }
 
     const std::string rewritten = shellui_rewrite_debug_settings_route(original_uri);
     if (rewritten != original_uri) {
       LOG_DEBUG("Boot2: rewrite debug_settings → old: %s", rewritten.c_str());
-      return orig ? orig(mono_string_new(Root_Domain, rewritten.c_str()), opt)
-                  : false;
+      MonoString *target = dom ? mono_string_new(dom, rewritten.c_str()) : uri;
+      return orig ? orig(target ? target : uri, opt) : false;
     }
 
     return orig ? orig(uri, opt) : false;

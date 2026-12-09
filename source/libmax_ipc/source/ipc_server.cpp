@@ -668,15 +668,15 @@ void *ipc_server_loop(void *options_ptr) {
       return;
     const int old_fd = listener_fd;
     listener_fd = -1;
-    /* Drop the knote even when ipc_release_listen_fd already closed old_fd. */
-    drop_read_watch(old_fd);
     if (opts->server_fd) {
       int expected = old_fd;
       if (opts->server_fd->compare_exchange_strong(expected, -1)) {
+        drop_read_watch(old_fd);
         (void)shutdown(old_fd, SHUT_RDWR);
         ipc_network_close(old_fd);
       }
     } else {
+      drop_read_watch(old_fd);
       (void)shutdown(old_fd, SHUT_RDWR);
       ipc_network_close(old_fd);
     }

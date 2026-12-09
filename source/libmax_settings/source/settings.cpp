@@ -63,7 +63,22 @@ bool dir_writable_parent(const char *path) {
 }
 
 int atoi_def(const char *s, int def) {
-  return s ? atoi(s) : def;
+  if (!s)
+    return def;
+  while (*s && std::isspace(static_cast<unsigned char>(*s)))
+    ++s;
+  if (*s == '\0')
+    return def;
+  errno = 0;
+  char *end = nullptr;
+  const long val = std::strtol(s, &end, 10);
+  if (errno != 0 || end == s)
+    return def;
+  while (*end && std::isspace(static_cast<unsigned char>(*end)))
+    ++end;
+  if (*end != '\0' || val < INT_MIN || val > INT_MAX)
+    return def;
+  return static_cast<int>(val);
 }
 
 bool streq_ci(const char *a, const char *b) {
@@ -1405,7 +1420,12 @@ bool settings_ensure_default() {
   return settings_save(def);
 }
 
-const char *settings_last_loaded_path() { return g_last_loaded; }
+const char *settings_last_loaded_path() {
+  thread_local char copy[PATH_MAX] = "";
+  std::lock_guard<std::mutex> lock(g_last_loaded_mutex);
+  snprintf(copy, sizeof(copy), "%s", g_last_loaded);
+  return copy;
+}
 
 SettingsFileStamp settings_stat_stamp(const char *path) {
   SettingsFileStamp stamp{};

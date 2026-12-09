@@ -120,9 +120,17 @@ MonoObject* CreateLabel(const char* name, float x, float y, const char* text, Mo
 
 void Widget_Append_Child(MonoObject* widget, MonoObject* child)
 {
+    if (!widget || !child)
+        return;
     MonoImage* pui = max::shellui::runtime().mono.pui_img;
+    if (!pui)
+        return;
     MonoClass* widgetClass = mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "Widget");
+    if (!widgetClass)
+        return;
     MonoMethod* appendChild = mono_class_get_method_from_name(widgetClass, "AppendChild", 1);
+    if (!appendChild)
+        return;
 
     void* args[1];
     args[0] = child;
@@ -174,25 +182,28 @@ uint64_t Get_Address_of_Method(MonoImage* Assembly_Image, MonoClass* klass, cons
 
 MonoObject *Get_Instance(MonoClass *klass, const char *Instance)
 {
+  if (!klass || !Instance)
+    return nullptr;
 
+  const char *kname = klass->name ? klass->name : "<unknown>";
   MonoProperty *inst_prop = mono_class_get_property_from_name(klass, Instance);
   if (!inst_prop)
   {
-    LOG_ERROR("Failed to find Instance property \"%s\" in Class \"%s\".", Instance, klass->name);
+    LOG_ERROR("Failed to find Instance property \"%s\" in Class \"%s\".", Instance, kname);
     return nullptr;
   }
 
   MonoMethod *inst_get_method = mono_property_get_get_method(inst_prop);
   if (!inst_get_method)
   {
-    LOG_ERROR("Failed to find get method for \"%s\" in Class \"%s\".", Instance, klass->name);
+    LOG_ERROR("Failed to find get method for \"%s\" in Class \"%s\".", Instance, kname);
     return nullptr;
   }
 
   MonoObject *inst = mono_runtime_invoke(inst_get_method, 0, 0, 0);
   if (!inst)
   {
-    LOG_ERROR("Failed to find get Instance \"%s\" in Class \"%s\".", Instance, klass->name);
+    LOG_ERROR("Failed to find get Instance \"%s\" in Class \"%s\".", Instance, kname);
     return nullptr;
   }
 
@@ -250,7 +261,11 @@ std::string GetPropertyValue(MonoObject *element, const char *propertyName)
 
 MonoObject *InvokeByDesc(MonoClass *p_Class, const char *p_MethodDesc, void *p_Instance, void *p_Args)
 {
+  if (!p_Class || !p_MethodDesc)
+    return nullptr;
   MonoMethodDesc *s_MethodDesc = mono_method_desc_new(p_MethodDesc, 1);
+  if (!s_MethodDesc)
+    return nullptr;
   auto s_ClassMethod = mono_method_desc_search_in_class(s_MethodDesc, p_Class);
   mono_method_desc_free(s_MethodDesc);
   if (s_ClassMethod == nullptr)
@@ -320,7 +335,12 @@ MonoObject *New_Mono_XML_From_String(std::string xml_doc, MonoDomain *domain)
     return nullptr;
   }
 
-  MonoArray *Array = mono_array_new(domain, mono_get_byte_class(), xml_doc.size());
+  MonoClass *byte_class = mono_get_byte_class ? mono_get_byte_class() : nullptr;
+  if (!byte_class) {
+    LOG_ERROR("[GMRS] New_Mono_XML_From_String: mono_get_byte_class returned null");
+    return nullptr;
+  }
+  MonoArray *Array = mono_array_new(domain, byte_class, xml_doc.size());
   if (!Array)
   {
     LOG_ERROR("[GMRS] New_Mono_XML_From_String: Failed to create byte[] array (size=%zu)", xml_doc.size());
@@ -364,8 +384,14 @@ bool SetVersionString(const char *str)
     LOG_ERROR("SetVersionString: Failed to open assembly.");
     return false;
   }
+  MonoImage *img = mono_assembly_get_image(Assembly);
+  if (!img)
+  {
+    LOG_ERROR("SetVersionString: Failed to get assembly image.");
+    return false;
+  }
   MonoClass *SystemSoftwareVersionInfo = mono_class_from_name(
-      mono_assembly_get_image(Assembly), names.uilib.c_str(), names.sysinfo.c_str());
+      img, names.uilib.c_str(), names.sysinfo.c_str());
   if (!SystemSoftwareVersionInfo)
   {
     LOG_ERROR("SetVersionString: Failed to open class.");
@@ -387,8 +413,15 @@ bool SetVersionString(const char *str)
     return false;
   }
 
+  MonoDomain *dom = (mono_domain_get && mono_domain_get()) ? mono_domain_get() : Root_Domain;
+  MonoString *mstr = dom ? mono_string_new(dom, str ? str : "") : nullptr;
+  if (!mstr)
+  {
+    LOG_ERROR("SetVersionString: Failed to allocate MonoString.");
+    return false;
+  }
   MonoObject *exception = nullptr;
-  void *args[] = {mono_string_new(Root_Domain, str)};
+  void *args[] = {mstr};
   //    MonoObject* result = mono_runtime_invoke(send_by_id_method, nullptr, args, &exception);
   mono_runtime_invoke(Set_Method, SystemSoftwareVersionInfo_Instance, args, &exception);
   if (exception)
