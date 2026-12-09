@@ -5,6 +5,9 @@ file(GLOB _daemon_sources CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp"
 )
+if(NOT MAXHEN_PLATFORM STREQUAL "PS4")
+  list(FILTER _daemon_sources EXCLUDE REGEX ".*/ps4_compat_stubs\\.cpp$")
+endif()
 
 set(_miniz_c "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/cheat_support/miniz.c")
 set_source_files_properties("${_miniz_c}" PROPERTIES COMPILE_FLAGS "-w")
@@ -36,11 +39,11 @@ target_link_libraries(daemon PRIVATE
   max_sprx
   max_elfldr_remote
   $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:NineS>
-  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceSystemService>
+  SceSystemService
   $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceNotification>
-  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceUserService>
-  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceAudioOut>
-  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceNetCtl>
+  SceUserService
+  SceAudioOut
+  SceNetCtl
   $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceSysCore>
-  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:kernel_sys>
+  kernel_sys
 )
