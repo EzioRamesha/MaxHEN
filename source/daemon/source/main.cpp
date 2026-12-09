@@ -102,9 +102,7 @@ extern "C" {
     int sceKernelGetAppInfo(int pid, app_info_t *info);
 
     // PayloadAPI definitions
-#if defined(__ORBIS__) || defined(PS4)
-    #include <ps4/payload.h>
-#else
+#if !defined(__ORBIS__) && !defined(PS4)
     #include <ps5/payload.h>
 #endif
 
