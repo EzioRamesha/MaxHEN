@@ -70,8 +70,9 @@ std::string lookup_title_name(const std::string &title) {
 
 } // namespace
 
-std::string folder_pick_xml() {
-  ps5ui::Page page("id_folder_pick", "Add to Folder");
+std::string folder_pick_xml(bool as_debug_settings) {
+  ps5ui::Page page(as_debug_settings ? "id_debug_settings" : "id_folder_pick",
+                   "Add to Folder");
   const std::vector<FolderSummary> folders = folder_list();
 
   page.button(std::string(kFolderPickPrefix) + "new", "Add to New Folder",
@@ -97,9 +98,9 @@ std::string folder_pick_xml() {
   return page.build();
 }
 
-std::string folder_sort_xml() {
+std::string folder_sort_xml(bool as_debug_settings) {
   const FolderDraftView draft = folder_draft();
-  ps5ui::Page page(kFolderSortPage,
+  ps5ui::Page page(as_debug_settings ? "id_debug_settings" : kFolderSortPage,
                    draft.edit ? "Edit Folder" : "Add to Existing Folder");
 
   if (!draft.active) {

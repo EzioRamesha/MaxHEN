@@ -205,8 +205,10 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
     generate_music_focus_xml(new_xml_string);
     break;
   case toolbox::Page::FolderPick:
-    new_xml_string = max::shellui::folders::folder_pick_xml();
-    LOG_INFO("[Folders] Serving FolderPick XML (%zu bytes)",
+    new_xml_string = max::shellui::folders::folder_pick_xml(
+        route.clear_folder_shortcuts_after);
+    LOG_INFO("[Folders] Serving FolderPick XML (root=%d, %zu bytes)",
+             route.clear_folder_shortcuts_after ? 1 : 0,
              new_xml_string.size());
     if (route.clear_folder_shortcuts_after)
       g_ui.clear_folder_shortcuts();
@@ -215,9 +217,11 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
     int slot = -1;
     if (toolbox::parse_folder_sort_resource(resourceName, &slot))
       max::shellui::folders::folder_draft_begin(slot);
-    new_xml_string = max::shellui::folders::folder_sort_xml();
-    LOG_INFO("[Folders] Serving FolderEdit XML (slot=%d, %zu bytes)",
-             slot, new_xml_string.size());
+    new_xml_string = max::shellui::folders::folder_sort_xml(
+        route.clear_folder_shortcuts_after);
+    LOG_INFO("[Folders] Serving FolderEdit XML (slot=%d, root=%d, %zu bytes)",
+             slot, route.clear_folder_shortcuts_after ? 1 : 0,
+             new_xml_string.size());
     if (route.clear_folder_shortcuts_after)
       g_ui.clear_folder_shortcuts();
     break;

@@ -72,8 +72,8 @@ std::string home_folders_update(unsigned instance, unsigned seen,
 void home_folders_synced(unsigned version);
 bool close_settings_page();
 bool settings_page_open();
-std::string folder_pick_xml();
-std::string folder_sort_xml();
+std::string folder_pick_xml(bool as_debug_settings = false);
+std::string folder_sort_xml(bool as_debug_settings = false);
 
 } // namespace max::shellui::folders
 
