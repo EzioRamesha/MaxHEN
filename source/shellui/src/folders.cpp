@@ -6,7 +6,7 @@
 #include "shellui_runtime.hpp"
 #include "shellui_state.hpp"
 
-#include <cJSON.h>
+#include <cJSON.hpp>
 #include <max/log.h>
 #include <max/proc_query.h>
 

@@ -5,7 +5,7 @@
 
 #if defined(PS5) || defined(__PROSPERO__)
 
-#include <cJSON.h>
+#include <cJSON.hpp>
 
 #include <cstdio>
 #include <map>

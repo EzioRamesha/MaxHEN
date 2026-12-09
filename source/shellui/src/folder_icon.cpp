@@ -27,6 +27,7 @@ along with this program; see the file COPYING. If not, see
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 #if defined(PS5) || defined(__PROSPERO__)
@@ -300,6 +301,19 @@ struct Image {
   int width = 0, height = 0;
   std::vector<uint8_t> rgba;
 };
+
+std::string read_text_file(const std::string &path) {
+  FILE *fp = std::fopen(path.c_str(), "rb");
+  if (!fp)
+    return {};
+  std::string out;
+  char buf[4096];
+  size_t n = 0;
+  while ((n = std::fread(buf, 1, sizeof(buf), fp)) > 0 && out.size() <= kMaxIcon)
+    out.append(buf, n);
+  std::fclose(fp);
+  return out;
+}
 
 bool decode_png(const std::string &file, Image &image) {
   std::string data = read_text_file(file);
@@ -826,7 +840,7 @@ std::string folder_icon(const std::vector<std::string> &titles) {
     return {};
   }
 
-  hen_log(INFO,
+  LOG_INFO(
           "[Folders] Built %s from %d of %lu title icon(s), %lu title(s) in "
           "the folder, %lu bytes",
           name, placed, (unsigned long)files.size(),
