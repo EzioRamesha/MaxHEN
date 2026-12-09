@@ -1,0 +1,52 @@
+/* Copyright (C) 2026 MaxHEN / Ezio/Ramesh
+ *
+ * PS4 firmware detection & offset metadata (5.05 - 13.00),
+ * referencing EzioRamesha/opengoldhen (include/goldhen/offsets.h).
+ */
+#pragma once
+
+#include <max/kernel_sdk.h>
+
+#include <cstdint>
+
+namespace max::ps4 {
+
+struct FwInfo {
+  uint16_t fw_hex;   /* e.g. 0x0900 for 9.00, 0x1100 for 11.00 */
+  const char *label; /* human-readable string */
+  uint32_t proc_pid_off;
+  uint32_t proc_ucred_off;
+};
+
+constexpr FwInfo kSupportedFws[] = {
+    {0x0505, "5.05", 0xB0, 0x40},  {0x0672, "6.72", 0xB0, 0x40},
+    {0x0702, "7.02", 0xB0, 0x40},  {0x0750, "7.50", 0xB0, 0x40},
+    {0x0751, "7.51", 0xB0, 0x40},  {0x0755, "7.55", 0xB0, 0x40},
+    {0x0800, "8.00", 0xB0, 0x40},  {0x0801, "8.01", 0xB0, 0x40},
+    {0x0803, "8.03", 0xB0, 0x40},  {0x0850, "8.50", 0xB0, 0x40},
+    {0x0852, "8.52", 0xB0, 0x40},  {0x0900, "9.00", 0xB0, 0x40},
+    {0x0903, "9.03", 0xB0, 0x40},  {0x0950, "9.50", 0xB0, 0x40},
+    {0x0951, "9.51", 0xB0, 0x40},  {0x0960, "9.60", 0xB0, 0x40},
+    {0x1000, "10.00", 0xB0, 0x40}, {0x1001, "10.01", 0xB0, 0x40},
+    {0x1050, "10.50", 0xB0, 0x40}, {0x1070, "10.70", 0xB0, 0x40},
+    {0x1071, "10.71", 0xB0, 0x40}, {0x1100, "11.00", 0xB0, 0x40},
+    {0x1102, "11.02", 0xB0, 0x40}, {0x1150, "11.50", 0xB0, 0x40},
+    {0x1152, "11.52", 0xB0, 0x40}, {0x1200, "12.00", 0xB0, 0x40},
+    {0x1202, "12.02", 0xB0, 0x40}, {0x1250, "12.50", 0xB0, 0x40},
+    {0x1252, "12.52", 0xB0, 0x40}, {0x1300, "13.00", 0xB0, 0x40},
+};
+
+inline uint16_t detect_fw_hex() {
+  const uint32_t raw = kernel_get_fw_version();
+  return static_cast<uint16_t>((raw > 0xFFFFu) ? (raw >> 16) : raw);
+}
+
+inline const FwInfo *lookup_fw(uint16_t fw_hex) {
+  for (const auto &fw : kSupportedFws) {
+    if (fw.fw_hex == fw_hex)
+      return &fw;
+  }
+  return nullptr;
+}
+
+} // namespace max::ps4

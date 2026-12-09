@@ -173,7 +173,49 @@ MonoString *quick_menu_text_hook(MonoString *prefix, MonoString *id) {
   return g_orig_qm_text ? g_orig_qm_text(prefix, id) : id;
 }
 
-std::string build_ps4_toolbox_xml() {
+std::string build_ps4_page_xml(const std::string &res_name) {
+  if (res_name.find("maxhen_pkg.xml") != std::string::npos) {
+    ps5ui::Page page("id_maxhen_pkg", "Package Installer (PS4)");
+    page.label("id_pkg_info",
+               "Place PS4 .pkg files in /data/pkg or /mnt/usb0",
+               ps5ui::Style::Center)
+        .button("id_pkg_scan", "Scan & Install Packages",
+                "Also available via Remote PKG Installer (:12800)");
+    return page.build();
+  }
+  if (res_name.find("maxhen_payloads.xml") != std::string::npos) {
+    ps5ui::Page page("id_maxhen_payloads", "Payloads (PS4)");
+    page.label("id_pl_info",
+               "Place .bin / .elf payloads in /data/MaxHEN/payloads",
+               ps5ui::Style::Center)
+        .button("id_pl_binldr", "BIN/ELF Loader (:9090)",
+                "Send payloads to PS4 port 9090");
+    return page.build();
+  }
+  if (res_name.find("maxhen_plugins.xml") != std::string::npos) {
+    ps5ui::Page page("id_maxhen_plugins", "Plugins (PS4)");
+    page.label("id_prx_info",
+               "Place PRX plugins in /data/MaxHEN/plugins",
+               ps5ui::Style::Center);
+    return page.build();
+  }
+  if (res_name.find("maxhen_cheats.xml") != std::string::npos) {
+    ps5ui::Page page("id_maxhen_cheats", "Cheats (PS4)");
+    page.label("id_cht_info",
+               "GoldHEN / MaxHEN cheat database support",
+               ps5ui::Style::Center);
+    return page.build();
+  }
+  if (res_name.find("maxhen_config.xml") != std::string::npos) {
+    ps5ui::Page page("id_maxhen_config", "Configuration (PS4)");
+    page.toggle("id_cfg_debug", "Debug Settings (Full)",
+                g_debug_gate.load(std::memory_order_acquire) != 0,
+                "Unlock PS4 Debug Settings in System Settings")
+        .label("id_cfg_credit", "MaxHEN PS4 — Made by Ezio/Ramesh",
+               ps5ui::Style::Center);
+    return page.build();
+  }
+
   ps5ui::Page page("id_maxhen_toolbox", "★ MaxHEN Toolbox (PS4)");
   page.link("id_ps4_pkg", "Package Installer", "maxhen_pkg.xml",
             "Install PKG files from /data/pkg or USB")
@@ -267,7 +309,8 @@ int main(void) {
     if (dom) {
       MonoThread *thr = max::shellui::ps4::g_mono.thread_attach(dom);
       max::shellui::ps4::install_quick_menu_hooks(dom);
-      const std::string xml = max::shellui::ps4::build_ps4_toolbox_xml();
+      const std::string xml =
+          max::shellui::ps4::build_ps4_page_xml("maxhen_toolbox.xml");
       LOG_INFO("[MaxHEN-PS4] Toolbox XML ready (%zu bytes)", xml.size());
       if (thr && max::shellui::ps4::g_mono.thread_detach)
         max::shellui::ps4::g_mono.thread_detach(thr);

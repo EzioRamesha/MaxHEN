@@ -1,11 +1,12 @@
 /* Copyright (C) 2026 MaxHEN / Ezio/Ramesh
  *
  * PS4 (__ORBIS__) unified MaxHEN-PS4.elf bootstrapper:
+ * - Detects PS4 firmware (5.05 - 13.00) via ps4_fw_offsets.hpp
  * - Stages embedded PS4 shellui.elf into /data/MaxHEN/bin/shellui.elf
  * - Probes existing ShellUI guard on 127.0.0.1:9088
- * - Locates SceShellUI PID via sysctl/kernel_get_proc
- * - Prepares ptrace/ucred elevation and injects PS4 ShellUI toolbox
- * - Sends startup notification ("MaxHEN PS4 — Made by Ezio/Ramesh")
+ * - Locates SceShellUI PID, attaches via ptrace (libmax_elfldr pt.c),
+ *   maps PT_LOAD segments, applies R_X86_64_RELATIVE / symbol relocations,
+ *   and spawns shellui_entry via remote scePthreadCreate
  */
 
 #include <max/console.h>
@@ -18,18 +19,22 @@
 #include <max/settings.hpp>
 #include <max/version.h>
 
+#include "../../platform/ps4/ps4_fw_offsets.hpp"
+
 #include <arpa/inet.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <elf.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <string>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/sysctl.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <vector>
 
 __asm__(
     ".section .rodata\n"
@@ -53,8 +58,11 @@ extern const int ps4_shellui_elf_size;
 namespace {
 
 constexpr uint16_t kGuardPort = 9088;
+constexpr size_t kPs4PageSize = 0x4000;
 constexpr const char *kStageDir = "/data/MaxHEN/bin";
 constexpr const char *kStageShellui = "/data/MaxHEN/bin/shellui.elf";
+
+size_t align_up(size_t v, size_t a) { return (v + a - 1) & ~(a - 1); }
 
 bool probe_shellui_guard() {
   const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
@@ -113,11 +121,192 @@ pid_t find_shellui_pid() {
   return -1;
 }
 
+uintptr_t resolve_remote_symbol(pid_t pid, const char *sym_name) {
+  static constexpr const char *kLibs[] = {
+      "libkernel_sys.sprx",
+      "libSceLibcInternal.sprx",
+      "libmonosgen-2.0.sprx",
+      "libSceSystemService.sprx",
+  };
+  for (const char *lib : kLibs) {
+    const int h = get_module_handle(pid, lib);
+    if (h < 0)
+      continue;
+    const uintptr_t addr = static_cast<uintptr_t>(
+        kernel_dynlib_dlsym(pid, static_cast<uint32_t>(h), sym_name));
+    if (addr != 0)
+      return addr;
+  }
+  return 0;
+}
+
+bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
+  if (!elf || elf_size < sizeof(Elf64_Ehdr))
+    return false;
+  const auto *ehdr = reinterpret_cast<const Elf64_Ehdr *>(elf);
+  if (std::memcmp(ehdr->e_ident, ELFMAG, SELFMAG) != 0 ||
+      ehdr->e_ident[EI_CLASS] != ELFCLASS64) {
+    klog_printf("[MaxHEN-PS4] invalid ELF64 header\n");
+    return false;
+  }
+
+  uintptr_t min_vaddr = ~uintptr_t{0};
+  uintptr_t max_vaddr = 0;
+  const Elf64_Phdr *dyn_phdr = nullptr;
+  for (uint16_t i = 0; i < ehdr->e_phnum; ++i) {
+    const auto *ph = reinterpret_cast<const Elf64_Phdr *>(
+        elf + ehdr->e_phoff + static_cast<size_t>(i) * ehdr->e_phentsize);
+    if (ph->p_type == PT_LOAD) {
+      if (ph->p_vaddr < min_vaddr)
+        min_vaddr = ph->p_vaddr;
+      if (ph->p_vaddr + ph->p_memsz > max_vaddr)
+        max_vaddr = ph->p_vaddr + ph->p_memsz;
+    } else if (ph->p_type == PT_DYNAMIC) {
+      dyn_phdr = ph;
+    }
+  }
+  if (min_vaddr >= max_vaddr)
+    return false;
+
+  const size_t image_size = align_up(max_vaddr - min_vaddr, kPs4PageSize);
+  std::vector<uint8_t> image(image_size, 0);
+  for (uint16_t i = 0; i < ehdr->e_phnum; ++i) {
+    const auto *ph = reinterpret_cast<const Elf64_Phdr *>(
+        elf + ehdr->e_phoff + static_cast<size_t>(i) * ehdr->e_phentsize);
+    if (ph->p_type == PT_LOAD && ph->p_filesz > 0 &&
+        ph->p_offset + ph->p_filesz <= elf_size) {
+      std::memcpy(image.data() + (ph->p_vaddr - min_vaddr), elf + ph->p_offset,
+                  ph->p_filesz);
+    }
+  }
+
+  const int klib = get_module_handle(pid, "libkernel_sys.sprx");
+  const uintptr_t pthread_create =
+      (klib >= 0) ? static_cast<uintptr_t>(kernel_dynlib_dlsym(
+                        pid, static_cast<uint32_t>(klib), "scePthreadCreate"))
+                  : 0;
+  if (!pthread_create) {
+    klog_printf("[MaxHEN-PS4] scePthreadCreate not found in SceShellUI\n");
+    return false;
+  }
+
+  if (pt_attach(pid) != 0) {
+    klog_printf("[MaxHEN-PS4] pt_attach(%d) failed\n", static_cast<int>(pid));
+    return false;
+  }
+
+  const intptr_t remote_base =
+      pt_mmap(pid, 0, image_size, PROT_READ | PROT_WRITE | PROT_EXEC,
+              MAP_PRIVATE | MAP_ANON, -1, 0);
+  if (remote_base <= 0) {
+    klog_printf("[MaxHEN-PS4] pt_mmap(%zu) failed\n", image_size);
+    (void)pt_detach(pid, 0);
+    return false;
+  }
+
+  // Apply R_X86_64_RELATIVE / GLOB_DAT / JUMP_SLOT relocations in local image
+  if (dyn_phdr) {
+    const auto *dyn = reinterpret_cast<const Elf64_Dyn *>(
+        image.data() + (dyn_phdr->p_vaddr - min_vaddr));
+    uintptr_t rela_va = 0, jmprel_va = 0, symtab_va = 0, strtab_va = 0;
+    size_t rela_sz = 0, jmprel_sz = 0;
+    for (; dyn->d_tag != DT_NULL; ++dyn) {
+      switch (dyn->d_tag) {
+      case DT_RELA:
+        rela_va = dyn->d_un.d_ptr;
+        break;
+      case DT_RELASZ:
+        rela_sz = dyn->d_un.d_val;
+        break;
+      case DT_JMPREL:
+        jmprel_va = dyn->d_un.d_ptr;
+        break;
+      case DT_PLTRELSZ:
+        jmprel_sz = dyn->d_un.d_val;
+        break;
+      case DT_SYMTAB:
+        symtab_va = dyn->d_un.d_ptr;
+        break;
+      case DT_STRTAB:
+        strtab_va = dyn->d_un.d_ptr;
+        break;
+      default:
+        break;
+      }
+    }
+
+    auto apply_rela_table = [&](uintptr_t table_va, size_t table_sz) {
+      if (!table_va || table_sz == 0)
+        return;
+      const auto *relas = reinterpret_cast<const Elf64_Rela *>(
+          image.data() + (table_va - min_vaddr));
+      const size_t count = table_sz / sizeof(Elf64_Rela);
+      const auto *syms =
+          symtab_va ? reinterpret_cast<const Elf64_Sym *>(
+                          image.data() + (symtab_va - min_vaddr))
+                    : nullptr;
+      const char *strs =
+          strtab_va ? reinterpret_cast<const char *>(
+                          image.data() + (strtab_va - min_vaddr))
+                    : nullptr;
+      for (size_t i = 0; i < count; ++i) {
+        const uint32_t rtype = ELF64_R_TYPE(relas[i].r_info);
+        const uint32_t rsym = ELF64_R_SYM(relas[i].r_info);
+        const size_t dst_off = relas[i].r_offset - min_vaddr;
+        if (dst_off + sizeof(uint64_t) > image.size())
+          continue;
+        uint64_t val = 0;
+        if (rtype == R_X86_64_RELATIVE) {
+          val = static_cast<uint64_t>(remote_base) +
+                static_cast<uint64_t>(relas[i].r_addend - min_vaddr);
+        } else if ((rtype == R_X86_64_GLOB_DAT ||
+                    rtype == R_X86_64_JUMP_SLOT) &&
+                   syms && strs) {
+          const char *name = strs + syms[rsym].st_name;
+          val = resolve_remote_symbol(pid, name);
+        } else {
+          continue;
+        }
+        std::memcpy(image.data() + dst_off, &val, sizeof(val));
+      }
+    };
+    apply_rela_table(rela_va, rela_sz);
+    apply_rela_table(jmprel_va, jmprel_sz);
+  }
+
+  bool ok = (pt_copyin(pid, image.data(), remote_base, image.size()) == 0);
+  if (ok) {
+    const intptr_t scratch =
+        pt_mmap(pid, 0, kPs4PageSize, PROT_READ | PROT_WRITE,
+                MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (scratch > 0) {
+      const char thr_name[] = "MaxHEN_PS4_UI";
+      (void)pt_copyin(pid, thr_name, scratch + 64, sizeof(thr_name));
+      const uintptr_t entry =
+          static_cast<uintptr_t>(remote_base) + (ehdr->e_entry - min_vaddr);
+      const long rc = pt_call(pid, static_cast<intptr_t>(pthread_create),
+                              scratch, 0, static_cast<intptr_t>(entry), 0,
+                              scratch + 64);
+      klog_printf("[MaxHEN-PS4] scePthreadCreate(entry=0x%lx) rc=%ld\n",
+                  static_cast<unsigned long>(entry), rc);
+      ok = (rc == 0);
+    } else {
+      ok = false;
+    }
+  }
+
+  (void)pt_detach(pid, 0);
+  return ok;
+}
+
 } // namespace
 
 int main(void) {
-  klog_printf("[MaxHEN-PS4] Starting %s %s (%s)\n", MAX_CONSOLE_NAME,
-              MAXHEN_VERSION, "Made by Ezio/Ramesh");
+  const uint16_t fw = max::ps4::detect_fw_hex();
+  const auto *fw_info = max::ps4::lookup_fw(fw);
+  klog_printf("[MaxHEN-PS4] Starting %s %s on FW 0x%04x (%s) — Made by Ezio/Ramesh\n",
+              MAX_CONSOLE_NAME, MAXHEN_VERSION, fw,
+              fw_info ? fw_info->label : "generic");
 
   if (!stage_shellui_elf()) {
     klog_printf("[MaxHEN-PS4] ERROR: failed to stage %s\n", kStageShellui);
@@ -138,17 +327,15 @@ int main(void) {
     return 1;
   }
 
-  klog_printf("[MaxHEN-PS4] Found SceShellUI pid=%d; ready for ptrace attach\n",
+  klog_printf("[MaxHEN-PS4] Injecting shellui.elf into SceShellUI pid=%d\n",
               static_cast<int>(ui_pid));
-
-  if (pt_attach(ui_pid) == 0) {
-    klog_printf("[MaxHEN-PS4] ptrace attached to SceShellUI pid=%d\n",
+  if (!inject_elf_into_shellui(ui_pid, ps4_shellui_elf_start,
+                               static_cast<size_t>(ps4_shellui_elf_size))) {
+    klog_printf("[MaxHEN-PS4] Injection failed for pid=%d\n",
                 static_cast<int>(ui_pid));
-    (void)pt_detach(ui_pid, 0);
-  } else {
-    klog_printf("[MaxHEN-PS4] ptrace attach skipped/failed for pid=%d\n",
-                static_cast<int>(ui_pid));
+    return 1;
   }
 
+  klog_printf("[MaxHEN-PS4] Toolbox injected successfully!\n");
   return 0;
 }
