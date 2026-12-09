@@ -14,6 +14,7 @@ concurrency:
 
 env:
   PS5_SDK_VERSION: v0.45
+  PS4_SDK_VERSION: v0.9
   PACBREW_VERSION: v0.41.1
   KEYSTONE_VERSION: 0.9.2
   LLVM_VERSION: 18
@@ -98,9 +99,61 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-ps4:
+    name: Build PS4 (${{ github.ref_name }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install host packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "clang-$LLVM_VERSION" "lld-$LLVM_VERSION" "llvm-$LLVM_VERSION" ninja-build cmake pkg-config xz-utils unzip
+          {
+            echo "PS4_PAYLOAD_SDK=$HOME/ps4-toolchain/ps4-payload-sdk"
+          } >> "$GITHUB_ENV"
+
+      - name: Cache PS4 SDK
+        id: cache_ps4
+        uses: actions/cache@v6
+        with:
+          path: ~/ps4-toolchain
+          key: toolchain-ps4-sdk-${{ env.PS4_SDK_VERSION }}
+
+      - name: Install PS4 payload SDK
+        if: steps.cache_ps4.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/ps4-toolchain"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o ps4sdk.zip \
+            "https://github.com/ps4-payload-dev/sdk/releases/download/$PS4_SDK_VERSION/ps4-payload-sdk.zip"
+          unzip -q ps4sdk.zip -d ps4sdk
+          mv ps4sdk/ps4-payload-sdk "$PS4_PAYLOAD_SDK"
+          rm -rf ps4sdk ps4sdk.zip
+
+      - name: Build MaxHEN-PS4 (Release)
+        run: |
+          export PATH="/usr/lib/llvm-$LLVM_VERSION/bin:$PS4_PAYLOAD_SDK/bin:$PATH"
+          cmake -S source -B build-ps4 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=orbis-clang \
+            -DCMAKE_CXX_COMPILER=orbis-clang++ \
+            -DMAXHEN_PLATFORM=PS4 \
+            -DPS4_PAYLOAD_SDK="$PS4_PAYLOAD_SDK"
+          cmake --build build-ps4 -- -j"$(nproc)"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MaxHEN-PS4-${{ github.ref_name }}
+          path: build-ps4/bin/MaxHEN-PS4.elf
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Publish Release (${{ github.ref_name }})
-    needs: build
+    needs: [build, build-ps4]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -112,12 +165,17 @@ jobs:
         with:
           name: MaxHEN-${{ github.ref_name }}
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: MaxHEN-PS4-${{ github.ref_name }}
+
       - name: Publish versioned GitHub release
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
           short=${GITHUB_SHA::7}
           sha="$(sha256sum MaxHEN.elf | cut -d' ' -f1)"
+          sha_ps4="$(sha256sum MaxHEN-PS4.elf | cut -d' ' -f1)"
           now_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           cat > payloads.json <<EOF
           {
@@ -125,7 +183,7 @@ jobs:
             "payloads": [
               {
                 "id": "maxhen",
-                "name": "MaxHEN",
+                "name": "MaxHEN (PS5)",
                 "filename": "MaxHEN.elf",
                 "url": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/MaxHEN.elf",
                 "source": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY",
@@ -135,14 +193,28 @@ jobs:
                 "category": "HEN",
                 "checksum": "$sha",
                 "last_update": "$now_iso"
+              },
+              {
+                "id": "maxhen-ps4",
+                "name": "MaxHEN (PS4)",
+                "filename": "MaxHEN-PS4.elf",
+                "url": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/MaxHEN-PS4.elf",
+                "source": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY",
+                "author": "EzioRamesha",
+                "description": "PS4 Homebrew Enabler bootstrapper with embedded ShellUI Toolbox, Quick Menu hooks, and in-process ptrace ELF64 injector (FW 5.05-13.00).",
+                "version": "$tag",
+                "category": "HEN",
+                "checksum": "$sha_ps4",
+                "last_update": "$now_iso"
               }
             ]
           }
           EOF
           {
-            echo "MaxHEN **$tag** ([\`$short\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA))."
+            echo "MaxHEN **$tag** ([\`$short\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)) — Unified PS5 & PS4 Release."
             echo
-            echo "- \`MaxHEN.elf\` SHA-256: \`$sha\`"
+            echo "- \`MaxHEN.elf\` (PS5) SHA-256: \`$sha\`"
+            echo "- \`MaxHEN-PS4.elf\` (PS4) SHA-256: \`$sha_ps4\`"
             echo "- Payload Manager JSON: \`$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/payloads.json\`"
           } > notes.md
 
@@ -156,8 +228,8 @@ jobs:
               [ -n "$asset" ] && gh release delete-asset "$tag" "$asset" --yes
             done < <(gh release view "$tag" --json assets --jq '.assets[].name')
             gh release edit "$tag" --title "MaxHEN $tag" --notes-file notes.md $prerelease_flag
-            gh release upload "$tag" MaxHEN.elf payloads.json
+            gh release upload "$tag" MaxHEN.elf MaxHEN-PS4.elf payloads.json
           else
-            gh release create "$tag" MaxHEN.elf payloads.json --target "$GITHUB_SHA" \
+            gh release create "$tag" MaxHEN.elf MaxHEN-PS4.elf payloads.json --target "$GITHUB_SHA" \
               --title "MaxHEN $tag" --notes-file notes.md $prerelease_flag
           fi
