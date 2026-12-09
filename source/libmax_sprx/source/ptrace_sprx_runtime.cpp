@@ -155,7 +155,11 @@ bool read_remote_context(pid_t pid, intptr_t context_page,
                          sizeof(*out)) == 0) {
     return true;
   }
+#if defined(__ORBIS__) || defined(PS4)
+  return pt_copyout(pid, context_page, out, sizeof(*out)) == 0;
+#else
   return kernel_proc_copyout(pid, context_page, out, sizeof(*out)) == 0;
+#endif
 }
 
 int32_t decode_sce_result(int64_t raw) noexcept {
