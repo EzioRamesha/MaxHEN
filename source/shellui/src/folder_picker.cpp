@@ -74,7 +74,8 @@ std::string folder_pick_xml() {
   ps5ui::Page page("id_folder_pick", "Add to Folder");
   const std::vector<FolderSummary> folders = folder_list();
 
-  page.button(std::string(kFolderPickPrefix) + "new", "Add to New Folder", "",
+  page.button(std::string(kFolderPickPrefix) + "new", "Add to New Folder",
+              std::nullopt, std::nullopt,
               "/user/data/MaxHEN/assets/icon_xml_folder.png");
 
   bool any = false;
@@ -111,7 +112,8 @@ std::string folder_sort_xml() {
     const std::string &title = draft.titles[i];
     const std::string second = title + (title == draft.added ? " · New" : "");
     page.button(kFolderSlotPrefix + std::to_string(i), lookup_title_name(title),
-                second, "/user/appmeta/" + title + "/icon0.png");
+                second, std::nullopt,
+                "/user/appmeta/" + title + "/icon0.png");
   }
 
   return page.build();

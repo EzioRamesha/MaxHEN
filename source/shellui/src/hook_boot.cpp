@@ -76,8 +76,11 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
       return false;
     }
     else {
-      const auto fu = max::shellui::folders::handle_folder_uri(uri_string);
-      if (fu == max::shellui::folders::FolderUri::OpenPick) {
+  const auto fu = max::shellui::folders::handle_folder_uri(uri_string);
+  if (fu != max::shellui::folders::FolderUri::NotOurs)
+    LOG_INFO("[Folders] Boot URI '%s' -> %d", uri_string.c_str(),
+             static_cast<int>(fu));
+  if (fu == max::shellui::folders::FolderUri::OpenPick) {
         g_ui.folder_pick_shortcut_activated = true;
         return true;
       }

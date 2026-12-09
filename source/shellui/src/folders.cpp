@@ -486,6 +486,10 @@ void close_keyboard() {
 }
 
 bool open_keyboard(const std::string &name) {
+  LOG_INFO("[Folders] open_keyboard('%s')", name.c_str());
+  MonoDomain *dom = (mono_domain_get && mono_domain_get()) ? mono_domain_get() : Root_Domain;
+  if (!dom)
+    return false;
   MonoClass *client_class = ime_class("ImeClient");
   MonoClass *param_class = ime_class("ImeParam");
   MonoClass *handler_class = ime_class("ImeEventHandler");
@@ -495,7 +499,10 @@ bool open_keyboard(const std::string &name) {
           ? mono_class_from_name(corlib, "System", "Delegate")
           : nullptr;
   if (!client_class || !param_class || !handler_class || !delegate_class ||
-      !mono_class_get_type || !mono_type_get_object || !Root_Domain) {
+      !mono_class_get_type || !mono_type_get_object) {
+    LOG_WARN("[Folders] IME classes/symbols missing (%p %p %p %p)",
+             (void *)client_class, (void *)param_class,
+             (void *)handler_class, (void *)delegate_class);
     return false;
   }
 
@@ -512,15 +519,17 @@ bool open_keyboard(const std::string &name) {
                  init_args, &ok);
 
   MonoRoot param(ok && initial ? initial : blank.get());
-  MonoString *method = mono_string_new(Root_Domain, "Enqueue");
+  MonoString *method = mono_string_new(dom, "Enqueue");
   void *bind_args[] = {
-      mono_type_get_object(Root_Domain, mono_class_get_type(handler_class)),
+      mono_type_get_object(dom, mono_class_get_type(handler_class)),
       queue.get(), method};
   MonoRoot handler(InvokeByDesc(delegate_class,
                                 ":CreateDelegate(System.Type,object,string)",
                                 nullptr, bind_args));
-  if (!handler.get())
+  if (!handler.get()) {
+    LOG_WARN("[Folders] CreateDelegate for ImeEventHandler failed");
     return false;
+  }
 
   MonoObject *settings = param.get();
   int user = -1;
@@ -533,8 +542,8 @@ bool open_keyboard(const std::string &name) {
   set_field(settings, "MaxStringLength", &length);
   set_field(settings, "DialogPositionInfo", &position);
   set_field(settings, "Title",
-            mono_string_new(Root_Domain, keyboard_title.c_str()));
-  set_field(settings, "InitString", mono_string_new(Root_Domain, name.c_str()));
+            mono_string_new(dom, keyboard_title.c_str()));
+  set_field(settings, "InitString", mono_string_new(dom, name.c_str()));
   set_field(settings, "Handler", handler.get());
 
   void *open_args[] = {settings};
@@ -764,14 +773,14 @@ void run_go_home() {
       pthread_detach(thread);
   }
   const auto boot3 = max::shellui::runtime().hooks.boot_3;
-  if (!go_home || !boot3 || !Root_Domain)
+  MonoDomain *dom = (mono_domain_get && mono_domain_get()) ? mono_domain_get() : Root_Domain;
+  if (!go_home || !boot3 || !dom)
     return;
   go_home = false;
-  MonoRoot home(reinterpret_cast<MonoObject *>(mono_string_new(Root_Domain, kHomeUri)));
-  MonoRoot none(reinterpret_cast<MonoObject *>(mono_string_new(Root_Domain, "")));
-  if (home.get() && none.get())
-    boot3(reinterpret_cast<MonoString *>(home.get()), 0,
-          reinterpret_cast<MonoString *>(none.get()));
+  LOG_INFO("[Folders] Navigating home via BootHelper");
+  MonoRoot home(reinterpret_cast<MonoObject *>(mono_string_new(dom, kHomeUri)));
+  if (home.get())
+    boot3(reinterpret_cast<MonoString *>(home.get()), 0, nullptr);
 }
 
 std::string running_title_id(bool *is_media) {
@@ -1078,8 +1087,11 @@ void pick_new_folder() {
       title = pick_title;
     pick_title.clear();
   }
-  if (title.empty())
+  if (title.empty()) {
+    LOG_WARN("[Folders] pick_new_folder: no pending pick_title");
     return;
+  }
+  LOG_INFO("[Folders] pick_new_folder for '%s'", title.c_str());
   handle_folder_uri(std::string(kUriPrefix) + "New&titleid=" + title);
   std::lock_guard<std::mutex> guard(folders_lock);
   const int index = folder_of(load_folders(), title);

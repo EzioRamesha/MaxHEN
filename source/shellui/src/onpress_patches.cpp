@@ -117,6 +117,7 @@ static OnPressResult prefix_id_patch(OnPressContext &ctx) {
 }
 
 static OnPressResult prefix_id_folder_pick(OnPressContext &ctx) {
+  LOG_INFO("[Folders] OnPress pick id='%s'", ctx.id.c_str());
   if (ctx.id == std::string(max::shellui::folders::kFolderPickPrefix) + "new") {
     max::shellui::folders::pick_new_folder();
     return OnPressResult::Consumed;
