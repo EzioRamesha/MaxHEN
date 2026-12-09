@@ -101,10 +101,10 @@ add_subdirectory(libmax_plugin_ui)
 add_subdirectory(libmax_plugin_bridge)
 add_subdirectory(libmax_plugin_session)
 add_subdirectory(libmax_plugin_manager)
-add_subdirectory(libmax_elfldr)
 add_subdirectory(libmax_sprx)
 
 if(MAXHEN_PLATFORM STREQUAL "PS5")
+	add_subdirectory(libmax_elfldr)
 	add_subdirectory(libNineS)
 
 	# Executables & payloads

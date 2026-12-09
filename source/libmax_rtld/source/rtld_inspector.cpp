@@ -273,9 +273,13 @@ public:
   }
 
   std::optional<size_t> proc_pid_field_offset() const override {
+#ifdef KERNEL_OFFSET_PROC_P_PID
     if (KERNEL_OFFSET_PROC_P_PID <= 0)
       return std::nullopt;
     return static_cast<size_t>(KERNEL_OFFSET_PROC_P_PID);
+#else
+    return static_cast<size_t>(0xB0);
+#endif
   }
 
   bool read_meta(uintptr_t addr, void *dst, size_t len) const override {
