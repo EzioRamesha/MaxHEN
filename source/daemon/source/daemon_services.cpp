@@ -8,7 +8,7 @@
 #include "daemon_klog.hpp"
 #include "globalconf.hpp"
 
-#include <max/elfldr_remote.h>
+#include "elfldr_remote.h"
 #include <max/log.h>
 #include <max/proc_query.h>
 #include <max/settings.hpp>

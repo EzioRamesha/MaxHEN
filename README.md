@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>MaxHEN</b><br/>
-  An all-in-one HEN and Toolbox for PlayStation 5
+  An all-in-one HEN, Toolbox &amp; WebUI Studio for PlayStation 5 and PlayStation 4
 </p>
 
 <p align="center">
@@ -14,89 +14,108 @@
 </p>
 
 <p align="center">
+  <b><a href="#why-maxhen">Why MaxHEN?</a></b>
+  ·
   <b><a href="#features">Features</a></b>
+  ·
+  <b><a href="#shortcuts--controls">Shortcuts</a></b>
   ·
   <b><a href="#run">Run</a></b>
   ·
-  <b><a href="#build">Build</a></b>
-  ·
   <b><a href="#configuration">Configuration</a></b>
+  ·
+  <b><a href="#credits--references">Credits</a></b>
 </p>
 
 ---
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="license"/></a>
-  <img src="https://img.shields.io/badge/Platform-PlayStation%205-003791?style=flat&logo=playstation" alt="PlayStation 5"/>
-  <img src="https://img.shields.io/badge/C-00599C?style=flat&logo=c&logoColor=white" alt="C"/>
-  <img src="https://img.shields.io/badge/C++-00599C?style=flat&logo=cplusplus&logoColor=white" alt="C++"/>
+  <img src="https://img.shields.io/badge/Platform-PlayStation%205%20%26%204-003791?style=flat&logo=playstation" alt="PlayStation 5 & 4"/>
+  <img src="https://img.shields.io/badge/WebUI%20Studio-%3A9080-7C3AED?style=flat" alt="WebUI Studio :9080"/>
+  <img src="https://img.shields.io/badge/C%2FC%2B%2B-00599C?style=flat&logo=cplusplus&logoColor=white" alt="C/C++"/>
   <img src="https://img.shields.io/badge/Build-CMake-064F8C?style=flat&logo=cmake" alt="CMake"/>
 </p>
 
 <p align="center">
-  MaxHEN is a modular payload stack for the PS5. One entry ELF prepares
-  the system, injects a ShellUI Toolbox,<br/>and then runs overlays, cheats,
-  payloads, WebUI tools, and background services.
+  <b>MaxHEN</b> (by <b>Ezio/Ramesh</b>) is a next-generation, unified homebrew stack for both <b>PS5</b> (<code>MaxHEN.elf</code>) and <b>PS4</b> (<code>MaxHEN-PS4.elf</code>).<br/>
+  One payload prepares the console, injects the ShellUI Toolbox &amp; Quick Menu, launches the built-in <b>WebUI Studio (:9080)</b>,<br/>
+  and runs live customizable overlays, Remote Music + 8-Channel Music Focus Mode, adaptive cooling, cheats, plugins, and servers.
 </p>
+
+<br>
+
+# Why MaxHEN?
+
+Most console HENs force you to choose between a lightweight payload with almost no UI, or a heavy monolith where a single crash takes down the whole system. **MaxHEN** was built to combine the best ideas from **etaHEN**, **nexHEN**, and **GoldHEN** — and go even further:
+
+1. **One Unified Ecosystem for Both PS5 & PS4**
+   - Every GitHub Release publishes **`MaxHEN.elf` (PS5)** and **`MaxHEN-PS4.elf` (PS4, 5.05–13.00)** side by side with a unified `payloads.json`, sharing the same `config.ini`, WebUI Studio (`:9080`), and core libraries.
+2. **Built-in WebUI Studio (`http://<Console-IP>:9080/`) — Zero PC Software Required**
+   - Control your PS5 or PS4 from any phone, tablet, or browser on your LAN: drag-and-drop **Remote PKG Installer** (native AppInstUtil on PS5, native BGFT on PS4, plus auto-delete after install), **Full File Manager** (browse, copy, move, edit, upload, zip, save & DB backup), **Live Telemetry & Temp Sparkline**, **Live `config.ini` Editor**, **Klog Streamer**, and **Payload/Plugin/Cheat control**.
+3. **Remote Music Player + True 8-Channel Music Focus Mode**
+   - Stream MP3/FLAC/WAV directly from your phone or PC browser to your PS5/PS4 TV/HDMI audio with a **10-band EQ**, spectrum visualizer, album art & now-playing display, and **true 8-channel (`0xff`) Home/Game-tile BGM muting** inside `SceShellUI` (`:9081`) so game-tile music never clashes with your tracks.
+4. **Intelligent Auto-Adaptive PS4 Fan Controller (No More Jet-Engine Pulsing)**
+   - Standard PS4 fan tools send a raw/truncated threshold that turns the PS4 Syscon into an aggressive **0% ↔ 100% on/off switch** when holding low targets like `60°C`.
+   - MaxHEN uses proper **28-byte `/dev/icc_fan` `GET-modify-SET`** (preserving Sony's internal Syscon PID/ramp bytes) paired with an **EMA temperature filter**, **thermal velocity (`dT/dt`) prediction**, **4-zone adaptive speed bands (Slow → Medium → Fast → Max)**, **2°C hysteresis**, and an **acoustic slew-rate limiter** — keeping your PS4 cool and whisper-smooth.
+5. **Full `nexHEN`-Style Live Overlay Customization & Services Supervisor**
+   - Customize your in-game monitor bar live from **Toolbox** or **WebUI `:9080`**: **Label RGB**, **Value RGB**, **Background RGB & Opacity**, **°C / °F**, **Font Size**, **Edge/Align/Offsets**, and per-metric toggles (`FPS`, `CPU`, `GPU/SoC`, `RAM`, `Fan %`, `IP`, `Uptime`).
+   - Toggle optional servers (`ftpsrv :2121`, `klogsrv :3232`, `binsrv :9090`, `shsrv :2323`, `gdbsrv :2159`, `rpcsrv :733`) directly from **Toolbox → Network → Services & Servers** or WebUI.
+6. **Crash-Isolated Architecture & Verified CI**
+   - Critical daemon (`daemon.elf`), utility daemon (`util.elf`), and `SceShellUI` hooks run separated with automatic **Rest Mode recovery**. Every release is built in CI for both PS5 and PS4 and validated by an automated host unit test suite.
 
 <br>
 
 # Features
 
-MaxHEN is a practical homebrew stack for jailbroken PS5 consoles.
+| Feature | PS5 (`MaxHEN.elf`) | PS4 (`MaxHEN-PS4.elf`) |
+| --- | :---: | :---: |
+| **WebUI Studio (`:9080`)** — Dashboard, File Manager, Media, Backup, Logs, Config | ✅ | ✅ |
+| **Remote PKG Installer** (Drag-and-drop, HTTP URL, Auto-Delete After Install) | ✅ (AppInstUtil) | ✅ (Native BGFT) |
+| **Remote Music Player + 8-Channel Music Focus Mode** (`:9081` HDMI audio + BGM mute + Album Art) | ✅ | ✅ |
+| **Live Overlay Customization** (RGB Label/Value/BG, Opacity, °C/°F, Font Size, Position, Metrics) | ✅ | ✅ (Telemetry + Config) |
+| **Fan Control** (Target Temp, Dynamic Fan Curve, PS4 Intelligent Auto-Adaptive Syscon Servo) | ✅ | ✅ (28-byte Adaptive) |
+| **Services & Servers Supervisor** (`ftpsrv`, `klogsrv`, `binsrv`, `shsrv`, `gdbsrv`, `rpcsrv`) | ✅ | ✅ |
+| **ShellUI Toolbox & In-Game Quick Menu (`L1+R1+Options`)** | ✅ | ✅ |
+| **PRX / SPRX Plugin Manager & User Payload Loader** | ✅ | ✅ |
+| **Cheat Engine (JSON/SHN/MC4/ShnExt) & XML Game Patches** | ✅ | 🚧 (DB & UI ready) |
+| **Forced 120Hz Output & HFR/VRR Unlock** | ✅ | N/A |
+| **Offline Remote Play Pairing, Rest Mode Recovery & App Jailbreak** | ✅ | ✅ (Rest Mode / JB) |
 
-- **ShellUI Toolbox** — a settings page injected into the PS5 ShellUI with multi-select support and colorful icons
-- **System preparation** — raise privileges, remount filesystems, and block the update partition
-- **fSELF / fPKG** — uses the kstuff you load yourself; MaxHEN does not bundle or start it
-- **Plugin & SPRX runtime** — discovers, validates, starts, stops, and removes descriptor-bearing plugin ELFs and manages `.sprx` modules
-- **PS5 FTP server** — available as the optional external `maxHEN-ftpsrv-plugin`
-- **ShadowMount+** — available as the optional external `maxHEN-shadowmountplus-plugin`
-- **DPI v2** — available as the optional external `maxHEN-dpiv2-plugin`
-- **Remote Play pairing** — enable the native PS5 Remote Play service, generate a pairing PIN, and register a client from the Network section
-- **User payload manager & USB importer** — start and stop user-provided `.elf` payloads (with optional auto-start) and import `.elf` payloads from USB storage
-- **Custom PKG Installer** — scan up to eight configured `/data` or `/mnt` folders for PS4 PKG files and submit them to the system installer
-- **Remote PKG Installer & Web UI (`:9080`)** — open `http://<PS5-IP>:9080/` in any browser on the same LAN to drag-and-drop upload `.pkg` files (or paste an HTTP `.pkg` URL) for auto-install, sync cheats, and edit `config.ini` live
-- **Web & ShellUI File Manager** — browse, copy, move, delete, upload, and inline-preview PS5 files from the browser (`:9080`) or directly in the Toolbox
-- **Remote Music Player (`:9080`)** — built-in music library scanner, 10-band EQ, spectrum visualizer, sleep timer, and Hi-Res AudioOut streaming
-- **Game overlay** — an in-game bar for FPS, CPU, GPU, RAM, temperatures, and network info
-- **Cheat engine** — local JSON, SHN, MC4, and ShnExt files in `/data/MaxHEN/cheats/` that can be toggled while a game is running
-- **Game Patches (XML)** — standalone menu and lifecycle for `PS-Game-Patch` XML files in `/data/MaxHEN/patches/xml/`, with persistent per-game toggle state and automatic application on game launch
-- **Forced 120Hz output** — optional global switch (off by default) that unlocks `kHFR`/`kVRR` app attributes in `SceShellCore` and forces `120Hz` VideoOut on game launch
-- **Console tools** — account activation, external HDD, Title IDs, fan control, shortcuts, and game options
-- **App jailbreak** — allowlisted homebrew can ask the daemon for extra privileges through a sandbox FIFO
-- **Resilient runtime & Rest Mode recovery** — the critical daemon and utility daemon run apart; the main daemon can restart the utility and automatically recovers ShellUI/IPC after Rest Mode
-- **Shared configuration** — the Toolbox and daemons use one versioned `config.ini`
+# Shortcuts & Controls
 
-MaxHEN does not include a kernel exploit. The first hop still needs an
-external `elfldr` on **9021**. After that, MaxHEN starts its own private
-loader on **9020** for later ELF and user-payload launches.
+| Shortcut (Hold ~600ms) | Action | Platform |
+| --- | --- | --- |
+| **`L1 + R1 + OPTIONS`** | Open **MaxHEN In-Game Quick Menu** | PS5 & PS4 |
+| **`L1 + R1 + TRIANGLE`** | Toggle **Music Focus Mode** (8-Channel Home/Game BGM Mute) | PS4 |
+| **`L1 + R1 + SQUARE`** | Instant **Live APU Temp & Fan % Telemetry Toast** | PS4 |
+| Custom Toolbox / Cheats shortcuts | Configurable in **Toolbox → Preferences** (`L2+R3`, `R3+L3`, `L2+Triangle`, `Long Options`) | PS5 |
 
 <br>
 
 # Run
 
-### Requirements
+### PS5 (`MaxHEN.elf`)
 
-1. A jailbroken PS5
-2. An external [PS5 `elfldr`](https://github.com/ps5-payload-dev/elfldr) listening on port **9021** for the first hop
-
-### Load MaxHEN
-
-1. Run the kernel exploit and start the external `elfldr` service.
-2. Send `MaxHEN.elf` through the loader your exploit host provides.
-3. Load your own kstuff, then send MaxHEN. If kstuff is not already loaded, MaxHEN stops and shows a notice.
-4. Open PS5 Settings and enter the MaxHEN Toolbox.
-
-Startup is sequential. After the first hop, MaxHEN uses its own
-`max_elfldr.elf` on port **9020** and keeps **9021** only as a fallback.
+1. Run your PS5 kernel exploit and start an external [PS5 `elfldr`](https://github.com/ps5-payload-dev/elfldr) on port **9021**.
+2. Load your own `kstuff`, then send **`MaxHEN.elf`** to port **9021**.
+3. Open **PS5 Settings → ★ MaxHEN Toolbox**, or open **`http://<PS5-IP>:9080/`** in any browser on your LAN.
 
 ```text
-MaxHEN.elf → bootstrapper → max_elfldr.elf (:9020) → util.elf → daemon.elf → Toolbox
+MaxHEN.elf → bootstrapper → max_elfldr.elf (:9020) → util.elf → daemon.elf → ShellUI Toolbox + WebUI (:9080)
 ```
 
-External plugins are discovered and started by the daemon. The user loads
-kstuff before MaxHEN. Startup checks with `mprotect` and does not continue
-when that check fails.
+### PS4 (`MaxHEN-PS4.elf`, FW 5.05–13.00)
+
+1. Run your PS4 kernel exploit (e.g. GoldHEN / PPPwn / WebKit + `elfldr` on port **9021**).
+2. Send **`MaxHEN-PS4.elf`** to port **9021** — it stages and starts both `daemon.elf` and `shellui.elf` automatically.
+3. Open **`http://<PS4-IP>:9080/`** in any browser for WebUI Studio, Remote PKG Installer (native BGFT), Remote Music, Adaptive Fan Control, and Services.
+
+### Optional Payload Servers (`/data/MaxHEN/services/`)
+
+Place any optional `ps5-payload-dev` / `ps4-payload-dev` server ELFs (`ftpsrv.elf`, `binldr.elf`, `shsrv.elf`, `gdbsrv.elf`, `rpcsrv.elf`) in `/data/MaxHEN/services/` (or `/data/MaxHEN/payloads/`), then toggle them live from **MaxHEN Toolbox → Network → Services & Servers** or **WebUI Studio `:9080`**.
+
+### External Plugins (PS5)
 
 ### FTP server
 
@@ -324,14 +343,22 @@ Firmware-specific package support still needs console validation.
 | `overlay.order` | `fps,cpu,gpu,memory,ip,fan` | comma-separated `fps`, `cpu`, `gpu`, `memory`, `ip`, `fan` |
 | `overlay.show_cpu` / `overlay.show_gpu` / `overlay.show_memory` / `overlay.show_fps` | `true` | `true`, `false` |
 | `overlay.cpu_usage_mode` | `average` | `average`, `per_core` |
-| `overlay.show_ip_address` | `false` | `true`, `false` |
+| `overlay.show_ip_address` / `overlay.show_fan_duty` / `overlay.show_uptime` | `false` | `true`, `false` |
+| `overlay.fahrenheit` | `false` | `true`, `false` |
+| `overlay.label_r` / `label_g` / `label_b` | `255` / `0` / `255` | `0`–`255` (RGB) |
+| `overlay.value_r` / `value_g` / `value_b` | `255` / `255` / `255` | `0`–`255` (RGB) |
+| `overlay.bg_r` / `bg_g` / `bg_b` / `bg_a` | `0` / `0` / `0` / `140` | `0`–`255` (RGBA) |
+| `general.pkg_delete_after` / `disc_close_player` / `disc_eject` / `ntp_auto_sync` | `false` | `true`, `false` |
+| `services.binsrv` / `ftpsrv` / `shsrv` / `gdbsrv` / `rpcsrv` | `true` (`binsrv`/`ftpsrv`), `false` (others) | `true`, `false` |
 | `shortcuts.cheats_menu` | `off` | `off`, `r3_l3`, `l2_triangle`, `long_options`, `long_share`, `share` |
 | `shortcuts.toolbox` | `off` | `off`, `l2_r3`, `long_share`, `share` |
+| `shortcuts.quick_menu` | `0` | `0` (off), `1` (`L1+R1+Options`) |
 
 ### Runtime data
 
 | Path | Purpose |
 | --- | --- |
+| `/data/MaxHEN/services/` | Optional server ELFs (`ftpsrv.elf`, `binldr.elf`, `shsrv.elf`, `gdbsrv.elf`, `rpcsrv.elf`) |
 | `/data/MaxHEN/payloads/` | User payload ELFs |
 | `/data/MaxHEN/plugins/` | Descriptor-bearing MaxHEN plugin ELFs |
 | `/data/MaxHEN/cheats/` | Cheat files |
@@ -385,6 +412,21 @@ See [the architecture document](docs/arch.md) for the complete module and IPC ma
 2. Make sure the payload was built for this firmware with a complete PS5 Payload SDK.
 3. If the Toolbox does not appear, wait for `util → daemon` to finish and check the logs. Load your own kstuff before MaxHEN.
 4. When you report a problem, include firmware, exploit host, SDK version, build type, logs, and steps to reproduce.
+
+<br>
+
+# Credits & References
+
+**MaxHEN** is maintained by **Ezio/Ramesh** and stands on the shoulders of the PlayStation homebrew community:
+
+### Special Thanks & Contributors
+- **ItsJokerZz** ([nexHEN](https://github.com/ItsJokerZz/nexHEN)) — PS4/PS5 architecture, overlay customization, BGFT/Syscon fan reference & service supervisor inspiration
+- **LightningMods** ([etaHEN](https://github.com/etaHEN/etaHEN)) — original etaHEN foundation
+- **SiSTRo** ([GoldHEN](https://github.com/GoldHEN/GoldHEN) / [OpenGoldHEN](https://github.com/EzioRamesha/opengoldhen)) — PS4 HEN architecture & firmware offset references
+- **Scene Researchers & Developers:** John Tornblom, EchoStretch, Specter, Sleirsgoevy, earthonion, OSM (Master Odin), Flatz, qwertyoruiopz, fail0verflow, Kiwidog, ChendoChap, Drakmor, Buzzer-re, Znullptr, Al-Azif, BestPig, Sonic-Iso, zecoxao, SocraticBliss, Biorn1950, idc, Joonie, Vortex, red_prig, Kernel Panic, TheMagicalBlob, Niels Lohmann, Lee Thomason, kokke, Lasse Collin, Igor Pavlov, Tsuda Kageyu, Michael Maltsev, Andrey Unis, Vyacheslav Patkov, illusionyy, Bucanero, and all community testers.
+
+### Open-Source References
+`nexHEN` · `etaHEN (+ forks)` · `OpenGoldHEN / GoldHEN` · `PS4-HEN` · `Orbis Toolbox` · `kstuff` · `NineS` · `OpenOrbis` · `PS4/PS5 Payload SDK` · `elfldr` · `StubMaker` · `MinHook` · `cJSON` · `TinyXML-2` · `psdevwiki.com`
 
 <br>
 
