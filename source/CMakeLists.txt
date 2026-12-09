@@ -114,4 +114,8 @@ if(MAXHEN_PLATFORM STREQUAL "PS5")
 	add_subdirectory(daemon)
 	add_subdirectory(bootstrapper)
 	add_subdirectory(unpacker)
+else()
+	# PS4 executables: shellui.elf + MaxHEN-PS4.elf
+	add_subdirectory(shellui)
+	add_subdirectory(bootstrapper)
 endif()

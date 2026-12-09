@@ -1,3 +1,24 @@
+if(MAXHEN_PLATFORM STREQUAL "PS4")
+  add_executable(shellui
+    "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_shellui_entry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ps5_settings_ui.cpp"
+  )
+  max_configure_executable(shellui C_STANDARD 11 CXX_STANDARD 20)
+  target_include_directories(shellui PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  add_dependencies(shellui max_version)
+  target_link_libraries(shellui PRIVATE
+    max_detour
+    max_x64_reloc
+    max_proc
+    max_platform
+    max_settings
+    max_ipc
+  )
+  return()
+endif()
+
 file(GLOB _shellui_sources CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"

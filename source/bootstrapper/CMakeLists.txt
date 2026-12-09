@@ -1,3 +1,30 @@
+if(MAXHEN_PLATFORM STREQUAL "PS4")
+  set(_ps4_shellui_elf "${MAXHEN_OUT_BIN}/shellui.elf")
+  add_executable(MaxHEN-PS4
+    "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_bootstrapper.cpp"
+  )
+  max_configure_executable(MaxHEN-PS4
+    C_STANDARD 11
+    CXX_STANDARD 20
+    OUTPUT_NAME "MaxHEN-PS4.elf"
+  )
+  set_source_files_properties(
+    "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_bootstrapper.cpp"
+    PROPERTIES OBJECT_DEPENDS "${_ps4_shellui_elf}"
+  )
+  target_compile_definitions(MaxHEN-PS4 PRIVATE
+    MAXHEN_PS4_SHELLUI_ELF="${_ps4_shellui_elf}"
+  )
+  target_link_libraries(MaxHEN-PS4 PRIVATE
+    max_proc
+    max_platform
+    max_settings
+    max_elfldr
+  )
+  add_dependencies(MaxHEN-PS4 max_version shellui)
+  return()
+endif()
+
 # SVG menu icons are the source of truth. Rasterize them into the build tree so
 # editing an icon cannot leave a stale checked-in PNG embedded in bootstrapper.
 set(_icon_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons")

@@ -115,7 +115,7 @@ jobs:
           mv ps4sdk/ps4-payload-sdk "$PS4_PAYLOAD_SDK"
           rm -rf ps4sdk ps4sdk.zip
 
-      - name: Configure and build PS4 base libs
+      - name: Configure and build PS4 targets (MaxHEN-PS4.elf)
         run: |
           export PATH="/usr/lib/llvm-$LLVM_VERSION/bin:$PS4_PAYLOAD_SDK/bin:$PATH"
           cmake -S source -B build-ps4 -G Ninja \
@@ -125,3 +125,13 @@ jobs:
             -DMAXHEN_PLATFORM=PS4 \
             -DPS4_PAYLOAD_SDK="$PS4_PAYLOAD_SDK"
           cmake --build build-ps4 -- -j"$(nproc)"
+          ls -lh build-ps4/bin/shellui.elf build-ps4/bin/MaxHEN-PS4.elf
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MaxHEN-PS4
+          path: |
+            build-ps4/bin/MaxHEN-PS4.elf
+            build-ps4/bin/shellui.elf
+          if-no-files-found: error
+          retention-days: 7
