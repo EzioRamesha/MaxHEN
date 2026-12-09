@@ -119,7 +119,6 @@ endforeach()
 # These raster-only icons do not have SVG sources. Copy them into the same
 # generated directory so daemon.c has one stable asset location.
 foreach(_raster_icon IN ITEMS
-    icon_xml_monitor.png
     icon_xml_author_avatar.png
     icon_xml_donator_ljf.png
     icon_xml_donator_szx.png
