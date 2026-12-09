@@ -1,0 +1,127 @@
+name: PS4 Port CI
+
+on:
+  push:
+    branches: [feat/ps4-support]
+
+permissions:
+  contents: read
+
+env:
+  PS5_SDK_VERSION: v0.45
+  PS4_SDK_VERSION: v0.9
+  PACBREW_VERSION: v0.41.1
+  KEYSTONE_VERSION: 0.9.2
+  LLVM_VERSION: 18
+
+jobs:
+  ps5-regression:
+    name: PS5 Build & Host Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install host packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "clang-$LLVM_VERSION" "lld-$LLVM_VERSION" "llvm-$LLVM_VERSION" ninja-build cmake pkg-config xz-utils unzip librsvg2-bin
+          {
+            echo "LLVM_CONFIG=/usr/bin/llvm-config-$LLVM_VERSION"
+            echo "TOOLCHAIN_DIR=$HOME/toolchain"
+            echo "PS5_PAYLOAD_SDK=$HOME/toolchain/ps5-payload-sdk"
+            echo "KEYSTONE_PREFIX=$HOME/toolchain/keystone"
+          } >> "$GITHUB_ENV"
+
+      - name: Install libkqueue
+        run: sh scripts/install-libkqueue.sh
+
+      - name: Cache toolchain
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: ~/toolchain
+          key: toolchain-sdk-${{ env.PS5_SDK_VERSION }}-pacbrew-${{ env.PACBREW_VERSION }}-keystone-${{ env.KEYSTONE_VERSION }}
+
+      - name: Install PS5 payload SDK + pacbrew libs
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$TOOLCHAIN_DIR"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o sdk.zip \
+            "https://github.com/ps5-payload-dev/sdk/releases/download/$PS5_SDK_VERSION/ps5-payload-sdk.zip"
+          unzip -q sdk.zip -d sdk && mv sdk/ps5-payload-sdk "$PS5_PAYLOAD_SDK"
+          hb=opt/ps5-payload-sdk/target/user/homebrew
+          curl -fsSL --retry 3 \
+            "https://github.com/ps5-payload-dev/pacbrew-repo/releases/download/$PACBREW_VERSION/ps5-payload-dev.tar.gz" |
+            tar -xz -C "$PS5_PAYLOAD_SDK" --strip-components=2 "$hb/include" "$hb/lib" "$hb/etc"
+          rm -rf sdk sdk.zip
+
+      - name: Build keystone (host tests)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/keystone-engine/keystone/archive/refs/tags/$KEYSTONE_VERSION.tar.gz" | tar -xz
+          sed -i '/^#include <cstddef>/a #include <cstdint>' \
+            "keystone-$KEYSTONE_VERSION/llvm/include/llvm/ADT/STLExtras.h"
+          sed -i 's/CMP0051 OLD/CMP0051 NEW/g' \
+            "keystone-$KEYSTONE_VERSION/CMakeLists.txt" \
+            "keystone-$KEYSTONE_VERSION/llvm/CMakeLists.txt"
+          cmake -S "keystone-$KEYSTONE_VERSION" -B keystone-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DBUILD_SHARED_LIBS=OFF -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DBUILD_LIBS_ONLY=ON -DCMAKE_INSTALL_PREFIX="$KEYSTONE_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build keystone-build
+          cmake --install keystone-build
+          rm -rf "keystone-$KEYSTONE_VERSION" keystone-build
+
+      - name: Build MaxHEN (PS5 Release)
+        run: |
+          export PATH="/usr/lib/llvm-$LLVM_VERSION/bin:$PS5_PAYLOAD_SDK/bin:$PATH"
+          ./scripts/build.sh --release --jobs "$(nproc)"
+
+      - name: Host unit tests
+        run: |
+          make -C source/util/tests KEYSTONE_PREFIX="$KEYSTONE_PREFIX" -j"$(nproc)" test
+
+  ps4-scaffold:
+    name: PS4 SDK Scaffold Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install host packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "clang-$LLVM_VERSION" "lld-$LLVM_VERSION" "llvm-$LLVM_VERSION" ninja-build cmake pkg-config xz-utils unzip
+          {
+            echo "PS4_PAYLOAD_SDK=$HOME/ps4-toolchain/ps4-payload-sdk"
+          } >> "$GITHUB_ENV"
+
+      - name: Cache PS4 SDK
+        id: cache_ps4
+        uses: actions/cache@v6
+        with:
+          path: ~/ps4-toolchain
+          key: toolchain-ps4-sdk-${{ env.PS4_SDK_VERSION }}
+
+      - name: Install PS4 payload SDK
+        if: steps.cache_ps4.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/ps4-toolchain"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o ps4sdk.zip \
+            "https://github.com/ps4-payload-dev/sdk/releases/download/$PS4_SDK_VERSION/ps4-payload-sdk.zip"
+          unzip -q ps4sdk.zip -d ps4sdk
+          mv ps4sdk/ps4-payload-sdk "$PS4_PAYLOAD_SDK"
+          rm -rf ps4sdk ps4sdk.zip
+
+      - name: Configure and build PS4 base libs
+        run: |
+          export PATH="/usr/lib/llvm-$LLVM_VERSION/bin:$PS4_PAYLOAD_SDK/bin:$PATH"
+          cmake -S source -B build-ps4 -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=orbis-clang \
+            -DCMAKE_CXX_COMPILER=orbis-clang++ \
+            -DMAXHEN_PLATFORM=PS4 \
+            -DPS4_PAYLOAD_SDK="$PS4_PAYLOAD_SDK"
+          cmake --build build-ps4 --target max_cjson max_x64_reloc max_platform -- -j"$(nproc)"
