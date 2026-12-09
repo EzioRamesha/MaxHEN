@@ -71,6 +71,7 @@ struct PacketHeader {
 std::atomic<bool> g_running{false};
 std::atomic<bool> g_remote_playing{false};
 std::atomic<bool> g_focus_mode{false};
+std::atomic<bool> g_bgm_mute_lock{false};
 std::atomic<int> g_active_port{-1};
 pthread_t g_thread{};
 bool g_thread_started = false;
@@ -102,7 +103,8 @@ void track_muted_handle(int handle) {
 
 bool should_mute_bgm() noexcept {
   return g_remote_playing.load(std::memory_order_acquire) ||
-         g_focus_mode.load(std::memory_order_acquire);
+         g_focus_mode.load(std::memory_order_acquire) ||
+         g_bgm_mute_lock.load(std::memory_order_acquire);
 }
 
 void mute_handle(int handle) {
@@ -215,7 +217,8 @@ void install_bgm_mute_hook() {
 
 void restore_muted_bgm_handles() {
   g_remote_playing.store(false, std::memory_order_release);
-  if (g_focus_mode.load(std::memory_order_acquire))
+  if (g_focus_mode.load(std::memory_order_acquire) ||
+      g_bgm_mute_lock.load(std::memory_order_acquire))
     return;
   std::vector<int> handles;
   {
@@ -404,9 +407,24 @@ void set_focus_mode(bool active) noexcept {
   g_focus_mode.store(active, std::memory_order_release);
   if (active) {
     install_bgm_mute_hook();
-  } else if (!g_remote_playing.load(std::memory_order_acquire)) {
+  } else if (!g_remote_playing.load(std::memory_order_acquire) &&
+             !g_bgm_mute_lock.load(std::memory_order_acquire)) {
     restore_muted_bgm_handles();
   }
+}
+
+void set_bgm_mute_locked(bool locked) noexcept {
+  g_bgm_mute_lock.store(locked, std::memory_order_release);
+  if (locked) {
+    install_bgm_mute_hook();
+  } else if (!g_remote_playing.load(std::memory_order_acquire) &&
+             !g_focus_mode.load(std::memory_order_acquire)) {
+    restore_muted_bgm_handles();
+  }
+}
+
+bool is_bgm_mute_locked() noexcept {
+  return g_bgm_mute_lock.load(std::memory_order_acquire);
 }
 
 void stop() noexcept {

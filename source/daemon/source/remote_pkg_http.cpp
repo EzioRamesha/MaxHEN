@@ -2336,10 +2336,28 @@ async function rmReadTags(f){
   try{
     const buf=new Uint8Array(await f.slice(0,1048576).arrayBuffer());
     if(buf.length>=10&&buf[0]===0x49&&buf[1]===0x44&&buf[2]===0x33){
-      const ver=buf[3];
+      const ver=buf[3],flags=buf[5];
       const tagSz=((buf[6]&0x7f)<<21)|((buf[7]&0x7f)<<14)|((buf[8]&0x7f)<<7)|(buf[9]&0x7f);
       let pos=10,end=Math.min(buf.length,10+tagSz);
-      while(pos+10<=end){
+      if((flags&0x40)&&pos+4<=end){
+        const extSz=ver>=4?(((buf[pos]&0x7f)<<21)|((buf[pos+1]&0x7f)<<14)|((buf[pos+2]&0x7f)<<7)|(buf[pos+3]&0x7f)):((buf[pos]<<24)|(buf[pos+1]<<16)|(buf[pos+2]<<8)|buf[pos+3]);
+        pos+=(ver>=4?extSz:(extSz+4));
+      }
+      if(ver===2){
+        while(pos+6<=end){
+          const fid=String.fromCharCode(buf[pos],buf[pos+1],buf[pos+2]);
+          if(fid==="\0\0\0")break;
+          const fsz=(buf[pos+3]<<16)|(buf[pos+4]<<8)|buf[pos+5];
+          pos+=6;if(fsz<=0||pos+fsz>end)break;
+          const fr=buf.subarray(pos,pos+fsz);pos+=fsz;
+          if(fid==="PIC"&&!m.artUrl&&fr.length>6){
+            const enc=fr[0];let p=5;
+            if(enc===1||enc===2){while(p+1<fr.length&&(fr[p]!==0||fr[p+1]!==0))p+=2;p+=2;}
+            else{while(p<fr.length&&fr[p]!==0)p++;p++;}
+            if(p<fr.length)m.artUrl=URL.createObjectURL(new Blob([fr.subarray(p)],{type:"image/jpeg"}));
+          }
+        }
+      }else while(pos+10<=end){
         const fid=String.fromCharCode(buf[pos],buf[pos+1],buf[pos+2],buf[pos+3]);
         if(fid==="\0\0\0\0")break;
         const fsz=ver>=4?(((buf[pos+4]&0x7f)<<21)|((buf[pos+5]&0x7f)<<14)|((buf[pos+6]&0x7f)<<7)|(buf[pos+7]&0x7f)):((buf[pos+4]<<24)|(buf[pos+5]<<16)|(buf[pos+6]<<8)|buf[pos+7]);
@@ -2357,6 +2375,31 @@ async function rmReadTags(f){
           if(enc===1||enc===2){while(p+1<fr.length&&(fr[p]!==0||fr[p+1]!==0))p+=2;p+=2;}
           else{while(p<fr.length&&fr[p]!==0)p++;p++;}
           if(p<fr.length)m.artUrl=URL.createObjectURL(new Blob([fr.subarray(p)],{type:mime}));
+        }
+      }
+      // Fallback: scan ID3 tag bytes for embedded JPEG (FF D8 FF) or PNG (89 50 4E 47)
+      if(!m.artUrl){
+        for(let i=10;i+8<end;i++){
+          if(buf[i]===0x89&&buf[i+1]===0x50&&buf[i+2]===0x4e&&buf[i+3]===0x47){
+            m.artUrl=URL.createObjectURL(new Blob([buf.subarray(i,end)],{type:"image/png"}));break;
+          }
+          if(buf[i]===0xff&&buf[i+1]===0xd8&&buf[i+2]===0xff&&(buf[i+3]===0xe0||buf[i+3]===0xe1||buf[i+3]===0xdb)){
+            m.artUrl=URL.createObjectURL(new Blob([buf.subarray(i,end)],{type:"image/jpeg"}));break;
+          }
+        }
+      }
+    }else if(buf.length>=12&&buf[4]===0x66&&buf[5]===0x74&&buf[6]===0x79&&buf[7]===0x70){
+      // MP4 / M4A: locate 'covr' -> 'data' atom
+      for(let i=0;i+24<buf.length;i++){
+        if(buf[i]===0x63&&buf[i+1]===0x6f&&buf[i+2]===0x76&&buf[i+3]===0x72&&
+           buf[i+8]===0x64&&buf[i+9]===0x61&&buf[i+10]===0x74&&buf[i+11]===0x61){
+          const dsz=((buf[i+4]<<24)|(buf[i+5]<<16)|(buf[i+6]<<8)|buf[i+7])>>>0;
+          const imgStart=i+20,imgEnd=Math.min(buf.length,i+4+dsz);
+          if(imgEnd>imgStart+16){
+            const isPng=(buf[imgStart]===0x89&&buf[imgStart+1]===0x50);
+            m.artUrl=URL.createObjectURL(new Blob([buf.subarray(imgStart,imgEnd)],{type:isPng?"image/png":"image/jpeg"}));
+          }
+          break;
         }
       }
     }else if(buf.length>=8&&buf[0]===0x66&&buf[1]===0x4c&&buf[2]===0x61&&buf[3]===0x43){

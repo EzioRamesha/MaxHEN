@@ -16,6 +16,7 @@
 
 #include <cstdio>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace max::shellui::music_focus {
@@ -24,6 +25,41 @@ namespace {
 constexpr const char *kPuiUi2Namespace = "Sce.PlayStation.PUI.UI2";
 constexpr const char *kCustomElementId = "id_music_focus_art";
 constexpr const char *kFallbackIconPath = "/user/data/MaxHEN/maxhen.png";
+
+struct LiveMusicPanel {
+  uint32_t title_handle = 0;
+  uint32_t artist_handle = 0;
+  uint32_t album_handle = 0;
+  uint32_t img_handle = 0;
+  std::string last_title;
+  std::string last_artist;
+  std::string last_album;
+  std::string last_art_path;
+  int64_t last_cover_mtime = 0;
+};
+
+LiveMusicPanel g_live{};
+
+void free_handle(uint32_t &h) {
+  if (h && mono_gchandle_free)
+    mono_gchandle_free(h);
+  h = 0;
+}
+
+uint32_t pin_handle(MonoObject *obj) {
+  return (obj && mono_gchandle_new) ? mono_gchandle_new(obj, /*pinned=*/1) : 0;
+}
+
+MonoObject *get_handle(uint32_t h) {
+  return (h && mono_gchandle_get_target) ? mono_gchandle_get_target(h) : nullptr;
+}
+
+int64_t file_mtime(const std::string &p) {
+  if (p.empty())
+    return 0;
+  struct stat st {};
+  return (::stat(p.c_str(), &st) == 0) ? static_cast<int64_t>(st.st_mtime) : 0;
+}
 
 MonoDomain *current_domain() {
   return mono_domain_get ? mono_domain_get() : nullptr;
@@ -209,9 +245,23 @@ NowPlayingInfo read_now_playing() {
   return info;
 }
 
+void detach_panel() {
+  free_handle(g_live.title_handle);
+  free_handle(g_live.artist_handle);
+  free_handle(g_live.album_handle);
+  free_handle(g_live.img_handle);
+  g_live.last_title.clear();
+  g_live.last_artist.clear();
+  g_live.last_album.clear();
+  g_live.last_art_path.clear();
+  g_live.last_cover_mtime = 0;
+}
+
 void attach_panel(const std::string &element_id, MonoObject *item) {
   if (element_id != kCustomElementId || !item)
     return;
+
+  detach_panel();
 
   MonoObject *panel = new_ui2_object("Panel");
   if (!panel) {
@@ -231,7 +281,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   const std::string artist =
       np.artist.empty() ? "MaxHEN Remote Music Player" : np.artist;
   const std::string album =
-      np.album.empty() ? "Open WebUI Studio (:9080) → Remote Music" : np.album;
+      np.album.empty() ? "Open WebUI Studio (:9080) -> Remote Music" : np.album;
 
   // LEFT side: Now Playing Music Player metadata
   if (MonoObject *badge = make_label(
@@ -243,18 +293,21 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   if (MonoObject *l_title = make_label(36.0f, 82.0f, 710.0f, 64.0f, title, 34,
                                        1.0f, 1.0f, 1.0f, 1.0f)) {
     append_child(panel, l_title);
+    g_live.title_handle = pin_handle(l_title);
   }
   if (MonoObject *l_artist = make_label(36.0f, 158.0f, 710.0f, 46.0f, artist,
                                         24, 0.86f, 0.78f, 1.0f, 1.0f)) {
     append_child(panel, l_artist);
+    g_live.artist_handle = pin_handle(l_artist);
   }
   if (MonoObject *l_album = make_label(36.0f, 212.0f, 710.0f, 42.0f, album, 20,
                                        0.72f, 0.78f, 0.86f, 1.0f)) {
     append_child(panel, l_album);
+    g_live.album_handle = pin_handle(l_album);
   }
   if (MonoObject *l_foot = make_label(
           36.0f, 288.0f, 710.0f, 36.0f,
-          "HDMI 48kHz AudioOut (:9081)  •  Press Circle to exit Music Focus",
+          "HDMI 48kHz AudioOut (:9081)  •  Auto-updates live on track change",
           18, 0.56f, 0.68f, 0.80f, 1.0f)) {
     append_child(panel, l_foot);
   }
@@ -275,10 +328,68 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
         LOG_INFO("[music_focus] attached album art: %s", art_path.c_str());
     }
     append_child(panel, img_box);
+    g_live.img_handle = pin_handle(img_box);
   }
+
+  g_live.last_title = title;
+  g_live.last_artist = artist;
+  g_live.last_album = album;
+  g_live.last_art_path = art_path;
+  g_live.last_cover_mtime = file_mtime(art_path);
 
   if (!append_child(item, panel))
     LOG_WARN("[music_focus] failed to append UI2 Music Focus panel");
+}
+
+void poll_live_update() {
+  if (!g_live.title_handle && !g_live.img_handle)
+    return;
+  MonoDomain *domain = current_domain();
+  if (!domain || !mono_string_new)
+    return;
+
+  const NowPlayingInfo np = read_now_playing();
+  const std::string title =
+      np.title.empty() ? "No Track Playing" : np.title;
+  const std::string artist =
+      np.artist.empty() ? "MaxHEN Remote Music Player" : np.artist;
+  const std::string album =
+      np.album.empty() ? "Open WebUI Studio (:9080) -> Remote Music" : np.album;
+
+  if (title != g_live.last_title) {
+    if (MonoObject *lbl = get_handle(g_live.title_handle)) {
+      if (MonoString *s = mono_string_new(domain, title.c_str()))
+        set_prop(lbl, "Label", "Text", s);
+    }
+    g_live.last_title = title;
+  }
+  if (artist != g_live.last_artist) {
+    if (MonoObject *lbl = get_handle(g_live.artist_handle)) {
+      if (MonoString *s = mono_string_new(domain, artist.c_str()))
+        set_prop(lbl, "Label", "Text", s);
+    }
+    g_live.last_artist = artist;
+  }
+  if (album != g_live.last_album) {
+    if (MonoObject *lbl = get_handle(g_live.album_handle)) {
+      if (MonoString *s = mono_string_new(domain, album.c_str()))
+        set_prop(lbl, "Label", "Text", s);
+    }
+    g_live.last_album = album;
+  }
+
+  std::string art_path = np.cover_path;
+  if (art_path.empty() || ::access(art_path.c_str(), R_OK) != 0)
+    art_path = kFallbackIconPath;
+  const int64_t mtime = file_mtime(art_path);
+  if (art_path != g_live.last_art_path || mtime != g_live.last_cover_mtime) {
+    if (MonoObject *img_box = get_handle(g_live.img_handle)) {
+      if (MonoObject *asset = load_image_asset(art_path))
+        (void)set_prop(img_box, "ImageBox", "Image", asset);
+    }
+    g_live.last_art_path = art_path;
+    g_live.last_cover_mtime = mtime;
+  }
 }
 
 } // namespace max::shellui::music_focus

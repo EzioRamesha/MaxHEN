@@ -1,6 +1,7 @@
 /* Copyright (C) 2025 MaxHEN / LightningMods — OnPress overlay domain */
 #include "onpress.hpp"
 #include "overlay_runtime.hpp"
+#include "shellui_audio.hpp"
 #include <cstdlib>
 #include <unistd.h>
 
@@ -266,6 +267,11 @@ static OnPressResult id_svc_gdbsrv(OnPressContext &ctx) {
 static OnPressResult id_svc_rpcsrv(OnPressContext &ctx) {
   return toggle_service_flag(ctx, ctx.pending.svc_rpcsrv);
 }
+static OnPressResult id_music_focus_bgm_mute(OnPressContext &ctx) {
+  const bool next = atoi(ctx.value.c_str()) != 0;
+  max::shellui::audio::set_bgm_mute_locked(next);
+  return OnPressResult::EarlyReturn;
+}
 
 static const OnPressExactEntry kExact[] = {
     {"id_overlay_enabled", id_overlay_enabled},
@@ -299,6 +305,7 @@ static const OnPressExactEntry kExact[] = {
     {"id_svc_shsrv", id_svc_shsrv},
     {"id_svc_gdbsrv", id_svc_gdbsrv},
     {"id_svc_rpcsrv", id_svc_rpcsrv},
+    {"id_music_focus_bgm_mute", id_music_focus_bgm_mute},
 };
 
 const OnPressExactEntry *onpress_overlay_exact(size_t *count) {

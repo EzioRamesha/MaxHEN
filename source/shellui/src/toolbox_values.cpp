@@ -6,6 +6,7 @@
 
 #include "hooked_funcs.hpp"
 #include "external_symbols.hpp"
+#include "shellui_audio.hpp"
 #include "shellui_payload_state.hpp"
 #include "shellui_state.hpp"
 #include "toolbox_i18n.hpp"
@@ -153,6 +154,10 @@ const ExactValueEntry kExactValues[] = {
      +[]() -> std::string { return bool_str(shellui_settings().svc_gdbsrv); }},
     {"id_svc_rpcsrv",
      +[]() -> std::string { return bool_str(shellui_settings().svc_rpcsrv); }},
+    {"id_music_focus_bgm_mute",
+     +[]() -> std::string {
+       return bool_str(max::shellui::audio::is_bgm_mute_locked());
+     }},
     {"id_overlay_fps_order",
      +[]() -> std::string {
        return int_str(

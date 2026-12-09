@@ -3,6 +3,7 @@
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
+#include "music_focus_ui.hpp"
 #include "overlay_cpu_usage.hpp"
 #include "overlay_runtime.hpp"
 #include "overlay_text_metrics.hpp"
@@ -426,6 +427,7 @@ void OnRender_Hook(MonoObject *instance) {
   const max::Settings &cfg = snap.settings;
   if (g_overlay.frames_until_vr_check <= 0) {
     g_overlay.frames_until_vr_check = kOverlayUpdateIntervalFrames;
+    max::shellui::music_focus::poll_live_update();
     bool next_vr = false;
     const int vfd = ::open("/data/MaxHEN/tmp/vr_active", O_RDONLY);
     if (vfd >= 0) {

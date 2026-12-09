@@ -1303,6 +1303,29 @@ void generate_toolbox_xml(std::string& new_xml) {
             "Music Player view with album art & 8-ch BGM mute",
             kIconMenuOption)
       .group(
+          "id_group_services_top", "Services & Servers",
+          [](ps5ui::Group& s) {
+            s.toggle("id_svc_ftpsrv", "FTP Server (ftpsrv :2121)",
+                     toolbox_on("id_svc_ftpsrv"),
+                     "Start/stop ftpsrv.elf from /data/MaxHEN/services or /data/MaxHEN/payloads")
+                .toggle("id_svc_klogsrv", "Klog Server (klogsrv :3232)",
+                        toolbox_on("id_svc_klogsrv"),
+                        "Enable/disable kernel log TCP server")
+                .toggle("id_svc_binsrv", "BIN/ELF Loader (binsrv :9090)",
+                        toolbox_on("id_svc_binsrv"),
+                        "Start/stop binldr.elf payload server")
+                .toggle("id_svc_shsrv", "Shell Server (shsrv :2323)",
+                        toolbox_on("id_svc_shsrv"),
+                        "Start/stop shsrv.elf remote shell")
+                .toggle("id_svc_gdbsrv", "GDB Server (gdbsrv :2159)",
+                        toolbox_on("id_svc_gdbsrv"),
+                        "Start/stop gdbsrv.elf debugger")
+                .toggle("id_svc_rpcsrv", "RPC Server (rpcsrv :733)",
+                        toolbox_on("id_svc_rpcsrv"),
+                        "Start/stop rpcsrv.elf RPC server");
+          },
+          "Manage optional payload servers", kIconNetwork, "id_svc_ftpsrv")
+      .group(
           "id_group_payloads", toolbox_i18n::tr("group.payloads"),
           [](ps5ui::Group& g) { append_toolbox_payloads_group(g); },
           toolbox_i18n::tr("group.payloads.sub"), kIconPlugins, "id_payloads")
@@ -1395,9 +1418,12 @@ void generate_music_focus_xml(std::string& new_xml) {
   const std::string row_icon =
       np.cover_path.empty() ? std::string("/user/data/MaxHEN/maxhen.png")
                             : np.cover_path;
-  page.button("id_music_focus_status", title, sub, std::nullopt, row_icon)
+  page.toggle("id_music_focus_bgm_mute", "Mute PS5 Home & Game BGM",
+              toolbox_on("id_music_focus_bgm_mute"),
+              "Keep 8-channel BGM muted even when browsing the PS5 Home Screen")
+      .button("id_music_focus_status", title, sub, std::nullopt, row_icon)
       .label("id_music_focus_hint",
-             "8-Channel Home/Game BGM Muted • Control playback & EQ from WebUI (:9080)",
+             "Auto-updates live on track change • Control playback & EQ from WebUI (:9080)",
              ps5ui::Style::Center);
   new_xml = page.build();
 }

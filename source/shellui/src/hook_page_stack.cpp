@@ -13,6 +13,7 @@
 #include "progress_dialog.hpp"
 #include "plugin_progress.hpp"
 #include "remote_play.hpp"
+#include "music_focus_ui.hpp"
 #include "shellui_audio.hpp"
 #include "shellui_state.hpp"
 #include "dynamic_ui_runtime.hpp"
@@ -53,8 +54,10 @@ void SettingPageStackOnPopping_Hook(MonoObject *instance,
                 browser_parent ? 1 : 0);
     } else if (toolbox::restores_parent_on_pop(g_ui.active_page)) {
       const toolbox::Page child = g_ui.active_page;
-      if (child == toolbox::Page::MusicFocus)
+      if (child == toolbox::Page::MusicFocus) {
         max::shellui::audio::set_focus_mode(false);
+        max::shellui::music_focus::detach_panel();
+      }
       g_ui.leave_page(child);
       LOG_DEBUG("child page %u popped", static_cast<unsigned>(child));
     }
