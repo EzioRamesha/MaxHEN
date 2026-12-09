@@ -462,6 +462,8 @@ std::string build_ps4_page_xml(const std::string &res_name) {
     page.toggle("id_cfg_debug", "Debug Settings (Full)",
                 g_debug_gate.load(std::memory_order_acquire) != 0,
                 "Unlock PS4 Debug Settings in System Settings")
+        .button("id_cfg_fan", "Adaptive Fan Target (PS4)",
+                "Auto-adapts Slow/Medium/Fast/Max via 28-byte Syscon servo; set target in Toolbox or WebUI (:9080)")
         .label("id_cfg_credit", "MaxHEN PS4 — Made by Ezio/Ramesh",
                ps5ui::Style::Center);
     return page.build();

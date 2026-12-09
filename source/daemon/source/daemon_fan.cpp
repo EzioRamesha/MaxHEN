@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -28,7 +30,8 @@ extern "C" int sceKernelGetSocSensorTemperature(int sensorId, int *soctime);
 
 namespace {
 
-constexpr int kFanIoctl = 0xC01C8F07;
+constexpr unsigned long kFanSetIoctl = 0xC01C8F07UL;
+constexpr unsigned long kFanGetIoctl = 0xC01C8F08UL;
 constexpr uint32_t kFanRewriteIntervalMs = 2000;
 
 enum class FanWriteResult {
@@ -44,9 +47,27 @@ FanWriteResult write_icc_fan_threshold(int temp) {
   if (fd < 0)
     return FanWriteResult::OpenFailed;
 
+#if defined(__ORBIS__) || defined(PS4)
+  // PS4 Syscon requires a full 28-byte GET-modify-SET so internal PID/ramp
+  // bytes are preserved instead of turning the fan into an on/off switch.
+  uint8_t data[28] = {};
+  if (ioctl(fd, kFanGetIoctl, data) < 0) {
+    const int ioctl_err = errno;
+    close(fd);
+    errno = ioctl_err;
+    return FanWriteResult::IoctlFailed;
+  }
+  if (data[5] == static_cast<uint8_t>(temp)) {
+    close(fd);
+    return FanWriteResult::Ok;
+  }
+  data[5] = static_cast<uint8_t>(temp);
+  const int rc = ioctl(fd, kFanSetIoctl, data);
+#else
   char data[10] = {};
   data[5] = static_cast<char>(temp);
-  const int rc = ioctl(fd, kFanIoctl, data);
+  const int rc = ioctl(fd, kFanSetIoctl, data);
+#endif
   const int ioctl_err = errno;
   close(fd);
   if (rc < 0) {
@@ -56,12 +77,33 @@ FanWriteResult write_icc_fan_threshold(int temp) {
   return FanWriteResult::Ok;
 }
 
+#if defined(__ORBIS__) || defined(PS4)
+struct Ps4AdaptiveFanState {
+  bool initialized = false;
+  float ema_temp = 0.0f;
+  float prev_raw_temp = 0.0f;
+  bool in_max_zone = false;
+  int applied_threshold = -1;
+
+  void reset() {
+    initialized = false;
+    ema_temp = 0.0f;
+    prev_raw_temp = 0.0f;
+    in_max_zone = false;
+    applied_threshold = -1;
+  }
+};
+#endif
+
 struct FanMaintainer {
   max::lifecycle::KqueueReactor *reactor = nullptr;
   bool holding = false;
   bool timer_armed = false;
   bool logged_write_error = false;
   int held_threshold = -1;
+#if defined(__ORBIS__) || defined(PS4)
+  Ps4AdaptiveFanState ps4_adaptive{};
+#endif
 };
 
 FanMaintainer g_fan;
@@ -101,21 +143,110 @@ std::vector<FanCurvePoint> parse_fan_curve(const char *spec) {
 }
 
 int read_console_temp_c() {
-  int soc = 0;
-  if (sceKernelGetSocSensorTemperature(0, &soc) == 0 && soc > 0 && soc < 120)
-    return soc;
+  for (int sensor = 0; sensor < 4; ++sensor) {
+    int soc = 0;
+    if (sceKernelGetSocSensorTemperature(sensor, &soc) == 0 && soc > 0 &&
+        soc < 120) {
+      return soc;
+    }
+  }
   int cpu = 0;
   if (sceKernelGetCpuTemperature(&cpu) == 0 && cpu > 0 && cpu < 120)
     return cpu;
   return -1;
 }
 
-int compute_target_threshold(const max::Settings &cfg, int prev_threshold) {
-  if (!cfg.fan_curve_enabled)
+#if defined(__ORBIS__) || defined(PS4)
+int compute_ps4_adaptive_threshold(const max::Settings &cfg,
+                                   Ps4AdaptiveFanState &st) {
+  const int target = max::clamp_fan_threshold(cfg.fan_threshold);
+  const int raw = read_console_temp_c();
+  if (raw < 0)
+    return target;
+
+  const float raw_f = static_cast<float>(raw);
+  if (!st.initialized) {
+    st.initialized = true;
+    st.ema_temp = raw_f;
+    st.prev_raw_temp = raw_f;
+    st.in_max_zone = (raw >= target);
+    st.applied_threshold = std::min(79, target + 8);
+  } else {
+    st.ema_temp = 0.70f * st.ema_temp + 0.30f * raw_f;
+  }
+
+  const float dt = raw_f - st.prev_raw_temp;
+  st.prev_raw_temp = raw_f;
+
+  // Hysteresis for Max zone: enter at target, exit only 2C below target.
+  if (st.ema_temp >= static_cast<float>(target) || raw >= target + 1) {
+    st.in_max_zone = true;
+  } else if (st.ema_temp <= static_cast<float>(target - 2)) {
+    st.in_max_zone = false;
+  }
+
+  const int stock_max = 79;
+  const float delta = static_cast<float>(target) - st.ema_temp;
+  int desired = target;
+  bool emergency = false;
+
+  if (raw >= target + 4) {
+    // Thermal runaway safety override: immediate full cooling.
+    desired = max::clamp_fan_threshold(target - 2);
+    emergency = true;
+  } else if (st.in_max_zone) {
+    // At or above target temp -> max cooling at exact user target.
+    desired = target;
+  } else if (delta <= 3.0f) {
+    // Fast zone (T-3C .. T): smooth ramp T+1 .. T+4 + predictive dT lead.
+    const float t = std::clamp(delta / 3.0f, 0.0f, 1.0f);
+    desired = target + static_cast<int>(std::lround(1.0f + t * 3.0f));
+    if (dt >= 1.0f)
+      desired -= 1;
+  } else if (delta <= 8.0f) {
+    // Medium zone (T-8C .. T-3C): smooth ramp T+5 .. T+12 + predictive dT lead.
+    const float t = std::clamp((delta - 3.0f) / 5.0f, 0.0f, 1.0f);
+    desired = target + static_cast<int>(std::lround(5.0f + t * 7.0f));
+    if (dt >= 1.5f)
+      desired -= 1;
+  } else {
+    // Slow / silent zone (below T-8C): quiet normal airflow.
+    desired = target + 14;
+  }
+
+  desired = std::min(stock_max, max::clamp_fan_threshold(desired));
+
+  // Acoustic slew-rate limiter: smooth transitions with no jet-engine pulsing.
+  if (!emergency && st.applied_threshold > 0) {
+    if (desired < st.applied_threshold - 2) {
+      desired = st.applied_threshold - 2; // Ramp up max 2C per 2s tick
+    } else if (desired > st.applied_threshold + 1) {
+      desired = st.applied_threshold + 1; // Relax down max 1C per 2s tick
+    }
+  }
+
+  st.applied_threshold = desired;
+  return desired;
+}
+#endif
+
+int compute_target_threshold(const max::Settings &cfg, FanMaintainer *self) {
+  const int prev_threshold = self ? self->held_threshold : -1;
+  if (!cfg.fan_curve_enabled) {
+#if defined(__ORBIS__) || defined(PS4)
+    if (self)
+      return compute_ps4_adaptive_threshold(cfg, self->ps4_adaptive);
+#endif
     return cfg.fan_threshold;
+  }
   const auto pts = parse_fan_curve(cfg.fan_curve.data());
-  if (pts.empty())
+  if (pts.empty()) {
+#if defined(__ORBIS__) || defined(PS4)
+    if (self)
+      return compute_ps4_adaptive_threshold(cfg, self->ps4_adaptive);
+#endif
     return cfg.fan_threshold;
+  }
   const int temp = read_console_temp_c();
   if (temp < 0)
     return cfg.fan_threshold;
@@ -144,6 +275,9 @@ void sync_fan_state(FanMaintainer *self) {
       self->holding = false;
       self->held_threshold = -1;
       self->logged_write_error = false;
+#if defined(__ORBIS__) || defined(PS4)
+      self->ps4_adaptive.reset();
+#endif
     }
     if (self->timer_armed) {
       self->reactor->cancel_timer(
@@ -153,7 +287,7 @@ void sync_fan_state(FanMaintainer *self) {
     return;
   }
 
-  const int target_threshold = compute_target_threshold(cfg, self->held_threshold);
+  const int target_threshold = compute_target_threshold(cfg, self);
   if (!self->holding || self->held_threshold != target_threshold) {
     LOG_DEBUG("fan maintenance: holding threshold %d C (curve=%s)",
               target_threshold, cfg.fan_curve_enabled ? "on" : "off");
