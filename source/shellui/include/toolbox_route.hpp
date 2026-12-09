@@ -35,6 +35,8 @@ enum class Page : unsigned char {
   FileBrowser,        /**< reusable lightweight file browser (All/PKG/Payload/Patch) */
   QuickMenu,          /**< in-game quick menu (L1+R1+Options) */
   MusicFocus,         /**< silent Music Focus screen (no game-tile BGM) */
+  FolderPick,         /**< PS5 Home Folder picker */
+  FolderEdit,         /**< PS5 Home Folder reorder/edit */
   SuperuserPass,      /**< recognized; still use original stream */
   RedirectOgDebug,    /**< og_debug.xml → debug_settings resource */
 };
@@ -52,6 +54,8 @@ struct RouteInput {
   bool cheats_shortcut_not_open = false;
   bool patches_shortcut_not_open = false;
   bool quick_menu_shortcut = false;
+  bool folder_pick_shortcut = false;
+  bool folder_edit_shortcut = false;
 };
 
 /** Flag snapshot after matching resource. */
@@ -76,6 +80,8 @@ struct RouteFlags {
   bool is_plugin_progress = false;
   bool is_quick_menu = false;
   bool is_music_focus = false;
+  bool is_folder_pick = false;
+  bool is_folder_edit = false;
 };
 
 struct RouteResult {
@@ -86,6 +92,7 @@ struct RouteResult {
   bool shortcut_forced_patches = false;
   bool clear_patch_shortcuts_after = false;
   bool clear_quick_menu_shortcut_after = false;
+  bool clear_folder_shortcuts_after = false;
 };
 
 RouteResult resolve_resource(const RouteInput &in);
@@ -137,6 +144,9 @@ inline constexpr std::string_view kQuickMenuXml =
     "Sce.Vsh.ShellUI.Legacy.src.Sce.Vsh.ShellUI.Settings.Plugins.quick_menu.xml";
 inline constexpr std::string_view kMusicFocusXml =
     "Sce.Vsh.ShellUI.Legacy.src.Sce.Vsh.ShellUI.Settings.Plugins.music_focus.xml";
+inline constexpr std::string_view kFolderPickXml =
+    "Sce.Vsh.ShellUI.Legacy.src.Sce.Vsh.ShellUI.Settings.Plugins.folder_pick.xml";
+inline constexpr std::string_view kFolderSortXmlPrefix = "folder_sort_";
 
 /** Sony Settings.Plugins module prefix shared by toolbox child resources. */
 inline constexpr std::string_view kSettingsPluginsPrefix =
@@ -314,6 +324,28 @@ inline bool parse_file_browser_node_resource(std::string_view resource,
     return false;
   if (out_token)
     *out_token = value;
+  return true;
+}
+
+inline bool parse_folder_sort_resource(std::string_view resource, int *out_slot) {
+  std::string_view relative;
+  if (!settings_plugins_relative(resource, &relative))
+    return false;
+  if (!relative.starts_with(kFolderSortXmlPrefix) || !relative.ends_with(".xml"))
+    return false;
+  const std::string_view num = relative.substr(
+      kFolderSortXmlPrefix.size(),
+      relative.size() - kFolderSortXmlPrefix.size() - 4);
+  if (num.empty() || num.size() > 4)
+    return false;
+  int val = 0;
+  for (char c : num) {
+    if (c < '0' || c > '9')
+      return false;
+    val = val * 10 + (c - '0');
+  }
+  if (out_slot)
+    *out_slot = val;
   return true;
 }
 

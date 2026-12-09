@@ -1,5 +1,6 @@
 /* Copyright (C) 2026 MaxHEN — OnPress standalone XML Game Patch domain */
 #include "onpress.hpp"
+#include "folders.hpp"
 #include "plugin_progress.hpp"
 #include "shellui_state.hpp"
 #include "toolbox_i18n.hpp"
@@ -115,8 +116,26 @@ static OnPressResult prefix_id_patch(OnPressContext &ctx) {
   return OnPressResult::Consumed;
 }
 
+static OnPressResult prefix_id_folder_pick(OnPressContext &ctx) {
+  if (ctx.id == std::string(max::shellui::folders::kFolderPickPrefix) + "new") {
+    max::shellui::folders::pick_new_folder();
+    return OnPressResult::Consumed;
+  }
+  return OnPressResult::NotMine;
+}
+
+static OnPressResult prefix_id_folder_slot(OnPressContext &ctx) {
+  if (max::shellui::folders::folder_draft_commit()) {
+    const auto draft = max::shellui::folders::folder_draft();
+    max::shellui::folders::close_folder_pages(draft.edit ? 1 : 2);
+  }
+  return OnPressResult::Consumed;
+}
+
 static const OnPressPrefixEntry kPrefix[] = {
     {"id_patch_", prefix_id_patch},
+    {max::shellui::folders::kFolderPickPrefix, prefix_id_folder_pick},
+    {max::shellui::folders::kFolderSlotPrefix, prefix_id_folder_slot},
 };
 
 const OnPressPrefixEntry *onpress_patches_prefix(size_t *count) {

@@ -1,6 +1,7 @@
 /* Copyright (C) 2025 MaxHEN / LightningMods — P0 split. */
 
 #include "external_symbols.hpp"
+#include "folders.hpp"
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
 #include "music_focus_ui.hpp"
@@ -393,6 +394,7 @@ void OnRender_Hook(MonoObject *instance) {
 
   /* Steady-state UI thread HomeUI reload (e.g. display-TID toggle). */
   (void)shellui_poll_home_reload();
+  max::shellui::folders::run_pending_folder_edit();
 
   if (!g_overlay.inited) {
     if (g_overlay.frames_until_init > 0) {

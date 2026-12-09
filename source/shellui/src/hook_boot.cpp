@@ -4,7 +4,9 @@
 #include "hooked_funcs.hpp"
 #include "debug_settings_route_runtime.hpp"
 #include "detour.h"
+#include "folders.hpp"
 #include "ipc.hpp"
+#include <max/proc_query.h>
 #include <msg.hpp>
 #include <pthread.h>
 #include <sys/stat.h>
@@ -66,6 +68,23 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
     else if (is_home_top_nav_uri(uri_string)) {
       LOG_DEBUG("HomeUI top-nav MaxHEN URI detected");
       return true;
+    }
+    else if (uri_string == "MaxHEN?CloseGame") {
+      max_bigapp_process_t proc{};
+      if (max_resolve_running_bigapp(&proc) == 0 && proc.pid > 1)
+        IPC_Client::get_instance().force_kill_pid(proc.pid);
+      return false;
+    }
+    else {
+      const auto fu = max::shellui::folders::handle_folder_uri(uri_string);
+      if (fu == max::shellui::folders::FolderUri::OpenPick) {
+        g_ui.folder_pick_shortcut_activated = true;
+        return true;
+      }
+      if (fu == max::shellui::folders::FolderUri::OpenEdit) {
+        g_ui.folder_edit_shortcut_activated = true;
+        return true;
+      }
     }
 
     return false; // No redirect needed

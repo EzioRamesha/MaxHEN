@@ -39,10 +39,18 @@ RouteResult resolve_resource(const RouteInput &in) {
   out.flags.is_su_menu = (in.resource == kSuperuserXml);
   out.flags.is_quick_menu = (in.resource == kQuickMenuXml || in.resource == "quick_menu.xml");
   out.flags.is_music_focus = (in.resource == kMusicFocusXml || in.resource == "music_focus.xml");
+  out.flags.is_folder_pick = (in.resource == kFolderPickXml);
+  out.flags.is_folder_edit = parse_folder_sort_resource(in.resource, nullptr);
 
   if (in.quick_menu_shortcut) {
     out.flags.is_debug_settings = false;
     out.flags.is_quick_menu = true;
+  } else if (in.folder_pick_shortcut) {
+    out.flags.is_debug_settings = false;
+    out.flags.is_folder_pick = true;
+  } else if (in.folder_edit_shortcut) {
+    out.flags.is_debug_settings = false;
+    out.flags.is_folder_edit = true;
   } else if (in.patches_shortcut_not_open) {
     out.flags.is_debug_settings = false;
     out.flags.is_patches = true;
@@ -96,6 +104,12 @@ RouteResult resolve_resource(const RouteInput &in) {
     out.clear_quick_menu_shortcut_after = true;
   } else if (out.flags.is_music_focus) {
     out.page = Page::MusicFocus;
+  } else if (out.flags.is_folder_pick) {
+    out.page = Page::FolderPick;
+    out.clear_folder_shortcuts_after = true;
+  } else if (out.flags.is_folder_edit) {
+    out.page = Page::FolderEdit;
+    out.clear_folder_shortcuts_after = true;
   } else if (out.flags.is_su_menu) {
     out.page = Page::SuperuserPass;
   } else {

@@ -15,6 +15,7 @@
 #include "external_plugin_ui.hpp"
 #include "external_sprx_ui.hpp"
 #include "file_browser_ui.hpp"
+#include "folders.hpp"
 #include <max/platform.h>
 #include <string>
 
@@ -79,6 +80,8 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
         .cheats_shortcut_not_open = g_ui.cheats_shortcut_activated_not_open,
         .patches_shortcut_not_open = g_ui.patches_shortcut_activated_not_open,
         .quick_menu_shortcut = g_ui.quick_menu_shortcut_activated,
+        .folder_pick_shortcut = g_ui.folder_pick_shortcut_activated,
+        .folder_edit_shortcut = g_ui.folder_edit_shortcut_activated,
     });
 
     g_ui.set_active_page(toolbox::active_page_after_resource(
@@ -201,6 +204,20 @@ uint64_t GetManifestResourceStream_Hook(uint64_t inst, MonoString *FileName) {
     max::shellui::audio::set_focus_mode(true);
     generate_music_focus_xml(new_xml_string);
     break;
+  case toolbox::Page::FolderPick:
+    new_xml_string = max::shellui::folders::folder_pick_xml();
+    if (route.clear_folder_shortcuts_after)
+      g_ui.clear_folder_shortcuts();
+    break;
+  case toolbox::Page::FolderEdit: {
+    int slot = -1;
+    if (toolbox::parse_folder_sort_resource(resourceName, &slot))
+      max::shellui::folders::folder_draft_begin(slot);
+    new_xml_string = max::shellui::folders::folder_sort_xml();
+    if (route.clear_folder_shortcuts_after)
+      g_ui.clear_folder_shortcuts();
+    break;
+  }
   case toolbox::Page::Patches:
     generate_patches_xml(new_xml_string, g_ui.current_menu_tid,
                          patch_shortcut_not_open, patch_shortcut_not_open);

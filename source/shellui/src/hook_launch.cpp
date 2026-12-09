@@ -4,8 +4,10 @@
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
 #include "external_symbols.hpp"
+#include "folders.hpp"
 #include "toolbox_i18n.hpp"
 #include <max/platform.h>
+#include <max/proc_query.h>
 #include <max/system_tmp.h>
 #include <string>
 #include <fstream>
@@ -136,9 +138,58 @@ void createJson_hook(MonoObject* inst, MonoObject* array, MonoString* id, MonoSt
     std::string extracted_tid = extractTIDFromURI(Mono_to_String(actionUrl));
     if (!extracted_tid.empty() && extracted_tid != g_ui.current_menu_tid) {
         g_ui.current_menu_tid = extracted_tid;
-        //notify("Current menu titleId: %s", g_ui.current_menu_tid.c_str());
         LOG_DEBUG("Updated menu titleId: %s", g_ui.current_menu_tid.c_str());
     }
+
+    {
+        std::string folder_tid;
+        const auto step = max::shellui::folders::folder_menu_step(
+            g_ui.current_menu_tid, &folder_tid);
+        if (step == max::shellui::folders::FolderMenuStep::Drop)
+            return;
+        if (step == max::shellui::folders::FolderMenuStep::Start && orig) {
+            MonoDomain *dom = (mono_domain_get && mono_domain_get()) ? mono_domain_get() : Root_Domain;
+            if (dom) {
+                orig(inst, array,
+                     mono_string_new(dom, "MENU_ID_FOLDER_EDIT"),
+                     mono_string_new(dom, "★ Edit Folder"),
+                     mono_string_new(dom, ("MaxHEN?FolderEdit&titleid=" + folder_tid).c_str()),
+                     actionId, nullptr, subMenu, enable);
+                orig(inst, array,
+                     mono_string_new(dom, "MENU_ID_FOLDER_RENAME"),
+                     mono_string_new(dom, "★ Rename Folder"),
+                     mono_string_new(dom, ("MaxHEN?FolderRename&titleid=" + folder_tid).c_str()),
+                     actionId, nullptr, subMenu, enable);
+                orig(inst, array,
+                     mono_string_new(dom, "MENU_ID_FOLDER_DELETE"),
+                     mono_string_new(dom, "★ Delete Folder"),
+                     mono_string_new(dom, ("MaxHEN?FolderDelete&titleid=" + folder_tid).c_str()),
+                     actionId, nullptr, subMenu, enable);
+            }
+            return;
+        }
+    }
+
+    if (id_str == "MENU_ID_PLAY" || id_str == "MENU_ID_START") {
+        max_bigapp_process_t proc{};
+        app_info_t info{};
+        if (max_resolve_running_bigapp(&proc) == 0 && proc.pid > 1 &&
+            sceKernelGetAppInfo && sceKernelGetAppInfo(proc.pid, &info) == 0) {
+            info.title_id[9] = '\0';
+            if (!g_ui.current_menu_tid.empty() &&
+                g_ui.current_menu_tid == info.title_id && orig) {
+                MonoDomain *dom = (mono_domain_get && mono_domain_get()) ? mono_domain_get() : Root_Domain;
+                if (dom) {
+                    orig(inst, array, id,
+                         mono_string_new(dom, "Close Game"),
+                         mono_string_new(dom, "MaxHEN?CloseGame"),
+                         actionId, messageId, subMenu, enable);
+                    return;
+                }
+            }
+        }
+    }
+
     if(id_str == "MENU_ID_CHECK_PATCH"){  
       //createJson_hook: 8815fec90 id: MENU_ID_CHECK_PATCH, label: , actionUrl: pspatchcheck:check-for-update?titleid=CUSA01127, actionId: , messageId: msgid_check_update
         if (orig) {
@@ -159,6 +210,28 @@ void createJson_hook(MonoObject* inst, MonoObject* array, MonoString* id, MonoSt
                                  toolbox_i18n::tr("cheats.game_menu")),
                  mono_string_new(dom, "MaxHEN?Cheats_not_open"),
                  actionId, nullptr, subMenu, enable);
+            if (!g_ui.current_menu_tid.empty()) {
+                orig(inst, array,
+                     mono_string_new(dom, "MENU_ID_REMOVE_UPDATE"),
+                     mono_string_new(dom, "★ Delete Update"),
+                     mono_string_new(dom, ("psappinst:pat-uninstall?titleid=" + g_ui.current_menu_tid).c_str()),
+                     actionId, nullptr, subMenu, enable);
+                orig(inst, array,
+                     mono_string_new(dom, "MENU_ID_GAME_HUB"),
+                     mono_string_new(dom, "★ Go to Game Hub"),
+                     mono_string_new(dom, ("psgamehub:main?titleId=" + g_ui.current_menu_tid).c_str()),
+                     actionId, nullptr, subMenu, enable);
+                if (max::shellui::folders::home_folders_active()) {
+                    for (const auto &opt :
+                         max::shellui::folders::folder_options(g_ui.current_menu_tid)) {
+                        orig(inst, array,
+                             mono_string_new(dom, opt.id.c_str()),
+                             mono_string_new(dom, opt.label.c_str()),
+                             mono_string_new(dom, opt.url.c_str()),
+                             actionId, nullptr, subMenu, enable);
+                    }
+                }
+            }
         }
         return;
     }

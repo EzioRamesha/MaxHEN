@@ -20,6 +20,7 @@ along with this program; see the file COPYING. If not, see
 #include "hooked_funcs.hpp"
 #include "defs.h"
 #include "external_symbols.hpp"
+#include "folders.hpp"
 #include "homeui_top_nav_patch.hpp"
 #include "ipc.hpp"
 #include "max_icon_source_hook.hpp"
@@ -304,6 +305,15 @@ bool resolve_mono_symbols(pid_t pid) {
   KERNEL_DLSYM(libmono, mono_free);
   KERNEL_DLSYM(libmono, mono_gchandle_new);
   KERNEL_DLSYM(libmono, mono_gchandle_free); /* optional; null if missing */
+  KERNEL_DLSYM(libmono, mono_gchandle_get_target);
+  KERNEL_DLSYM(libmono, mono_string_length);
+  KERNEL_DLSYM(libmono, mono_field_set_value);
+  KERNEL_DLSYM(libmono, mono_field_get_type);
+  KERNEL_DLSYM(libmono, mono_class_from_mono_type);
+  KERNEL_DLSYM(libmono, mono_class_get_type);
+  KERNEL_DLSYM(libmono, mono_type_get_object);
+  KERNEL_DLSYM(libmono, mono_get_corlib);
+  KERNEL_DLSYM(libmono, mono_class_get_parent);
   KERNEL_DLSYM(libmono, mono_image_open_from_data);
   KERNEL_DLSYM(libmono, mono_runtime_object_init);
   KERNEL_DLSYM(libmono, mono_domain_get);
@@ -658,6 +668,7 @@ bool install_hooks(const ShellImages& img) {
       reinterpret_cast<void**>(&hooks.update_navigation_state));
 
   install_max_icon_source_hook(img.react_pui);
+  (void)max::shellui::folders::hook_rn_scripts(img.react_pui);
 
   (void)install_optional_diag(
       "[DBG-GETMODEL] GetModel", img.rn_shell, "ReactNative.Modules.ShellUI.Settings",

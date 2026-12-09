@@ -460,6 +460,8 @@ extern MonoArray* (*mono_array_new)(MonoDomain* domain, MonoClass* eclass, uint3
 /** Real Mono API returns gchandle id (uint32). */
 extern uint32_t (*mono_gchandle_new)(MonoObject *obj, int pinned);
 extern void (*mono_gchandle_free)(uint32_t gchandle);
+extern MonoObject* (*mono_gchandle_get_target)(uint32_t gchandle);
+extern int (*mono_string_length)(MonoString* str);
 extern MonoClass* (*mono_get_byte_class)();
 extern  MonoObject* (*mono_vtable_get_static_field_data)(MonoVTable* vt);
 extern char* (*mono_array_addr_with_size)(MonoArray* array, int size, uintptr_t idx);
@@ -503,6 +505,14 @@ extern MonoObject* (*mono_object_new_specific)(MonoVTable* vtable);//mono_object
 extern MonoClass* (*mono_object_get_class)(MonoObject* obj);
 extern MonoString *(*mono_object_to_string)(MonoObject *obj, MonoObject **exc);
 extern void (*mono_raise_exception)(MonoObject *exception);
+struct MonoType;
+extern void (*mono_field_set_value)(MonoObject *obj, MonoClassField *field, void *value);
+extern MonoType *(*mono_field_get_type)(MonoClassField *field);
+extern MonoClass *(*mono_class_from_mono_type)(MonoType *type);
+extern MonoType *(*mono_class_get_type)(MonoClass *klass);
+extern MonoObject *(*mono_type_get_object)(MonoDomain *domain, MonoType *type);
+extern MonoImage *(*mono_get_corlib)(void);
+extern MonoClass *(*mono_class_get_parent)(MonoClass *klass);
 
 
 extern int (*sceShellUIUtilInitialize)(void);
