@@ -1402,8 +1402,9 @@ void generate_quick_menu_xml(std::string& new_xml) {
 void generate_music_focus_xml(std::string& new_xml) {
   const auto np = max::shellui::music_focus::read_now_playing();
   ps5ui::Page page("id_music_focus_page", "MaxHEN Music Player");
-  page.root_focus("id_music_focus_status");
-  page.user_custom("id_music_focus_art");
+  page.root_list_size("1340,740")
+      .root_focus("id_music_focus_bgm_mute")
+      .user_custom("id_music_focus_art");
   const std::string title =
       np.title.empty() ? "No Track Playing" : np.title;
   std::string sub;

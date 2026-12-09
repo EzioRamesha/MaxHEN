@@ -107,6 +107,11 @@ bool set_float(MonoObject *obj, const char *class_name, const char *prop_name,
   return set_prop(obj, class_name, prop_name, &val);
 }
 
+bool set_int(MonoObject *obj, const char *class_name, const char *prop_name,
+             int val) {
+  return set_prop(obj, class_name, prop_name, &val);
+}
+
 bool set_label_text(MonoObject *label, const std::string &text) {
   MonoDomain *domain = current_domain();
   if (!label || !domain || !mono_string_new)
@@ -263,8 +268,8 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     LOG_WARN("[music_focus] UI3.Panel unavailable");
     return;
   }
-  set_float(panel, "Widget", "Width", 1140.0f);
-  set_float(panel, "Widget", "Height", 350.0f);
+  set_float(panel, "Widget", "Width", 1300.0f);
+  set_float(panel, "Widget", "Height", 560.0f);
 
   const NowPlayingInfo np = read_now_playing();
   const std::string title =
@@ -274,47 +279,49 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   const std::string album =
       np.album.empty() ? "Open WebUI Studio (:9080) -> Remote Music" : np.album;
 
-  // LEFT side: Now Playing Music Player metadata
+  // LEFT side: Now Playing Music Player metadata (x=36..720)
   if (MonoObject *badge = make_label(
-          32.0f, 22.0f, 700.0f, 40.0f,
+          36.0f, 44.0f, 680.0f, 44.0f,
           "NOW PLAYING  •  MUSIC FOCUS (LIVE)")) {
     append_child(panel, badge);
   }
-  if (MonoObject *l_title = make_label(32.0f, 78.0f, 710.0f, 64.0f, title)) {
+  if (MonoObject *l_title = make_label(36.0f, 120.0f, 680.0f, 96.0f, title)) {
     append_child(panel, l_title);
     g_live.title_handle = pin_handle(l_title);
     g_live.title_obj = g_live.title_handle ? l_title : nullptr;
   }
-  if (MonoObject *l_artist = make_label(32.0f, 152.0f, 710.0f, 48.0f, artist)) {
+  if (MonoObject *l_artist = make_label(36.0f, 236.0f, 680.0f, 64.0f, artist)) {
     append_child(panel, l_artist);
     g_live.artist_handle = pin_handle(l_artist);
     g_live.artist_obj = g_live.artist_handle ? l_artist : nullptr;
   }
-  if (MonoObject *l_album = make_label(32.0f, 208.0f, 710.0f, 44.0f, album)) {
+  if (MonoObject *l_album = make_label(36.0f, 316.0f, 680.0f, 56.0f, album)) {
     append_child(panel, l_album);
     g_live.album_handle = pin_handle(l_album);
     g_live.album_obj = g_live.album_handle ? l_album : nullptr;
   }
   if (MonoObject *l_foot = make_label(
-          32.0f, 276.0f, 710.0f, 40.0f,
-          "HDMI 48kHz AudioOut (:9081)  •  Auto-updates on track change")) {
+          36.0f, 430.0f, 680.0f, 48.0f,
+          "HDMI 48kHz AudioOut (:9081)  •  Auto-updates live on track change")) {
     append_child(panel, l_foot);
   }
 
-  // RIGHT side: Large square Album Art box (304 x 304)
+  // RIGHT side: Large 1/3-screen square Album Art box (520 x 520)
   std::string art_path = np.cover_path;
   if (art_path.empty() || ::access(art_path.c_str(), R_OK) != 0)
     art_path = kFallbackIconPath;
   if (MonoObject *img_box = new_ui3_object("ImageBox")) {
-    set_float(img_box, "Widget", "X", 796.0f);
-    set_float(img_box, "Widget", "Y", 22.0f);
-    set_float(img_box, "Widget", "Width", 304.0f);
-    set_float(img_box, "Widget", "Height", 304.0f);
+    set_float(img_box, "Widget", "X", 748.0f);
+    set_float(img_box, "Widget", "Y", 20.0f);
+    set_float(img_box, "Widget", "Width", 520.0f);
+    set_float(img_box, "Widget", "Height", 520.0f);
+    (void)set_int(img_box, "ImageBox", "ImageScaleType", 1); // AspectInside
     if (MonoObject *asset = load_image_asset(art_path)) {
       if (!set_prop(img_box, "ImageBox", "Image", asset))
         LOG_WARN("[music_focus] UI3.ImageBox.Image setter failed");
       else
-        LOG_INFO("[music_focus] UI3 attached album art: %s", art_path.c_str());
+        LOG_INFO("[music_focus] UI3 attached 520x520 album art: %s",
+                 art_path.c_str());
     }
     append_child(panel, img_box);
     g_live.img_handle = pin_handle(img_box);
