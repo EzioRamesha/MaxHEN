@@ -2,9 +2,11 @@
  *
  * PS4 (__ORBIS__) SceShellUI payload entry:
  * - Attaches to PS4 Mono runtime (libmonosgen-2.0)
- * - Hooks Sce.Vsh.ShellUI Settings to inject "★ MaxHEN Toolbox"
- * - Hooks Sce.Vsh.ShellUI.QuickMenu to add Toolbox / Payloads / Plugins /
- *   Cheats / Package Installer / Configuration shortcuts
+ * - Hooks Sce.Vsh.ShellUI Settings & QuickMenu for MaxHEN Toolbox + Music Focus
+ * - Runs Remote Music audio server (127.0.0.1:9081) + 8-channel BGM mute
+ * - Hooks libScePad.sprx scePadReadState for:
+ *     * L1 + R1 + OPTIONS (hold 600ms): MaxHEN Quick Menu shortcut
+ *     * L1 + R1 + TRIANGLE (hold 600ms): Music Focus Mode (BGM Mute) toggle
  * - Patches libkernel debug gates for Full/Mini Debug Settings
  * - Serves UDP guard port (127.0.0.1:9088) for live reload/unload
  */
@@ -16,11 +18,14 @@
 #include <max/proc.h>
 #include <max/settings.hpp>
 
+#include "ps4_shellui_audio.hpp"
 #include "ps5_settings_ui.hpp"
 
 #include <arpa/inet.h>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -39,6 +44,8 @@ struct MonoObject;
 struct MonoString;
 
 int sceKernelDlsym(int handle, const char *symbol, void **addr);
+int sceKernelLoadStartModule(const char *path, size_t args, const void *argp,
+                             uint32_t flags, void *opt, int *res);
 }
 
 namespace max::shellui::ps4 {
@@ -46,6 +53,36 @@ namespace {
 
 constexpr uint16_t kGuardPort = 9088;
 constexpr int kLibKernelHandle = 0x2001;
+
+// Standard PS4 OrbisPad button bitmasks (ScePadData.buttons at offset 0)
+constexpr uint32_t kPadOptions = 0x00000008u;
+constexpr uint32_t kPadL1 = 0x00000400u;
+constexpr uint32_t kPadR1 = 0x00000800u;
+constexpr uint32_t kPadTriangle = 0x00001000u;
+constexpr auto kComboHoldMs = std::chrono::milliseconds(600);
+
+struct OrbisNotifyReq {
+  int32_t type;
+  int32_t req_id;
+  int32_t priority;
+  int32_t msg_id;
+  int32_t target_id;
+  int32_t user_id;
+  int32_t unk1;
+  int32_t unk2;
+  int32_t app_id;
+  int32_t error_num;
+  int32_t unk3;
+  uint8_t use_icon_uri;
+  char message[1024];
+  char icon_uri[1024];
+  char reserved[1024];
+};
+
+struct ScePadDataHead {
+  uint32_t buttons;
+  uint8_t rest[124];
+};
 
 struct QuickMenuEntry {
   const char *id;
@@ -55,6 +92,7 @@ struct QuickMenuEntry {
 
 constexpr QuickMenuEntry kQuickMenuEntries[] = {
     {"maxhen_qm_toolbox", "MaxHEN Toolbox", "maxhen_toolbox.xml"},
+    {"maxhen_qm_music", "Music Focus Mode", "maxhen_music_focus.xml"},
     {"maxhen_qm_payloads", "Payloads", "maxhen_payloads.xml"},
     {"maxhen_qm_plugins", "Plugins", "maxhen_plugins.xml"},
     {"maxhen_qm_cheats", "Cheats", "maxhen_cheats.xml"},
@@ -72,8 +110,12 @@ using MonoClassFromNameFn = MonoClass *(*)(MonoImage *, const char *,
 using MonoClassGetMethodFromNameFn = MonoMethod *(*)(MonoClass *, const char *,
                                                      int);
 using MonoCompileMethodFn = void *(*)(MonoMethod *);
+using MonoRuntimeInvokeFn = MonoObject *(*)(MonoMethod *, void *, void **,
+                                            MonoObject **);
 using MonoStringNewFn = MonoString *(*)(MonoDomain *, const char *);
 using MonoStringToUtf8Fn = char *(*)(MonoString *);
+using SendNotifyFn = int (*)(int, OrbisNotifyReq *, size_t, int);
+using PadReadStateFn = int (*)(int, ScePadDataHead *);
 
 struct MonoApi {
   MonoGetRootDomainFn get_root_domain = nullptr;
@@ -84,20 +126,211 @@ struct MonoApi {
   MonoClassFromNameFn class_from_name = nullptr;
   MonoClassGetMethodFromNameFn class_get_method = nullptr;
   MonoCompileMethodFn compile_method = nullptr;
+  MonoRuntimeInvokeFn runtime_invoke = nullptr;
   MonoStringNewFn string_new = nullptr;
   MonoStringToUtf8Fn string_to_utf8 = nullptr;
 };
 
 MonoApi g_mono{};
+SendNotifyFn g_send_notify = nullptr;
 std::atomic<bool> g_running{true};
 std::atomic<uint32_t> g_debug_gate{1};
 DetourHandle g_debug_detours[3]{};
 DetourHandle g_qm_text_detour{};
+DetourHandle g_pad_detour{};
 using QmTextFn = MonoString *(*)(MonoString *, MonoString *);
 QmTextFn g_orig_qm_text = nullptr;
+PadReadStateFn g_orig_pad_read_state = nullptr;
+MonoMethod *g_goto_uri_method = nullptr;
 
 int debug_gate_true() {
   return g_debug_gate.load(std::memory_order_acquire) ? 1 : 0;
+}
+
+void send_ps4_toast(const char *text) {
+  if (!text || !text[0])
+    return;
+  if (!g_send_notify) {
+    void *addr = reinterpret_cast<void *>(kernel_dynlib_dlsym(
+        -1, static_cast<uint32_t>(kLibKernelHandle),
+        "sceKernelSendNotificationRequest"));
+    if (!addr) {
+      (void)sceKernelDlsym(kLibKernelHandle, "sceKernelSendNotificationRequest",
+                           &addr);
+    }
+    g_send_notify = reinterpret_cast<SendNotifyFn>(addr);
+  }
+  if (!g_send_notify)
+    return;
+  OrbisNotifyReq req{};
+  req.target_id = -1;
+  req.use_icon_uri = 1;
+  std::snprintf(req.message, sizeof(req.message), "%s", text);
+  std::snprintf(req.icon_uri, sizeof(req.icon_uri),
+                "cxml://psnotification/tex_icon_system");
+  (void)g_send_notify(0, &req, sizeof(req), 0);
+}
+
+struct NowPlaying {
+  std::string title;
+  std::string artist;
+};
+
+NowPlaying read_now_playing() {
+  NowPlaying np;
+  const char *paths[] = {"/data/MaxHEN/now_playing.txt",
+                         "/user/data/MaxHEN/now_playing.txt"};
+  FILE *fp = nullptr;
+  for (const char *p : paths) {
+    fp = std::fopen(p, "r");
+    if (fp)
+      break;
+  }
+  if (!fp)
+    return np;
+  char line[256]{};
+  if (std::fgets(line, sizeof(line), fp)) {
+    std::string s(line);
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r'))
+      s.pop_back();
+    np.title = s;
+  }
+  if (std::fgets(line, sizeof(line), fp)) {
+    std::string s(line);
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r'))
+      s.pop_back();
+    np.artist = s;
+  }
+  std::fclose(fp);
+  return np;
+}
+
+bool try_goto_uri(const char *uri) {
+  if (!uri || !g_goto_uri_method || !g_mono.get_root_domain ||
+      !g_mono.string_new || !g_mono.runtime_invoke) {
+    return false;
+  }
+  MonoDomain *dom = g_mono.get_root_domain();
+  if (!dom)
+    return false;
+  MonoString *s = g_mono.string_new(dom, uri);
+  if (!s)
+    return false;
+  void *args[1] = {s};
+  MonoObject *exc = nullptr;
+  (void)g_mono.runtime_invoke(g_goto_uri_method, nullptr, args, &exc);
+  return exc == nullptr;
+}
+
+void trigger_quick_menu_shortcut() {
+  LOG_INFO("[MaxHEN-PS4] L1+R1+OPTIONS Quick Menu shortcut activated");
+  const bool navigated = try_goto_uri("MaxHEN?QuickMenu") ||
+                         try_goto_uri("pssettings:play?mode=settings");
+  const bool focus = audio::is_focus_mode();
+  char toast[256]{};
+  if (navigated) {
+    std::snprintf(toast, sizeof(toast),
+                  "MaxHEN Quick Menu | WebUI :9080 | Music Focus: %s",
+                  focus ? "ON" : "OFF");
+  } else {
+    std::snprintf(toast, sizeof(toast),
+                  "MaxHEN PS4 | WebUI :9080 | Hold L1+R1+Triangle: Music Focus (%s)",
+                  focus ? "ON" : "OFF");
+  }
+  send_ps4_toast(toast);
+}
+
+void trigger_music_focus_toggle() {
+  const bool next = !audio::is_focus_mode();
+  audio::set_focus_mode(next);
+  const NowPlaying np = read_now_playing();
+  char toast[256]{};
+  if (next && !np.title.empty()) {
+    std::snprintf(toast, sizeof(toast), "Music Focus ON (BGM Muted) — %s",
+                  np.title.c_str());
+  } else {
+    std::snprintf(toast, sizeof(toast), "Music Focus %s (Home BGM %s)",
+                  next ? "ON" : "OFF", next ? "Muted" : "Restored");
+  }
+  LOG_INFO("[MaxHEN-PS4] %s", toast);
+  send_ps4_toast(toast);
+}
+
+int pad_read_state_hook(int handle, ScePadDataHead *data) {
+  const int rc = g_orig_pad_read_state ? g_orig_pad_read_state(handle, data) : -1;
+  if (rc != 0 || !data || !g_running.load(std::memory_order_acquire))
+    return rc;
+
+  static bool qm_pressed = false;
+  static std::chrono::steady_clock::time_point qm_start{};
+  static bool qm_fired = false;
+
+  static bool mf_pressed = false;
+  static std::chrono::steady_clock::time_point mf_start{};
+  static bool mf_fired = false;
+
+  const uint32_t b = data->buttons;
+  const bool qm_held =
+      (b & kPadL1) != 0 && (b & kPadR1) != 0 && (b & kPadOptions) != 0;
+  if (qm_held) {
+    if (!qm_pressed) {
+      qm_pressed = true;
+      qm_start = std::chrono::steady_clock::now();
+      qm_fired = false;
+    } else if (!qm_fired &&
+               (std::chrono::steady_clock::now() - qm_start) >= kComboHoldMs) {
+      qm_fired = true;
+      data->buttons = 0;
+      trigger_quick_menu_shortcut();
+    }
+  } else {
+    qm_pressed = false;
+    qm_fired = false;
+  }
+
+  const bool mf_held =
+      (b & kPadL1) != 0 && (b & kPadR1) != 0 && (b & kPadTriangle) != 0;
+  if (mf_held) {
+    if (!mf_pressed) {
+      mf_pressed = true;
+      mf_start = std::chrono::steady_clock::now();
+      mf_fired = false;
+    } else if (!mf_fired &&
+               (std::chrono::steady_clock::now() - mf_start) >= kComboHoldMs) {
+      mf_fired = true;
+      data->buttons = 0;
+      trigger_music_focus_toggle();
+    }
+  } else {
+    mf_pressed = false;
+    mf_fired = false;
+  }
+
+  return rc;
+}
+
+void install_pad_combo_hook() {
+  int mod = get_module_handle(getpid(), "libScePad.sprx");
+  if (mod < 0) {
+    mod = sceKernelLoadStartModule("/system/common/lib/libScePad.sprx", 0,
+                                   nullptr, 0, nullptr, nullptr);
+  }
+  if (mod < 0) {
+    LOG_WARN("[MaxHEN-PS4] libScePad.sprx not found (mod=0x%x)", mod);
+    return;
+  }
+  void *addr = reinterpret_cast<void *>(kernel_dynlib_dlsym(
+      -1, static_cast<uint32_t>(mod), "scePadReadState"));
+  if (addr &&
+      DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(addr),
+                               reinterpret_cast<void *>(&pad_read_state_hook),
+                               &g_pad_detour)) {
+    g_orig_pad_read_state =
+        reinterpret_cast<PadReadStateFn>(g_pad_detour.trampoline);
+    LOG_INFO("[MaxHEN-PS4] hooked scePadReadState (L1+R1+Options / L1+R1+Triangle)");
+  } else {
+    LOG_WARN("[MaxHEN-PS4] failed to hook scePadReadState addr=%p", addr);
+  }
 }
 
 bool resolve_mono_api() {
@@ -126,6 +359,8 @@ bool resolve_mono_api() {
       sym("mono_class_get_method_from_name"));
   g_mono.compile_method =
       reinterpret_cast<MonoCompileMethodFn>(sym("mono_compile_method"));
+  g_mono.runtime_invoke =
+      reinterpret_cast<MonoRuntimeInvokeFn>(sym("mono_runtime_invoke"));
   g_mono.string_new =
       reinterpret_cast<MonoStringNewFn>(sym("mono_string_new"));
   g_mono.string_to_utf8 =
@@ -174,13 +409,29 @@ MonoString *quick_menu_text_hook(MonoString *prefix, MonoString *id) {
 }
 
 std::string build_ps4_page_xml(const std::string &res_name) {
+  if (res_name.find("maxhen_music_focus.xml") != std::string::npos) {
+    const NowPlaying np = read_now_playing();
+    const std::string title =
+        np.title.empty() ? "No Remote Music Playing" : np.title;
+    const std::string sub =
+        np.artist.empty() ? "Stream music from WebUI Studio (:9080)" : np.artist;
+    ps5ui::Page page("id_maxhen_music_focus", "MaxHEN Music Focus (PS4)");
+    page.button("id_mf_now", title, sub)
+        .toggle("id_mf_mute", "Mute Home/Game BGM (8-Channel)",
+                audio::is_focus_mode(),
+                "Shortcut: Hold L1 + R1 + Triangle (600ms)")
+        .label("id_mf_hint",
+               "Remote Music audio streams cleanly via ShellUI (:9081)",
+               ps5ui::Style::Center);
+    return page.build();
+  }
   if (res_name.find("maxhen_pkg.xml") != std::string::npos) {
     ps5ui::Page page("id_maxhen_pkg", "Package Installer (PS4)");
     page.label("id_pkg_info",
                "Place PS4 .pkg files in /data/pkg or /mnt/usb0",
                ps5ui::Style::Center)
         .button("id_pkg_scan", "Scan & Install Packages",
-                "Also available via Remote PKG Installer (:12800)");
+                "Also available via WebUI Remote PKG Installer (:9080)");
     return page.build();
   }
   if (res_name.find("maxhen_payloads.xml") != std::string::npos) {
@@ -217,8 +468,10 @@ std::string build_ps4_page_xml(const std::string &res_name) {
   }
 
   ps5ui::Page page("id_maxhen_toolbox", "★ MaxHEN Toolbox (PS4)");
-  page.link("id_ps4_pkg", "Package Installer", "maxhen_pkg.xml",
-            "Install PKG files from /data/pkg or USB")
+  page.link("id_ps4_music", "Music Focus Mode", "maxhen_music_focus.xml",
+            "Mute Home BGM & view Remote Music now-playing")
+      .link("id_ps4_pkg", "Package Installer", "maxhen_pkg.xml",
+            "Install PKG files from /data/pkg, USB, or WebUI (:9080)")
       .link("id_ps4_payloads", "Payloads", "maxhen_payloads.xml",
             "Load ELF/BIN payloads from /data/MaxHEN/payloads")
       .link("id_ps4_plugins", "Plugins", "maxhen_plugins.xml",
@@ -245,18 +498,29 @@ void install_quick_menu_hooks(MonoDomain *domain) {
 
   MonoClass *qm_cls = g_mono.class_from_name(
       img, "Sce.Vsh.ShellUI.QuickMenu", "QuickMenuUtil");
-  if (!qm_cls)
-    return;
-  MonoMethod *m = g_mono.class_get_method(qm_cls, "GetText", 2);
-  if (!m)
-    return;
-  void *addr = g_mono.compile_method(m);
-  if (addr &&
-      DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(addr),
-                               reinterpret_cast<void *>(&quick_menu_text_hook),
-                               &g_qm_text_detour)) {
-    g_orig_qm_text = reinterpret_cast<QmTextFn>(g_qm_text_detour.trampoline);
-    LOG_INFO("[MaxHEN-PS4] hooked QuickMenuUtil.GetText");
+  if (qm_cls) {
+    MonoMethod *m = g_mono.class_get_method(qm_cls, "GetText", 2);
+    void *addr = m ? g_mono.compile_method(m) : nullptr;
+    if (addr &&
+        DetourFunctionWithHandle(reinterpret_cast<uintptr_t>(addr),
+                                 reinterpret_cast<void *>(&quick_menu_text_hook),
+                                 &g_qm_text_detour)) {
+      g_orig_qm_text = reinterpret_cast<QmTextFn>(g_qm_text_detour.trampoline);
+      LOG_INFO("[MaxHEN-PS4] hooked QuickMenuUtil.GetText");
+    }
+  }
+
+  // Optional URI router for L1+R1+OPTIONS Quick Menu launch
+  MonoClass *uri_cls = g_mono.class_from_name(
+      img, "Sce.Vsh.ShellUI.Settings.Core", "SettingUri");
+  if (!uri_cls) {
+    uri_cls = g_mono.class_from_name(
+        img, "Sce.Vsh.ShellUI.AppSystem", "UriManager");
+  }
+  if (uri_cls) {
+    g_goto_uri_method = g_mono.class_get_method(uri_cls, "GoToURI", 1);
+    if (!g_goto_uri_method)
+      g_goto_uri_method = g_mono.class_get_method(uri_cls, "OpenUri", 1);
   }
 }
 
@@ -303,6 +567,8 @@ void *guard_worker(void *) {
 int main(void) {
   LOG_INFO("[MaxHEN-PS4] ShellUI payload starting on %s", MAX_CONSOLE_NAME);
   max::shellui::ps4::install_debug_gates();
+  (void)max::shellui::ps4::audio::start();
+  max::shellui::ps4::install_pad_combo_hook();
 
   if (max::shellui::ps4::resolve_mono_api()) {
     MonoDomain *dom = max::shellui::ps4::g_mono.get_root_domain();
@@ -317,10 +583,14 @@ int main(void) {
     }
   }
 
+  max::shellui::ps4::send_ps4_toast(
+      "MaxHEN PS4 Active | WebUI :9080 | L1+R1+Options");
+
   pthread_t tid{};
   if (pthread_create(&tid, nullptr, max::shellui::ps4::guard_worker, nullptr) ==
       0) {
     pthread_join(tid, nullptr);
   }
+  max::shellui::ps4::audio::stop();
   return 0;
 }

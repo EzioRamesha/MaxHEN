@@ -5,16 +5,256 @@
  */
 
 #include <max/kernel_sdk.h>
+#include <max/log.h>
 
+#include <cctype>
+#include <cerrno>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <elf.h>
+#include <fcntl.h>
+#include <mutex>
 #include <signal.h>
+#include <string>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 extern "C" int sceKernelLoadStartModule(const char *, size_t, const void *,
                                         uint32_t, void *, int *);
+
+namespace {
+struct Ps4BgftParam {
+  int user_id;
+  int entitlement_type;
+  const char *id;
+  const char *url;
+  const char *extra_url;
+  const char *name;
+  const char *icon;
+  const char *sku;
+  uint32_t option;
+  const char *scenario;
+  const char *release;
+  const char *type;
+  const char *subtype;
+  uint64_t size;
+};
+
+struct Ps4BgftParamEx {
+  Ps4BgftParam param;
+  uint32_t slot;
+};
+
+struct Ps4BgftHeap {
+  void *heap;
+  size_t size;
+};
+
+static_assert(sizeof(Ps4BgftParam) == 104, "PS4 BGFT param ABI mismatch");
+static_assert(sizeof(Ps4BgftParamEx) == 112, "PS4 BGFT param_ex ABI mismatch");
+
+struct Ps4BgftState {
+  std::mutex mu;
+  bool ready = false;
+  Ps4BgftHeap mem{MAP_FAILED, 1024 * 1024};
+  int (*init)(Ps4BgftHeap *) = nullptr;
+  int (*reg_local)(Ps4BgftParamEx *, int *) = nullptr;
+  int (*start)(int) = nullptr;
+  int (*user_init)(void *) = nullptr;
+  int (*user_fg)(int *) = nullptr;
+} g_bgft;
+
+bool ensure_bgft_ready() {
+  if (g_bgft.ready)
+    return true;
+
+  uint32_t bgft_handle = 0;
+  if (kernel_dynlib_handle(-1, "libSceBgft.sprx", &bgft_handle) != 0) {
+    const int sysmod = sceKernelLoadStartModule(
+        "/system/common/lib/libSceSysmodule.sprx", 0, nullptr, 0, nullptr,
+        nullptr);
+    if (sysmod >= 0) {
+      using LoadInternalFn = int (*)(uint32_t);
+      auto load_internal = reinterpret_cast<LoadInternalFn>(kernel_dynlib_dlsym(
+          -1, static_cast<uint32_t>(sysmod), "sceSysmoduleLoadModuleInternal"));
+      if (load_internal)
+        (void)load_internal(0x8000002au);
+    }
+    if (kernel_dynlib_handle(-1, "libSceBgft.sprx", &bgft_handle) != 0) {
+      const int loaded = sceKernelLoadStartModule(
+          "/system/common/lib/libSceBgft.sprx", 0, nullptr, 0, nullptr,
+          nullptr);
+      if (loaded >= 0)
+        bgft_handle = static_cast<uint32_t>(loaded);
+    }
+  }
+  if (bgft_handle == 0) {
+    LOG_ERROR("[PS4-PKG] Failed to load libSceBgft.sprx");
+    return false;
+  }
+
+  g_bgft.init = reinterpret_cast<int (*)(Ps4BgftHeap *)>(
+      kernel_dynlib_dlsym(-1, bgft_handle, "sceBgftServiceInit"));
+  g_bgft.reg_local = reinterpret_cast<int (*)(Ps4BgftParamEx *, int *)>(
+      kernel_dynlib_dlsym(-1, bgft_handle,
+                          "sceBgftServiceIntDownloadRegisterTaskByStorageEx"));
+  g_bgft.start = reinterpret_cast<int (*)(int)>(
+      kernel_dynlib_dlsym(-1, bgft_handle, "sceBgftServiceDownloadStartTask"));
+
+  if (!g_bgft.init || !g_bgft.reg_local || !g_bgft.start) {
+    LOG_ERROR("[PS4-PKG] Missing BGFT exports");
+    return false;
+  }
+
+  const int user_mod = sceKernelLoadStartModule(
+      "/system/common/lib/libSceUserService.sprx", 0, nullptr, 0, nullptr,
+      nullptr);
+  if (user_mod >= 0) {
+    g_bgft.user_init = reinterpret_cast<int (*)(void *)>(kernel_dynlib_dlsym(
+        -1, static_cast<uint32_t>(user_mod), "sceUserServiceInitialize"));
+    g_bgft.user_fg = reinterpret_cast<int (*)(int *)>(kernel_dynlib_dlsym(
+        -1, static_cast<uint32_t>(user_mod),
+        "sceUserServiceGetForegroundUser"));
+  }
+
+  if (g_bgft.mem.heap == MAP_FAILED) {
+    g_bgft.mem.heap = mmap(nullptr, g_bgft.mem.size, PROT_READ | PROT_WRITE,
+                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (g_bgft.mem.heap == MAP_FAILED) {
+      LOG_ERROR("[PS4-PKG] Failed to allocate BGFT heap");
+      return false;
+    }
+  }
+
+  const int rc = g_bgft.init(&g_bgft.mem);
+  if (rc != 0 && static_cast<uint32_t>(rc) != 0x80990002u) {
+    LOG_ERROR("[PS4-PKG] sceBgftServiceInit failed: 0x%08x",
+              static_cast<unsigned>(rc));
+    return false;
+  }
+
+  g_bgft.ready = true;
+  LOG_INFO("[PS4-PKG] BGFT initialized");
+  return true;
+}
+
+bool read_ps4_pkg_meta(const char *raw_path, std::string &canon_path,
+                       std::string &content_id, uint64_t &pkg_size) {
+  if (!raw_path || !raw_path[0])
+    return false;
+  char resolved[PATH_MAX]{};
+  canon_path = realpath(raw_path, resolved) ? resolved : raw_path;
+
+  const int fd = open(canon_path.c_str(), O_RDONLY);
+  if (fd < 0) {
+    LOG_ERROR("[PS4-PKG] open(%s) failed: %s", canon_path.c_str(),
+              strerror(errno));
+    return false;
+  }
+
+  struct stat st {};
+  unsigned char hdr[0x438]{};
+  ssize_t got = 0;
+  if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 0x2000) {
+    while (got < static_cast<ssize_t>(sizeof(hdr))) {
+      const ssize_t n = read(fd, hdr + got, sizeof(hdr) - static_cast<size_t>(got));
+      if (n <= 0)
+        break;
+      got += n;
+    }
+  }
+  close(fd);
+
+  if (got != static_cast<ssize_t>(sizeof(hdr)) ||
+      std::memcmp(hdr, "\x7f" "CNT", 4) != 0) {
+    LOG_ERROR("[PS4-PKG] Invalid PS4 PKG header: %s", canon_path.c_str());
+    return false;
+  }
+
+  uint64_t declared = 0;
+  for (unsigned i = 0x430; i < 0x438; ++i)
+    declared = (declared << 8) | hdr[i];
+  pkg_size = (declared == static_cast<uint64_t>(st.st_size))
+                 ? declared
+                 : static_cast<uint64_t>(st.st_size);
+
+  content_id.assign(reinterpret_cast<const char *>(hdr + 0x40), 36);
+  for (unsigned char c : content_id) {
+    if (!(std::isalnum(c) || c == '-' || c == '_')) {
+      LOG_ERROR("[PS4-PKG] Invalid content ID in %s", canon_path.c_str());
+      return false;
+    }
+  }
+  return true;
+}
+} // namespace
+
+extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
+  std::string path;
+  std::string content_id;
+  uint64_t size = 0;
+  if (!read_ps4_pkg_meta(pkg_path, path, content_id, size))
+    return false;
+
+  std::lock_guard<std::mutex> lk(g_bgft.mu);
+  if (!ensure_bgft_ready())
+    return false;
+
+  int user_id = 0x10000000;
+  if (g_bgft.user_fg) {
+    int rc = g_bgft.user_fg(&user_id);
+    if (rc < 0 && g_bgft.user_init) {
+      uint32_t prio = 0x100;
+      (void)g_bgft.user_init(&prio);
+      rc = g_bgft.user_fg(&user_id);
+    }
+    if (rc < 0)
+      user_id = 0x10000000;
+  }
+
+  std::string name = path;
+  const size_t slash = name.find_last_of('/');
+  if (slash != std::string::npos)
+    name = name.substr(slash + 1);
+  if (name.size() > 255)
+    name.resize(255);
+  if (name.empty())
+    name = "Package";
+
+  Ps4BgftParamEx params{};
+  params.param = {user_id,         5,
+                  content_id.c_str(), path.c_str(),
+                  "",              name.c_str(),
+                  "",              "",
+                  0x10000u,        "0",
+                  "",              "",
+                  "",              size};
+  params.slot = 0;
+
+  int task_id = -1;
+  int rc = g_bgft.reg_local(&params, &task_id);
+  if (rc != 0 || task_id < 0) {
+    LOG_ERROR("[PS4-PKG] Register failed for %s: 0x%08x", path.c_str(),
+              static_cast<unsigned>(rc));
+    return false;
+  }
+
+  rc = g_bgft.start(task_id);
+  if (rc != 0) {
+    LOG_ERROR("[PS4-PKG] Start failed for %s (task=%d): 0x%08x", path.c_str(),
+              task_id, static_cast<unsigned>(rc));
+    return false;
+  }
+
+  LOG_INFO("[PS4-PKG] BGFT install started: %s (%s, task=%d)", name.c_str(),
+           content_id.c_str(), task_id);
+  return true;
+}
 
 namespace {
 int g_audio_mod = -1;
@@ -60,7 +300,11 @@ int sceKernelTerminateProcess(int pid) {
   return (pid > 1) ? kill(static_cast<pid_t>(pid), SIGKILL) : -1;
 }
 
-int sceNotificationSend(int, bool, const char *) { return 0; }
+int sceNotificationSend(int, bool, const char *) {
+  // Return -1 so libmax_platform falls back to native PS4
+  // sceKernelSendNotificationRequest toasts.
+  return -1;
+}
 
 int sceLncUtilLaunchApp(const char *, const char *const *, void *) {
   return -1;

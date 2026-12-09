@@ -1,6 +1,7 @@
 if(MAXHEN_PLATFORM STREQUAL "PS4")
   add_executable(shellui
     "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_shellui_entry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_shellui_audio.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ps5_settings_ui.cpp"
   )
   max_configure_executable(shellui C_STANDARD 11 CXX_STANDARD 20)

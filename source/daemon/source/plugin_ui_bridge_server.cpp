@@ -486,9 +486,16 @@ bool is_client_connected() {
   return g_client.load(std::memory_order_acquire) >= 0;
 }
 
+#if defined(__ORBIS__) || defined(PS4)
+extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path);
+#endif
+
 bool install_pkg(const std::string &system_pkg_path) {
   if (system_pkg_path.empty())
     return false;
+#if defined(__ORBIS__) || defined(PS4)
+  return max_ps4_bgft_install_pkg(system_pkg_path.c_str());
+#else
   std::lock_guard<std::mutex> send_lock(g_send_mutex);
   const int client = g_client.load(std::memory_order_acquire);
   if (client < 0)
@@ -500,6 +507,7 @@ bool install_pkg(const std::string &system_pkg_path) {
     return false;
   }
   return true;
+#endif
 }
 
 plugin_session::EventSource &event_source() { return g_events; }
