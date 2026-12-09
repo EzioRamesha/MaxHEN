@@ -817,6 +817,47 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         </div>
       </div>
       <div class="switch"><span>App Jailbreak Listener</span><input type="checkbox" id="cfgAppJb"></div>
+      <div style="margin:10px 0;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
+        <div style="font-weight:700;font-size:13px;margin-bottom:6px">🎨 Overlay Customization (nexHEN-Style)</div>
+        <div class="row" style="flex-wrap:wrap;gap:10px;margin-bottom:8px;font-size:12px">
+          <label><input type="checkbox" id="cfgOvFps"> FPS</label>
+          <label><input type="checkbox" id="cfgOvCpu"> CPU</label>
+          <label><input type="checkbox" id="cfgOvGpu"> GPU/SoC</label>
+          <label><input type="checkbox" id="cfgOvRam"> RAM</label>
+          <label><input type="checkbox" id="cfgOvFan"> Fan %</label>
+          <label><input type="checkbox" id="cfgOvIp"> IP</label>
+          <label><input type="checkbox" id="cfgOvUptime"> Uptime</label>
+          <label><input type="checkbox" id="cfgOvFahr"> °F</label>
+          <label><input type="checkbox" id="cfgOvBg"> Background</label>
+        </div>
+        <div class="row" style="flex-wrap:wrap;gap:10px;align-items:center;font-size:12px">
+          <label>Label <input type="color" id="cfgOvLblCol" value="#ff00ff"></label>
+          <label>Value <input type="color" id="cfgOvValCol" value="#ffffff"></label>
+          <label>BG <input type="color" id="cfgOvBgCol" value="#000000"></label>
+          <label>Alpha <input type="range" id="cfgOvBgA" min="0" max="255" value="140" style="width:80px"></label>
+          <label>Size <select id="cfgOvFont" style="width:auto"><option value="0">Small</option><option value="1">Medium</option><option value="2">Large</option></select></label>
+        </div>
+      </div>
+      <div style="margin:10px 0;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
+        <div style="font-weight:700;font-size:13px;margin-bottom:6px">🧰 Services &amp; QoL (PS4 &amp; PS5)</div>
+        <div class="switch"><span>Auto-Delete Staged PKG After Install</span><input type="checkbox" id="cfgPkgDelAfter"></div>
+        <div class="switch"><span>Auto-Close Disc Player</span><input type="checkbox" id="cfgDiscClose"></div>
+        <div class="switch"><span>Auto-Eject Disc</span><input type="checkbox" id="cfgDiscEject"></div>
+        <div class="switch"><span>Auto NTP Clock Sync</span><input type="checkbox" id="cfgNtpSync"></div>
+        <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:6px;font-size:12px">
+          <label><input type="checkbox" id="cfgSvcBin"> binsrv (:9090)</label>
+          <label><input type="checkbox" id="cfgSvcFtp"> ftpsrv (:2121)</label>
+          <label><input type="checkbox" id="cfgSvcSh"> shsrv (:2323)</label>
+          <label><input type="checkbox" id="cfgSvcGdb"> gdbsrv (:2159)</label>
+          <label><input type="checkbox" id="cfgSvcRpc"> rpcsrv (:733)</label>
+        </div>
+      </div>
+      <div style="margin:10px 0;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);font-size:11px;line-height:1.5;color:var(--muted)">
+        <div style="font-weight:700;font-size:12px;color:var(--text);margin-bottom:4px">★ Credits &amp; Open-Source References</div>
+        <div><b>MaxHEN (PS5 &amp; PS4)</b> by <b>Ezio/Ramesh</b></div>
+        <div><b>Credits:</b> ItsJokerZz (nexHEN), LightningMods (etaHEN), SiSTRo (GoldHEN), John Tornblom, EchoStretch, Specter, Sleirsgoevy, earthonion, OSM (Master Odin), Flatz, qwertyoruiopz, fail0verflow, Kiwidog, ChendoChap, Drakmor, Buzzer-re, Znullptr, Al-Azif, BestPig, Sonic-Iso, zecoxao, SocraticBliss, Biorn1950, idc, Joonie, Vortex, red_prig, Kernel Panic, TheMagicalBlob, illusionyy, Bucanero &amp; community testers.</div>
+        <div><b>References:</b> nexHEN, etaHEN (+ forks), OpenGoldHEN / GoldHEN, PS4-HEN, Orbis Toolbox, kstuff, NineS, OpenOrbis, PS4/PS5 Payload SDK, elfldr, MinHook, cJSON, TinyXML-2, psdevwiki.com.</div>
+      </div>
       <div class="row" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap">
         <div class="row">
           <button class="btn sec" id="updCheckBtn">🔄 Check MaxHEN Update</button>
@@ -1066,7 +1107,10 @@ $("urlBtn").onclick=async()=>{
   $("urlBtn").disabled=false;
 };
 
+function hexToRgb(h){const v=parseInt((h||"#000000").replace("#",""),16)||0;return[(v>>16)&255,(v>>8)&255,v&255];}
+function rgbToHex(r,g,b){return"#"+[r,g,b].map(x=>Math.max(0,Math.min(255,Number(x)||0)).toString(16).padStart(2,"0")).join("");}
 $("saveCfgBtn").onclick=async()=>{
+  const lc=hexToRgb($("cfgOvLblCol").value),vc=hexToRgb($("cfgOvValCol").value),bc=hexToRgb($("cfgOvBgCol").value);
   const body={
     enable_fan_speed:$("cfgFanEn").checked,
     fan_threshold:Number($("cfgFanTemp").value),
@@ -1076,6 +1120,29 @@ $("saveCfgBtn").onclick=async()=>{
     overlay_enabled:$("cfgOverlay").checked,
     overlay_offset_x:Number($("cfgOvX").value),
     overlay_offset_y:Number($("cfgOvY").value),
+    overlay_fps:$("cfgOvFps").checked,
+    overlay_cpu:$("cfgOvCpu").checked,
+    overlay_gpu:$("cfgOvGpu").checked,
+    overlay_ram:$("cfgOvRam").checked,
+    overlay_fan:$("cfgOvFan").checked,
+    overlay_ip:$("cfgOvIp").checked,
+    overlay_uptime:$("cfgOvUptime").checked,
+    overlay_fahrenheit:$("cfgOvFahr").checked,
+    overlay_background:$("cfgOvBg").checked,
+    overlay_font_size:Number($("cfgOvFont").value),
+    overlay_label_r:lc[0],overlay_label_g:lc[1],overlay_label_b:lc[2],
+    overlay_value_r:vc[0],overlay_value_g:vc[1],overlay_value_b:vc[2],
+    overlay_bg_r:bc[0],overlay_bg_g:bc[1],overlay_bg_b:bc[2],
+    overlay_bg_a:Number($("cfgOvBgA").value),
+    pkg_delete_after:$("cfgPkgDelAfter").checked,
+    disc_close_player:$("cfgDiscClose").checked,
+    disc_eject:$("cfgDiscEject").checked,
+    ntp_auto_sync:$("cfgNtpSync").checked,
+    svc_binsrv:$("cfgSvcBin").checked,
+    svc_ftpsrv:$("cfgSvcFtp").checked,
+    svc_shsrv:$("cfgSvcSh").checked,
+    svc_gdbsrv:$("cfgSvcGdb").checked,
+    svc_rpcsrv:$("cfgSvcRpc").checked,
     app_jailbreak_enabled:$("cfgAppJb").checked,
     fan_curve_enabled:$("cfgFanCurveEn").checked,
     fan_curve:$("cfgFanCurve").value.trim(),
@@ -1147,6 +1214,29 @@ async function refresh(){
     $("cfgFanCurveEn").checked=!!d.cfg.fan_curve_enabled;
     if(!$("cfgFanCurve").matches(":focus"))$("cfgFanCurve").value=d.cfg.fan_curve||"55:75,65:68,75:60,82:52";
     $("cfgQuickMenu").checked=!!d.cfg.quick_menu_shortcut_opt;
+    $("cfgOvFps").checked=!!d.cfg.overlay_fps;
+    $("cfgOvCpu").checked=!!d.cfg.overlay_cpu;
+    $("cfgOvGpu").checked=!!d.cfg.overlay_gpu;
+    $("cfgOvRam").checked=!!d.cfg.overlay_ram;
+    $("cfgOvFan").checked=!!d.cfg.overlay_fan;
+    $("cfgOvIp").checked=!!d.cfg.overlay_ip;
+    $("cfgOvUptime").checked=!!d.cfg.overlay_uptime;
+    $("cfgOvFahr").checked=!!d.cfg.overlay_fahrenheit;
+    $("cfgOvBg").checked=!!d.cfg.overlay_background;
+    $("cfgOvFont").value=String(d.cfg.overlay_font_size??1);
+    $("cfgOvLblCol").value=rgbToHex(d.cfg.overlay_label_r??255,d.cfg.overlay_label_g??0,d.cfg.overlay_label_b??255);
+    $("cfgOvValCol").value=rgbToHex(d.cfg.overlay_value_r??255,d.cfg.overlay_value_g??255,d.cfg.overlay_value_b??255);
+    $("cfgOvBgCol").value=rgbToHex(d.cfg.overlay_bg_r??0,d.cfg.overlay_bg_g??0,d.cfg.overlay_bg_b??0);
+    $("cfgOvBgA").value=d.cfg.overlay_bg_a??140;
+    $("cfgPkgDelAfter").checked=!!d.cfg.pkg_delete_after;
+    $("cfgDiscClose").checked=!!d.cfg.disc_close_player;
+    $("cfgDiscEject").checked=!!d.cfg.disc_eject;
+    $("cfgNtpSync").checked=!!d.cfg.ntp_auto_sync;
+    $("cfgSvcBin").checked=d.cfg.svc_binsrv!==false;
+    $("cfgSvcFtp").checked=d.cfg.svc_ftpsrv!==false;
+    $("cfgSvcSh").checked=!!d.cfg.svc_shsrv;
+    $("cfgSvcGdb").checked=!!d.cfg.svc_gdbsrv;
+    $("cfgSvcRpc").checked=!!d.cfg.svc_rpcsrv;
     $("klogTcpEn").checked=!!d.cfg.klog_server_enabled;
     const list=$("pkgList");list.innerHTML="";
     pkgSel.clear();$("pkgInstallSelBtn").disabled=true;
@@ -4236,6 +4326,35 @@ void handle_info(int fd) {
           std::string(cfg.overlay_enabled ? "true" : "false") + ",";
   json += "\"overlay_offset_x\":" + std::to_string(cfg.overlay_offset_x) + ",";
   json += "\"overlay_offset_y\":" + std::to_string(cfg.overlay_offset_y) + ",";
+  json += "\"overlay_fps\":" + std::string(cfg.overlay_fps ? "true" : "false") + ",";
+  json += "\"overlay_cpu\":" + std::string(cfg.overlay_cpu ? "true" : "false") + ",";
+  json += "\"overlay_gpu\":" + std::string(cfg.overlay_gpu ? "true" : "false") + ",";
+  json += "\"overlay_ram\":" + std::string(cfg.overlay_ram ? "true" : "false") + ",";
+  json += "\"overlay_fan\":" + std::string(cfg.overlay_fan ? "true" : "false") + ",";
+  json += "\"overlay_ip\":" + std::string(cfg.overlay_ip ? "true" : "false") + ",";
+  json += "\"overlay_uptime\":" + std::string(cfg.overlay_uptime ? "true" : "false") + ",";
+  json += "\"overlay_fahrenheit\":" + std::string(cfg.overlay_fahrenheit ? "true" : "false") + ",";
+  json += "\"overlay_background\":" + std::string(cfg.overlay_background ? "true" : "false") + ",";
+  json += "\"overlay_font_size\":" + std::to_string(cfg.overlay_font_size) + ",";
+  json += "\"overlay_label_r\":" + std::to_string(cfg.overlay_label_r) + ",";
+  json += "\"overlay_label_g\":" + std::to_string(cfg.overlay_label_g) + ",";
+  json += "\"overlay_label_b\":" + std::to_string(cfg.overlay_label_b) + ",";
+  json += "\"overlay_value_r\":" + std::to_string(cfg.overlay_value_r) + ",";
+  json += "\"overlay_value_g\":" + std::to_string(cfg.overlay_value_g) + ",";
+  json += "\"overlay_value_b\":" + std::to_string(cfg.overlay_value_b) + ",";
+  json += "\"overlay_bg_r\":" + std::to_string(cfg.overlay_bg_r) + ",";
+  json += "\"overlay_bg_g\":" + std::to_string(cfg.overlay_bg_g) + ",";
+  json += "\"overlay_bg_b\":" + std::to_string(cfg.overlay_bg_b) + ",";
+  json += "\"overlay_bg_a\":" + std::to_string(cfg.overlay_bg_a) + ",";
+  json += "\"pkg_delete_after\":" + std::string(cfg.pkg_delete_after ? "true" : "false") + ",";
+  json += "\"disc_close_player\":" + std::string(cfg.disc_close_player ? "true" : "false") + ",";
+  json += "\"disc_eject\":" + std::string(cfg.disc_eject ? "true" : "false") + ",";
+  json += "\"ntp_auto_sync\":" + std::string(cfg.ntp_auto_sync ? "true" : "false") + ",";
+  json += "\"svc_binsrv\":" + std::string(cfg.svc_binsrv ? "true" : "false") + ",";
+  json += "\"svc_ftpsrv\":" + std::string(cfg.svc_ftpsrv ? "true" : "false") + ",";
+  json += "\"svc_shsrv\":" + std::string(cfg.svc_shsrv ? "true" : "false") + ",";
+  json += "\"svc_gdbsrv\":" + std::string(cfg.svc_gdbsrv ? "true" : "false") + ",";
+  json += "\"svc_rpcsrv\":" + std::string(cfg.svc_rpcsrv ? "true" : "false") + ",";
   json += "\"app_jailbreak_enabled\":" +
           std::string(cfg.app_jailbreak_enabled ? "true" : "false");
   json += "},\"pkgs\":[";
@@ -6361,9 +6480,14 @@ void handle_client(int fd) {
       return;
     }
     const bool ok = plugin_ui_bridge::install_pkg(pkg_path);
+    if (ok && g_settings.snapshot().pkg_delete_after &&
+        pkg_path.rfind(std::string(kPkgStageDir) + "/", 0) == 0 &&
+        pkg_path.find("..") == std::string::npos) {
+      (void)::unlink(pkg_path.c_str());
+    }
     send_json(fd, ok ? 200 : 500,
-              ok ? "{\"ok\":true,\"message\":\"Install started on PS5\"}"
-                 : "{\"ok\":false,\"message\":\"ShellUI bridge offline\"}");
+              ok ? "{\"ok\":true,\"message\":\"Install started\"}"
+                 : "{\"ok\":false,\"message\":\"Install failed or bridge offline\"}");
     return;
   }
 
@@ -6481,6 +6605,64 @@ void handle_client(int fd) {
     }
     if (extract_json_int(body, "quick_menu_shortcut_opt", iv))
       kvs.push_back({"shortcuts.quick_menu", std::to_string(iv)});
+    if (extract_json_bool(body, "overlay_fps", b))
+      kvs.push_back({"overlay.show_fps", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_cpu", b))
+      kvs.push_back({"overlay.show_cpu", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_gpu", b))
+      kvs.push_back({"overlay.show_gpu", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_ram", b))
+      kvs.push_back({"overlay.show_memory", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_fan", b))
+      kvs.push_back({"overlay.show_fan_duty", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_ip", b))
+      kvs.push_back({"overlay.show_ip_address", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_uptime", b))
+      kvs.push_back({"overlay.show_uptime", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_fahrenheit", b))
+      kvs.push_back({"overlay.fahrenheit", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_background", b))
+      kvs.push_back({"overlay.background", b ? "1" : "0"});
+    if (extract_json_int(body, "overlay_font_size", iv))
+      kvs.push_back({"overlay.font_size", max::overlay_font_size_name(iv)});
+    if (extract_json_int(body, "overlay_label_r", iv))
+      kvs.push_back({"overlay.label_r", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_label_g", iv))
+      kvs.push_back({"overlay.label_g", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_label_b", iv))
+      kvs.push_back({"overlay.label_b", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_value_r", iv))
+      kvs.push_back({"overlay.value_r", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_value_g", iv))
+      kvs.push_back({"overlay.value_g", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_value_b", iv))
+      kvs.push_back({"overlay.value_b", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_bg_r", iv))
+      kvs.push_back({"overlay.bg_r", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_bg_g", iv))
+      kvs.push_back({"overlay.bg_g", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_bg_b", iv))
+      kvs.push_back({"overlay.bg_b", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_bg_a", iv))
+      kvs.push_back({"overlay.bg_a", std::to_string(iv)});
+    if (extract_json_bool(body, "pkg_delete_after", b))
+      kvs.push_back({"general.pkg_delete_after", b ? "1" : "0"});
+    if (extract_json_bool(body, "disc_close_player", b))
+      kvs.push_back({"general.disc_close_player", b ? "1" : "0"});
+    if (extract_json_bool(body, "disc_eject", b))
+      kvs.push_back({"general.disc_eject", b ? "1" : "0"});
+    if (extract_json_bool(body, "ntp_auto_sync", b))
+      kvs.push_back({"general.ntp_auto_sync", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_binsrv", b))
+      kvs.push_back({"services.binsrv", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_ftpsrv", b))
+      kvs.push_back({"services.ftpsrv", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_shsrv", b))
+      kvs.push_back({"services.shsrv", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_gdbsrv", b))
+      kvs.push_back({"services.gdbsrv", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_rpcsrv", b))
+      kvs.push_back({"services.rpcsrv", b ? "1" : "0"});
     const bool ok = fan_ok && (kvs.empty() || update_settings_kv(kvs));
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;

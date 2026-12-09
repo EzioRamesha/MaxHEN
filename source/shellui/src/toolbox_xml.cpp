@@ -1181,7 +1181,38 @@ void append_toolbox_about_group(ps5ui::Group& g) {
   const std::string build_line =
       toolbox_i18n::format("about.build", MAXHEN_VERSION);
 
-  g.label("id_about_build", build_line, ps5ui::Style::Center);
+  g.label("id_about_build", build_line, ps5ui::Style::Center)
+      .label("id_about_author",
+             "MaxHEN (PS5 & PS4) — Made by Ezio/Ramesh",
+             ps5ui::Style::Center)
+      .label("id_about_credits_hdr", "★ Credits & Special Thanks ★",
+             ps5ui::Style::Center)
+      .label("id_about_credits_1",
+             "ItsJokerZz (nexHEN)   LightningMods (etaHEN)   SiSTRo (GoldHEN)",
+             ps5ui::Style::Center)
+      .label("id_about_credits_2",
+             "John Tornblom   EchoStretch   Specter   Sleirsgoevy   earthonion",
+             ps5ui::Style::Center)
+      .label("id_about_credits_3",
+             "OSM (Master Odin)   Flatz   qwertyoruiopz   fail0verflow   Kiwidog",
+             ps5ui::Style::Center)
+      .label("id_about_credits_4",
+             "ChendoChap   Drakmor   Buzzer-re   Znullptr   Al-Azif   BestPig",
+             ps5ui::Style::Center)
+      .label("id_about_credits_5",
+             "Sonic-Iso   zecoxao   SocraticBliss   Biorn1950   idc   Joonie",
+             ps5ui::Style::Center)
+      .label("id_about_credits_6",
+             "Vortex   red_prig   Kernel Panic   TheMagicalBlob   illusionyy   Bucanero",
+             ps5ui::Style::Center)
+      .label("id_about_refs_hdr", "★ Open-Source References ★",
+             ps5ui::Style::Center)
+      .label("id_about_refs_1",
+             "nexHEN   etaHEN (+ forks)   OpenGoldHEN / GoldHEN   PS4-HEN   Orbis Toolbox",
+             ps5ui::Style::Center)
+      .label("id_about_refs_2",
+             "kstuff   NineS   OpenOrbis   PS4/PS5 Payload SDK   elfldr   MinHook   cJSON   psdevwiki.com",
+             ps5ui::Style::Center);
 }
 
 } // namespace

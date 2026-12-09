@@ -927,6 +927,45 @@ void apply_doc_fields(const IniDoc *parser, Settings *out) {
   if (const char *order = ini_get(parser, "overlay.order")) {
     parse_overlay_order(order, &out->overlay_order);
   }
+  auto parse_u8 = [&](const char *key, uint8_t def) -> uint8_t {
+    const char *v = ini_get(parser, key);
+    if (!v)
+      return def;
+    const int n = atoi_def(v, static_cast<int>(def));
+    return static_cast<uint8_t>(std::clamp(n, 0, 255));
+  };
+  out->overlay_fahrenheit =
+      parse_bool(ini_get(parser, "overlay.fahrenheit"), out->overlay_fahrenheit);
+  out->overlay_uptime =
+      parse_bool(ini_get(parser, "overlay.show_uptime"), out->overlay_uptime);
+  out->overlay_label_r = parse_u8("overlay.label_r", out->overlay_label_r);
+  out->overlay_label_g = parse_u8("overlay.label_g", out->overlay_label_g);
+  out->overlay_label_b = parse_u8("overlay.label_b", out->overlay_label_b);
+  out->overlay_value_r = parse_u8("overlay.value_r", out->overlay_value_r);
+  out->overlay_value_g = parse_u8("overlay.value_g", out->overlay_value_g);
+  out->overlay_value_b = parse_u8("overlay.value_b", out->overlay_value_b);
+  out->overlay_bg_r = parse_u8("overlay.bg_r", out->overlay_bg_r);
+  out->overlay_bg_g = parse_u8("overlay.bg_g", out->overlay_bg_g);
+  out->overlay_bg_b = parse_u8("overlay.bg_b", out->overlay_bg_b);
+  out->overlay_bg_a = parse_u8("overlay.bg_a", out->overlay_bg_a);
+  out->pkg_delete_after = parse_bool(ini_get(parser, "general.pkg_delete_after"),
+                                     out->pkg_delete_after);
+  out->disc_close_player = parse_bool(
+      ini_get(parser, "general.disc_close_player"), out->disc_close_player);
+  out->disc_eject =
+      parse_bool(ini_get(parser, "general.disc_eject"), out->disc_eject);
+  out->ntp_auto_sync =
+      parse_bool(ini_get(parser, "general.ntp_auto_sync"), out->ntp_auto_sync);
+  out->svc_binsrv =
+      parse_bool(ini_get(parser, "services.binsrv"), out->svc_binsrv);
+  out->svc_ftpsrv =
+      parse_bool(ini_get(parser, "services.ftpsrv"), out->svc_ftpsrv);
+  out->svc_shsrv =
+      parse_bool(ini_get(parser, "services.shsrv"), out->svc_shsrv);
+  out->svc_gdbsrv =
+      parse_bool(ini_get(parser, "services.gdbsrv"), out->svc_gdbsrv);
+  out->svc_rpcsrv =
+      parse_bool(ini_get(parser, "services.rpcsrv"), out->svc_rpcsrv);
   out->cheats_shortcut_opt =
       parse_cheats_shortcut(ini_get(parser, "shortcuts.cheats_menu"),
                             out->cheats_shortcut_opt);
@@ -982,6 +1021,27 @@ bool is_known_settings_key(std::string_view k) {
       "overlay.show_fan_duty",
       "overlay.font_size",
       "overlay.order",
+      "overlay.fahrenheit",
+      "overlay.show_uptime",
+      "overlay.label_r",
+      "overlay.label_g",
+      "overlay.label_b",
+      "overlay.value_r",
+      "overlay.value_g",
+      "overlay.value_b",
+      "overlay.bg_r",
+      "overlay.bg_g",
+      "overlay.bg_b",
+      "overlay.bg_a",
+      "general.pkg_delete_after",
+      "general.disc_close_player",
+      "general.disc_eject",
+      "general.ntp_auto_sync",
+      "services.binsrv",
+      "services.ftpsrv",
+      "services.shsrv",
+      "services.gdbsrv",
+      "services.rpcsrv",
       "shortcuts.cheats_menu",
       "shortcuts.toolbox",
       "shortcuts.quick_menu",
@@ -1226,6 +1286,31 @@ std::string settings_serialize(const Settings &in) {
   b += "# order is the left-to-right metric sequence on the bar.\n";
   b += "# Available values: comma-separated fps, cpu, gpu, memory, ip, fan\n";
   b += "order=" + serialize_overlay_order(in.overlay_order) + "\n";
+  b += "fahrenheit=" + bool_text(in.overlay_fahrenheit) + "\n";
+  b += "show_uptime=" + bool_text(in.overlay_uptime) + "\n";
+  b += "label_r=" + std::to_string(in.overlay_label_r) + "\n";
+  b += "label_g=" + std::to_string(in.overlay_label_g) + "\n";
+  b += "label_b=" + std::to_string(in.overlay_label_b) + "\n";
+  b += "value_r=" + std::to_string(in.overlay_value_r) + "\n";
+  b += "value_g=" + std::to_string(in.overlay_value_g) + "\n";
+  b += "value_b=" + std::to_string(in.overlay_value_b) + "\n";
+  b += "bg_r=" + std::to_string(in.overlay_bg_r) + "\n";
+  b += "bg_g=" + std::to_string(in.overlay_bg_g) + "\n";
+  b += "bg_b=" + std::to_string(in.overlay_bg_b) + "\n";
+  b += "bg_a=" + std::to_string(in.overlay_bg_a) + "\n";
+  b += "\n";
+  b += "[general]\n";
+  b += "pkg_delete_after=" + bool_text(in.pkg_delete_after) + "\n";
+  b += "disc_close_player=" + bool_text(in.disc_close_player) + "\n";
+  b += "disc_eject=" + bool_text(in.disc_eject) + "\n";
+  b += "ntp_auto_sync=" + bool_text(in.ntp_auto_sync) + "\n";
+  b += "\n";
+  b += "[services]\n";
+  b += "binsrv=" + bool_text(in.svc_binsrv) + "\n";
+  b += "ftpsrv=" + bool_text(in.svc_ftpsrv) + "\n";
+  b += "shsrv=" + bool_text(in.svc_shsrv) + "\n";
+  b += "gdbsrv=" + bool_text(in.svc_gdbsrv) + "\n";
+  b += "rpcsrv=" + bool_text(in.svc_rpcsrv) + "\n";
   b += "\n";
   b += "[shortcuts]\n";
   b += "# cheats_menu controls the shortcut that opens the cheats menu.\n";
@@ -1443,6 +1528,48 @@ std::vector<SettingsKeyValue> settings_diff_kv(const Settings &before,
     push("overlay.font_size", overlay_font_size_name(after.overlay_font_size));
   if (before.overlay_order != after.overlay_order)
     push("overlay.order", serialize_overlay_order(after.overlay_order));
+  if (before.overlay_fahrenheit != after.overlay_fahrenheit)
+    push("overlay.fahrenheit", bool_text(after.overlay_fahrenheit));
+  if (before.overlay_uptime != after.overlay_uptime)
+    push("overlay.show_uptime", bool_text(after.overlay_uptime));
+  if (before.overlay_label_r != after.overlay_label_r)
+    push("overlay.label_r", std::to_string(after.overlay_label_r));
+  if (before.overlay_label_g != after.overlay_label_g)
+    push("overlay.label_g", std::to_string(after.overlay_label_g));
+  if (before.overlay_label_b != after.overlay_label_b)
+    push("overlay.label_b", std::to_string(after.overlay_label_b));
+  if (before.overlay_value_r != after.overlay_value_r)
+    push("overlay.value_r", std::to_string(after.overlay_value_r));
+  if (before.overlay_value_g != after.overlay_value_g)
+    push("overlay.value_g", std::to_string(after.overlay_value_g));
+  if (before.overlay_value_b != after.overlay_value_b)
+    push("overlay.value_b", std::to_string(after.overlay_value_b));
+  if (before.overlay_bg_r != after.overlay_bg_r)
+    push("overlay.bg_r", std::to_string(after.overlay_bg_r));
+  if (before.overlay_bg_g != after.overlay_bg_g)
+    push("overlay.bg_g", std::to_string(after.overlay_bg_g));
+  if (before.overlay_bg_b != after.overlay_bg_b)
+    push("overlay.bg_b", std::to_string(after.overlay_bg_b));
+  if (before.overlay_bg_a != after.overlay_bg_a)
+    push("overlay.bg_a", std::to_string(after.overlay_bg_a));
+  if (before.pkg_delete_after != after.pkg_delete_after)
+    push("general.pkg_delete_after", bool_text(after.pkg_delete_after));
+  if (before.disc_close_player != after.disc_close_player)
+    push("general.disc_close_player", bool_text(after.disc_close_player));
+  if (before.disc_eject != after.disc_eject)
+    push("general.disc_eject", bool_text(after.disc_eject));
+  if (before.ntp_auto_sync != after.ntp_auto_sync)
+    push("general.ntp_auto_sync", bool_text(after.ntp_auto_sync));
+  if (before.svc_binsrv != after.svc_binsrv)
+    push("services.binsrv", bool_text(after.svc_binsrv));
+  if (before.svc_ftpsrv != after.svc_ftpsrv)
+    push("services.ftpsrv", bool_text(after.svc_ftpsrv));
+  if (before.svc_shsrv != after.svc_shsrv)
+    push("services.shsrv", bool_text(after.svc_shsrv));
+  if (before.svc_gdbsrv != after.svc_gdbsrv)
+    push("services.gdbsrv", bool_text(after.svc_gdbsrv));
+  if (before.svc_rpcsrv != after.svc_rpcsrv)
+    push("services.rpcsrv", bool_text(after.svc_rpcsrv));
   if (before.cheats_shortcut_opt != after.cheats_shortcut_opt)
     push("shortcuts.cheats_menu",
          cheats_shortcut_name(after.cheats_shortcut_opt));

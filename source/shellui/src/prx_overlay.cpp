@@ -273,8 +273,13 @@ void update_overlay_metrics(const max::Settings &cfg) {
   if (cfg.overlay_gpu) {
     int soc_temp = 0;
     sceKernelGetSocSensorTemperature(0, &soc_temp);
-    std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "%dC",
-                  soc_temp);
+    if (cfg.overlay_fahrenheit) {
+      const int f = (soc_temp * 9) / 5 + 32;
+      std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "%dF", f);
+    } else {
+      std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "%dC",
+                    soc_temp);
+    }
     PageTableMemory vram{};
     if (read_page_table_stats(kVmSystem, kPageTableVram, &vram)) {
       const float pct =
@@ -295,7 +300,12 @@ void update_overlay_metrics(const max::Settings &cfg) {
   if (cfg.overlay_cpu || cfg.all_cpu_usage) {
     int cpu_t = 0;
     sceKernelGetCpuTemperature(&cpu_t);
-    std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "%dC", cpu_t);
+    if (cfg.overlay_fahrenheit) {
+      const int f = (cpu_t * 9) / 5 + 32;
+      std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "%dF", f);
+    } else {
+      std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "%dC", cpu_t);
+    }
   }
 
   if (cfg.overlay_fan) {
@@ -323,7 +333,9 @@ bool overlay_structure_changed(const max::Settings &a,
          a.overlay_pos != b.overlay_pos ||
          a.overlay_align != b.overlay_align ||
          a.overlay_offset_x != b.overlay_offset_x ||
-         a.overlay_offset_y != b.overlay_offset_y;
+         a.overlay_offset_y != b.overlay_offset_y ||
+         a.overlay_fahrenheit != b.overlay_fahrenheit ||
+         a.overlay_uptime != b.overlay_uptime;
 }
 
 } // namespace

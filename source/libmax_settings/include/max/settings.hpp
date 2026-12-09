@@ -407,6 +407,32 @@ struct Settings {
   int overlay_font_size = kOverlayFontMedium;
   /** Display order of the six metrics; values are kOverlayMetric*. */
   std::array<int, kOverlayMetricCount> overlay_order = kOverlayOrderDefault;
+  /** nexHEN-inspired overlay customization (colors, °F, uptime). */
+  bool overlay_fahrenheit = false;
+  bool overlay_uptime = false;
+  uint8_t overlay_label_r = 255;
+  uint8_t overlay_label_g = 0;
+  uint8_t overlay_label_b = 255;
+  uint8_t overlay_value_r = 255;
+  uint8_t overlay_value_g = 255;
+  uint8_t overlay_value_b = 255;
+  uint8_t overlay_bg_r = 0;
+  uint8_t overlay_bg_g = 0;
+  uint8_t overlay_bg_b = 0;
+  uint8_t overlay_bg_a = 140;
+
+  // [general] (nexHEN-inspired QoL)
+  bool pkg_delete_after = false;
+  bool disc_close_player = false;
+  bool disc_eject = false;
+  bool ntp_auto_sync = false;
+
+  // [services] (nexHEN-inspired optional payload services)
+  bool svc_binsrv = true;
+  bool svc_ftpsrv = true;
+  bool svc_shsrv = false;
+  bool svc_gdbsrv = false;
+  bool svc_rpcsrv = false;
 
   // [shortcuts]
   int cheats_shortcut_opt = 0;

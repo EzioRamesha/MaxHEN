@@ -59,6 +59,7 @@ constexpr uint32_t kPadOptions = 0x00000008u;
 constexpr uint32_t kPadL1 = 0x00000400u;
 constexpr uint32_t kPadR1 = 0x00000800u;
 constexpr uint32_t kPadTriangle = 0x00001000u;
+constexpr uint32_t kPadSquare = 0x00008000u;
 constexpr auto kComboHoldMs = std::chrono::milliseconds(600);
 
 struct OrbisNotifyReq {
@@ -93,11 +94,14 @@ struct QuickMenuEntry {
 constexpr QuickMenuEntry kQuickMenuEntries[] = {
     {"maxhen_qm_toolbox", "MaxHEN Toolbox", "maxhen_toolbox.xml"},
     {"maxhen_qm_music", "Music Focus Mode", "maxhen_music_focus.xml"},
+    {"maxhen_qm_overlay", "Overlay & Telemetry", "maxhen_overlay.xml"},
+    {"maxhen_qm_services", "Services", "maxhen_services.xml"},
     {"maxhen_qm_payloads", "Payloads", "maxhen_payloads.xml"},
     {"maxhen_qm_plugins", "Plugins", "maxhen_plugins.xml"},
     {"maxhen_qm_cheats", "Cheats", "maxhen_cheats.xml"},
     {"maxhen_qm_pkg", "Package Installer", "maxhen_pkg.xml"},
     {"maxhen_qm_config", "Configuration", "maxhen_config.xml"},
+    {"maxhen_qm_about", "About & Credits", "maxhen_about.xml"},
 };
 
 using MonoGetRootDomainFn = MonoDomain *(*)();
@@ -116,6 +120,59 @@ using MonoStringNewFn = MonoString *(*)(MonoDomain *, const char *);
 using MonoStringToUtf8Fn = char *(*)(MonoString *);
 using SendNotifyFn = int (*)(int, OrbisNotifyReq *, size_t, int);
 using PadReadStateFn = int (*)(int, ScePadDataHead *);
+using GetSocTempFn = int (*)(int, int *);
+using GetCpuTempFn = int (*)(int *);
+using GetFanDutyFn = int (*)(uint16_t *, uint64_t *);
+
+std::string format_ps4_telemetry_line(bool fahrenheit) {
+  static auto get_soc = reinterpret_cast<GetSocTempFn>(kernel_dynlib_dlsym(
+      -1, static_cast<uint32_t>(kLibKernelHandle),
+      "sceKernelGetSocSensorTemperature"));
+  static auto get_cpu = reinterpret_cast<GetCpuTempFn>(kernel_dynlib_dlsym(
+      -1, static_cast<uint32_t>(kLibKernelHandle),
+      "sceKernelGetCpuTemperature"));
+  static auto get_fan = reinterpret_cast<GetFanDutyFn>(kernel_dynlib_dlsym(
+      -1, static_cast<uint32_t>(kLibKernelHandle),
+      "sceKernelGetCurrentFanDuty"));
+
+  int temp = -1;
+  if (get_soc) {
+    for (int s = 0; s < 4; ++s) {
+      int v = 0;
+      if (get_soc(s, &v) == 0 && v > 0 && v < 120) {
+        temp = v;
+        break;
+      }
+    }
+  }
+  if (temp < 0 && get_cpu) {
+    int v = 0;
+    if (get_cpu(&v) == 0 && v > 0 && v < 120)
+      temp = v;
+  }
+
+  int fan_pct = -1;
+  if (get_fan) {
+    uint16_t raw = 0;
+    uint64_t ch = 0;
+    if (get_fan(&raw, &ch) == 0)
+      fan_pct = static_cast<int>((static_cast<unsigned>(raw) * 100u) / 255u);
+  }
+
+  char buf[192]{};
+  if (temp >= 0 && fan_pct >= 0) {
+    const int shown = fahrenheit ? ((temp * 9) / 5 + 32) : temp;
+    std::snprintf(buf, sizeof(buf), "PS4 APU: %d%s | Fan: %d%% | WebUI :9080",
+                  shown, fahrenheit ? "F" : "C", fan_pct);
+  } else if (temp >= 0) {
+    const int shown = fahrenheit ? ((temp * 9) / 5 + 32) : temp;
+    std::snprintf(buf, sizeof(buf), "PS4 APU: %d%s | WebUI :9080", shown,
+                  fahrenheit ? "F" : "C");
+  } else {
+    std::snprintf(buf, sizeof(buf), "MaxHEN PS4 | WebUI :9080");
+  }
+  return buf;
+}
 
 struct MonoApi {
   MonoGetRootDomainFn get_root_domain = nullptr;
@@ -306,6 +363,29 @@ int pad_read_state_hook(int handle, ScePadDataHead *data) {
     mf_fired = false;
   }
 
+  static bool ov_pressed = false;
+  static std::chrono::steady_clock::time_point ov_start{};
+  static bool ov_fired = false;
+  const bool ov_held =
+      (b & kPadL1) != 0 && (b & kPadR1) != 0 && (b & kPadSquare) != 0;
+  if (ov_held) {
+    if (!ov_pressed) {
+      ov_pressed = true;
+      ov_start = std::chrono::steady_clock::now();
+      ov_fired = false;
+    } else if (!ov_fired &&
+               (std::chrono::steady_clock::now() - ov_start) >= kComboHoldMs) {
+      ov_fired = true;
+      data->buttons = 0;
+      const std::string line = format_ps4_telemetry_line(false);
+      LOG_INFO("[MaxHEN-PS4] Telemetry: %s", line.c_str());
+      send_ps4_toast(line.c_str());
+    }
+  } else {
+    ov_pressed = false;
+    ov_fired = false;
+  }
+
   return rc;
 }
 
@@ -457,6 +537,58 @@ std::string build_ps4_page_xml(const std::string &res_name) {
                ps5ui::Style::Center);
     return page.build();
   }
+  if (res_name.find("maxhen_overlay.xml") != std::string::npos) {
+    ps5ui::Page page("id_maxhen_overlay", "Overlay & Telemetry (PS4)");
+    page.button("id_ov_live", "Live Console Telemetry",
+                format_ps4_telemetry_line(false))
+        .label("id_ov_hint",
+               "Hold L1 + R1 + Square (600ms) for instant APU/Fan telemetry toast",
+               ps5ui::Style::Center)
+        .label("id_ov_web",
+               "Customize RGB colors, alpha, °C/°F, position & metrics in WebUI (:9080)",
+               ps5ui::Style::Center);
+    return page.build();
+  }
+  if (res_name.find("maxhen_services.xml") != std::string::npos) {
+    ps5ui::Page page("id_maxhen_services", "Services (PS4)");
+    page.label("id_svc_core",
+               "WebUI Studio (:9080)  •  ELF Loader (:9021)  •  BIN Loader (:9090)",
+               ps5ui::Style::Center)
+        .label("id_svc_extra",
+               "FTP (:2121)  •  Klog (:3232)  •  shsrv (:2323)  •  gdbsrv (:2159)  •  rpcsrv (:733)",
+               ps5ui::Style::Center)
+        .label("id_svc_cfg",
+               "Toggle services in /data/MaxHEN/config.ini or WebUI Studio (:9080)",
+               ps5ui::Style::Center);
+    return page.build();
+  }
+  if (res_name.find("maxhen_about.xml") != std::string::npos) {
+    ps5ui::Page page("id_maxhen_about", "About & Credits");
+    page.label("id_ab_title", "MaxHEN (PS5 & PS4) — Made by Ezio/Ramesh",
+               ps5ui::Style::Center)
+        .label("id_ab_c1",
+               "ItsJokerZz (nexHEN)   LightningMods (etaHEN)   SiSTRo (GoldHEN)",
+               ps5ui::Style::Center)
+        .label("id_ab_c2",
+               "John Tornblom   EchoStretch   Specter   Sleirsgoevy   earthonion",
+               ps5ui::Style::Center)
+        .label("id_ab_c3",
+               "OSM (Master Odin)   Flatz   qwertyoruiopz   fail0verflow   Kiwidog",
+               ps5ui::Style::Center)
+        .label("id_ab_c4",
+               "ChendoChap   Drakmor   Buzzer-re   Znullptr   Al-Azif   BestPig",
+               ps5ui::Style::Center)
+        .label("id_ab_c5",
+               "Sonic-Iso   zecoxao   SocraticBliss   Biorn1950   idc   Joonie",
+               ps5ui::Style::Center)
+        .label("id_ab_c6",
+               "Vortex   red_prig   Kernel Panic   TheMagicalBlob   illusionyy   Bucanero",
+               ps5ui::Style::Center)
+        .label("id_ab_refs",
+               "Refs: nexHEN • etaHEN • OpenGoldHEN • Orbis Toolbox • kstuff • NineS • Payload SDK",
+               ps5ui::Style::Center);
+    return page.build();
+  }
   if (res_name.find("maxhen_config.xml") != std::string::npos) {
     ps5ui::Page page("id_maxhen_config", "Configuration (PS4)");
     page.toggle("id_cfg_debug", "Debug Settings (Full)",
@@ -472,6 +604,10 @@ std::string build_ps4_page_xml(const std::string &res_name) {
   ps5ui::Page page("id_maxhen_toolbox", "★ MaxHEN Toolbox (PS4)");
   page.link("id_ps4_music", "Music Focus Mode", "maxhen_music_focus.xml",
             "Mute Home BGM & view Remote Music now-playing")
+      .link("id_ps4_overlay", "Overlay & Telemetry", "maxhen_overlay.xml",
+            "Live APU/Fan stats & RGB overlay customization")
+      .link("id_ps4_services", "Services", "maxhen_services.xml",
+            "WebUI, FTP, ELF/BIN loader, Klog, shsrv, gdbsrv, rpcsrv")
       .link("id_ps4_pkg", "Package Installer", "maxhen_pkg.xml",
             "Install PKG files from /data/pkg, USB, or WebUI (:9080)")
       .link("id_ps4_payloads", "Payloads", "maxhen_payloads.xml",
@@ -481,7 +617,9 @@ std::string build_ps4_page_xml(const std::string &res_name) {
       .link("id_ps4_cheats", "Cheats", "maxhen_cheats.xml",
             "Toggle GoldHEN/MaxHEN cheats for the active game")
       .link("id_ps4_config", "Configuration", "maxhen_config.xml",
-            "Services, fan control, overlay, and WebUI (:9080)")
+            "Adaptive fan control, QoL, and WebUI (:9080)")
+      .link("id_ps4_about", "About & Credits", "maxhen_about.xml",
+            "MaxHEN, nexHEN, etaHEN, GoldHEN & scene credits")
       .label("id_ps4_credit", "MaxHEN PS4 — Made by Ezio/Ramesh",
              ps5ui::Style::Center);
   return page.build();
