@@ -14,7 +14,7 @@
 #include <max/kernel_sdk.h>
 #include <max/log.h>
 #include <max/proc.h>
-#include <max/settings.h>
+#include <max/settings.hpp>
 
 #include "ps5_settings_ui.hpp"
 

@@ -15,7 +15,7 @@
 #include <max/notify.h>
 #include <max/proc.h>
 #include <max/pt.h>
-#include <max/settings.h>
+#include <max/settings.hpp>
 #include <max/version.h>
 
 #include <arpa/inet.h>
