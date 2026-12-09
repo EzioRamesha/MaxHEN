@@ -68,6 +68,9 @@ typedef struct app_info {
 
 extern "C" {
 #include <max/kernel_sdk.h>
+#ifndef NOTE_CLOSE_WRITE
+#define NOTE_CLOSE_WRITE 0
+#endif
 
 int sceKernelGetAppInfo(pid_t pid, app_info_t *info);
 int sceKernelGetProcessName(int pid, char *name);
@@ -180,7 +183,17 @@ int jb_read_uid(pid_t pid) {
   if (kernel_get_proc(pid) == 0) {
     return -1;
   }
+#if defined(__ORBIS__) || defined(PS4)
+  const intptr_t ucred = kernel_get_proc_ucred(pid);
+  if (!ucred)
+    return -1;
+  uint32_t uid = 0;
+  if (kernel_copyout(ucred + 0x04, &uid, sizeof(uid)) != 0)
+    return -1;
+  return static_cast<int>(uid);
+#else
   return static_cast<int>(kernel_get_ucred_uid(pid));
+#endif
 }
 
 uint64_t jb_read_authid(pid_t pid) {
@@ -241,6 +254,16 @@ bool jb_apply_elevated_ucred(pid_t pid, bool clear_ngroups) {
   }
 
   /* sceAttr byte at ucred+0x83 = 0x80 enables ptrace. */
+#if defined(__ORBIS__) || defined(PS4)
+  {
+    const intptr_t ucred = kernel_get_proc_ucred(pid);
+    if (ucred) {
+      const uint8_t attr = 0x80;
+      (void)kernel_copyin(&attr, ucred + 0x83, sizeof(attr));
+    }
+  }
+  return jb_read_uid(pid) == 0;
+#else
   uint8_t attrs[32] = {};
   if (kernel_get_ucred_attrs(pid, attrs) != 0) {
     LOG_ERROR("[JB] kernel_get_ucred_attrs failed pid=%d",
@@ -255,10 +278,17 @@ bool jb_apply_elevated_ucred(pid_t pid, bool clear_ngroups) {
   }
 
   return kernel_get_ucred_uid(pid) == 0;
+#endif
 }
 
 bool jb_escape_proc_root(pid_t pid) {
+#if defined(__ORBIS__) || defined(PS4)
+  intptr_t root = 0;
+  if (KERNEL_ADDRESS_ROOTVNODE != 0)
+    (void)kernel_copyout(KERNEL_ADDRESS_ROOTVNODE, &root, sizeof(root));
+#else
   const intptr_t root = kernel_get_root_vnode();
+#endif
   if (root == 0) {
     LOG_ERROR("[JB] kernel_get_root_vnode()=0 - cannot escape sandbox");
     return false;
