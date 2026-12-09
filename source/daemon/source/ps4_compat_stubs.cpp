@@ -116,4 +116,21 @@ int elfldr_sanity_check(uint8_t *elf, size_t size) {
 
 int elfldr_spawn(const char *, int, uint8_t *, size_t) { return -1; }
 
+int sceSystemServiceGetAppIdOfRunningBigApp(void) {
+  static auto fn = []() -> int (*)(void) {
+    const int mod = sceKernelLoadStartModule(
+        "/system/common/lib/libSceSystemService.sprx", 0, nullptr, 0, nullptr,
+        nullptr);
+    if (mod < 0)
+      return nullptr;
+    return reinterpret_cast<int (*)(void)>(kernel_dynlib_dlsym(
+        -1, static_cast<uint32_t>(mod),
+        "sceSystemServiceGetAppIdOfRunningBigApp"));
+  }();
+  return fn ? fn() : -1;
+}
+
+int posix_fadvise(int, off_t, off_t, int) { return 0; }
+int posix_fallocate(int, off_t, off_t) { return 0; }
+
 } // extern "C"
