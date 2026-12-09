@@ -627,7 +627,8 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
           <button class="btn sec" id="rmShufBtn" title="Shuffle">🔀 Off</button>
           <button class="btn sec" id="rmEqToggleBtn" title="Equalizer">🎛️ EQ</button>
           <button class="btn sec" id="rmSleepBtn" title="Sleep Timer">⏲️ Off</button>
-          <button class="btn sec" id="rmMuteBtn" title="Mute / Unmute">🔊</button>
+          <button class="btn sec" id="rmMuteBtn" title="Mute / Unmute Music">🔊</button>
+          <button class="btn sec" id="rmBgmMuteBtn" title="Mute / Unmute PS5/PS4 Home &amp; Game BGM">🔇 Mute BGM</button>
         </div>
         <div class="row" style="gap:10px">
           <span class="sub">🔊 PS5 Vol</span>
@@ -2920,6 +2921,19 @@ $("rmStopBtn").onclick=rmStop;
 $("rmPrevBtn").onclick=()=>rmPlayIdx(rmIdx>0?rmIdx-1:rmQueue.length-1);
 $("rmNextBtn").onclick=()=>rmNext(false);
 let rmMuted=false,rmPrevVol=85;
+let rmBgmMuted=false;
+$("rmBgmMuteBtn").onclick=async()=>{
+  rmBgmMuted=!rmBgmMuted;
+  try{
+    const r=await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"bgm_mute",muted:rmBgmMuted})});
+    const d=await r.json();
+    if(d.ok){
+      $("rmBgmMuteBtn").textContent=rmBgmMuted?"🔊 Unmute BGM":"🔇 Mute BGM";
+      $("rmBgmMuteBtn").style.borderColor=rmBgmMuted?"var(--accent)":"";
+      toast(rmBgmMuted?"Console Home/Game BGM Muted":"Console BGM Restored");
+    }
+  }catch{rmBgmMuted=!rmBgmMuted;}
+};
 $("rmMuteBtn").onclick=()=>{
   rmMuted=!rmMuted;
   if(rmMuted){rmPrevVol=Number($("rmVol").value)||85;$("rmVol").value=0;$("rmMuteBtn").textContent="🔇";}
@@ -6606,6 +6620,27 @@ void handle_client(int fd) {
     } else if (cmd == "stop") {
       now_playing_clear();
       max::daemon::remote_audio::stop();
+    } else if (cmd == "bgm_mute") {
+      bool muted = false;
+      (void)extract_json_bool(body, "muted", muted);
+      const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+      if (s >= 0) {
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        a.sin_port = htons(9081);
+        if (::connect(s, reinterpret_cast<const sockaddr *>(&a), sizeof(a)) ==
+            0) {
+          struct {
+            uint32_t magic;
+            uint32_t cmd;
+            uint32_t len;
+            int32_t val;
+          } pkt{0x4D584155u, 4u, 4u, muted ? 1 : 0};
+          (void)::send(s, &pkt, sizeof(pkt), 0);
+        }
+        ::close(s);
+      }
     } else if (cmd == "volume") {
       int vol = 85;
       if (const size_t vp = body.find("\"volume\":"); vp != std::string::npos)

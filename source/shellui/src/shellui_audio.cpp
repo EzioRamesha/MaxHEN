@@ -56,6 +56,7 @@ constexpr uint32_t kMagic = 0x4D584155u; // "MXAU"
 constexpr uint32_t kCmdPcm = 1;
 constexpr uint32_t kCmdVol = 2;
 constexpr uint32_t kCmdStop = 3;
+constexpr uint32_t kCmdBgmMute = 4;
 constexpr uint32_t kFrameSamples = 1024;
 constexpr uint32_t kSampleRate = 48000;
 constexpr size_t kFrameBytes = kFrameSamples * 4;
@@ -379,6 +380,10 @@ void *audio_server_worker(void *) {
         apply_volume(g_port_handle, g_volume);
       } else if (hdr.cmd == kCmdStop) {
         close_audio_port();
+      } else if (hdr.cmd == kCmdBgmMute && hdr.len == sizeof(int32_t)) {
+        int32_t m = 0;
+        std::memcpy(&m, buf.data(), sizeof(m));
+        set_bgm_mute_locked(m != 0);
       }
     }
     ::close(cfd);

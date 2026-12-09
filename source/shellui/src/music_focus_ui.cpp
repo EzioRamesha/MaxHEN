@@ -27,6 +27,10 @@ constexpr const char *kCustomElementId = "id_music_focus_art";
 constexpr const char *kFallbackIconPath = "/user/data/MaxHEN/maxhen.png";
 
 struct LiveMusicPanel {
+  MonoObject *title_obj = nullptr;
+  MonoObject *artist_obj = nullptr;
+  MonoObject *album_obj = nullptr;
+  MonoObject *img_obj = nullptr;
   uint32_t title_handle = 0;
   uint32_t artist_handle = 0;
   uint32_t album_handle = 0;
@@ -40,18 +44,15 @@ struct LiveMusicPanel {
 
 LiveMusicPanel g_live{};
 
-void free_handle(uint32_t &h) {
+void free_handle(uint32_t &h, MonoObject *&obj) {
   if (h && mono_gchandle_free)
     mono_gchandle_free(h);
   h = 0;
+  obj = nullptr;
 }
 
 uint32_t pin_handle(MonoObject *obj) {
   return (obj && mono_gchandle_new) ? mono_gchandle_new(obj, /*pinned=*/1) : 0;
-}
-
-MonoObject *get_handle(uint32_t h) {
-  return (h && mono_gchandle_get_target) ? mono_gchandle_get_target(h) : nullptr;
 }
 
 int64_t file_mtime(const std::string &p) {
@@ -246,10 +247,10 @@ NowPlayingInfo read_now_playing() {
 }
 
 void detach_panel() {
-  free_handle(g_live.title_handle);
-  free_handle(g_live.artist_handle);
-  free_handle(g_live.album_handle);
-  free_handle(g_live.img_handle);
+  free_handle(g_live.title_handle, g_live.title_obj);
+  free_handle(g_live.artist_handle, g_live.artist_obj);
+  free_handle(g_live.album_handle, g_live.album_obj);
+  free_handle(g_live.img_handle, g_live.img_obj);
   g_live.last_title.clear();
   g_live.last_artist.clear();
   g_live.last_album.clear();
@@ -294,16 +295,19 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
                                        1.0f, 1.0f, 1.0f, 1.0f)) {
     append_child(panel, l_title);
     g_live.title_handle = pin_handle(l_title);
+    g_live.title_obj = g_live.title_handle ? l_title : nullptr;
   }
   if (MonoObject *l_artist = make_label(36.0f, 158.0f, 710.0f, 46.0f, artist,
                                         24, 0.86f, 0.78f, 1.0f, 1.0f)) {
     append_child(panel, l_artist);
     g_live.artist_handle = pin_handle(l_artist);
+    g_live.artist_obj = g_live.artist_handle ? l_artist : nullptr;
   }
   if (MonoObject *l_album = make_label(36.0f, 212.0f, 710.0f, 42.0f, album, 20,
                                        0.72f, 0.78f, 0.86f, 1.0f)) {
     append_child(panel, l_album);
     g_live.album_handle = pin_handle(l_album);
+    g_live.album_obj = g_live.album_handle ? l_album : nullptr;
   }
   if (MonoObject *l_foot = make_label(
           36.0f, 288.0f, 710.0f, 36.0f,
@@ -329,6 +333,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     }
     append_child(panel, img_box);
     g_live.img_handle = pin_handle(img_box);
+    g_live.img_obj = g_live.img_handle ? img_box : nullptr;
   }
 
   g_live.last_title = title;
@@ -342,7 +347,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
 }
 
 void poll_live_update() {
-  if (!g_live.title_handle && !g_live.img_handle)
+  if (!g_live.title_obj && !g_live.img_obj)
     return;
   MonoDomain *domain = current_domain();
   if (!domain || !mono_string_new)
@@ -357,23 +362,23 @@ void poll_live_update() {
       np.album.empty() ? "Open WebUI Studio (:9080) -> Remote Music" : np.album;
 
   if (title != g_live.last_title) {
-    if (MonoObject *lbl = get_handle(g_live.title_handle)) {
+    if (g_live.title_obj) {
       if (MonoString *s = mono_string_new(domain, title.c_str()))
-        set_prop(lbl, "Label", "Text", s);
+        set_prop(g_live.title_obj, "Label", "Text", s);
     }
     g_live.last_title = title;
   }
   if (artist != g_live.last_artist) {
-    if (MonoObject *lbl = get_handle(g_live.artist_handle)) {
+    if (g_live.artist_obj) {
       if (MonoString *s = mono_string_new(domain, artist.c_str()))
-        set_prop(lbl, "Label", "Text", s);
+        set_prop(g_live.artist_obj, "Label", "Text", s);
     }
     g_live.last_artist = artist;
   }
   if (album != g_live.last_album) {
-    if (MonoObject *lbl = get_handle(g_live.album_handle)) {
+    if (g_live.album_obj) {
       if (MonoString *s = mono_string_new(domain, album.c_str()))
-        set_prop(lbl, "Label", "Text", s);
+        set_prop(g_live.album_obj, "Label", "Text", s);
     }
     g_live.last_album = album;
   }
@@ -383,9 +388,9 @@ void poll_live_update() {
     art_path = kFallbackIconPath;
   const int64_t mtime = file_mtime(art_path);
   if (art_path != g_live.last_art_path || mtime != g_live.last_cover_mtime) {
-    if (MonoObject *img_box = get_handle(g_live.img_handle)) {
+    if (g_live.img_obj) {
       if (MonoObject *asset = load_image_asset(art_path))
-        (void)set_prop(img_box, "ImageBox", "Image", asset);
+        (void)set_prop(g_live.img_obj, "ImageBox", "Image", asset);
     }
     g_live.last_art_path = art_path;
     g_live.last_cover_mtime = mtime;
