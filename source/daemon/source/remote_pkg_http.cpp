@@ -322,6 +322,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
     <button class="tab active" data-tab="pkg">📦 Remote PKG</button>
     <button class="tab" data-tab="fm">📂 File Manager</button>
     <button class="tab" data-tab="games">🕹️ Games</button>
+    <button class="tab" data-tab="saves">💾 Saves</button>
     <button class="tab" data-tab="media">📸 Media</button>
     <button class="tab" data-tab="music">🎵 Remote Music</button>
     <button class="tab" data-tab="cheats">🎮 Cheats &amp; Patches</button>
@@ -555,6 +556,44 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         </h2>
         <div class="list" id="ps4mGamesList" style="max-height:210px"></div>
       </div>
+    </div>
+  </div>
+
+  <div id="tab-saves" class="grid two hidden">
+    <div class="card">
+      <h2>
+        <span>🎮 Console Save Data</span>
+        <span class="row">
+          <select id="savUidSel" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px"><option value="">All Users</option></select>
+          <input id="savSearch" type="text" placeholder="Filter CUSA / PPSA..." style="width:140px;padding:5px 9px;font-size:12px">
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savPageRefreshBtn">Refresh</button>
+        </span>
+      </h2>
+      <div class="list" id="savLiveList" style="max-height:360px"></div>
+    </div>
+    <div class="card">
+      <h2>
+        <span>🔄 PS4 → PS5 Save Restore &amp; Import</span>
+        <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savScanUsbBtn">🔍 Scan USB PS4 Saves</button>
+      </h2>
+      <div class="sub" style="margin-bottom:8px">Import a PS4 save (<b>CUSA*</b>) from USB or a <b>.zip</b> directly onto PS5 for PS4 games.</div>
+      <div class="row" style="margin-bottom:8px;flex-wrap:wrap">
+        <select id="savTargetUid" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:6px 8px;border-radius:8px;font-size:12px"></select>
+        <input id="savImportTid" type="text" placeholder="Title ID (e.g. CUSA00001)" style="max-width:170px;padding:6px 9px;font-size:12px">
+        <button class="btn" style="padding:6px 11px;font-size:12px" id="savZipUpBtn">📤 Import .zip</button>
+        <input id="savZipUpIn" type="file" accept=".zip" class="hidden">
+      </div>
+      <div class="list" id="savUsbList" style="max-height:260px"></div>
+    </div>
+    <div class="card" style="grid-column:1/-1">
+      <h2>
+        <span>☁️ Auto Save Vault &amp; Backups (Cloud-Style Reinstall Protection)</span>
+        <span class="row">
+          <button class="btn" style="padding:5px 10px;font-size:12px" id="savVaultAllBtn">☁️ Backup All Saves Now</button>
+        </span>
+      </h2>
+      <div class="sub" style="margin-bottom:8px">Saves are auto-backed up when games exit and auto-restored if you delete &amp; reinstall via PKG or ps4mount/folder mount.</div>
+      <div class="list" id="savPageVaultList" style="max-height:240px"></div>
     </div>
   </div>
 
@@ -1147,8 +1186,9 @@ $("screenRateSel").onchange=()=>{
 };
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
-  ["pkg","fm","games","media","music","cheats","tools","logs","cfg","ui","screen"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
+  ["pkg","fm","games","saves","media","music","cheats","tools","logs","cfg","ui","screen"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
   if(btn.dataset.tab==="screen")screenLoad();
+  if(btn.dataset.tab==="saves")savesPageLoad();
   if(btn.dataset.tab==="fm"){
     fmLoad(0,fmPanes[0].cur);if(fmDual)fmLoad(1,fmPanes[1].cur);
     fetch("/api/fs/task").then(r=>r.json()).then(t=>{if(t.active)fmStartTaskPoll();}).catch(()=>{});
@@ -3717,6 +3757,105 @@ async function vaultLoad(){
 }
 $("vaultSyncBtn").onclick=async()=>{const r=await fetch("/api/saves/vault_sync",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const d=await r.json();toast(d.ok?(`Vault synced ${d.synced||0} game(s)`):"Sync failed");vaultLoad();};
 setTimeout(vaultLoad,1000);
+
+/* ---- Dedicated Save Data Manager & PS4 -> PS5 Importer ---- */
+let savLiveCache=[],savProfiles=[];
+async function savesPageLoad(){
+  try{
+    const pr=await fetch("/api/saves/profiles");const pd=await pr.json();
+    savProfiles=pd.profiles||[];
+    const us=$("savUidSel"),ts=$("savTargetUid");
+    const prevU=us.value,prevT=ts.value;
+    us.innerHTML='<option value="">All Users</option>';ts.innerHTML="";
+    for(const u of savProfiles){
+      const o1=document.createElement("option");o1.value=u;o1.textContent=u;us.appendChild(o1);
+      const o2=document.createElement("option");o2.value=u;o2.textContent=u;ts.appendChild(o2);
+    }
+    if(prevU)us.value=prevU;
+    if(prevT)ts.value=prevT;
+  }catch{}
+  try{
+    const lr=await fetch("/api/saves/live");const ld=await lr.json();
+    savLiveCache=ld.saves||[];savRenderLive();
+  }catch{}
+  try{
+    const vr=await fetch("/api/saves/vault");const vd=await vr.json();
+    const vl=$("savPageVaultList");vl.innerHTML="";
+    const arr=vd.entries||[];if(!arr.length){vl.innerHTML='<div class="sub">No saves in Vault yet</div>';return;}
+    for(const e of arr){
+      const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+      el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(e.tid)} <span class="sub">(${escHtml(e.uid)})</span></div><div class="meta">${fmtBytes(e.bytes)} • ${e.live?"Live + Vault":"Vault Protected (Reinstall Ready)"}</div></div>`;
+      const rb=document.createElement("button");rb.className="btn sec";rb.style.cssText="padding:4px 8px;font-size:11px";rb.textContent="♻️ Restore";
+      rb.onclick=async()=>{const r=await fetch("/api/saves/vault_sync",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid:e.tid})});const d=await r.json();toast(d.ok?("Restored "+e.tid):"Failed");savesPageLoad();};
+      el.appendChild(rb);vl.appendChild(el);
+    }
+  }catch{}
+}
+function savRenderLive(){
+  const sl=$("savLiveList");sl.innerHTML="";
+  const q=($("savSearch").value||"").trim().toUpperCase();
+  const uf=$("savUidSel").value;
+  const arr=savLiveCache.filter(s=>(!uf||s.uid===uf)&&(!q||s.tid.includes(q)));
+  if(!arr.length){sl.innerHTML='<div class="sub">No matching saves found</div>';return;}
+  for(const s of arr){
+    const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+    el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(s.tid)} <span class="sub">[${escHtml(s.platform)}] • ${escHtml(s.uid)}</span></div><div class="meta">${s.in_vault?"☁️ Vaulted":"Not in Vault"}</div></div>`;
+    const act=document.createElement("div");act.className="row";
+    const vb=document.createElement("button");vb.className="btn sec";vb.style.cssText="padding:4px 7px;font-size:11px";vb.textContent="☁️";vb.title="Backup to Vault";
+    vb.onclick=async()=>{await fetch("/api/saves/vault_sync",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});toast("Synced to Vault");savesPageLoad();};
+    const cp=document.createElement("button");cp.className="btn sec";cp.style.cssText="padding:4px 7px;font-size:11px";cp.textContent="👥";cp.title="Copy to another user";
+    cp.onclick=async()=>{
+      const dst=prompt("Copy "+s.tid+" to user UID ("+savProfiles.join(", ")+"):",savProfiles.find(x=>x!==s.uid)||s.uid);
+      if(!dst)return;
+      const r=await fetch("/api/saves/copy_profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({src_uid:s.uid,dst_uid:dst.trim(),tid:s.tid})});
+      const d=await r.json();toast(d.ok?("Copied to "+dst):"Copy failed");savesPageLoad();
+    };
+    const db=document.createElement("button");db.className="btn danger";db.style.cssText="padding:4px 7px;font-size:11px";db.textContent="🗑️";db.title="Delete live save (keeps Vault backup)";
+    db.onclick=async()=>{
+      if(!confirm("Delete live save for "+s.tid+" ("+s.uid+")? Your Vault backup will be kept."))return;
+      const r=await fetch("/api/saves/delete_live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:s.uid,tid:s.tid,keep_vault:true})});
+      const d=await r.json();toast(d.ok?"Deleted (Vault copy kept)":"Delete failed");savesPageLoad();
+    };
+    act.append(vb,cp,db);el.appendChild(act);sl.appendChild(el);
+  }
+}
+$("savUidSel").onchange=savRenderLive;
+$("savSearch").oninput=savRenderLive;
+$("savPageRefreshBtn").onclick=savesPageLoad;
+$("savVaultAllBtn").onclick=async()=>{const r=await fetch("/api/saves/vault_sync",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const d=await r.json();toast(d.ok?(`Backed up ${d.synced||0} save(s)`):"Failed");savesPageLoad();};
+$("savScanUsbBtn").onclick=async()=>{
+  const r=await fetch("/api/saves/scan_usb_ps4");const d=await r.json();
+  const ul=$("savUsbList");ul.innerHTML="";
+  const arr=d.items||[];if(!arr.length){ul.innerHTML='<div class="sub">No PS4/PS5 saves found on /mnt/usb0 or /mnt/usb1</div>';return;}
+  for(const it of arr){
+    const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+    el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(it.tid)} <span class="sub">[${escHtml(it.platform)}]</span></div><div class="meta">${escHtml(it.label)}</div></div>`;
+    const ib=document.createElement("button");ib.className="btn";ib.style.cssText="padding:4px 9px;font-size:11px";ib.textContent="📥 Restore to PS5";
+    ib.onclick=async()=>{
+      const uid=$("savTargetUid").value;if(!uid)return toast("Select target user UID");
+      const rr=await fetch("/api/saves/import_ps4",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid,tid:it.tid,path:it.path,meta_path:it.meta_path||""})});
+      const dd=await rr.json();toast(dd.ok?(`Restored ${it.tid} to ${uid}`):(dd.message||"Restore failed"));savesPageLoad();
+    };
+    el.appendChild(ib);ul.appendChild(el);
+  }
+};
+$("savZipUpBtn").onclick=()=>$("savZipUpIn").click();
+$("savZipUpIn").onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const uid=$("savTargetUid").value;
+  let tid=$("savImportTid").value.trim().toUpperCase();
+  if(!tid){const m=f.name.toUpperCase().match(/(CUSA|PPSA)[0-9]{5}/);if(m)tid=m[0];}
+  if(!uid||!/^(CUSA|PPSA)[0-9]{5}$/.test(tid)){$("savZipUpIn").value="";return toast("Select user UID and valid Title ID (e.g. CUSA00001)");}
+  const tmpDir="/data/MaxHEN/tmp/ps4_import_"+tid;
+  await fetch("/api/fs/mkdir",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:"/data/MaxHEN/tmp"})});
+  await fetch("/api/fs/upload?dir="+encodeURIComponent("/data/MaxHEN/tmp")+"&name="+encodeURIComponent(f.name),{method:"POST",body:f});
+  await fetch("/api/fs/unzip",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:"/data/MaxHEN/tmp/"+f.name,dest:tmpDir})});
+  setTimeout(async()=>{
+    const rr=await fetch("/api/saves/import_ps4",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid,tid,path:tmpDir})});
+    const dd=await rr.json();toast(dd.ok?(`Imported ${tid} to ${uid}`):(dd.message||"Import failed"));savesPageLoad();
+  },1200);
+  $("savZipUpIn").value="";
+};
 </script>
 </body>
 </html>
@@ -9435,6 +9574,164 @@ void handle_client(int fd) {
                   "{\"ok\":true,\"write_mbps\":%.1f,\"read_mbps\":%.1f}",
                   w_mbps, r_mbps);
     send_json(fd, 200, out);
+    return;
+  }
+
+  if (method == "GET" && path == "/api/saves/live") {
+    std::string j = "{\"ok\":true,\"saves\":[";
+    bool first = true;
+    DIR *hd = ::opendir("/user/home");
+    if (hd) {
+      struct dirent *ude = nullptr;
+      while ((ude = ::readdir(hd)) != nullptr) {
+        if (ude->d_name[0] == '.') continue;
+        const std::string uid = ude->d_name;
+        const std::string sd_root = "/user/home/" + uid + "/savedata";
+        DIR *sd = ::opendir(sd_root.c_str());
+        if (!sd) continue;
+        struct dirent *tde = nullptr;
+        while ((tde = ::readdir(sd)) != nullptr) {
+          const std::string tid = tde->d_name;
+          if (!is_valid_tid(tid)) continue;
+          const std::string full = sd_root + "/" + tid;
+          struct stat st {};
+          if (::stat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+          const std::string vpath = "/data/MaxHEN/save_vault/" + uid + "/" + tid + "/savedata";
+          struct stat vst {};
+          const bool in_vault = (::stat(vpath.c_str(), &vst) == 0 && S_ISDIR(vst.st_mode));
+          const char *plat = (tid.rfind("CUSA", 0) == 0) ? "PS4" : "PS5";
+          if (!first) j += ",";
+          first = false;
+          j += "{\"uid\":\"" + json_escape(uid) + "\",\"tid\":\"" + json_escape(tid) +
+               "\",\"platform\":\"" + plat + "\",\"path\":\"" + json_escape(full) +
+               "\",\"in_vault\":" + (in_vault ? "true" : "false") +
+               ",\"mtime\":" + std::to_string(static_cast<long long>(st.st_mtime)) + "}";
+        }
+        ::closedir(sd);
+      }
+      ::closedir(hd);
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+
+  if (method == "POST" && path == "/api/saves/delete_live") {
+    std::string uid, tid;
+    bool keep_vault = true;
+    if (!extract_json_string(body, "uid", uid) ||
+        !extract_json_string(body, "tid", tid) ||
+        !is_safe_segment(uid) || !is_valid_tid(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid or tid\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "keep_vault", keep_vault);
+    if (keep_vault)
+      max::daemon::game_profiles::sync_save_vault_for_tid(tid, false);
+    const std::string sd = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string md = "/user/home/" + uid + "/savedata_meta/" + tid;
+    const bool ok = remove_recursive(sd);
+    (void)remove_recursive(md);
+    send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"message\":\"Delete failed\"}");
+    return;
+  }
+
+  if (method == "GET" && path == "/api/saves/scan_usb_ps4") {
+    std::string j = "{\"ok\":true,\"items\":[";
+    bool first = true;
+    auto emit_save = [&](const std::string &tid, const std::string &src_path,
+                         const std::string &meta_path, const std::string &label) {
+      if (!first) j += ",";
+      first = false;
+      j += "{\"tid\":\"" + json_escape(tid) + "\",\"path\":\"" +
+           json_escape(src_path) + "\",\"meta_path\":\"" +
+           json_escape(meta_path) + "\",\"label\":\"" +
+           json_escape(label) + "\",\"platform\":\"" +
+           std::string(tid.rfind("CUSA", 0) == 0 ? "PS4" : "PS5") + "\"}";
+    };
+    const char *usbs[] = {"/mnt/usb0", "/mnt/usb1"};
+    for (const char *usb : usbs) {
+      // Standard PS4 USB export: /mnt/usbX/PS4/SAVEDATA/<acct_id>/<CUSAxxxxx>/
+      const std::string ps4_root = std::string(usb) + "/PS4/SAVEDATA";
+      DIR *ad = ::opendir(ps4_root.c_str());
+      if (ad) {
+        struct dirent *ade = nullptr;
+        while ((ade = ::readdir(ad)) != nullptr) {
+          if (ade->d_name[0] == '.') continue;
+          const std::string ap = ps4_root + "/" + ade->d_name;
+          DIR *td = ::opendir(ap.c_str());
+          if (!td) continue;
+          struct dirent *tde = nullptr;
+          while ((tde = ::readdir(td)) != nullptr) {
+            const std::string tid = tde->d_name;
+            if (!is_valid_tid(tid)) continue;
+            const std::string sp = ap + "/" + tid;
+            struct stat st {};
+            if (::stat(sp.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
+              emit_save(tid, sp, "", std::string("PS4 USB (") + ade->d_name + ")");
+          }
+          ::closedir(td);
+        }
+        ::closedir(ad);
+      }
+      // MaxHEN / ps5_savedata_backup USB layout
+      const char *subs[] = {"/MaxHEN/backups/savedata", "/ps5_savedata_backup", "/MaxHEN/save_vault"};
+      for (const char *sub : subs) {
+        const std::string root = std::string(usb) + sub;
+        DIR *ud = ::opendir(root.c_str());
+        if (!ud) continue;
+        struct dirent *ude = nullptr;
+        while ((ude = ::readdir(ud)) != nullptr) {
+          if (ude->d_name[0] == '.') continue;
+          const std::string sd = root + "/" + ude->d_name + "/savedata";
+          DIR *td = ::opendir(sd.c_str());
+          if (!td) continue;
+          struct dirent *tde = nullptr;
+          while ((tde = ::readdir(td)) != nullptr) {
+            const std::string tid = tde->d_name;
+            if (!is_valid_tid(tid)) continue;
+            const std::string sp = sd + "/" + tid;
+            struct stat st {};
+            if (::stat(sp.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+              const std::string mp = root + "/" + ude->d_name + "/savedata_meta/" + tid;
+              struct stat mst {};
+              emit_save(tid, sp, (::stat(mp.c_str(), &mst) == 0 && S_ISDIR(mst.st_mode)) ? mp : "",
+                        std::string("USB Backup (") + ude->d_name + ")");
+            }
+          }
+          ::closedir(td);
+        }
+        ::closedir(ud);
+      }
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+
+  if (method == "POST" && path == "/api/saves/import_ps4") {
+    std::string uid, tid, src_path, meta_path;
+    if (!extract_json_string(body, "uid", uid) ||
+        !extract_json_string(body, "tid", tid) ||
+        !extract_json_string(body, "path", src_path) ||
+        !is_safe_segment(uid) || !is_valid_tid(tid) || !is_safe_abs_path(src_path)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid, tid, or source path\"}");
+      return;
+    }
+    (void)extract_json_string(body, "meta_path", meta_path);
+    const std::string dst_sd = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string dst_md = "/user/home/" + uid + "/savedata_meta/" + tid;
+    mkdirs_for_parent(dst_sd);
+    if (!copy_recursive(src_path, dst_sd, true)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to copy save into PS5 savedata\"}");
+      return;
+    }
+    if (!meta_path.empty() && is_safe_abs_path(meta_path)) {
+      mkdirs_for_parent(dst_md);
+      (void)copy_recursive(meta_path, dst_md, true);
+    }
+    max::daemon::game_profiles::sync_save_vault_for_tid(tid, false);
+    send_json(fd, 200, "{\"ok\":true,\"tid\":\"" + json_escape(tid) + "\",\"uid\":\"" + json_escape(uid) + "\"}");
     return;
   }
 
