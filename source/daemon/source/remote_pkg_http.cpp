@@ -1732,18 +1732,56 @@ for(const p of [0,1]){
   $("fmUpFile"+p).onclick=()=>{fmSetActive(p);$("fmFileInput"+p).click();};
   const doUpload=async(files)=>{
     $("fmTaskCard").classList.remove("hidden");
+    const CHUNK=4*1024*1024;
     for(let idx=0;idx<files.length;idx++){
       const f=files[idx];
+      const rel=f.webkitRelativePath||f.name;
+      if(f.size>CHUNK){
+        let off=0;
+        try{
+          const sr=await fetch("/api/fs/stat_size?dir="+encodeURIComponent(fmPanes[p].cur)+"&rel="+encodeURIComponent(rel));
+          const sd=await sr.json();
+          if(sd.ok&&sd.size>0&&sd.size<f.size)off=sd.size;
+        }catch{}
+        const t0=Date.now(),startOff=off;
+        let failed=false;
+        while(off<f.size){
+          const end=Math.min(f.size,off+CHUNK);
+          const blob=f.slice(off,end);
+          let ok=false,errMsg="";
+          for(let att=0;att<3&&!ok;att++){
+            try{
+              const r=await fetch("/api/fs/upload_chunk?dir="+encodeURIComponent(fmPanes[p].cur)+"&rel="+encodeURIComponent(rel)+"&offset="+off+"&total="+f.size,{method:"POST",body:blob});
+              const d=await r.json();
+              if(r.status===400||r.status===507){errMsg=d.message||"Insufficient space";att=99;break;}
+              ok=!!d.ok;if(!ok)errMsg=d.message||"Chunk failed";
+            }catch{errMsg="Connection lost";}
+            if(!ok&&att<2)await new Promise(r=>setTimeout(r,800));
+          }
+          if(!ok){toast(errMsg||"Upload failed");failed=true;break;}
+          off=end;
+          const elapsed=Math.max(.1,(Date.now()-t0)/1000);
+          const bps=(off-startOff)/elapsed;
+          const eta=bps>0?Math.max(0,Math.round((f.size-off)/bps)):0;
+          const pct=(off*100/f.size).toFixed(1);
+          $("fmTaskTitle").textContent="UPLOAD ("+(idx+1)+"/"+files.length+")";
+          $("fmTaskBar").style.width=pct+"%";
+          $("fmTaskStat").textContent=`${pct}% • ${fmtBytes(off)} / ${fmtBytes(f.size)} • ${fmtBytes(bps)}/s • ETA ${eta}s • ${rel}`;
+        }
+        if(failed)break;
+        continue;
+      }
       await new Promise((resolve)=>{
         const xhr=new XMLHttpRequest();fmActiveXhr=xhr;const t0=Date.now();
-        xhr.open("POST","/api/fs/upload?dir="+encodeURIComponent(fmPanes[p].cur)+"&name="+encodeURIComponent(f.name));
+        xhr.open("POST","/api/fs/upload?dir="+encodeURIComponent(fmPanes[p].cur)+"&name="+encodeURIComponent(rel));
         xhr.upload.onprogress=e=>{
           if(e.lengthComputable){
             const pct=(e.loaded*100/e.total).toFixed(1);
-            const spd=fmtBytes(e.loaded/Math.max(.1,(Date.now()-t0)/1000))+"/s";
+            const bps=e.loaded/Math.max(.1,(Date.now()-t0)/1000);
+            const eta=bps>0?Math.max(0,Math.round((e.total-e.loaded)/bps)):0;
             $("fmTaskTitle").textContent="UPLOAD ("+(idx+1)+"/"+files.length+")";
             $("fmTaskBar").style.width=pct+"%";
-            $("fmTaskStat").textContent=`${pct}% • ${fmtBytes(e.loaded)} / ${fmtBytes(e.total)} • ${spd} • ${f.name}`;
+            $("fmTaskStat").textContent=`${pct}% • ${fmtBytes(e.loaded)} / ${fmtBytes(e.total)} • ${fmtBytes(bps)}/s • ETA ${eta}s • ${rel}`;
           }
         };
         xhr.onload=()=>{fmActiveXhr=null;resolve();};
@@ -5792,6 +5830,25 @@ void handle_client(int fd) {
     send_json(fd, 200, j);
     return;
   }
+  if (method == "GET" && path == "/api/fs/stat_size") {
+    std::string dir = query_param(query, "dir");
+    const std::string rel = query_param(query, "rel");
+    while (dir.size() > 1 && dir.back() == '/')
+      dir.pop_back();
+    if (!is_safe_abs_path(dir) || rel.empty() ||
+        rel.find("..") != std::string::npos || rel.front() == '/') {
+      send_json(fd, 400, "{\"ok\":false,\"size\":0}");
+      return;
+    }
+    const std::string dest = (dir == "/" ? "/" : dir + "/") + rel;
+    struct stat st {};
+    const uint64_t sz =
+        (::stat(dest.c_str(), &st) == 0 && S_ISREG(st.st_mode))
+            ? static_cast<uint64_t>(st.st_size)
+            : 0;
+    send_json(fd, 200, "{\"ok\":true,\"size\":" + std::to_string(sz) + "}");
+    return;
+  }
   if (method == "GET" && path == "/api/fs/list") {
     handle_fs_list(fd, query_param(query, "path"));
     return;
@@ -6170,6 +6227,73 @@ void handle_client(int fd) {
     }
     now_playing_set_cover(img);
     send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+  if (method == "POST" && path == "/api/fs/upload_chunk") {
+    std::string dir = query_param(query, "dir");
+    const std::string rel = query_param(query, "rel");
+    while (dir.size() > 1 && dir.back() == '/')
+      dir.pop_back();
+    if (!is_safe_abs_path(dir) || rel.empty() ||
+        rel.find("..") != std::string::npos || rel.front() == '/') {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    const uint64_t offset =
+        std::strtoull(query_param(query, "offset").c_str(), nullptr, 10);
+    const uint64_t total =
+        std::strtoull(query_param(query, "total").c_str(), nullptr, 10);
+    if (offset == 0 && total > 0) {
+      struct statvfs sv {};
+      if (::statvfs(dir.c_str(), &sv) == 0) {
+        const uint64_t avail =
+            static_cast<uint64_t>(sv.f_bavail) * static_cast<uint64_t>(sv.f_frsize);
+        if (avail < total) {
+          send_json(fd, 507,
+                    "{\"ok\":false,\"message\":\"Insufficient storage space on target drive\"}");
+          return;
+        }
+      }
+    }
+    const std::string dest = (dir == "/" ? "/" : dir + "/") + rel;
+    for (size_t i = dir.size() + 1; i < dest.size(); ++i) {
+      if (dest[i] == '/')
+        (void)::mkdir(dest.substr(0, i).c_str(), 0777);
+    }
+    const int ufd = ::open(dest.c_str(), O_RDWR | O_CREAT, 0666);
+    if (ufd < 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to open target file\"}");
+      return;
+    }
+    if (::lseek(ufd, static_cast<off_t>(offset), SEEK_SET) < 0) {
+      ::close(ufd);
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Seek failed\"}");
+      return;
+    }
+    uint64_t got = 0;
+    if (req.size() > body_off) {
+      const size_t avail = std::min<size_t>(req.size() - body_off, content_len);
+      if (!write_all_fd(ufd, req.data() + body_off, avail)) {
+        ::close(ufd);
+        send_json(fd, 500, "{\"ok\":false,\"message\":\"Write failed\"}");
+        return;
+      }
+      got += avail;
+    }
+    std::vector<char> buf(kIoBufBytes);
+    while (got < content_len) {
+      const size_t want = static_cast<size_t>(
+          std::min<uint64_t>(buf.size(), content_len - got));
+      const ssize_t n = recv(fd, buf.data(), want, 0);
+      if (n <= 0 || !write_all_fd(ufd, buf.data(), static_cast<size_t>(n))) {
+        ::close(ufd);
+        send_json(fd, 500, "{\"ok\":false,\"message\":\"Chunk stream failed\"}");
+        return;
+      }
+      got += static_cast<uint64_t>(n);
+    }
+    ::close(ufd);
+    send_json(fd, 200, "{\"ok\":true,\"written\":" + std::to_string(got) + "}");
     return;
   }
   if (method == "POST" && path == "/api/fs/upload") {
