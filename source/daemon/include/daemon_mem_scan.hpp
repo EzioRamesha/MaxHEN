@@ -63,4 +63,13 @@ bool export_cheat_json(const std::string &title_id, const std::string &version,
                        ValueType type, const std::string &val_str,
                        std::string &out_path, std::string &err);
 
+bool aob_scan(pid_t pid, const std::string &pattern_str, bool exec_only,
+              std::vector<ScanHit> &out_hits, size_t &out_total,
+              uint64_t &out_base, std::string &err);
+
+bool adopt_cheat_json(pid_t pid, const std::string &title_id,
+                      const std::string &cheat_path, std::string &out_path,
+                      size_t &out_relocated, size_t &out_total_mods,
+                      std::string &err);
+
 } // namespace max::daemon::mem_scan

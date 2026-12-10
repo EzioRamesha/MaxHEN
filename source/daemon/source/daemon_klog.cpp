@@ -9,13 +9,16 @@
 #include <arpa/inet.h>
 #include <atomic>
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <fcntl.h>
 #include <mutex>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
@@ -38,8 +41,44 @@ uint64_t g_total_seq = 0;
 std::atomic<bool> g_running{false};
 std::atomic<bool> g_tcp_enabled{false};
 std::atomic<bool> g_klog_open{false};
+std::time_t g_last_crash_ts = 0;
 pthread_t g_thread{};
 bool g_thread_started = false;
+
+bool contains_crash_marker(const char *data, size_t len) {
+  if (!data || len == 0)
+    return false;
+  const std::string s(data, len);
+  return s.find("panic") != std::string::npos ||
+         s.find("SIGSEGV") != std::string::npos ||
+         s.find("page fault") != std::string::npos ||
+         s.find("Fatal") != std::string::npos;
+}
+
+std::string write_crash_file_locked(const std::string &reason) {
+  (void)::mkdir("/data/MaxHEN", 0777);
+  (void)::mkdir("/data/MaxHEN/crashes", 0777);
+  const std::time_t now = std::time(nullptr);
+  char path[128]{};
+  std::snprintf(path, sizeof(path), "/data/MaxHEN/crashes/crash_%lld.log",
+                static_cast<long long>(now));
+  const int fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0)
+    return {};
+  const std::string hdr = "# MaxHEN Crash Blackbox (" + reason + ")\n";
+  (void)::write(fd, hdr.data(), hdr.size());
+  const size_t cap = 32768;
+  const size_t start = g_ring.size() > cap ? g_ring.size() - cap : 0;
+  size_t off = start;
+  while (off < g_ring.size()) {
+    const ssize_t nw = ::write(fd, g_ring.data() + off, g_ring.size() - off);
+    if (nw <= 0)
+      break;
+    off += static_cast<size_t>(nw);
+  }
+  ::close(fd);
+  return path;
+}
 
 void append_bytes_locked(const char *data, size_t len) {
   if (!data || len == 0)
@@ -136,6 +175,13 @@ void *klog_worker(void *) {
         if (n > 0) {
           std::lock_guard<std::mutex> lock(g_mu);
           append_bytes_locked(buf, static_cast<size_t>(n));
+          if (contains_crash_marker(buf, static_cast<size_t>(n))) {
+            const std::time_t now = std::time(nullptr);
+            if (now - g_last_crash_ts >= 30) {
+              g_last_crash_ts = now;
+              (void)write_crash_file_locked("klog crash marker");
+            }
+          }
           continue;
         }
         if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
@@ -288,6 +334,11 @@ std::string tail(uint64_t since_seq, size_t max_bytes, uint64_t &out_seq) {
   }
   const size_t offset = static_cast<size_t>(start_seq - base_seq);
   return std::string(g_ring.data() + offset, avail);
+}
+
+std::string capture_crash_snapshot(const std::string &reason) {
+  std::lock_guard<std::mutex> lock(g_mu);
+  return write_crash_file_locked(reason.empty() ? "manual snapshot" : reason);
 }
 
 } // namespace max::daemon::klog

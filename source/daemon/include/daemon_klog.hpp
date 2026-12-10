@@ -14,5 +14,6 @@ bool is_tcp_enabled() noexcept;
 bool is_klog_open() noexcept;
 
 std::string tail(uint64_t since_seq, size_t max_bytes, uint64_t &out_seq);
+std::string capture_crash_snapshot(const std::string &reason);
 
 } // namespace max::daemon::klog

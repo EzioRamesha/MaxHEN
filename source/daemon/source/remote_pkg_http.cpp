@@ -360,6 +360,14 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <input id="urlInput" type="url" placeholder="http://192.168.x.x:8000/game.pkg">
         <button class="btn" id="urlBtn">Fetch &amp; Install</button>
       </div>
+      <h2 style="margin-top:20px">📥 Background Download Queue</h2>
+      <textarea id="dlqUrls" rows="2" placeholder="Paste one or more http:// PKG URLs (one per line)..." style="width:100%;background:#0b0f17;color:#eef2ff;border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:12px;margin-bottom:6px"></textarea>
+      <div class="row" style="margin-bottom:8px">
+        <label class="row" style="gap:4px;font-size:11px"><input type="checkbox" id="dlqAutoInstall" checked> Auto-Install PKGs</label>
+        <button class="btn sec" style="padding:5px 10px;font-size:11px" id="dlqAddBtn">Add to Queue</button>
+        <button class="btn sec" style="padding:5px 10px;font-size:11px" id="dlqClearBtn">Clear Done</button>
+      </div>
+      <div class="list" id="dlqList" style="max-height:130px;margin-bottom:8px"></div>
       <h2 style="margin-top:20px">🏪 Custom Homebrew Feed (LAN JSON)</h2>
       <div class="row" style="margin-bottom:8px">
         <input id="feedUrlInput" type="url" placeholder="http://192.168.x.x:8000/feed.json">
@@ -527,6 +535,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
           <span class="row">
             <button class="btn sec" style="padding:4px 8px;font-size:11px" onclick="backupTrophies('usb')">💾 →USB</button>
             <button class="btn sec" style="padding:4px 8px;font-size:11px" onclick="backupTrophies('local')">📁 →Local</button>
+            <button class="btn sec" style="padding:4px 8px;font-size:11px" onclick="restoreTrophies()">♻️ Restore</button>
           </span>
         </h2>
         <div class="list" id="trophyList" style="max-height:140px"></div>
@@ -589,6 +598,10 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <button class="btn sec" style="padding:7px 11px;font-size:12px" onclick="memNext('unchanged')">Unchanged</button>
         <button class="btn sec" style="padding:7px 11px;font-size:12px" onclick="memNext('increased')">Increased</button>
         <button class="btn sec" style="padding:7px 11px;font-size:12px" onclick="memNext('decreased')">Decreased</button>
+      </div>
+      <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
+        <input id="memAobPat" type="text" placeholder="AOB Pattern (e.g. 48 8B ?? ?? 89 43 10)" style="flex:1;min-width:220px">
+        <button class="btn sec" style="padding:7px 11px;font-size:12px" id="memAobBtn">🧬 AOB Scan</button>
       </div>
       <div class="list" id="memHitsList" style="max-height:220px"></div>
     </div>
@@ -762,6 +775,33 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       </div>
       <h2 style="margin-top:16px">SPRX Plugins</h2>
       <div class="list" id="sprxList"></div>
+      <h2 style="margin-top:16px">🎮 Mobile Remote &amp; Quick Actions</h2>
+      <div class="row" style="margin-bottom:12px;flex-wrap:wrap">
+        <button class="btn sec" style="font-size:11px" onclick="remoteAudio('toggle')">⏯️ Play/Pause</button>
+        <button class="btn sec" style="font-size:11px" onclick="remoteAudio('next')">⏭️ Next</button>
+        <button class="btn sec" style="font-size:11px" onclick="remoteAudio('mute')">🔇 Mute</button>
+        <button class="btn sec" style="font-size:11px" onclick="remoteKillGame()">🛑 Kill Game</button>
+        <button class="btn sec" style="font-size:11px" onclick="remoteRestartShell()">🔄 Restart ShellUI</button>
+        <button class="btn sec" style="font-size:11px" onclick="ejectDisc()">⏏️ Eject</button>
+      </div>
+      <h2>
+        <span>💾 Storage Analyzer &amp; Benchmark</span>
+        <span class="row">
+          <button class="btn sec" style="padding:4px 8px;font-size:11px" id="storScanBtn">Analyze</button>
+          <button class="btn sec" style="padding:4px 8px;font-size:11px" id="storCleanBtn">🧹 Clean Orphans</button>
+          <button class="btn" style="padding:4px 8px;font-size:11px" id="storBenchBtn">⚡ Disk Bench</button>
+        </span>
+      </h2>
+      <div class="sub" id="storBenchRes" style="margin-bottom:6px">Click Analyze to inspect free space &amp; orphan temp files</div>
+      <div class="list" id="storList" style="max-height:140px;margin-bottom:14px"></div>
+      <h2>🔗 LAN Console-to-Console Sync</h2>
+      <div class="row" style="margin-bottom:8px;flex-wrap:wrap">
+        <input id="peerIpInput" type="text" placeholder="Peer MaxHEN IP (e.g. 192.168.1.55)" style="max-width:210px">
+        <button class="btn sec" style="font-size:11px" onclick="syncPeer('ping')">Ping Peer</button>
+        <button class="btn sec" style="font-size:11px" onclick="syncPeer('cheats')">Sync Cheats</button>
+        <button class="btn sec" style="font-size:11px" onclick="syncPeer('profiles')">Sync Profiles</button>
+      </div>
+      <div class="sub" id="peerStatus">Enter another PS4/PS5 IP running MaxHEN :9080</div>
     </div>
   </div>
 
@@ -785,12 +825,26 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       <h2>
         <span>⚡ Live Kernel Log (/dev/klog &amp; TCP :3232)</span>
         <span class="row">
+          <select id="klogSevSel" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:4px 7px;border-radius:8px;font-size:11px">
+            <option value="all">All Lines</option>
+            <option value="err">Errors &amp; Panics</option>
+            <option value="kstuff">kstuff</option>
+            <option value="shell">ShellCore/UI</option>
+          </select>
           <label class="row" style="gap:5px;font-size:12px"><input type="checkbox" id="klogTcpEn"> TCP :3232 Server</label>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="klogToggleBtn">Start Stream</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="klogClearBtn">Clear</button>
         </span>
       </h2>
-      <textarea id="klogView" readonly style="width:100%;min-height:220px;background:#070b12;color:#a7f3d0;border:1px solid var(--border);border-radius:10px;padding:10px;font-family:monospace;font-size:11px"></textarea>
+      <textarea id="klogView" readonly style="width:100%;min-height:220px;background:#070b12;color:#a7f3d0;border:1px solid var(--border);border-radius:10px;padding:10px;font-family:monospace;font-size:11px;margin-bottom:14px"></textarea>
+      <h2>
+        <span>💥 Crash Blackbox Logs</span>
+        <span class="row">
+          <button class="btn sec" style="padding:4px 9px;font-size:11px" id="crashSnapBtn">📸 Snapshot Now</button>
+          <button class="btn sec" style="padding:4px 9px;font-size:11px" id="crashRefBtn">Refresh</button>
+        </span>
+      </h2>
+      <div class="list" id="crashList" style="max-height:140px"></div>
     </div>
   </div>
 
@@ -2218,8 +2272,16 @@ async function trophiesLoad(){
   for(const t of arr.slice(0,40)){
     const el=document.createElement("div");el.className="item";
     el.innerHTML=`<div class="name">${escHtml(t.name)} <span class="sub">${escHtml(t.kind)} • ${escHtml(t.uid)}</span></div>`;
-    tl.appendChild(el);
+    const db=document.createElement("button");db.className="btn danger";db.style.cssText="padding:4px 8px;font-size:11px";db.textContent="🗑️";
+    db.onclick=async()=>{if(!confirm("Remove trophy folder "+t.name+"?"))return;const r=await fetch("/api/trophies/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:t.path})});const d=await r.json();toast(d.ok?"Removed":(d.message||"Failed"));trophiesLoad();};
+    el.appendChild(db);tl.appendChild(el);
   }
+}
+async function restoreTrophies(){
+  if(!confirm("Restore trophy backup from /data/MaxHEN/backups/trophies?"))return;
+  const r=await fetch("/api/trophies/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();toast(d.ok?(d.message||"Restoring..."):(d.message||"Restore failed"));
+  if(d.ok){document.querySelector('.tab[data-tab="fm"]').click();fmStartTaskPoll();}
 }
 async function backupTrophies(where){
   const usb=(fmRootsInfo.find(x=>x.path.startsWith("/mnt/usb"))||{}).path||"/mnt/usb0";
@@ -3348,6 +3410,11 @@ cheatsLoad=async function(){
       const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
       el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(f.name)}</div><div class="meta">${fmtBytes(f.size)}</div></div>`;
       const act=document.createElement("div");act.className="row";
+      if(f.name.toLowerCase().endsWith(".json")){
+        const ab=document.createElement("button");ab.className="btn sec";ab.style.cssText="padding:4px 8px;font-size:11px";ab.textContent="🧬 Adopt";
+        ab.onclick=async()=>{const r=await fetch("/api/cheats/auto_adopt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:f.path})});const d=await r.json();toast(d.ok?("Adopted "+d.relocated+"/"+d.total+" mods"):(d.message||"Adopt failed"));cheatsLoad();};
+        act.appendChild(ab);
+      }
       const hb=document.createElement("button");hb.className="btn sec";hb.style.cssText="padding:4px 8px;font-size:11px";hb.textContent="🔍";hb.onclick=()=>openHex(f.path,f.name);
       const db=document.createElement("button");db.className="btn danger";db.style.cssText="padding:4px 8px;font-size:11px";db.textContent="🗑️";
       db.onclick=async()=>{if(!confirm("Delete "+f.name+"?"))return;await fetch("/api/fs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:f.path})});cheatsLoad();};
@@ -3376,7 +3443,19 @@ async function pollKlog(){
   try{
     const r=await fetch("/api/klog/tail?since="+klogSeq);const d=await r.json();
     if(d.seq!==undefined)klogSeq=d.seq;
-    if(d.text){const v=$("klogView");v.value+=d.text;if(v.value.length>120000)v.value=v.value.slice(-100000);v.scrollTop=v.scrollHeight;}
+    if(d.text){
+      const sev=$("klogSevSel").value;let add=d.text;
+      if(sev!=="all"){
+        const lines=add.split("\n").filter(l=>{
+          if(sev==="err")return /panic|err|fail|fatal|sigsegv|fault/i.test(l);
+          if(sev==="kstuff")return /kstuff/i.test(l);
+          if(sev==="shell")return /shell|maxhen/i.test(l);
+          return true;
+        });
+        add=lines.length?(lines.join("\n")+"\n"):"";
+      }
+      if(add){const v=$("klogView");v.value+=add;if(v.value.length>120000)v.value=v.value.slice(-100000);v.scrollTop=v.scrollHeight;}
+    }
   }catch{}
 }
 $("klogToggleBtn").onclick=()=>{
@@ -3525,6 +3604,98 @@ $("updCheckBtn").onclick=async()=>{
     }
   }catch{$("updStatus").textContent="Update check failed";}
 };
+
+/* ---- AOB Scanner, Download Queue, Crash Blackbox, Storage & Peer Sync ---- */
+$("memAobBtn").onclick=async()=>{
+  const pat=$("memAobPat").value.trim();if(!pat)return toast("Enter AOB pattern");
+  $("memStatus").textContent="Scanning AOB...";
+  const r=await fetch("/api/mem/aob",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pattern:pat,exec_only:true})});
+  const d=await r.json();if(!d.ok){$("memStatus").textContent=d.message||"Failed";return toast(d.message||"AOB scan failed");}
+  $("memStatus").textContent=`AOB: ${d.total} match(es)`;
+  const hl=$("memHitsList");hl.innerHTML="";
+  for(const h of (d.hits||[])){
+    const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+    el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(h.addr)} <span class="sub">(${escHtml(h.offset)})</span></div><div class="meta">${escHtml(h.value)}</div></div>`;
+    hl.appendChild(el);
+  }
+};
+
+async function dlqRefresh(){
+  try{
+    const r=await fetch("/api/dlqueue/list");const d=await r.json();
+    const dl=$("dlqList");dl.innerHTML="";
+    const arr=d.items||[];if(!arr.length){dl.innerHTML='<div class="sub">Queue empty</div>';return;}
+    for(const it of arr){
+      const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+      el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(it.name)}</div><div class="meta">${escHtml(it.status)} • ${fmtBytes(it.bytes||0)}${it.error?(" • "+escHtml(it.error)):""}</div></div>`;
+      const rb=document.createElement("button");rb.className="btn danger";rb.style.cssText="padding:3px 7px;font-size:11px";rb.textContent="✕";
+      rb.onclick=async()=>{await fetch("/api/dlqueue/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:String(it.id)})});dlqRefresh();};
+      el.appendChild(rb);dl.appendChild(el);
+    }
+  }catch{}
+}
+$("dlqAddBtn").onclick=async()=>{
+  const urls=$("dlqUrls").value.trim();if(!urls)return toast("Paste HTTP URL(s)");
+  const r=await fetch("/api/dlqueue/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls,auto_install:$("dlqAutoInstall").checked})});
+  const d=await r.json();toast(d.ok?("Queued "+d.added+" URL(s)"):(d.message||"Failed"));
+  if(d.ok){$("dlqUrls").value="";dlqRefresh();}
+};
+$("dlqClearBtn").onclick=async()=>{await fetch("/api/dlqueue/clear",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});dlqRefresh();};
+setInterval(()=>{if(!$("tab-pkg").classList.contains("hidden"))dlqRefresh();},2500);
+dlqRefresh();
+
+async function crashesLoad(){
+  try{
+    const r=await fetch("/api/klog/crashes");const d=await r.json();
+    const cl=$("crashList");cl.innerHTML="";
+    const arr=d.crashes||[];if(!arr.length){cl.innerHTML='<div class="sub">No crash blackbox logs captured</div>';return;}
+    for(const c of arr){
+      const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+      el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(c.name)}</div><div class="meta">${fmtBytes(c.size)}</div></div>`;
+      const db=document.createElement("button");db.className="btn sec";db.style.cssText="padding:3px 7px;font-size:11px";db.textContent="⬇️";
+      db.onclick=()=>{location.href="/api/fs/download?path="+encodeURIComponent(c.path);};
+      el.appendChild(db);cl.appendChild(el);
+    }
+  }catch{}
+}
+$("crashSnapBtn").onclick=async()=>{const r=await fetch("/api/klog/snapshot",{method:"POST"});const d=await r.json();toast(d.ok?"Crash snapshot saved":(d.message||"Failed"));crashesLoad();};
+$("crashRefBtn").onclick=crashesLoad;crashesLoad();
+
+async function remoteAudio(action){await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action})});toast("Sent "+action);}
+async function remoteKillGame(){if(!confirm("Kill running game?"))return;await fetch("/api/tools/kill_game",{method:"POST"});toast("Kill game sent");}
+async function remoteRestartShell(){if(!confirm("Restart ShellUI?"))return;await fetch("/api/tools/restart_shellui",{method:"POST"});toast("Restarting ShellUI...");}
+
+async function storageAnalyze(){
+  const r=await fetch("/api/storage/analyze");const d=await r.json();if(!d.ok)return toast("Analyze failed");
+  const sl=$("storList");sl.innerHTML="";
+  for(const m of (d.mounts||[])){
+    const el=document.createElement("div");el.className="item";el.style.padding="5px 10px";
+    el.innerHTML=`<div class="name">${escHtml(m.path)}</div><div class="meta">${m.free_mb} MB free / ${m.total_mb} MB</div>`;
+    sl.appendChild(el);
+  }
+  for(const o of (d.orphans||[])){
+    const el=document.createElement("div");el.className="item";el.style.padding="5px 10px";
+    el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(o.path)}</div><div class="meta">${o.size_mb} MB</div></div>`;
+    const db=document.createElement("button");db.className="btn danger";db.style.cssText="padding:3px 7px;font-size:11px";db.textContent="🗑️";
+    db.onclick=async()=>{if(!confirm("Delete "+o.path+"?"))return;await fetch("/api/fs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:o.path})});storageAnalyze();};
+    el.appendChild(db);sl.appendChild(el);
+  }
+}
+$("storScanBtn").onclick=storageAnalyze;
+$("storCleanBtn").onclick=async()=>{const r=await fetch("/api/storage/clean_orphans",{method:"POST"});const d=await r.json();toast(d.ok?(`Removed ${d.removed} file(s), freed ${d.freed_mb} MB`):"Clean failed");storageAnalyze();};
+$("storBenchBtn").onclick=async()=>{$("storBenchRes").textContent="Benchmarking 16 MB sequential write/read...";const r=await fetch("/api/storage/bench",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const d=await r.json();$("storBenchRes").textContent=d.ok?(`Write: ${d.write_mbps} MB/s • Read: ${d.read_mbps} MB/s`):(d.message||"Benchmark failed");};
+
+async function syncPeer(action){
+  const ip=$("peerIpInput").value.trim();if(!ip)return toast("Enter peer IP");
+  $("peerStatus").textContent="Contacting "+ip+"...";
+  const r=await fetch("/api/sync/peer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ip,action})});
+  const d=await r.json();
+  if(!d.ok){$("peerStatus").textContent=d.message||"Sync failed";return toast(d.message||"Sync failed");}
+  if(action==="ping")$("peerStatus").textContent=`Peer OK • ${d.platform||"Console"} FW ${d.fw||"?"} • MaxHEN ${d.version||"?"}`;
+  else if(action==="cheats")$("peerStatus").textContent=`Synced ${d.synced||0} new cheat file(s) from ${ip}`;
+  else $("peerStatus").textContent=d.message||"Synced!";
+  toast($("peerStatus").textContent);
+}
 </script>
 </body>
 </html>
@@ -5455,28 +5626,32 @@ bool stream_upload_to_file(int fd, const std::string &req, size_t body_off,
   return true;
 }
 
-bool proxy_local_http(uint16_t port, const std::string &method,
-                      const std::string &path_and_query,
-                      const std::string &req_body, int &out_status,
-                      std::string &out_body) {
+bool proxy_http_host(const std::string &host_ip, uint16_t port,
+                     const std::string &method,
+                     const std::string &path_and_query,
+                     const std::string &req_body, int &out_status,
+                     std::string &out_body) {
   out_status = 502;
   out_body.clear();
   const int s = ::socket(AF_INET, SOCK_STREAM, 0);
   if (s < 0)
     return false;
-  struct timeval tv {2, 0};
+  struct timeval tv {3, 0};
   (void)::setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
   (void)::setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
   struct sockaddr_in sin {};
   sin.sin_family = AF_INET;
   sin.sin_port = htons(port);
-  sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (::inet_pton(AF_INET, host_ip.c_str(), &sin.sin_addr) != 1) {
+    ::close(s);
+    return false;
+  }
   if (::connect(s, reinterpret_cast<struct sockaddr *>(&sin), sizeof(sin)) != 0) {
     ::close(s);
     return false;
   }
   std::string req = method + " " + path_and_query + " HTTP/1.0\r\n"
-                    "Host: 127.0.0.1\r\nConnection: close\r\n";
+                    "Host: " + host_ip + "\r\nConnection: close\r\n";
   if (!req_body.empty()) {
     req += "Content-Type: application/json\r\nContent-Length: " +
            std::to_string(req_body.size()) + "\r\n";
@@ -5512,6 +5687,120 @@ bool proxy_local_http(uint16_t port, const std::string &method,
   }
   out_body = raw.substr(sep + 4);
   return true;
+}
+
+bool proxy_local_http(uint16_t port, const std::string &method,
+                      const std::string &path_and_query,
+                      const std::string &req_body, int &out_status,
+                      std::string &out_body) {
+  return proxy_http_host("127.0.0.1", port, method, path_and_query, req_body,
+                         out_status, out_body);
+}
+
+struct DlQueueItem {
+  uint64_t id = 0;
+  std::string url;
+  std::string name;
+  std::string dest;
+  std::string status = "queued"; // queued, downloading, installing, done, error, cancelled
+  std::string error;
+  bool auto_install = true;
+  bool delete_after = false;
+  bool cancelled = false;
+};
+
+std::mutex g_dlq_mu;
+std::vector<DlQueueItem> g_dlq;
+uint64_t g_dlq_next_id = 1;
+bool g_dlq_worker_running = false;
+
+void *dlq_worker(void *) {
+  for (;;) {
+    DlQueueItem cur{};
+    {
+      std::lock_guard<std::mutex> lock(g_dlq_mu);
+      bool found = false;
+      for (auto &it : g_dlq) {
+        if (it.status == "queued" && !it.cancelled) {
+          it.status = "downloading";
+          cur = it;
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        g_dlq_worker_running = false;
+        return nullptr;
+      }
+    }
+    (void)::mkdir(kPkgStageDir, 0777);
+    std::string err;
+    const bool ok = download_http_pkg(cur.url, cur.dest, err, false);
+    bool was_cancelled = false;
+    {
+      std::lock_guard<std::mutex> lock(g_dlq_mu);
+      for (auto &it : g_dlq) {
+        if (it.id == cur.id) {
+          was_cancelled = it.cancelled;
+          break;
+        }
+      }
+    }
+    if (was_cancelled) {
+      (void)::unlink(cur.dest.c_str());
+      std::lock_guard<std::mutex> lock(g_dlq_mu);
+      for (auto &it : g_dlq) {
+        if (it.id == cur.id) { it.status = "cancelled"; break; }
+      }
+      continue;
+    }
+    if (!ok) {
+      (void)::unlink(cur.dest.c_str());
+      std::lock_guard<std::mutex> lock(g_dlq_mu);
+      for (auto &it : g_dlq) {
+        if (it.id == cur.id) {
+          it.status = "error";
+          it.error = err.empty() ? "Download failed" : err;
+          break;
+        }
+      }
+      continue;
+    }
+    bool installed_ok = true;
+    if (cur.auto_install && cur.dest.size() >= 4 &&
+        strcasecmp(cur.dest.c_str() + cur.dest.size() - 4, ".pkg") == 0) {
+      {
+        std::lock_guard<std::mutex> lock(g_dlq_mu);
+        for (auto &it : g_dlq) {
+          if (it.id == cur.id) { it.status = "installing"; break; }
+        }
+      }
+      installed_ok = plugin_ui_bridge::install_pkg(cur.dest);
+      if (installed_ok && cur.delete_after)
+        (void)::unlink(cur.dest.c_str());
+    }
+    std::lock_guard<std::mutex> lock(g_dlq_mu);
+    for (auto &it : g_dlq) {
+      if (it.id == cur.id) {
+        it.status = installed_ok ? "done" : "error";
+        if (!installed_ok) it.error = "ShellUI install failed";
+        break;
+      }
+    }
+  }
+}
+
+void ensure_dlq_worker_locked() {
+  if (g_dlq_worker_running)
+    return;
+  g_dlq_worker_running = true;
+  pthread_t th{};
+  pthread_attr_t attr{};
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  if (pthread_create(&th, &attr, dlq_worker, nullptr) != 0)
+    g_dlq_worker_running = false;
+  pthread_attr_destroy(&attr);
 }
 
 void handle_system_diag_zip(int fd) {
@@ -8731,6 +9020,453 @@ void handle_client(int fd) {
     }
     j += "]}";
     send_json(fd, 200, j);
+    return;
+  }
+
+  if (method == "POST" && path == "/api/mem/aob") {
+    std::string pat;
+    bool exec_only = true;
+    if (!extract_json_string(body, "pattern", pat) || pat.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing AOB pattern\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "exec_only", exec_only);
+    std::string tid;
+    int appid = 0;
+    const int gpid = get_running_app_tid(tid, appid) ? get_game_pid() : -1;
+    if (gpid <= 1) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
+      return;
+    }
+    std::vector<max::daemon::mem_scan::ScanHit> hits;
+    size_t total = 0;
+    uint64_t base = 0;
+    std::string err;
+    if (!max::daemon::mem_scan::aob_scan(gpid, pat, exec_only, hits, total, base, err)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    std::string j = "{\"ok\":true,\"total\":" + std::to_string(total) + ",\"hits\":[";
+    for (size_t i = 0; i < hits.size(); ++i) {
+      if (i > 0) j += ",";
+      char abuf[32]{}, obuf[32]{};
+      std::snprintf(abuf, sizeof(abuf), "0x%llx", static_cast<unsigned long long>(hits[i].addr));
+      std::snprintf(obuf, sizeof(obuf), "0x%llx", static_cast<unsigned long long>(hits[i].offset));
+      j += "{\"addr\":\"" + std::string(abuf) + "\",\"offset\":\"" +
+           std::string(obuf) + "\",\"value\":\"" + json_escape(hits[i].value) + "\"}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+
+  if (method == "POST" && path == "/api/cheats/auto_adopt") {
+    std::string cpath, tid;
+    if (!extract_json_string(body, "path", cpath) || !is_safe_abs_path(cpath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid cheat file path\"}");
+      return;
+    }
+    int appid = 0;
+    if (!extract_json_string(body, "title_id", tid) || tid.size() != 9) {
+      if (!get_running_app_tid(tid, appid)) {
+        send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game to adopt for\"}");
+        return;
+      }
+    }
+    const int gpid = get_game_pid();
+    if (gpid <= 1) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Game PID unavailable\"}");
+      return;
+    }
+    std::string out_path, err;
+    size_t reloc = 0, total_mods = 0;
+    if (!max::daemon::mem_scan::adopt_cheat_json(gpid, tid, cpath, out_path,
+                                                 reloc, total_mods, err)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200,
+              "{\"ok\":true,\"path\":\"" + json_escape(out_path) +
+                  "\",\"relocated\":" + std::to_string(reloc) +
+                  ",\"total\":" + std::to_string(total_mods) + "}");
+    return;
+  }
+
+  if (method == "GET" && path == "/api/dlqueue/list") {
+    std::lock_guard<std::mutex> lock(g_dlq_mu);
+    std::string j = "{\"ok\":true,\"items\":[";
+    for (size_t i = 0; i < g_dlq.size(); ++i) {
+      if (i > 0) j += ",";
+      const auto &it = g_dlq[i];
+      uint64_t cur_sz = 0;
+      struct stat st {};
+      if (::stat(it.dest.c_str(), &st) == 0 && st.st_size > 0)
+        cur_sz = static_cast<uint64_t>(st.st_size);
+      j += "{\"id\":" + std::to_string(it.id) +
+           ",\"name\":\"" + json_escape(it.name) +
+           "\",\"url\":\"" + json_escape(it.url) +
+           "\",\"status\":\"" + json_escape(it.status) +
+           "\",\"error\":\"" + json_escape(it.error) +
+           "\",\"bytes\":" + std::to_string(cur_sz) +
+           ",\"auto_install\":" + (it.auto_install ? "true" : "false") + "}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+
+  if (method == "POST" && path == "/api/dlqueue/add") {
+    std::string urls_txt;
+    if (!extract_json_string(body, "urls", urls_txt) || urls_txt.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing urls\"}");
+      return;
+    }
+    bool auto_install = true;
+    bool delete_after = false;
+    (void)extract_json_bool(body, "auto_install", auto_install);
+    (void)extract_json_bool(body, "delete_after", delete_after);
+
+    int added = 0;
+    {
+      std::lock_guard<std::mutex> lock(g_dlq_mu);
+      size_t p = 0;
+      while (p < urls_txt.size()) {
+        size_t e = urls_txt.find('\n', p);
+        if (e == std::string::npos) e = urls_txt.size();
+        std::string u = urls_txt.substr(p, e - p);
+        while (!u.empty() && (u.back() == '\r' || u.back() == ' ' || u.back() == '\t'))
+          u.pop_back();
+        size_t s = 0;
+        while (s < u.size() && (u[s] == ' ' || u[s] == '\t')) ++s;
+        if (s > 0) u = u.substr(s);
+        if (u.rfind("http://", 0) == 0) {
+          const size_t sl = u.find_last_of('/');
+          const std::string nm = sanitize_pkg_name(
+              sl == std::string::npos ? "remote.pkg" : u.substr(sl + 1));
+          DlQueueItem it{};
+          it.id = g_dlq_next_id++;
+          it.url = u;
+          it.name = nm;
+          it.dest = std::string(kPkgStageDir) + "/" + nm;
+          it.auto_install = auto_install;
+          it.delete_after = delete_after;
+          g_dlq.push_back(std::move(it));
+          ++added;
+        }
+        p = e + 1;
+      }
+      if (added > 0)
+        ensure_dlq_worker_locked();
+    }
+    if (added == 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"No valid http:// URLs found\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"added\":" + std::to_string(added) + "}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/dlqueue/remove") {
+    std::string id_s;
+    if (!extract_json_string(body, "id", id_s)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing id\"}");
+      return;
+    }
+    const uint64_t tid_n = std::strtoull(id_s.c_str(), nullptr, 10);
+    std::lock_guard<std::mutex> lock(g_dlq_mu);
+    for (auto it = g_dlq.begin(); it != g_dlq.end(); ++it) {
+      if (it->id == tid_n) {
+        if (it->status == "downloading") {
+          it->cancelled = true;
+        } else {
+          g_dlq.erase(it);
+        }
+        break;
+      }
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/dlqueue/clear") {
+    std::lock_guard<std::mutex> lock(g_dlq_mu);
+    g_dlq.erase(std::remove_if(g_dlq.begin(), g_dlq.end(),
+                               [](const DlQueueItem &it) {
+                                 return it.status == "done" ||
+                                        it.status == "error" ||
+                                        it.status == "cancelled";
+                               }),
+                g_dlq.end());
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+
+  if (method == "GET" && path == "/api/klog/crashes") {
+    std::string j = "{\"ok\":true,\"crashes\":[";
+    bool first = true;
+    DIR *d = ::opendir("/data/MaxHEN/crashes");
+    if (d) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] == '.') continue;
+        const std::string full = std::string("/data/MaxHEN/crashes/") + de->d_name;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (!first) j += ",";
+        first = false;
+        j += "{\"name\":\"" + json_escape(de->d_name) + "\",\"path\":\"" +
+             json_escape(full) + "\",\"size\":" + std::to_string(st.st_size) +
+             ",\"mtime\":" + std::to_string(st.st_mtime) + "}";
+      }
+      ::closedir(d);
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+
+  if (method == "POST" && path == "/api/klog/snapshot") {
+    const std::string p = max::daemon::klog::capture_crash_snapshot("manual snapshot");
+    if (p.empty()) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write crash snapshot\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"path\":\"" + json_escape(p) + "\"}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/trophies/restore") {
+    std::string src_root;
+    if (!extract_json_string(body, "src", src_root) || !is_safe_abs_path(src_root))
+      src_root = "/data/MaxHEN/backups/trophies";
+    std::vector<FsTaskItem> items;
+    DIR *hd = ::opendir(src_root.c_str());
+    if (hd) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(hd)) != nullptr) {
+        if (de->d_name[0] == '.') continue;
+        const char *sub_names[] = {"trophy2", "trophy"};
+        for (const char *sn : sub_names) {
+          const std::string src = src_root + "/" + de->d_name + "/" + sn;
+          struct stat st {};
+          if (::stat(src.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+            const std::string dst = std::string("/user/home/") + de->d_name + "/" + sn;
+            mkdirs_for_parent(dst);
+            items.push_back({src, dst});
+          }
+        }
+      }
+      ::closedir(hd);
+    }
+    if (items.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No backed-up trophies found\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string err;
+    if (!start_fs_task("copy", true, std::move(items), true, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"message\":\"Restoring trophies in background\"}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/trophies/delete") {
+    std::string tpath;
+    if (!extract_json_string(body, "path", tpath) || !is_safe_abs_path(tpath) ||
+        tpath.rfind("/user/home/", 0) != 0 ||
+        (tpath.find("/trophy2/") == std::string::npos &&
+         tpath.find("/trophy/") == std::string::npos)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid trophy path\"}");
+      return;
+    }
+    std::string err;
+    if (!delete_recursive(tpath, err)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+
+  if (method == "GET" && path == "/api/storage/analyze") {
+    std::string j = "{\"ok\":true,\"mounts\":[";
+    const char *mpaths[] = {"/data", "/user", "/mnt/usb0", "/mnt/usb1"};
+    bool first_m = true;
+    for (const char *mp : mpaths) {
+      struct statvfs sv {};
+      if (::statvfs(mp, &sv) != 0 || sv.f_blocks == 0) continue;
+      if (!first_m) j += ",";
+      first_m = false;
+      const uint64_t total_mb =
+          (static_cast<uint64_t>(sv.f_blocks) * sv.f_frsize) / (1024ULL * 1024ULL);
+      const uint64_t free_mb =
+          (static_cast<uint64_t>(sv.f_bavail) * sv.f_frsize) / (1024ULL * 1024ULL);
+      j += "{\"path\":\"" + std::string(mp) + "\",\"total_mb\":" +
+           std::to_string(total_mb) + ",\"free_mb\":" + std::to_string(free_mb) + "}";
+    }
+    j += "],\"orphans\":[";
+    bool first_o = true;
+    const char *scan_dirs[] = {"/data/pkg", "/user/download", "/data/MaxHEN/tmp", "/data/MaxHEN/crashes"};
+    for (const char *sd : scan_dirs) {
+      DIR *d = ::opendir(sd);
+      if (!d) continue;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] == '.') continue;
+        const std::string full = std::string(sd) + "/" + de->d_name;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (!first_o) j += ",";
+        first_o = false;
+        j += "{\"name\":\"" + json_escape(de->d_name) + "\",\"path\":\"" +
+             json_escape(full) + "\",\"size_mb\":" +
+             std::to_string(static_cast<uint64_t>(st.st_size) / (1024ULL * 1024ULL)) +
+             ",\"size\":" + std::to_string(st.st_size) + "}";
+      }
+      ::closedir(d);
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+
+  if (method == "POST" && path == "/api/storage/clean_orphans") {
+    uint64_t freed = 0;
+    int removed = 0;
+    const char *clean_dirs[] = {"/data/MaxHEN/tmp", "/data/MaxHEN/crashes"};
+    for (const char *cd : clean_dirs) {
+      DIR *d = ::opendir(cd);
+      if (!d) continue;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] == '.') continue;
+        const std::string full = std::string(cd) + "/" + de->d_name;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+          if (::unlink(full.c_str()) == 0) {
+            freed += static_cast<uint64_t>(st.st_size);
+            ++removed;
+          }
+        }
+      }
+      ::closedir(d);
+    }
+    send_json(fd, 200,
+              "{\"ok\":true,\"removed\":" + std::to_string(removed) +
+                  ",\"freed_mb\":" + std::to_string(freed / (1024ULL * 1024ULL)) + "}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/storage/bench") {
+    std::string target_dir = "/data/MaxHEN";
+    (void)extract_json_string(body, "dir", target_dir);
+    if (!is_safe_abs_path(target_dir))
+      target_dir = "/data/MaxHEN";
+    const std::string bfile = target_dir + "/.maxhen_bench.tmp";
+    constexpr size_t kBenchBytes = 16u * 1024u * 1024u;
+    std::vector<char> blk(256u * 1024u, 0x5A);
+    struct timespec t0 {}, t1 {}, t2 {};
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    const int wfd = ::open(bfile.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (wfd < 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Cannot write benchmark file\"}");
+      return;
+    }
+    size_t left = kBenchBytes;
+    bool wok = true;
+    while (left > 0) {
+      const size_t n = std::min(left, blk.size());
+      if (!write_all_fd(wfd, blk.data(), n)) { wok = false; break; }
+      left -= n;
+    }
+    (void)::fsync(wfd);
+    ::close(wfd);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    if (!wok) {
+      (void)::unlink(bfile.c_str());
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Disk write failed\"}");
+      return;
+    }
+    const int rfd = ::open(bfile.c_str(), O_RDONLY);
+    if (rfd >= 0) {
+      while (::read(rfd, blk.data(), blk.size()) > 0) {}
+      ::close(rfd);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t2);
+    (void)::unlink(bfile.c_str());
+    const double wsec = std::max(0.001, (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9);
+    const double rsec = std::max(0.001, (t2.tv_sec - t1.tv_sec) + (t2.tv_nsec - t1.tv_nsec) / 1e9);
+    const double w_mbps = (static_cast<double>(kBenchBytes) / (1024.0 * 1024.0)) / wsec;
+    const double r_mbps = (static_cast<double>(kBenchBytes) / (1024.0 * 1024.0)) / rsec;
+    char out[160]{};
+    std::snprintf(out, sizeof(out),
+                  "{\"ok\":true,\"write_mbps\":%.1f,\"read_mbps\":%.1f}",
+                  w_mbps, r_mbps);
+    send_json(fd, 200, out);
+    return;
+  }
+
+  if (method == "POST" && path == "/api/sync/peer") {
+    std::string ip, action;
+    if (!extract_json_string(body, "ip", ip) || ip.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing peer IP\"}");
+      return;
+    }
+    if (!extract_json_string(body, "action", action))
+      action = "ping";
+    int st_code = 502;
+    std::string resp;
+    if (action == "ping") {
+      if (!proxy_http_host(ip, 9080, "GET", "/api/info", "", st_code, resp)) {
+        send_json(fd, 502, "{\"ok\":false,\"message\":\"Peer MaxHEN unreachable on :9080\"}");
+        return;
+      }
+      send_json(fd, st_code, resp);
+      return;
+    }
+    if (action == "profiles") {
+      std::string err;
+      (void)::mkdir("/data/MaxHEN", 0777);
+      const std::string url = "http://" + ip + ":9080/api/fs/download?path=%2Fdata%2FMaxHEN%2Fprofiles.json";
+      if (!download_http_pkg(url, "/data/MaxHEN/profiles.json", err, false)) {
+        send_json(fd, 502, "{\"ok\":false,\"message\":\"Failed to pull peer profiles.json\"}");
+        return;
+      }
+      send_json(fd, 200, "{\"ok\":true,\"message\":\"Synced profiles.json from peer\"}");
+      return;
+    }
+    if (action == "cheats") {
+      if (!proxy_http_host(ip, 9080, "GET", "/api/fs/list?path=%2Fdata%2FMaxHEN%2Fcheats", "", st_code, resp) ||
+          st_code != 200) {
+        send_json(fd, 502, "{\"ok\":false,\"message\":\"Failed to list peer cheats\"}");
+        return;
+      }
+      (void)::mkdir("/data/MaxHEN/cheats", 0777);
+      int synced = 0;
+      size_t pos = 0;
+      while ((pos = resp.find("\"name\":\"", pos)) != std::string::npos) {
+        pos += 8;
+        const size_t q2 = resp.find('"', pos);
+        if (q2 == std::string::npos) break;
+        const std::string fname = resp.substr(pos, q2 - pos);
+        pos = q2 + 1;
+        if (fname.empty() || fname.find('/') != std::string::npos || fname == "..")
+          continue;
+        const std::string dst = "/data/MaxHEN/cheats/" + fname;
+        struct stat st {};
+        if (::stat(dst.c_str(), &st) == 0)
+          continue;
+        std::string err;
+        const std::string url = "http://" + ip + ":9080/api/fs/download?path=%2Fdata%2FMaxHEN%2Fcheats%2F" + fname;
+        if (download_http_pkg(url, dst, err, false))
+          ++synced;
+      }
+      send_json(fd, 200, "{\"ok\":true,\"synced\":" + std::to_string(synced) + "}");
+      return;
+    }
+    send_json(fd, 400, "{\"ok\":false,\"message\":\"Unknown sync action\"}");
     return;
   }
 

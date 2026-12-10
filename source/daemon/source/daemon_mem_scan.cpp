@@ -528,4 +528,251 @@ bool export_cheat_json(const std::string &title_id, const std::string &version,
   return ok;
 }
 
+namespace {
+
+bool parse_aob_pattern(const std::string &pat, std::vector<uint8_t> &bytes,
+                       std::vector<uint8_t> &mask) {
+  bytes.clear();
+  mask.clear();
+  size_t i = 0;
+  while (i < pat.size()) {
+    while (i < pat.size() &&
+           (pat[i] == ' ' || pat[i] == '\t' || pat[i] == ',' ||
+            pat[i] == '-' || pat[i] == ':')) {
+      ++i;
+    }
+    if (i >= pat.size())
+      break;
+    if (pat[i] == '?') {
+      bytes.push_back(0);
+      mask.push_back(0);
+      ++i;
+      if (i < pat.size() && pat[i] == '?')
+        ++i;
+      continue;
+    }
+    if (i + 1 >= pat.size())
+      return false;
+    auto hex_nibble = [](char c) -> int {
+      if (c >= '0' && c <= '9') return c - '0';
+      if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+      if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+      return -1;
+    };
+    const int hi = hex_nibble(pat[i]);
+    const int lo = hex_nibble(pat[i + 1]);
+    if (hi < 0 || lo < 0)
+      return false;
+    bytes.push_back(static_cast<uint8_t>((hi << 4) | lo));
+    mask.push_back(1);
+    i += 2;
+  }
+  return !bytes.empty() && bytes.size() <= 256;
+}
+
+std::string format_hex_bytes(const uint8_t *buf, size_t len) {
+  std::string out;
+  out.reserve(len * 3);
+  char b[4]{};
+  for (size_t i = 0; i < len; ++i) {
+    if (i > 0)
+      out.push_back(' ');
+    std::snprintf(b, sizeof(b), "%02X", buf[i]);
+    out += b;
+  }
+  return out;
+}
+
+} // namespace
+
+bool aob_scan(pid_t pid, const std::string &pattern_str, bool exec_only,
+              std::vector<ScanHit> &out_hits, size_t &out_total,
+              uint64_t &out_base, std::string &err) {
+  out_hits.clear();
+  out_total = 0;
+  out_base = 0;
+
+  std::vector<uint8_t> pat, mask;
+  if (!parse_aob_pattern(pattern_str, pat, mask)) {
+    err = "Invalid AOB pattern (use hex pairs and ?? wildcards)";
+    return false;
+  }
+
+  const auto eboot = max::rtld::find_eboot_module(pid);
+  if (!eboot || eboot->image_base == 0) {
+    err = "Could not inspect running game eboot";
+    return false;
+  }
+  out_base = eboot->image_base;
+
+  const size_t plen = pat.size();
+  const size_t overlap = plen > 1 ? plen - 1 : 0;
+  std::vector<uint8_t> chunk(kChunkBytes + overlap);
+
+  for (const auto &sec : eboot->sections) {
+    if (exec_only ? !sec.is_exec() : (!sec.is_data() && !sec.is_exec()))
+      continue;
+    if (sec.length < plen)
+      continue;
+    const size_t scan_len = std::min(sec.length, kMaxSectionScan);
+    for (size_t off = 0; off < scan_len; off += kChunkBytes) {
+      const size_t to_read =
+          std::min(kChunkBytes + overlap, scan_len - off);
+      if (to_read < plen)
+        break;
+      if (max_proc_copyout(pid, sec.start + off, chunk.data(), to_read) != 0)
+        continue;
+      const size_t limit = to_read - plen;
+      for (size_t i = 0; i <= limit; ++i) {
+        bool match = true;
+        for (size_t j = 0; j < plen; ++j) {
+          if (mask[j] && chunk[i + j] != pat[j]) {
+            match = false;
+            break;
+          }
+        }
+        if (match) {
+          ++out_total;
+          if (out_hits.size() < kMaxHitsReturned) {
+            const uint64_t addr = sec.start + off + i;
+            out_hits.push_back(
+                {addr, addr >= out_base ? addr - out_base : 0,
+                 format_hex_bytes(chunk.data() + i, std::min<size_t>(plen, 16))});
+          }
+          if (out_total >= kMaxCandidates)
+            return true;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+bool adopt_cheat_json(pid_t pid, const std::string &title_id,
+                      const std::string &cheat_path, std::string &out_path,
+                      size_t &out_relocated, size_t &out_total_mods,
+                      std::string &err) {
+  out_relocated = 0;
+  out_total_mods = 0;
+  if (title_id.size() != 9) {
+    err = "Invalid title_id";
+    return false;
+  }
+
+  const int rfd = ::open(cheat_path.c_str(), O_RDONLY);
+  if (rfd < 0) {
+    err = "Cannot open cheat file";
+    return false;
+  }
+  std::string content;
+  char buf[4096];
+  ssize_t nr = 0;
+  while ((nr = ::read(rfd, buf, sizeof(buf))) > 0) {
+    content.append(buf, static_cast<size_t>(nr));
+    if (content.size() > 1024 * 1024)
+      break;
+  }
+  ::close(rfd);
+  if (content.empty()) {
+    err = "Empty cheat file";
+    return false;
+  }
+
+  // Locate each memory entry {"offset":"...","on":"...","off":"..."}
+  // and optional "aob":"..." / "pattern":"..." / "sig":"...".
+  std::string updated = content;
+  size_t pos = 0;
+  while ((pos = updated.find("\"offset\"", pos)) != std::string::npos) {
+    const size_t obj_start = updated.rfind('{', pos);
+    const size_t obj_end = updated.find('}', pos);
+    if (obj_start == std::string::npos || obj_end == std::string::npos ||
+        obj_end <= obj_start) {
+      pos += 8;
+      continue;
+    }
+    ++out_total_mods;
+    const std::string obj = updated.substr(obj_start, obj_end - obj_start + 1);
+
+    auto extract_str = [&](const char *key) -> std::string {
+      const std::string needle = std::string("\"") + key + "\"";
+      const size_t k = obj.find(needle);
+      if (k == std::string::npos)
+        return {};
+      const size_t colon = obj.find(':', k + needle.size());
+      if (colon == std::string::npos)
+        return {};
+      const size_t q1 = obj.find('"', colon + 1);
+      if (q1 == std::string::npos)
+        return {};
+      const size_t q2 = obj.find('"', q1 + 1);
+      if (q2 == std::string::npos)
+        return {};
+      return obj.substr(q1 + 1, q2 - q1 - 1);
+    };
+
+    std::string pat = extract_str("aob");
+    if (pat.empty())
+      pat = extract_str("pattern");
+    if (pat.empty())
+      pat = extract_str("sig");
+    if (pat.empty()) {
+      const std::string off_bytes = extract_str("off");
+      if (off_bytes.size() >= 8)
+        pat = off_bytes;
+    }
+
+    if (!pat.empty()) {
+      std::vector<ScanHit> hits;
+      size_t total = 0;
+      uint64_t base = 0;
+      std::string serr;
+      if (aob_scan(pid, pat, true, hits, total, base, serr) && !hits.empty()) {
+        char obuf[32]{};
+        std::snprintf(obuf, sizeof(obuf), "%llX",
+                      static_cast<unsigned long long>(hits[0].offset));
+        const size_t ok_pos = updated.find("\"offset\"", obj_start);
+        const size_t colon = updated.find(':', ok_pos + 8);
+        const size_t q1 = updated.find('"', colon + 1);
+        const size_t q2 = updated.find('"', q1 + 1);
+        if (q1 != std::string::npos && q2 != std::string::npos && q2 < obj_end) {
+          const ptrdiff_t delta =
+              static_cast<ptrdiff_t>(std::strlen(obuf)) -
+              static_cast<ptrdiff_t>(q2 - q1 - 1);
+          updated.replace(q1 + 1, q2 - q1 - 1, obuf);
+          ++out_relocated;
+          pos = static_cast<size_t>(static_cast<ptrdiff_t>(obj_end) + delta + 1);
+          continue;
+        }
+      }
+    }
+    pos = obj_end + 1;
+  }
+
+  (void)::mkdir("/data/MaxHEN/cheats", 0777);
+  out_path = "/data/MaxHEN/cheats/" + title_id + "_adopted.json";
+  const int wfd = ::open(out_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (wfd < 0) {
+    err = "Failed to write adopted cheat file";
+    return false;
+  }
+  size_t written = 0;
+  bool ok = true;
+  while (written < updated.size()) {
+    const ssize_t nw =
+        ::write(wfd, updated.data() + written, updated.size() - written);
+    if (nw <= 0) {
+      if (nw < 0 && errno == EINTR)
+        continue;
+      ok = false;
+      break;
+    }
+    written += static_cast<size_t>(nw);
+  }
+  if (::close(wfd) != 0)
+    ok = false;
+  if (!ok)
+    err = "Failed to save adopted cheat file";
+  return ok;
+}
+
 } // namespace max::daemon::mem_scan
