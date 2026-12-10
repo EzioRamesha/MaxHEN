@@ -190,12 +190,12 @@ void try_load_logo(MonoObject *img_box) {
 
 std::string build_status_line() {
   OrbisKernelSwVersion sw{};
-  sw.Size = sizeof(sw);
+  sw.pad0 = sizeof(sw);
   std::string fw = "PS5";
   if (sceKernelGetProsperoSystemSwVersion &&
-      sceKernelGetProsperoSystemSwVersion(&sw) == 0 && sw.Version != 0) {
-    const unsigned maj = (sw.Version >> 24) & 0xFFu;
-    const unsigned min = (sw.Version >> 16) & 0xFFu;
+      sceKernelGetProsperoSystemSwVersion(&sw) == 0 && sw.version != 0) {
+    const unsigned maj = (sw.version >> 24) & 0xFFu;
+    const unsigned min = (sw.version >> 16) & 0xFFu;
     char fbuf[32];
     std::snprintf(fbuf, sizeof(fbuf), "FW %X.%02X", maj, min);
     fw = fbuf;
