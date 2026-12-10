@@ -117,9 +117,13 @@ MaxHEN.elf → bootstrapper → max_elfldr.elf (:9020) → util.elf → daemon.e
 
 # Detailed User Guide (MaxHEN Studio `:9080` & Toolbox)
 
-### 1. Mobile PWA, QR Connect & Shortcuts
+### 1. Mobile PWA, QR Connect, Shortcuts & Lock-Screen Keep-Alive
 - **Phone / Tablet:** Scan the **QR Code** shown in the **Toolbox Hero Dashboard** on your TV to open `http://<Console-IP>:9080/`. Tap **📌 Shortcut** in the top bar (or *Add to Home Screen*) to install MaxHEN Studio as a standalone app.
 - **On Console:** Click **🖥️ Open on PS5** inside the **🌐 Browser** tab to launch the console browser shortcut.
+- **Lock-Screen Background Streaming (`🎵 Remote Music`):** Uses an in-memory silent audio keep-alive + `navigator.mediaSession` lock-screen controls (Play/Pause/Next/Prev + Album Art) and automatic `AudioContext` resume so mobile browsers keep streaming music to your PS5/PS4 with the screen locked.
+- **Screen-Off Safe Transfers (`📦 Remote PKG` & `📂 File Manager`):**
+  - **Console-Side Transfers (100% Screen-Off Safe):** HTTP URL installs, Background Download Queue, Console Bridge (`Push`/`Pull`), NTFS transfers, and PKG installation all run inside the **PS5/PS4 daemon** — you can lock or turn off your phone and they finish in the background.
+  - **Browser-Side Uploads:** `navigator.wakeLock` keeps your phone awake during uploads, and the background keep-alive helps Android Chrome/Edge keep uploading if manually locked. If iOS Safari suspends a manual lock during a large File Manager upload (`> 4 MB`), re-selecting the file automatically **resumes from the exact byte offset** where it stopped.
 
 ### 2. Remote PKG & Background Download Queue (`📦 Remote PKG`)
 - **Direct HTTP Streaming:** Drag & drop `.pkg` files or paste an `http://` LAN URL — MaxHEN streams directly via `AppInstUtil` (PS5) or `BGFT` (PS4).
