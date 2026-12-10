@@ -610,7 +610,7 @@ bool aob_scan(pid_t pid, const std::string &pattern_str, bool exec_only,
   std::vector<uint8_t> chunk(kChunkBytes + overlap);
 
   for (const auto &sec : eboot->sections) {
-    if (exec_only ? !sec.is_exec() : (!sec.is_data() && !sec.is_exec()))
+    if (exec_only ? !sec.is_text() : (!sec.is_data() && !sec.is_text()))
       continue;
     if (sec.length < plen)
       continue;
@@ -633,7 +633,7 @@ bool aob_scan(pid_t pid, const std::string &pattern_str, bool exec_only,
         }
         if (match) {
           ++out_total;
-          if (out_hits.size() < kMaxHitsReturned) {
+          if (out_hits.size() < kMaxDisplayHits) {
             const uint64_t addr = sec.start + off + i;
             out_hits.push_back(
                 {addr, addr >= out_base ? addr - out_base : 0,
