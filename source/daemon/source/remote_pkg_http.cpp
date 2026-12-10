@@ -17,6 +17,7 @@
 #include "plugin_ui_bridge_server.hpp"
 #include "remote_audio.hpp"
 #include "sprx_plugin_manager_runtime.hpp"
+#include "webui_qr.hpp"
 
 #include <max/fps_sample.h>
 #include <max/ipc_client.hpp>
@@ -327,6 +328,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
     <button class="tab" data-tab="logs">📜 Logs</button>
     <button class="tab" data-tab="cfg">⚙️ Console Settings</button>
     <button class="tab" data-tab="ui">🎨 Themes &amp; UI</button>
+    <button class="tab" data-tab="screen">📺 Screen</button>
   </div>
 
   <div id="tab-pkg" class="grid two">
@@ -913,6 +915,28 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       </div>
     </div>
   </div>
+  <div id="tab-screen" class="grid hidden">
+    <div class="card">
+      <h2>
+        <span>📺 Live Screen View <span class="sub">Latest PS5 Capture (No App Needed)</span></span>
+        <span class="row">
+          <select id="screenRateSel" style="padding:5px 8px;border-radius:8px;font-size:12px">
+            <option value="1500">Auto (1.5s)</option>
+            <option value="3000">Auto (3s)</option>
+            <option value="0" selected>Manual</option>
+          </select>
+          <button class="btn" style="padding:5px 10px;font-size:12px" id="screenRefreshBtn">🔄 Refresh</button>
+        </span>
+      </h2>
+      <div style="text-align:center;background:#050811;border-radius:12px;padding:10px;border:1px solid var(--border)">
+        <img id="screenImg" src="" alt="Latest PS5 capture will appear here" style="max-width:100%;max-height:70vh;border-radius:8px">
+      </div>
+      <div class="row" style="margin-top:12px;justify-content:space-between">
+        <span class="sub">📱 Scan QR on phone to open MaxHEN Studio:</span>
+        <img src="/api/qr.png" alt="WebUI QR" style="width:72px;height:72px;border-radius:8px;background:#fff;padding:3px">
+      </div>
+    </div>
+  </div>
   <div id="tab-media" class="grid hidden">
     <div class="card">
       <h2>
@@ -1044,9 +1068,18 @@ function applyPrefs(){
   document.querySelectorAll(".theme-card").forEach(s=>s.classList.toggle("active",s.dataset.t===th));
 }
 $("quickTheme").onchange=()=>{localStorage.setItem("oh_theme",$("quickTheme").value);applyPrefs();};
+let screenTm=null;
+function screenLoad(){$("screenImg").src="/api/screen/latest?t="+Date.now();}
+$("screenRefreshBtn").onclick=screenLoad;
+$("screenRateSel").onchange=()=>{
+  if(screenTm){clearInterval(screenTm);screenTm=null;}
+  const ms=Number($("screenRateSel").value)||0;
+  if(ms>0){screenLoad();screenTm=setInterval(()=>{if(!$("tab-screen").classList.contains("hidden"))screenLoad();},ms);}
+};
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
-  ["pkg","fm","games","media","music","cheats","tools","logs","cfg","ui"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
+  ["pkg","fm","games","media","music","cheats","tools","logs","cfg","ui","screen"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
+  if(btn.dataset.tab==="screen")screenLoad();
   if(btn.dataset.tab==="fm"){
     fmLoad(0,fmPanes[0].cur);if(fmDual)fmLoad(1,fmPanes[1].cur);
     fetch("/api/fs/task").then(r=>r.json()).then(t=>{if(t.active)fmStartTaskPoll();}).catch(()=>{});
@@ -5601,6 +5634,61 @@ void handle_client(int fd) {
               "\"icons\":[{\"src\":\"/icon.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"}]}");
     return;
   }
+  if (method == "GET" && path == "/api/qr.png") {
+    struct stat qst {};
+    if (::stat("/data/MaxHEN/webui_qr.png", &qst) != 0) {
+      char ip[64] = {};
+      if (max_net_get_ip_address(ip, sizeof(ip)) == 0 && ip[0]) {
+        (void)::mkdir("/data/MaxHEN", 0777);
+        (void)max::daemon::webui_qr::generate_qr_png(
+            std::string("http://") + ip + ":9080/", "/data/MaxHEN/webui_qr.png");
+      }
+    }
+    handle_fs_download(fd, "/data/MaxHEN/webui_qr.png", true, "");
+    return;
+  }
+  if (method == "GET" && path == "/api/screen/latest") {
+    std::string newest_path;
+    time_t newest_mtime = 0;
+    auto scan_latest = [&](auto &self, const std::string &dir, int depth) -> void {
+      if (depth > 3)
+        return;
+      DIR *d = ::opendir(dir.c_str());
+      if (!d)
+        return;
+      while (const dirent *de = ::readdir(d)) {
+        if (de->d_name[0] == '.')
+          continue;
+        const std::string p = dir + "/" + de->d_name;
+        struct stat fst {};
+        if (::stat(p.c_str(), &fst) != 0)
+          continue;
+        if (S_ISDIR(fst.st_mode)) {
+          self(self, p, depth + 1);
+        } else if (S_ISREG(fst.st_mode)) {
+          const std::string nm(de->d_name);
+          const bool is_img =
+              (nm.size() > 4 &&
+               (nm.rfind(".jpg") == nm.size() - 4 ||
+                nm.rfind(".png") == nm.size() - 4 ||
+                nm.rfind(".JPG") == nm.size() - 4 ||
+                nm.rfind(".PNG") == nm.size() - 4));
+          if (is_img && fst.st_mtime >= newest_mtime) {
+            newest_mtime = fst.st_mtime;
+            newest_path = p;
+          }
+        }
+      }
+      ::closedir(d);
+    };
+    scan_latest(scan_latest, "/user/av_contents/photo", 0);
+    if (newest_path.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No capture found\"}");
+      return;
+    }
+    handle_fs_download(fd, newest_path, true, "");
+    return;
+  }
   if (method == "GET" && path == "/icon.png") {
     handle_fs_download(fd, "/data/MaxHEN/maxhen.png", true, "");
     return;
@@ -8555,6 +8643,14 @@ bool start() noexcept {
     return false;
   }
   g_thread_started = true;
+  {
+    char ip[64] = {};
+    if (max_net_get_ip_address(ip, sizeof(ip)) == 0 && ip[0]) {
+      (void)::mkdir("/data/MaxHEN", 0777);
+      (void)max::daemon::webui_qr::generate_qr_png(
+          std::string("http://") + ip + ":9080/", "/data/MaxHEN/webui_qr.png");
+    }
+  }
   LOG_INFO("[remote-pkg] Web UI listening on http://0.0.0.0:%d/", kDefaultPort);
   return true;
 }

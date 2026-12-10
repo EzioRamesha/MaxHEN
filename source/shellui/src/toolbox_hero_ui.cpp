@@ -334,23 +334,50 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     append_child(card, img_box);
   }
 
-  // Title + version badge + live telemetry + Quick Menu hint.
+  // Title + version badge + live telemetry + Quick Menu hint (leaving right side for QR).
   if (MonoObject *title = make_label(
-          190.0f, 24.0f, 1080.0f, 44.0f,
+          190.0f, 24.0f, 920.0f, 44.0f,
           std::string("MaxHEN Toolbox  •  ") + MAXHEN_VERSION, 0.96f, 0.98f,
           1.00f, 1.00f)) {
     append_child(card, title);
   }
-  if (MonoObject *status = make_label(190.0f, 78.0f, 1080.0f, 38.0f,
+  if (MonoObject *status = make_label(190.0f, 78.0f, 920.0f, 38.0f,
                                       build_status_line(), pal.sr, pal.sg,
                                       pal.sb, 0.98f)) {
     append_child(card, status);
   }
   if (MonoObject *hint = make_label(
-          190.0f, 124.0f, 1080.0f, 34.0f,
-          "Quick Menu: Hold L1 + R1 + Options   •   Remote PKG & Studio on :9080",
+          190.0f, 124.0f, 920.0f, 34.0f,
+          "Quick Menu: Hold L1 + R1 + Options   •   Scan QR -> Phone WebUI",
           0.74f, 0.80f, 0.88f, 0.85f)) {
     append_child(card, hint);
+  }
+
+  // Scannable WebUI QR code (/user/data/MaxHEN/webui_qr.png) on the right.
+  if (::access("/user/data/MaxHEN/webui_qr.png", R_OK) == 0) {
+    if (MonoObject *qr_box = new_ui3_object("ImageBox")) {
+      call_init_elements(qr_box, "ImageBox");
+      set_float(qr_box, "Widget", "X", 1140.0f);
+      set_float(qr_box, "Widget", "Y", 28.0f);
+      set_float(qr_box, "Widget", "Width", 132.0f);
+      set_float(qr_box, "Widget", "Height", 132.0f);
+      set_int(qr_box, "ImageBox", "ImageScaleType", 1);
+      MonoImage *pui = max::shellui::runtime().mono.pui_img;
+      MonoDomain *dom = current_domain();
+      MonoClass *cls =
+          pui ? mono_class_from_name(pui, kPuiUi3Namespace, "ImageBox")
+              : nullptr;
+      MonoMethod *la =
+          cls ? mono_class_get_method_from_name(cls, "LoadAsync", 1) : nullptr;
+      if (la && dom && mono_string_new) {
+        MonoString *u = mono_string_new(dom, "/user/data/MaxHEN/webui_qr.png");
+        void *a[] = {u};
+        MonoObject *exc = nullptr;
+        if (u)
+          mono_runtime_invoke(la, qr_box, a, &exc);
+      }
+      append_child(card, qr_box);
+    }
   }
 
   append_child(item, card);
