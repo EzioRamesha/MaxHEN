@@ -125,7 +125,7 @@ enum DaemonCommands : unsigned int {
 
 /** TCP control port on crit daemon (LAN). Same wire as scripts/shutdown_max.py. */
 #define MAX_CTRL_TCP_PORT 9048
-/** TCP control frame magic: ASCII 'ONIO' as BE u32. */
-#define MAX_CTRL_TCP_MAGIC 0x4F4E494Fu
+/** TCP control frame magic: ASCII 'MAXH' as BE u32. */
+#define MAX_CTRL_TCP_MAGIC 0x4D415848u
 /** TCP cmd: full stack shutdown (util + ShellUI + daemon). */
 #define MAX_CTRL_TCP_CMD_SHUTDOWN 1u

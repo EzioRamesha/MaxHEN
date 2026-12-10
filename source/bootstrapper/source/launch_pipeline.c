@@ -336,10 +336,10 @@ static bool request_util_download_kstuff(void) {
     return false;
   }
 
-  /* ONIP v1 DaemonRpc frame for BREW_UTIL_DOWNLOAD_KSTUFF (0x800000Eu). */
+  /* MAXP v1 DaemonRpc frame for BREW_UTIL_DOWNLOAD_KSTUFF (0x800000Eu). */
   uint8_t req[24];
   memset(req, 0, sizeof(req));
-  put_le32(req + 0, 0x50494E4Fu);
+  put_le32(req + 0, 0x5058414Du);
   req[4] = 1;
   req[5] = 0;
   req[6] = 1;
@@ -359,7 +359,7 @@ static bool request_util_download_kstuff(void) {
   const int32_t status = (int32_t)((uint32_t)resp[16] | ((uint32_t)resp[17] << 8) |
                                    ((uint32_t)resp[18] << 16) |
                                    ((uint32_t)resp[19] << 24));
-  return magic == 0x50494E4Fu && status == 0;
+  return magic == 0x5058414Du && status == 0;
 }
 
 static bool fetch_and_inject_kstuff(LaunchContext *context) {

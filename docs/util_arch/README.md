@@ -140,7 +140,7 @@ CheatService ──► Repository / ParserFactory / Applier ──► util_platf
 定义见 `source/include/max/ipc_wire.hpp` 与 `source/include/msg.hpp`：
 
 ```text
-24B FrameHeader ('ONIP', version=1, Channel::DaemonRpc, command, request_id, status, payload_size)
+24B FrameHeader ('MAXP', version=1, Channel::DaemonRpc, command, request_id, status, payload_size)
 + payload_size 字节变长 JSON 载荷（最高 16 MiB）
 ```
 

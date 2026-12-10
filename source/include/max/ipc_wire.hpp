@@ -14,7 +14,7 @@
 
 namespace max::wire {
 
-inline constexpr uint32_t kMagic = 0x50494E4Fu; /* 'ONIP' (LE) */
+inline constexpr uint32_t kMagic = 0x5058414Du; /* 'MAXP' (LE) */
 inline constexpr uint16_t kVersion = 1;
 inline constexpr size_t kHeaderSize = 24;
 inline constexpr uint32_t kMaxDaemonPayloadSize = 16u * 1024u * 1024u;

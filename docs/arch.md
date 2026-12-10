@@ -319,7 +319,7 @@ homebrew (app jailbreak)
 ```cpp
 namespace max::wire {
 struct FrameHeader {
-  uint32_t magic = 0x50494E4Fu; // 'ONIP'
+  uint32_t magic = 0x5058414Du; // 'MAXP'
   uint16_t version = 1;
   Channel channel;              // DaemonRpc=1, PluginSession=2, PluginBridge=3
   uint32_t command = 0;
@@ -431,7 +431,7 @@ struct FrameHeader {
 
 ### 4.4 扩展
 
-- 自定义插件（使用 [MaxHEN Plugin SDK](https://github.com/OnionBuddies/maxHEN-plugin-sdk)）
+- 自定义插件（使用 [MaxHEN Plugin SDK](https://github.com/EzioRamesha/maxHEN-plugin-sdk)）
 - `config.ini` 驱动的开关（overlay、快捷键等）
 
 ## 5. 依赖组件

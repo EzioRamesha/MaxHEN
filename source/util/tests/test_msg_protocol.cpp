@@ -21,7 +21,7 @@ static int test_ipc_paths_and_magic(void) {
   TEST_ASSERT_STREQ("/tmp/maxhen/ipc/shellui_plugin_bridge",
                     MAX_SYSTEM_TMP_SHELLUI_PLUGIN_SOCKET);
 
-  TEST_ASSERT_EQ_U64(0x50494E4Fu, max::wire::kMagic);
+  TEST_ASSERT_EQ_U64(0x5058414Du, max::wire::kMagic);
   TEST_ASSERT_EQ_INT(1, max::wire::kVersion);
   TEST_ASSERT_EQ_U64(24u, max::wire::kHeaderSize);
   TEST_ASSERT_EQ_U64(16u * 1024u * 1024u, max::wire::kMaxDaemonPayloadSize);
@@ -101,7 +101,7 @@ static int test_special_commands_stable(void) {
   TEST_ASSERT_EQ_U64(0xDEAD0002u, static_cast<unsigned>(BREW_SHUTDOWN_STACK));
   TEST_ASSERT_EQ_U64(0xDEADCAFEu, static_cast<unsigned>(BREW_FORCE_KILL_PID));
   TEST_ASSERT_EQ_INT(9048, MAX_CTRL_TCP_PORT);
-  TEST_ASSERT_EQ_U64(0x4F4E494Fu, static_cast<unsigned>(MAX_CTRL_TCP_MAGIC));
+  TEST_ASSERT_EQ_U64(0x4D415848u, static_cast<unsigned>(MAX_CTRL_TCP_MAGIC));
   return 0;
 }
 

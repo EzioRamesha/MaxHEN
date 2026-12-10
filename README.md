@@ -120,7 +120,7 @@ Place any optional `ps5-payload-dev` / `ps4-payload-dev` server ELFs (`ftpsrv.el
 ### FTP server
 
 FTP is provided by the separate
-[`maxHEN-ftpsrv-plugin`](https://github.com/OnionBuddies/maxHEN-ftpsrv-plugin).
+[`maxHEN-ftpsrv-plugin`](https://github.com/EzioRamesha/maxHEN-ftpsrv-plugin).
 Install it as `/data/MaxHEN/plugins/FTPS00001.elf`; MaxHEN discovers and
 starts the plugin, and its dynamic settings page provides enable, port, and
 restart controls. The plugin retains upstream `ftpsrv` commands such as
@@ -129,7 +129,7 @@ restart controls. The plugin retains upstream `ftpsrv` commands such as
 ### ShadowMount+
 
 ShadowMount+ is provided by the optional external
-[`maxHEN-shadowmountplus-plugin`](https://github.com/OnionBuddies/maxHEN-shadowmountplus-plugin).
+[`maxHEN-shadowmountplus-plugin`](https://github.com/EzioRamesha/maxHEN-shadowmountplus-plugin).
 Install its descriptor-bearing ELF under `/data/MaxHEN/plugins/`; the daemon
 then owns discovery, start, stop, replacement, and removal. Its dynamic
 page provides an immediate scan action. The plugin requires your own `kstuff` and keeps
@@ -138,7 +138,7 @@ its own options under `/data/shadowmount/config.ini`.
 ### DPI (network package installer)
 
 DPI v2 is provided by the optional external
-[`maxHEN-dpiv2-plugin`](https://github.com/OnionBuddies/maxHEN-dpiv2-plugin).
+[`maxHEN-dpiv2-plugin`](https://github.com/EzioRamesha/maxHEN-dpiv2-plugin).
 Install it as `/data/MaxHEN/plugins/DPIV00001.elf`; MaxHEN discovers and
 starts it, and its dynamic settings page provides enable, API port, WebUI port,
 and restart controls. The browser remains the installer interface, including

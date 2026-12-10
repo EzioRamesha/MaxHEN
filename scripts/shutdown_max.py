@@ -9,7 +9,7 @@ Sequence (daemon side):
 kstuff is intentionally left running — SIGKILL of kstuff panics the kernel.
 
 Wire (TCP port 9048, little-endian):
-  request:  u32 magic=0x4F4E494F ('ONIO') + u32 cmd=1 (SHUTDOWN)
+  request:  u32 magic=0x4D415848 ('MAXH') + u32 cmd=1 (SHUTDOWN)
   response: 1 byte 0 = accepted
 
 Usage:
@@ -24,7 +24,7 @@ import struct
 import sys
 
 MAX_CTRL_TCP_PORT = 9048
-MAX_CTRL_TCP_MAGIC = 0x4F4E494F  # 'ONIO'
+MAX_CTRL_TCP_MAGIC = 0x4D415848  # 'MAXH'
 MAX_CTRL_TCP_CMD_SHUTDOWN = 1
 
 

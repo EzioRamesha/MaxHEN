@@ -97,7 +97,7 @@ MaxHEN.elf → bootstrapper → max_elfldr.elf (:9020) → util.elf → daemon.e
 ### FTP 服务器
 
 FTP 由独立的
-[`maxHEN-ftpsrv-plugin`](https://github.com/OnionBuddies/maxHEN-ftpsrv-plugin)
+[`maxHEN-ftpsrv-plugin`](https://github.com/EzioRamesha/maxHEN-ftpsrv-plugin)
 提供。将其安装为 `/data/MaxHEN/plugins/FTPS00001.elf` 后，MaxHEN 会自动发现
 并启动；插件动态设置页提供启用、端口和重启控制。插件保留上游 `ftpsrv` 的
 `KILL`、`SELF`、`SCHK`、`MTRW`、`AUTHID` 等命令（视固件支持而定）。
@@ -105,7 +105,7 @@ FTP 由独立的
 ### ShadowMount+
 
 ShadowMount+ 由可选的外部
-[`maxHEN-shadowmountplus-plugin`](https://github.com/OnionBuddies/maxHEN-shadowmountplus-plugin)
+[`maxHEN-shadowmountplus-plugin`](https://github.com/EzioRamesha/maxHEN-shadowmountplus-plugin)
 提供。将带 descriptor 的 ELF 安装到 `/data/MaxHEN/plugins/` 后，daemon 统一负责
 发现、启动、停止、替换和删除；插件动态页面提供立即扫描操作。它依赖
 你自己的 `kstuff`，自身选项保存在 `/data/shadowmount/config.ini`。
@@ -113,7 +113,7 @@ ShadowMount+ 由可选的外部
 ### DPI（网络包安装器）
 
 DPI v2 由可选的外部
-[`maxHEN-dpiv2-plugin`](https://github.com/OnionBuddies/maxHEN-dpiv2-plugin)
+[`maxHEN-dpiv2-plugin`](https://github.com/EzioRamesha/maxHEN-dpiv2-plugin)
 提供。将其安装为 `/data/MaxHEN/plugins/DPIV00001.elf` 后，MaxHEN 会自动发现
 并启动；插件动态设置页提供启用、API 端口、WebUI 端口和重启控制。浏览器仍是
 安装操作界面，保留分块上传、队列管理、暂存文件复用和 SSE 实时进度。默认 WebUI

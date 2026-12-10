@@ -28,7 +28,7 @@ static constexpr const char kLegacyHomeTopNavUri[] = "MaxHEN?NavUI";
 
 static bool is_home_top_nav_uri(const std::string &uri) {
   return uri == kHomeTopNavUri || uri == kHomeTopNavPaddedUri ||
-         uri == kLegacyHomeTopNavUri || uri == "OnionHEN?NavUI=1";
+         uri == kLegacyHomeTopNavUri;
 }
 
 bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBootAction) {
