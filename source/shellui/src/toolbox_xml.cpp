@@ -831,10 +831,13 @@ void append_toolbox_pkg_group(ps5ui::Group& g) {
       .group(
           "id_remote_pkg_webui", toolbox_i18n::tr("pkg.remote_webui"),
           [&webui_url](ps5ui::Group& r) {
-            r.label("id_remote_pkg_url",
-                    toolbox_i18n::format("pkg.remote_webui.url_fmt",
-                                         webui_url.c_str()),
-                    ps5ui::Style::Center)
+            r.button("id_open_maxhen_browser",
+                     "🌐 Open MaxHEN Studio Browser",
+                     "Launch console Web Browser to " + webui_url)
+                .label("id_remote_pkg_url",
+                       toolbox_i18n::format("pkg.remote_webui.url_fmt",
+                                            webui_url.c_str()),
+                       ps5ui::Style::Center)
                 .label("id_remote_pkg_step1",
                        toolbox_i18n::tr("pkg.remote_webui.step1"))
                 .label("id_remote_pkg_step2",

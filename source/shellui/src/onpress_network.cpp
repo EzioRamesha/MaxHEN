@@ -3,8 +3,12 @@
 #include "onpress.hpp"
 #include "remote_play.hpp"
 
+#include <arpa/inet.h>
 #include <cstdlib>
 #include <fstream>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 static OnPressResult id_disp_titleids(OnPressContext &ctx) {
   bool &dis_tids = ctx.pending.display_tids;
@@ -48,10 +52,31 @@ static OnPressResult id_save_rp_info(OnPressContext &) {
   return OnPressResult::Consumed;
 }
 
+static OnPressResult id_open_maxhen_browser(OnPressContext &) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  if (fd >= 0) {
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(9080);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (::connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) == 0) {
+      const char req[] =
+          "POST /api/system/open_browser HTTP/1.1\r\n"
+          "Host: 127.0.0.1:9080\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+      (void)::send(fd, req, sizeof(req) - 1, 0);
+      char buf[128];
+      (void)::recv(fd, buf, sizeof(buf), 0);
+    }
+    ::close(fd);
+  }
+  return OnPressResult::Consumed;
+}
+
 static const OnPressExactEntry kExact[] = {
     {"id_disp_titleids", id_disp_titleids},
     {"id_remote_play", id_remote_play},
     {"id_save_rp_info", id_save_rp_info},
+    {"id_open_maxhen_browser", id_open_maxhen_browser},
 };
 
 const OnPressExactEntry *onpress_network_exact(size_t *count) {

@@ -39,6 +39,7 @@
 #include <cstring>
 #include <ctime>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <mutex>
@@ -10248,15 +10249,24 @@ void handle_client(int fd) {
   }
 
   if (method == "POST" && path == "/api/system/open_browser") {
-    const char *browser_tid =
+    using LaunchWebBrowserFn = int (*)(const char *, const void *);
+    LaunchWebBrowserFn launch_wb = reinterpret_cast<LaunchWebBrowserFn>(
+        ::dlsym(RTLD_DEFAULT, "sceSystemServiceLaunchWebBrowser"));
+    int rc = -1;
+    if (launch_wb) {
+      rc = launch_wb("http://127.0.0.1:9080/", nullptr);
+    }
+    if (rc < 0) {
+      const char *browser_tid =
 #ifdef PS4
-        "NPXS20102";
+          "NPXS20102";
 #else
-        "NPXS40013";
+          "NPXS40013";
 #endif
-    const int rc = launch_app_by_tid(browser_tid);
-    max_notify(1, "MaxHEN Studio: http://<PS5-IP>:9080/");
-    send_json(fd, rc >= 0 ? 200 : 200,
+      rc = launch_app_by_tid(browser_tid);
+    }
+    max_notify(1, "MaxHEN Studio: http://127.0.0.1:9080/");
+    send_json(fd, 200,
               rc >= 0 ? "{\"ok\":true,\"launched\":true}"
                       : "{\"ok\":true,\"launched\":false,\"message\":\"Sent URL toast to TV (open Browser or scan QR)\"}");
     return;
