@@ -20,20 +20,15 @@
 extern "C" {
 int sceKernelGetCpuTemperature(int *cputemp);
 int sceKernelGetSocSensorTemperature(int sensorId, int *soctime);
-int sceKernelGetProsperoSystemSwVersion(void *sw_ver);
 }
+
+MonoObject *CreateUIColor(float r, float g, float b, float a);
 
 namespace max::shellui::toolbox_hero {
 namespace {
 
 constexpr const char *kPuiUi3Namespace = "Sce.PlayStation.PUI.UI3";
 constexpr const char *kCustomElementId = "id_maxhen_hero_banner";
-
-struct SwVerBuf {
-  uint64_t size;
-  char ver_str[0x1c];
-  uint32_t version;
-};
 
 MonoDomain *current_domain() {
   return mono_domain_get ? mono_domain_get() : nullptr;
@@ -194,12 +189,13 @@ void try_load_logo(MonoObject *img_box) {
 }
 
 std::string build_status_line() {
-  SwVerBuf sw{};
-  sw.size = sizeof(sw);
+  OrbisKernelSwVersion sw{};
+  sw.Size = sizeof(sw);
   std::string fw = "PS5";
-  if (sceKernelGetProsperoSystemSwVersion(&sw) == 0 && sw.version != 0) {
-    const unsigned maj = (sw.version >> 24) & 0xFFu;
-    const unsigned min = (sw.version >> 16) & 0xFFu;
+  if (sceKernelGetProsperoSystemSwVersion &&
+      sceKernelGetProsperoSystemSwVersion(&sw) == 0 && sw.Version != 0) {
+    const unsigned maj = (sw.Version >> 24) & 0xFFu;
+    const unsigned min = (sw.Version >> 16) & 0xFFu;
     char fbuf[32];
     std::snprintf(fbuf, sizeof(fbuf), "FW %X.%02X", maj, min);
     fw = fbuf;
