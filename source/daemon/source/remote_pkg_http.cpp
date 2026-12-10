@@ -1292,7 +1292,15 @@ $("cfgFanTemp").oninput=()=>$("fanVal").textContent=$("cfgFanTemp").value;
 $("cfgOvX").oninput=()=>$("ovXVal").textContent=$("cfgOvX").value;
 $("cfgOvY").oninput=()=>$("ovYVal").textContent=$("cfgOvY").value;
 
-let chosenFile=null;
+let chosenFile=null,bgWakeLock=null;
+async function bgTransferStart(){
+  try{if("wakeLock" in navigator&&!bgWakeLock)bgWakeLock=await navigator.wakeLock.request("screen");}catch{}
+  try{if(typeof rmKeepAliveStart==="function")rmKeepAliveStart();}catch{}
+}
+function bgTransferStop(){
+  try{if(bgWakeLock){bgWakeLock.release().catch(()=>{});bgWakeLock=null;}}catch{}
+  try{if(typeof rmKeepAliveStop==="function"&&typeof rmIdx!=="undefined"&&(rmIdx<0||rmPaused))rmKeepAliveStop();}catch{}
+}
 $("dropZone").onclick=()=>$("fileInput").click();
 $("fileInput").onchange=e=>{if(e.target.files[0]){chosenFile=e.target.files[0];$("uploadBtn").disabled=false;$("upStat").textContent="Selected: "+chosenFile.name+" ("+fmtBytes(chosenFile.size)+")";}};
 $("dropZone").ondragover=e=>{e.preventDefault();$("dropZone").classList.add("over");};
@@ -1316,11 +1324,13 @@ $("uploadBtn").onclick=()=>{
     }
   };
   xhr.onload=()=>{
+    bgTransferStop();
     try{const r=JSON.parse(xhr.responseText);toast(r.message||(r.ok?"Done":"Failed"));}catch{toast("HTTP "+xhr.status);}
     $("upStat").textContent="Complete";refresh();
   };
-  xhr.onerror=()=>{toast("Upload failed");$("upStat").textContent="Error";};
+  xhr.onerror=()=>{bgTransferStop();toast("Upload failed");$("upStat").textContent="Error";};
   $("uploadBtn").disabled=true;
+  bgTransferStart();
   xhr.send(chosenFile);
 };
 
@@ -1983,6 +1993,7 @@ for(const p of [0,1]){
   $("fmUpFile"+p).onclick=()=>{fmSetActive(p);$("fmFileInput"+p).click();};
   const doUpload=async(files)=>{
     $("fmTaskCard").classList.remove("hidden");
+    bgTransferStart();
     const CHUNK=4*1024*1024;
     for(let idx=0;idx<files.length;idx++){
       const f=files[idx];
@@ -2041,6 +2052,7 @@ for(const p of [0,1]){
         xhr.send(f);
       });
     }
+    bgTransferStop();
     $("fmTaskCard").classList.add("hidden");
     toast("Upload complete");fmLoad(p,fmPanes[p].cur);
   };
