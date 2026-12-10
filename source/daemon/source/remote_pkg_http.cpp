@@ -5610,27 +5610,6 @@ void handle_client(int fd) {
     send_json(fd, 200, max::daemon::game_profiles::get_profile_json(tid));
     return;
   }
-  if (method == "POST" && path == "/api/profiles") {
-    std::string tid;
-    if (!extract_json_string(body, "tid", tid) || tid.empty()) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing tid\"}");
-      return;
-    }
-    bool en = true, ov = false, fps = false, hz120 = false, fan = false;
-    int temp = 70;
-    (void)extract_json_bool(body, "enabled", en);
-    (void)extract_json_bool(body, "overlay_enabled", ov);
-    (void)extract_json_bool(body, "overlay_fps", fps);
-    (void)extract_json_bool(body, "force_120hz", hz120);
-    (void)extract_json_bool(body, "enable_fan_speed", fan);
-    (void)extract_json_int(body, "fan_threshold", temp);
-    const bool ok = max::daemon::game_profiles::save_profile(
-        tid, en, ov, fps, hz120, fan, temp);
-    send_json(fd, ok ? 200 : 400,
-              ok ? "{\"ok\":true,\"message\":\"Profile saved\"}"
-                 : "{\"ok\":false,\"message\":\"Invalid title ID\"}");
-    return;
-  }
   if (method == "GET" && path == "/api/hero-theme") {
     std::string accent = "cyan";
     if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
@@ -5645,22 +5624,6 @@ void handle_client(int fd) {
       std::fclose(fp);
     }
     send_json(fd, 200, "{\"ok\":true,\"accent\":\"" + json_escape(accent) + "\"}");
-    return;
-  }
-  if (method == "POST" && path == "/api/hero-theme") {
-    std::string accent;
-    if (!extract_json_string(body, "accent", accent) || accent.empty()) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing accent\"}");
-      return;
-    }
-    (void)::mkdir("/data/MaxHEN", 0777);
-    if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "w")) {
-      std::fprintf(fp, "accent=%s\n", accent.c_str());
-      std::fclose(fp);
-      send_json(fd, 200, "{\"ok\":true,\"accent\":\"" + json_escape(accent) + "\"}");
-    } else {
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write hero_theme.cfg\"}");
-    }
     return;
   }
   if (method == "GET" && path == "/") {
@@ -7279,10 +7242,47 @@ void handle_client(int fd) {
                  : "{\"ok\":false,\"message\":\"Cheat sync failed\"}");
     return;
   }
+  if (method == "POST" && path == "/api/profiles") {
+    std::string tid;
+    if (!extract_json_string(body, "tid", tid) || tid.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing tid\"}");
+      return;
+    }
+    bool en = true, ov = false, fps = false, hz120 = false, fan = false;
+    int temp = 70;
+    (void)extract_json_bool(body, "enabled", en);
+    (void)extract_json_bool(body, "overlay_enabled", ov);
+    (void)extract_json_bool(body, "overlay_fps", fps);
+    (void)extract_json_bool(body, "force_120hz", hz120);
+    (void)extract_json_bool(body, "enable_fan_speed", fan);
+    (void)extract_json_int(body, "fan_threshold", temp);
+    const bool ok = max::daemon::game_profiles::save_profile(
+        tid, en, ov, fps, hz120, fan, temp);
+    send_json(fd, ok ? 200 : 400,
+              ok ? "{\"ok\":true,\"message\":\"Profile saved\"}"
+                 : "{\"ok\":false,\"message\":\"Invalid title ID\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/hero-theme") {
+    std::string accent;
+    if (!extract_json_string(body, "accent", accent) || accent.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing accent\"}");
+      return;
+    }
+    (void)::mkdir("/data/MaxHEN", 0777);
+    if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "w")) {
+      std::fprintf(fp, "accent=%s\n", accent.c_str());
+      std::fclose(fp);
+      send_json(fd, 200, "{\"ok\":true,\"accent\":\"" + json_escape(accent) + "\"}");
+    } else {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write hero_theme.cfg\"}");
+    }
+    return;
+  }
   if (method == "POST" && path == "/api/patches/sync") {
     std::string out;
     const bool ok = IPC_Client::get_instance(true).ipc_send_command(
-        BREW_UTIL_SYNC_PATCHES, "", out, nullptr, nullptr);
+        BREW_UTIL_SYNC_PATCHES, "", out, nullptr);
     send_json(fd, ok ? 200 : 500,
               ok && !out.empty() ? out
                                  : "{\"ok\":false,\"message\":\"Patch sync failed\"}");
