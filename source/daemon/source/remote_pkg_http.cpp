@@ -1609,6 +1609,9 @@ function closeMediaModal(){
   if(f)f.src="about:blank";
   $("imgModal").classList.add("hidden");
 }
+)HTML";
+
+const char kIndexHtmlScript1b[] = R"HTML(
 function fmMediaKind(name){
   const n=(name||"").toLowerCase();
   if(/\.(png|jpe?g|webp|gif|bmp|svg|ico|avif)$/.test(n))return "image";
@@ -6671,6 +6674,7 @@ void handle_client(int fd) {
     const size_t head_len = sizeof(kIndexHtmlHead) - 1;
     const size_t body2_len = sizeof(kIndexHtmlBody2) - 1;
     const size_t script_len = sizeof(kIndexHtmlScript) - 1;
+    const size_t script1b_len = sizeof(kIndexHtmlScript1b) - 1;
     const size_t script2_len = sizeof(kIndexHtmlScript2) - 1;
     const size_t script3_len = sizeof(kIndexHtmlScript3) - 1;
     const size_t script4_len = sizeof(kIndexHtmlScript4) - 1;
@@ -6680,7 +6684,7 @@ void handle_client(int fd) {
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
         "Content-Length: %zu\r\nConnection: close\r\n"
         "Access-Control-Allow-Origin: *\r\n\r\n",
-        head_len + body2_len + script_len + script2_len + script3_len + script4_len);
+        head_len + body2_len + script_len + script1b_len + script2_len + script3_len + script4_len);
     if (n > 0) {
       (void)send(fd, hdr, static_cast<size_t>(n), 0);
     }
@@ -6697,6 +6701,7 @@ void handle_client(int fd) {
     if (send_chunk(kIndexHtmlHead, head_len) &&
         send_chunk(kIndexHtmlBody2, body2_len) &&
         send_chunk(kIndexHtmlScript, script_len) &&
+        send_chunk(kIndexHtmlScript1b, script1b_len) &&
         send_chunk(kIndexHtmlScript2, script2_len) &&
         send_chunk(kIndexHtmlScript3, script3_len)) {
       (void)send_chunk(kIndexHtmlScript4, script4_len);
