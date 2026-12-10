@@ -221,6 +221,16 @@ void createJson_hook(MonoObject* inst, MonoObject* array, MonoString* id, MonoSt
                      mono_string_new(dom, "★ Go to Game Hub"),
                      mono_string_new(dom, ("psgamehub:main?titleId=" + g_ui.current_menu_tid).c_str()),
                      actionId, nullptr, subMenu, enable);
+                orig(inst, array,
+                     mono_string_new(dom, "MENU_ID_BACKUP_SAVE"),
+                     mono_string_new(dom, "★ Backup Save"),
+                     mono_string_new(dom, ("MaxHEN?BackupSave&titleid=" + g_ui.current_menu_tid).c_str()),
+                     actionId, nullptr, subMenu, enable);
+                orig(inst, array,
+                     mono_string_new(dom, "MENU_ID_DUMP_GAME"),
+                     mono_string_new(dom, "★ Dump Game"),
+                     mono_string_new(dom, ("MaxHEN?DumpGame&titleid=" + g_ui.current_menu_tid).c_str()),
+                     actionId, nullptr, subMenu, enable);
                 if (max::shellui::folders::home_folders_active()) {
                     for (const auto &opt :
                          max::shellui::folders::folder_options(g_ui.current_menu_tid)) {

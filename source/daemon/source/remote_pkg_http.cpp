@@ -7,6 +7,7 @@
 
 #include "daemon_klog.hpp"
 #include "daemon_mem_scan.hpp"
+#include "game_profiles.hpp"
 #include "daemon_ops.hpp"
 #include "elfldr_remote.h"
 #include "globalconf.hpp"
@@ -112,6 +113,12 @@ const char kIndexHtmlHead[] = R"HTML(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#070b14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MaxHEN Studio">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
 <title>MaxHEN Studio • Remote PKG &amp; Control</title>
 <style>
 :root{
@@ -540,6 +547,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <span>Running Game Cheats <span class="sub" id="cheatTidSub">--</span></span>
         <span class="row">
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="cheatSyncBtn">Sync Cheats Repo</button>
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="patchSyncBtn">Sync XML Patches</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="cheatRefreshBtn">Refresh</button>
         </span>
       </h2>
@@ -1050,7 +1058,7 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   if(btn.dataset.tab==="logs")logsLoadList();
   if(btn.dataset.tab==="cfg")rawCfgLoad();
 });
-document.querySelectorAll(".theme-card").forEach(s=>s.onclick=()=>{localStorage.setItem("oh_theme",s.dataset.t);applyPrefs();});
+document.querySelectorAll(".theme-card").forEach(s=>s.onclick=()=>{const t=s.dataset.t;localStorage.setItem("oh_theme",t);applyPrefs();fetch("/api/hero-theme",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({accent:t})}).catch(()=>{});});
 $("densitySel").onchange=()=>{localStorage.setItem("oh_density",$("densitySel").value);applyPrefs();};
 $("cfgFanTemp").oninput=()=>$("fanVal").textContent=$("cfgFanTemp").value;
 $("cfgOvX").oninput=()=>$("ovXVal").textContent=$("cfgOvX").value;
@@ -1825,6 +1833,12 @@ $("cheatSyncBtn").onclick=async()=>{
   const r=await fetch("/api/cheats/sync",{method:"POST"});const d=await r.json();
   toast(d.message||(d.ok?"Sync started":"Failed"));
 };
+$("patchSyncBtn").onclick=async()=>{
+  toast("Syncing 60FPS/XML patches...");
+  const r=await fetch("/api/patches/sync",{method:"POST"});const d=await r.json();
+  toast(d.ok?("Synced "+(d.count||0)+" XML patches ("+(d.tag||"")+")"):(d.message||"Patch sync failed"));
+  cheatsLoad();
+};
 $("killGameBtn").onclick=async()=>{
   if(!confirm("Force kill the currently running game?"))return;
   const r=await fetch("/api/tools/kill_game",{method:"POST"});const d=await r.json();
@@ -1868,7 +1882,23 @@ function gamesRender(){
       const d=await r.json();if(!d.ok)return toast(d.message||"No savedata");
       document.querySelector('.tab[data-tab="fm"]').click();fmStartTaskPoll();
     };
-    act.append(lb,usbBtn,locBtn);el.append(left,act);gl.appendChild(el);
+    const dumpBtn=document.createElement("button");dumpBtn.className="btn sec";dumpBtn.style.cssText="padding:6px 9px;font-size:11px";dumpBtn.textContent="📦 Dump";
+    dumpBtn.onclick=async()=>{
+      if(!confirm("Dump "+g.tid+" to USB0/MaxHEN_dumps (or /data/MaxHEN/dumps)?"))return;
+      const r=await fetch("/api/games/dump",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid:g.tid})});
+      const d=await r.json();toast(d.message||(d.ok?"Dump started":"Failed"));
+      if(d.ok){document.querySelector('.tab[data-tab="fm"]').click();fmStartTaskPoll();}
+    };
+    const profBtn=document.createElement("button");profBtn.className="btn sec";profBtn.style.cssText="padding:6px 9px;font-size:11px";profBtn.textContent="⚙️ Profile";
+    profBtn.onclick=async()=>{
+      const pr=await fetch("/api/profiles?tid="+encodeURIComponent(g.tid));const p=await pr.json();
+      const ov=confirm("Per-Game Profile for "+g.tid+":\nEnable FPS Overlay for this game?\n(OK = ON, Cancel = OFF)");
+      const hz=confirm("Force 120Hz for "+g.tid+"?\n(OK = ON, Cancel = OFF)");
+      const fan=confirm("Enable Custom Fan Control for "+g.tid+"?\n(OK = ON, Cancel = OFF)");
+      const sr=await fetch("/api/profiles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid:g.tid,enabled:true,overlay_enabled:ov,overlay_fps:ov,force_120hz:hz,enable_fan_speed:fan,fan_threshold:p.fan_threshold||70})});
+      const sd=await sr.json();toast(sd.message||(sd.ok?"Profile saved":"Failed"));
+    };
+    act.append(lb,usbBtn,locBtn,dumpBtn,profBtn);el.append(left,act);gl.appendChild(el);
   }
 }
 async function saveBackupsLoad(){
@@ -5563,6 +5593,76 @@ void handle_client(int fd) {
   }
   const size_t body_off = hdr_end + 4;
 
+  if (method == "GET" && path == "/manifest.json") {
+    send_json(fd, 200,
+              "{\"name\":\"MaxHEN Studio\",\"short_name\":\"MaxHEN\","
+              "\"start_url\":\"/\",\"display\":\"standalone\","
+              "\"background_color\":\"#070b14\",\"theme_color\":\"#38bdf8\","
+              "\"icons\":[{\"src\":\"/icon.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"}]}");
+    return;
+  }
+  if (method == "GET" && path == "/icon.png") {
+    handle_fs_download(fd, "/data/MaxHEN/maxhen.png", true, "");
+    return;
+  }
+  if (method == "GET" && path == "/api/profiles") {
+    const std::string tid = query_param(query, "tid");
+    send_json(fd, 200, max::daemon::game_profiles::get_profile_json(tid));
+    return;
+  }
+  if (method == "POST" && path == "/api/profiles") {
+    std::string tid;
+    if (!extract_json_string(body, "tid", tid) || tid.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing tid\"}");
+      return;
+    }
+    bool en = true, ov = false, fps = false, hz120 = false, fan = false;
+    int temp = 70;
+    (void)extract_json_bool(body, "enabled", en);
+    (void)extract_json_bool(body, "overlay_enabled", ov);
+    (void)extract_json_bool(body, "overlay_fps", fps);
+    (void)extract_json_bool(body, "force_120hz", hz120);
+    (void)extract_json_bool(body, "enable_fan_speed", fan);
+    (void)extract_json_int(body, "fan_threshold", temp);
+    const bool ok = max::daemon::game_profiles::save_profile(
+        tid, en, ov, fps, hz120, fan, temp);
+    send_json(fd, ok ? 200 : 400,
+              ok ? "{\"ok\":true,\"message\":\"Profile saved\"}"
+                 : "{\"ok\":false,\"message\":\"Invalid title ID\"}");
+    return;
+  }
+  if (method == "GET" && path == "/api/hero-theme") {
+    std::string accent = "cyan";
+    if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
+      char buf[128];
+      while (std::fgets(buf, sizeof(buf), fp)) {
+        std::string line(buf);
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
+          line.pop_back();
+        if (line.rfind("accent=", 0) == 0)
+          accent = line.substr(7);
+      }
+      std::fclose(fp);
+    }
+    send_json(fd, 200, "{\"ok\":true,\"accent\":\"" + json_escape(accent) + "\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/hero-theme") {
+    std::string accent;
+    if (!extract_json_string(body, "accent", accent) || accent.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing accent\"}");
+      return;
+    }
+    (void)::mkdir("/data/MaxHEN", 0777);
+    if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "w")) {
+      std::fprintf(fp, "accent=%s\n", accent.c_str());
+      std::fclose(fp);
+      send_json(fd, 200, "{\"ok\":true,\"accent\":\"" + json_escape(accent) + "\"}");
+    } else {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write hero_theme.cfg\"}");
+    }
+    return;
+  }
   if (method == "GET" && path == "/") {
     const size_t head_len = sizeof(kIndexHtmlHead) - 1;
     const size_t script_len = sizeof(kIndexHtmlScript) - 1;
@@ -7177,6 +7277,55 @@ void handle_client(int fd) {
     send_json(fd, ok ? 200 : 500,
               ok ? "{\"ok\":true,\"message\":\"Cheat sync started\"}"
                  : "{\"ok\":false,\"message\":\"Cheat sync failed\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/patches/sync") {
+    std::string out;
+    const bool ok = IPC_Client::get_instance(true).ipc_send_command(
+        BREW_UTIL_SYNC_PATCHES, "", out, nullptr, nullptr);
+    send_json(fd, ok ? 200 : 500,
+              ok && !out.empty() ? out
+                                 : "{\"ok\":false,\"message\":\"Patch sync failed\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/games/dump") {
+    std::string tid;
+    if (!extract_json_string(body, "tid", tid) || !is_valid_tid(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid Title ID\"}");
+      return;
+    }
+    std::string src;
+    const std::string cands[] = {
+        "/mnt/sandbox/pfsmnt/" + tid + "-app0-patch0-union",
+        "/mnt/sandbox/pfsmnt/" + tid + "-app0-nest",
+        "/user/app/" + tid,
+        "/mnt/ext0/user/app/" + tid,
+    };
+    struct stat st {};
+    for (const auto &c : cands) {
+      if (::stat(c.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+        src = c;
+        break;
+      }
+    }
+    if (src.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Game path not found (launch game first for decrypted dump)\"}");
+      return;
+    }
+    std::string dest_root = "/data/MaxHEN/dumps";
+    if (::stat("/mnt/usb0", &st) == 0 && S_ISDIR(st.st_mode))
+      dest_root = "/mnt/usb0/MaxHEN_dumps";
+    (void)::mkdir(dest_root.c_str(), 0777);
+    const std::string dest = dest_root + "/" + tid;
+    int st_code = 200;
+    std::string err;
+    if (!start_fs_task("copy", false, {{src, dest}}, false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200,
+              "{\"ok\":true,\"async\":true,\"dest\":\"" + json_escape(dest) +
+                  "\",\"message\":\"Dumping " + json_escape(tid) + " in background\"}");
     return;
   }
   if (method == "POST" && path == "/api/games/launch") {

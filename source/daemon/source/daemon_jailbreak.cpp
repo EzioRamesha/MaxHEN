@@ -25,6 +25,7 @@
 
 #include "daemon_ops.hpp"
 #include "app_lifecycle_runtime.hpp"
+#include "game_profiles.hpp"
 #include "globalconf.hpp"
 #include "target_patch_runtime.hpp"
 
@@ -425,6 +426,7 @@ public:
 
     const std::string started_tid(decision.title_id);
     tracker_.track(decision.pid, decision.app_id, started_tid);
+    max::daemon::game_profiles::on_game_started(started_tid);
     if (started_pid_out != nullptr)
       *started_pid_out = decision.pid;
     LOG_INFO("[lifecycle] Big App started pid=%d appid=%u tid=%s via=%s "
@@ -445,6 +447,8 @@ public:
             pid, app.app_id, app.title_id))
       return false;
 
+    max::daemon::game_profiles::on_game_exited(app.title_id);
+
     LOG_INFO("[lifecycle] Big App exited pid=%d appid=%u tid=%s",
              static_cast<int>(pid), app.app_id, app.title_id.c_str());
     return true;
@@ -456,6 +460,7 @@ public:
     for (const auto &[pid, app] : dead) {
       if (max::daemon::app_lifecycle::publish_big_app_exited(
               pid, app.app_id, app.title_id)) {
+        max::daemon::game_profiles::on_game_exited(app.title_id);
         LOG_INFO("[lifecycle] Big App exited (pruned) pid=%d appid=%u tid=%s",
                  static_cast<int>(pid), app.app_id, app.title_id.c_str());
       }

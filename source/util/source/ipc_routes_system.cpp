@@ -10,6 +10,7 @@
 #include "faulthandler.h"
 #include "ipc.hpp"
 #include "max_cjson.hpp"
+#include "miniz.h"
 #include "util_language.h"
 #include "util_platform.h"
 
@@ -274,6 +275,116 @@ static bool sync_existing_elf_in_dir(const std::string &dir,
   return updated_any;
 }
 
+Reply handle_sync_patches(const RequestContext &) {
+  max::cheats::sync::Ps5HttpTransport http;
+  std::string dl_url;
+  std::string tag = "latest";
+  {
+    max::cheats::sync::HttpRequest api_req{};
+    api_req.url =
+        "https://api.github.com/repos/illusionyy/libhijacker-game-patch/releases/latest";
+    api_req.method = "GET";
+    api_req.accept = "application/vnd.github+json";
+    api_req.user_agent = "MaxHEN-PatchSync/1.0";
+    api_req.timeout_ms = 15000;
+    api_req.max_body_bytes = 256 * 1024;
+    std::string body;
+    if (http.perform(api_req, [&](const void *p, size_t n) {
+          body.append(static_cast<const char *>(p), n);
+          return max::cheats::sync::SyncStatus::Ok;
+        }) == max::cheats::sync::SyncStatus::Ok) {
+      if (cJSON *root = cJSON_Parse(body.c_str())) {
+        const cJSON *ti = cJSON_GetObjectItemCaseSensitive(root, "tag_name");
+        if (cJSON_IsString(ti) && ti->valuestring)
+          tag = ti->valuestring;
+        const cJSON *assets = cJSON_GetObjectItemCaseSensitive(root, "assets");
+        if (cJSON_IsArray(assets)) {
+          for (int i = 0; i < cJSON_GetArraySize(assets); ++i) {
+            const cJSON *a = cJSON_GetArrayItem(assets, i);
+            const cJSON *an = cJSON_GetObjectItemCaseSensitive(a, "name");
+            const cJSON *au = cJSON_GetObjectItemCaseSensitive(
+                a, "browser_download_url");
+            if (cJSON_IsString(an) && cJSON_IsString(au)) {
+              const std::string nm(an->valuestring);
+              if (nm.size() > 4 && nm.substr(nm.size() - 4) == ".zip") {
+                dl_url = au->valuestring;
+                break;
+              }
+            }
+          }
+        }
+        cJSON_Delete(root);
+      }
+    }
+  }
+  if (dl_url.empty())
+    return Reply::failed("No XML patch archive found in latest release");
+
+  (void)::mkdir("/data/MaxHEN", 0777);
+  (void)::mkdir("/data/MaxHEN/tmp", 0777);
+  (void)::mkdir("/data/MaxHEN/patches", 0777);
+  (void)::mkdir("/data/MaxHEN/patches/xml", 0777);
+  const std::string zip_path = "/data/MaxHEN/tmp/patch_sync.zip";
+  const int fd = ::open(zip_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0)
+    return Reply::failed("Cannot open patch_sync.zip");
+
+  max::cheats::sync::HttpRequest dl_req{};
+  dl_req.url = dl_url.c_str();
+  dl_req.method = "GET";
+  dl_req.user_agent = "MaxHEN-PatchSync/1.0";
+  dl_req.timeout_ms = 45000;
+  dl_req.max_body_bytes = 32 * 1024 * 1024;
+  bool write_err = false;
+  const auto st = http.perform(dl_req, [&](const void *p, size_t n) {
+    const auto *cur = static_cast<const char *>(p);
+    size_t rem = n;
+    while (rem > 0) {
+      const ssize_t w = ::write(fd, cur, rem);
+      if (w <= 0) {
+        if (w < 0 && errno == EINTR)
+          continue;
+        write_err = true;
+        return max::cheats::sync::SyncStatus::Io;
+      }
+      cur += w;
+      rem -= static_cast<size_t>(w);
+    }
+    return max::cheats::sync::SyncStatus::Ok;
+  });
+  (void)::close(fd);
+  if (st != max::cheats::sync::SyncStatus::Ok || write_err) {
+    (void)::unlink(zip_path.c_str());
+    return Reply::failed("Patch archive download failed");
+  }
+
+  mz_zip_archive zip{};
+  int extracted = 0;
+  if (mz_zip_reader_init_file(&zip, zip_path.c_str(), 0)) {
+    const mz_uint num = mz_zip_reader_get_num_files(&zip);
+    for (mz_uint i = 0; i < num; ++i) {
+      mz_zip_archive_file_stat fstat{};
+      if (!mz_zip_reader_file_stat(&zip, i, &fstat) || fstat.m_is_directory)
+        continue;
+      std::string fname(fstat.m_filename);
+      const size_t sl = fname.find_last_of('/');
+      if (sl != std::string::npos)
+        fname = fname.substr(sl + 1);
+      if (fname.size() < 5 || fname.substr(fname.size() - 4) != ".xml")
+        continue;
+      const std::string out_xml = "/data/MaxHEN/patches/xml/" + fname;
+      if (mz_zip_reader_extract_to_file(&zip, i, out_xml.c_str(), 0))
+        ++extracted;
+    }
+    mz_zip_reader_end(&zip);
+  }
+  (void)::unlink(zip_path.c_str());
+  if (extracted == 0)
+    return Reply::failed("No .xml patches found in archive");
+  return Reply::ok("{\"ok\":true,\"count\":" + std::to_string(extracted) +
+                   ",\"tag\":\"" + tag + "\"}");
+}
+
 Reply handle_download_kstuff(const RequestContext &) {
   max::cheats::sync::Ps5HttpTransport http;
   std::string dl_url =
@@ -519,6 +630,8 @@ constexpr RouteEntry kSystemRoutes[] = {
      "BREW_UTIL_CHECK_UPDATE"},
     {BREW_UTIL_DOWNLOAD_UPDATE, PayloadKind::Json, handle_download_update,
      "BREW_UTIL_DOWNLOAD_UPDATE"},
+    {BREW_UTIL_SYNC_PATCHES, PayloadKind::None, handle_sync_patches,
+     "BREW_UTIL_SYNC_PATCHES"},
 };
 
 } // namespace

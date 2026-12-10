@@ -7,14 +7,19 @@
 #include "folders.hpp"
 #include "ipc.hpp"
 #include <max/proc_query.h>
+#include <max/notify.h>
 #include <msg.hpp>
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <pthread.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <fstream>
 #include <unistd.h>
 #include <vector>
 #include <atomic>
 #include <cstring>
+#include <memory>
 
 #include "shellui_state.hpp"
 #include "startup_guard.hpp"
@@ -25,6 +30,59 @@ std::string Mono_to_String(MonoString *str);
 static constexpr const char kHomeTopNavUri[] = "MaxHEN?NavUI=1";
 static constexpr const char kHomeTopNavPaddedUri[] = "MaxHEN?NavUI=001";
 static constexpr const char kLegacyHomeTopNavUri[] = "MaxHEN?NavUI";
+
+static void post_local_game_action(const std::string &path,
+                                   const std::string &body,
+                                   const char *ok_msg) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0)
+    return;
+  struct sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(9080);
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (::connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) ==
+      0) {
+    const std::string req =
+        "POST " + path +
+        " HTTP/1.1\r\nHost: 127.0.0.1:9080\r\nContent-Type: application/json\r\n"
+        "Content-Length: " +
+        std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+    size_t off = 0;
+    while (off < req.size()) {
+      const ssize_t n = ::send(fd, req.data() + off, req.size() - off, 0);
+      if (n <= 0)
+        break;
+      off += static_cast<size_t>(n);
+    }
+    char rbuf[256];
+    (void)::recv(fd, rbuf, sizeof(rbuf), 0);
+    max_notify(1, "%s", ok_msg);
+  } else {
+    max_notify(1, "Action failed (daemon offline)");
+  }
+  ::close(fd);
+}
+
+static void *backup_save_worker(void *arg) {
+  std::unique_ptr<std::string> tid(static_cast<std::string *>(arg));
+  if (!tid || tid->empty())
+    return nullptr;
+  post_local_game_action("/api/fs/backup_saves",
+                         "{\"tid\":\"" + *tid +
+                             "\",\"dest\":\"/data/MaxHEN/backups/savedata\"}",
+                         ("Save backup started: " + *tid).c_str());
+  return nullptr;
+}
+
+static void *dump_game_worker(void *arg) {
+  std::unique_ptr<std::string> tid(static_cast<std::string *>(arg));
+  if (!tid || tid->empty())
+    return nullptr;
+  post_local_game_action("/api/games/dump", "{\"tid\":\"" + *tid + "\"}",
+                         ("Game dump started: " + *tid).c_str());
+  return nullptr;
+}
 
 static bool is_home_top_nav_uri(const std::string &uri) {
   return uri == kHomeTopNavUri || uri == kHomeTopNavPaddedUri ||
@@ -73,6 +131,30 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
       max_bigapp_process_t proc{};
       if (max_resolve_running_bigapp(&proc) == 0 && proc.pid > 1)
         IPC_Client::get_instance(false).force_kill_pid(proc.pid);
+      return false;
+    }
+    else if (uri_string.rfind("MaxHEN?BackupSave&titleid=", 0) == 0) {
+      const std::string tid = uri_string.substr(26);
+      if (!tid.empty()) {
+        pthread_t th{};
+        auto *arg = new std::string(tid);
+        if (pthread_create(&th, nullptr, backup_save_worker, arg) == 0)
+          pthread_detach(th);
+        else
+          delete arg;
+      }
+      return false;
+    }
+    else if (uri_string.rfind("MaxHEN?DumpGame&titleid=", 0) == 0) {
+      const std::string tid = uri_string.substr(24);
+      if (!tid.empty()) {
+        pthread_t th{};
+        auto *arg = new std::string(tid);
+        if (pthread_create(&th, nullptr, dump_game_worker, arg) == 0)
+          pthread_detach(th);
+        else
+          delete arg;
+      }
       return false;
     }
     else {

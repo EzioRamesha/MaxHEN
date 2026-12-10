@@ -216,12 +216,50 @@ std::string build_status_line() {
   return line;
 }
 
+struct HeroPalette {
+  float ar, ag, ab;
+  float sr, sg, sb;
+};
+
+HeroPalette load_hero_palette() {
+  std::string accent = "cyan";
+  const char *paths[] = {"/user/data/MaxHEN/hero_theme.cfg",
+                         "/data/MaxHEN/hero_theme.cfg"};
+  for (const char *p : paths) {
+    FILE *fp = std::fopen(p, "r");
+    if (!fp)
+      continue;
+    char buf[128];
+    while (std::fgets(buf, sizeof(buf), fp)) {
+      std::string line(buf);
+      while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
+        line.pop_back();
+      if (line.rfind("accent=", 0) == 0)
+        accent = line.substr(7);
+    }
+    std::fclose(fp);
+    break;
+  }
+  if (accent == "crimson")
+    return {0.98f, 0.30f, 0.45f, 0.99f, 0.56f, 0.65f};
+  if (accent == "emerald")
+    return {0.20f, 0.83f, 0.60f, 0.43f, 0.91f, 0.72f};
+  if (accent == "amber" || accent == "gold")
+    return {0.98f, 0.75f, 0.14f, 0.99f, 0.84f, 0.40f};
+  if (accent == "violet")
+    return {0.75f, 0.52f, 0.99f, 0.84f, 0.68f, 0.99f};
+  if (accent == "ps5")
+    return {0.00f, 0.60f, 1.00f, 0.38f, 0.75f, 1.00f};
+  return {0.14f, 0.82f, 0.96f, 0.28f, 0.88f, 0.98f};
+}
+
 } // namespace
 
 void attach_panel(const std::string &element_id, MonoObject *item) {
   if (element_id != kCustomElementId || !item)
     return;
 
+  const HeroPalette pal = load_hero_palette();
   MonoObject *card = make_rect_panel(0.0f, 0.0f, 1300.0f, 188.0f, 0.06f, 0.09f,
                                      0.15f, 0.90f);
   if (!card) {
@@ -232,13 +270,13 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   set_float(item, "Widget", "Width", 1300.0f);
   set_float(item, "Widget", "Height", 188.0f);
 
-  // Cyan left accent bar + subtle top/bottom glass borders.
-  if (MonoObject *bar = make_rect_panel(0.0f, 0.0f, 6.0f, 188.0f, 0.14f, 0.82f,
-                                        0.96f, 0.98f)) {
+  // Dynamic accent left bar + top/bottom glass borders.
+  if (MonoObject *bar = make_rect_panel(0.0f, 0.0f, 6.0f, 188.0f, pal.ar, pal.ag,
+                                        pal.ab, 0.98f)) {
     append_child(card, bar);
   }
-  if (MonoObject *top_line = make_rect_panel(6.0f, 0.0f, 1294.0f, 2.0f, 0.14f,
-                                             0.82f, 0.96f, 0.45f)) {
+  if (MonoObject *top_line = make_rect_panel(6.0f, 0.0f, 1294.0f, 2.0f, pal.ar,
+                                             pal.ag, pal.ab, 0.45f)) {
     append_child(card, top_line);
   }
   if (MonoObject *bot_line = make_rect_panel(6.0f, 186.0f, 1294.0f, 2.0f, 0.96f,
@@ -266,8 +304,8 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     append_child(card, title);
   }
   if (MonoObject *status = make_label(190.0f, 78.0f, 1080.0f, 38.0f,
-                                      build_status_line(), 0.28f, 0.88f, 0.98f,
-                                      0.98f)) {
+                                      build_status_line(), pal.sr, pal.sg,
+                                      pal.sb, 0.98f)) {
     append_child(card, status);
   }
   if (MonoObject *hint = make_label(
