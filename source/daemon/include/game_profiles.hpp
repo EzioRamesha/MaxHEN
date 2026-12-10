@@ -13,6 +13,7 @@ namespace max::daemon::game_profiles {
 void on_game_started(const std::string &title_id);
 void on_game_exited(const std::string &title_id);
 
+std::string get_playtime_json();
 std::string get_profile_json(const std::string &title_id);
 bool save_profile(const std::string &title_id, bool enabled,
                   bool overlay_enabled, bool overlay_fps, bool force_120hz,

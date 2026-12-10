@@ -3,6 +3,7 @@
  * Per-game runtime profiles (/data/MaxHEN/profiles/<TID>.cfg).
  */
 #include "game_profiles.hpp"
+#include "daemon_mem_scan.hpp"
 #include "globalconf.hpp"
 
 #include <max/log.h>
@@ -12,6 +13,8 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <map>
 #include <mutex>
 #include <sys/stat.h>
 
@@ -46,6 +49,66 @@ struct SavedGlobalState {
 
 std::mutex g_mu;
 SavedGlobalState g_saved;
+
+struct PlaytimeEntry {
+  uint64_t total_sec = 0;
+  uint32_t sessions = 0;
+  int64_t last_played = 0;
+};
+std::map<std::string, PlaytimeEntry> g_playtime;
+bool g_playtime_loaded = false;
+std::string g_active_tid;
+std::time_t g_active_start = 0;
+
+void load_playtime_locked() {
+  if (g_playtime_loaded)
+    return;
+  g_playtime_loaded = true;
+  FILE *fp = std::fopen("/data/MaxHEN/playtime.cfg", "r");
+  if (!fp)
+    return;
+  char buf[256];
+  while (std::fgets(buf, sizeof(buf), fp)) {
+    char tid[32]{};
+    unsigned long long sec = 0;
+    unsigned int sess = 0;
+    long long last = 0;
+    if (std::sscanf(buf, "%31[^=]=%llu,%u,%lld", tid, &sec, &sess, &last) >= 2) {
+      g_playtime[tid] = {static_cast<uint64_t>(sec), static_cast<uint32_t>(sess),
+                         static_cast<int64_t>(last)};
+    }
+  }
+  std::fclose(fp);
+}
+
+void save_playtime_locked() {
+  (void)::mkdir("/data/MaxHEN", 0777);
+  FILE *fp = std::fopen("/data/MaxHEN/playtime.cfg", "w");
+  if (!fp)
+    return;
+  for (const auto &[tid, e] : g_playtime) {
+    std::fprintf(fp, "%s=%llu,%u,%lld\n", tid.c_str(),
+                 static_cast<unsigned long long>(e.total_sec),
+                 static_cast<unsigned>(e.sessions),
+                 static_cast<long long>(e.last_played));
+  }
+  std::fclose(fp);
+}
+
+void flush_active_playtime_locked() {
+  if (g_active_tid.empty() || g_active_start <= 0)
+    return;
+  const std::time_t now = std::time(nullptr);
+  if (now > g_active_start) {
+    load_playtime_locked();
+    auto &e = g_playtime[g_active_tid];
+    e.total_sec += static_cast<uint64_t>(now - g_active_start);
+    e.last_played = static_cast<int64_t>(now);
+    save_playtime_locked();
+  }
+  g_active_tid.clear();
+  g_active_start = 0;
+}
 
 bool valid_tid(const std::string &tid) {
   if (tid.size() < 4 || tid.size() > 16)
@@ -124,6 +187,17 @@ void on_game_started(const std::string &title_id) {
   std::lock_guard<std::mutex> lk(g_mu);
   if (!valid_tid(title_id))
     return;
+  flush_active_playtime_locked();
+  load_playtime_locked();
+  {
+    auto &e = g_playtime[title_id];
+    ++e.sessions;
+    e.last_played = static_cast<int64_t>(std::time(nullptr));
+    save_playtime_locked();
+  }
+  g_active_tid = title_id;
+  g_active_start = std::time(nullptr);
+
   if (g_saved.active && g_saved.title_id != title_id)
     restore_locked();
 
@@ -160,10 +234,33 @@ void on_game_started(const std::string &title_id) {
 
 void on_game_exited(const std::string &title_id) {
   std::lock_guard<std::mutex> lk(g_mu);
+  flush_active_playtime_locked();
+  max::daemon::mem_scan::clear_freezes();
   if (g_saved.active &&
       (title_id.empty() || g_saved.title_id == title_id)) {
     restore_locked();
   }
+}
+
+std::string get_playtime_json() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  load_playtime_locked();
+  std::string j = "{\"ok\":true,\"games\":{";
+  bool first = true;
+  const std::time_t now = std::time(nullptr);
+  for (const auto &[tid, e] : g_playtime) {
+    uint64_t sec = e.total_sec;
+    if (tid == g_active_tid && g_active_start > 0 && now > g_active_start)
+      sec += static_cast<uint64_t>(now - g_active_start);
+    if (!first)
+      j += ",";
+    first = false;
+    j += "\"" + tid + "\":{\"seconds\":" + std::to_string(sec) +
+         ",\"sessions\":" + std::to_string(e.sessions) +
+         ",\"last_played\":" + std::to_string(e.last_played) + "}";
+  }
+  j += "}}";
+  return j;
 }
 
 std::string get_profile_json(const std::string &title_id) {

@@ -275,6 +275,115 @@ static bool sync_existing_elf_in_dir(const std::string &dir,
   return updated_any;
 }
 
+Reply handle_install_payload_url(const RequestContext &ctx) {
+  if (!ctx.json)
+    return Reply::invalid("Invalid JSON");
+  const cJSON *repo_item = cJSON_GetObjectItemCaseSensitive(ctx.json, "repo");
+  const cJSON *asset_item = cJSON_GetObjectItemCaseSensitive(ctx.json, "asset");
+  if (!cJSON_IsString(repo_item) || !repo_item->valuestring ||
+      !cJSON_IsString(asset_item) || !asset_item->valuestring) {
+    return Reply::invalid("Missing repo or asset");
+  }
+  const std::string repo = repo_item->valuestring;
+  const std::string asset = asset_item->valuestring;
+  if (repo.find("..") != std::string::npos || asset.find('/') != std::string::npos ||
+      asset.find("..") != std::string::npos || asset.empty()) {
+    return Reply::invalid("Invalid repo or asset");
+  }
+
+  max::cheats::sync::Ps5HttpTransport http;
+  const std::string api_url =
+      "https://api.github.com/repos/" + repo + "/releases/latest";
+  std::string dl_url =
+      "https://github.com/" + repo + "/releases/latest/download/" + asset;
+  std::string tag = "latest";
+  {
+    max::cheats::sync::HttpRequest api_req{};
+    api_req.url = api_url.c_str();
+    api_req.method = "GET";
+    api_req.accept = "application/vnd.github+json";
+    api_req.user_agent = "MaxHEN-Store/1.0";
+    api_req.timeout_ms = 15000;
+    api_req.max_body_bytes = 256 * 1024;
+    std::string body;
+    if (http.perform(api_req, [&](const void *p, size_t n) {
+          body.append(static_cast<const char *>(p), n);
+          return max::cheats::sync::SyncStatus::Ok;
+        }) == max::cheats::sync::SyncStatus::Ok) {
+      if (cJSON *root = cJSON_Parse(body.c_str())) {
+        const cJSON *ti = cJSON_GetObjectItemCaseSensitive(root, "tag_name");
+        if (cJSON_IsString(ti) && ti->valuestring)
+          tag = ti->valuestring;
+        const cJSON *assets = cJSON_GetObjectItemCaseSensitive(root, "assets");
+        if (cJSON_IsArray(assets)) {
+          for (int i = 0; i < cJSON_GetArraySize(assets); ++i) {
+            const cJSON *a = cJSON_GetArrayItem(assets, i);
+            const cJSON *an = cJSON_GetObjectItemCaseSensitive(a, "name");
+            const cJSON *au = cJSON_GetObjectItemCaseSensitive(
+                a, "browser_download_url");
+            if (cJSON_IsString(an) && cJSON_IsString(au) &&
+                std::string(an->valuestring) == asset) {
+              dl_url = au->valuestring;
+              break;
+            }
+          }
+        }
+        cJSON_Delete(root);
+      }
+    }
+  }
+
+  (void)::mkdir("/data/MaxHEN", 0777);
+  (void)::mkdir("/data/MaxHEN/payloads", 0777);
+  const std::string tmp_path = "/data/MaxHEN/payloads/" + asset + ".tmp";
+  const std::string final_path = "/data/MaxHEN/payloads/" + asset;
+  const int fd = ::open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0)
+    return Reply::failed("Cannot open payload staging file");
+
+  max::cheats::sync::HttpRequest dl_req{};
+  dl_req.url = dl_url.c_str();
+  dl_req.method = "GET";
+  dl_req.user_agent = "MaxHEN-Store/1.0";
+  dl_req.timeout_ms = 45000;
+  dl_req.max_body_bytes = 32 * 1024 * 1024;
+  size_t total_bytes = 0;
+  unsigned char magic[4]{};
+  bool write_err = false;
+  const auto st = http.perform(dl_req, [&](const void *p, size_t n) {
+    const auto *cur = static_cast<const unsigned char *>(p);
+    for (size_t i = 0; i < n && total_bytes + i < 4; ++i)
+      magic[total_bytes + i] = cur[i];
+    size_t rem = n;
+    while (rem > 0) {
+      const ssize_t w = ::write(fd, cur, rem);
+      if (w <= 0) {
+        if (w < 0 && errno == EINTR)
+          continue;
+        write_err = true;
+        return max::cheats::sync::SyncStatus::Io;
+      }
+      cur += w;
+      rem -= static_cast<size_t>(w);
+    }
+    total_bytes += n;
+    return max::cheats::sync::SyncStatus::Ok;
+  });
+  (void)::close(fd);
+  if (st != max::cheats::sync::SyncStatus::Ok || write_err ||
+      total_bytes < 512 || std::memcmp(magic, "\x7f" "ELF", 4) != 0) {
+    (void)::unlink(tmp_path.c_str());
+    return Reply::failed("Payload download failed or invalid ELF");
+  }
+  if (::rename(tmp_path.c_str(), final_path.c_str()) != 0) {
+    (void)::unlink(tmp_path.c_str());
+    return Reply::failed("Failed to save payload ELF");
+  }
+  return Reply::ok("{\"ok\":true,\"path\":\"" + final_path +
+                   "\",\"tag\":\"" + tag + "\",\"bytes\":" +
+                   std::to_string(total_bytes) + "}");
+}
+
 Reply handle_sync_patches(const RequestContext &) {
   max::cheats::sync::Ps5HttpTransport http;
   std::string dl_url;
@@ -632,6 +741,8 @@ constexpr RouteEntry kSystemRoutes[] = {
      "BREW_UTIL_DOWNLOAD_UPDATE"},
     {BREW_UTIL_SYNC_PATCHES, PayloadKind::None, handle_sync_patches,
      "BREW_UTIL_SYNC_PATCHES"},
+    {BREW_UTIL_INSTALL_PAYLOAD_URL, PayloadKind::Json,
+     handle_install_payload_url, "BREW_UTIL_INSTALL_PAYLOAD_URL"},
 };
 
 } // namespace

@@ -751,6 +751,15 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       <div class="list" id="mountsList" style="max-height:130px;margin-bottom:14px"></div>
       <h2>User Payloads (.elf)</h2>
       <div class="list" id="payloadList"></div>
+      <h2 style="margin-top:16px">🏪 Payload Store (Latest GitHub Releases)</h2>
+      <div class="row" style="margin-bottom:8px;flex-wrap:wrap">
+        <button class="btn sec" style="font-size:11px" onclick="storeInstall('ps5-payload-dev/ftpsrv','ftpsrv-ps5.elf')">ftpsrv</button>
+        <button class="btn sec" style="font-size:11px" onclick="storeInstall('ps5-payload-dev/klogsrv','klogsrv-ps5.elf')">klogsrv</button>
+        <button class="btn sec" style="font-size:11px" onclick="storeInstall('ps5-payload-dev/websrv','websrv-ps5.elf')">websrv</button>
+        <button class="btn sec" style="font-size:11px" onclick="storeInstall('ps5-payload-dev/shsrv','shsrv-ps5.elf')">shsrv</button>
+        <button class="btn sec" style="font-size:11px" onclick="storeInstall('ps5-payload-dev/elfldr','elfldr-ps5.elf')">elfldr</button>
+        <button class="btn sec" style="font-size:11px" onclick="storeInstall('EchoStretch/kstuff-ng','kstuff.elf')">kstuff-ng</button>
+      </div>
       <h2 style="margin-top:16px">SPRX Plugins</h2>
       <div class="list" id="sprxList"></div>
     </div>
@@ -1884,7 +1893,14 @@ $("restartUiBtn").onclick=async()=>{
   toast("ShellUI restarting...");
 };
 
-let gamesCache=[];
+let gamesCache=[],playtimeMap={};
+async function storeInstall(repo,asset){
+  toast("Downloading "+asset+"...");
+  const r=await fetch("/api/tools/store_install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({repo,asset})});
+  const d=await r.json();
+  toast(d.ok?("Installed "+asset+" ("+(d.tag||"")+")"):(d.message||"Failed"));
+  if(d.ok)toolsLoad();
+}
 function gamesRender(){
   const q=($("gameSearch").value||"").toLowerCase();
   const gl=$("gamesList");gl.innerHTML="";
@@ -1897,8 +1913,10 @@ function gamesRender(){
       const img=document.createElement("img");img.src="/api/fs/download?path="+encodeURIComponent("/user/appmeta/"+g.tid+"/icon0.png")+"&inline=1";
       img.style.cssText="width:44px;height:44px;border-radius:10px;object-fit:cover";left.appendChild(img);
     }
+    const pt=playtimeMap[g.tid];
+    const ptTxt=pt?(" • ⏱️ "+(pt.seconds/3600).toFixed(1)+"h ("+pt.sessions+"x)"):"";
     const inf=document.createElement("div");
-    inf.innerHTML=`<div class="name">${g.tid} <span class="sub">${g.isPs4?"PS4":"PS5"}</span></div><div class="meta">/user/appmeta/${g.tid}</div>`;
+    inf.innerHTML=`<div class="name">${g.tid} <span class="sub">${g.isPs4?"PS4":"PS5"}${ptTxt}</span></div><div class="meta">/user/appmeta/${g.tid}</div>`;
     left.appendChild(inf);
     const act=document.createElement("div");act.className="row";
     const lb=document.createElement("button");lb.className="btn";lb.style.cssText="padding:6px 10px;font-size:11px";lb.textContent="▶️ Launch";
@@ -2036,6 +2054,7 @@ $("saveBackupsRefreshBtn").onclick=saveBackupsLoad;
 $("ps4mRefreshBtn").onclick=ps4mGamesLoad;
 $("ps4mRescanBtn").onclick=async()=>{await fetch("/api/ps4mount/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({endpoint:"/api/rescan"})});toast("ps4mount rescanning...");setTimeout(ps4mGamesLoad,600);};
 async function gamesLoad(){
+  fetch("/api/playtime").then(r=>r.json()).then(p=>{if(p.ok&&p.games){playtimeMap=p.games;gamesRender();}}).catch(()=>{});
   saveBackupsLoad();ps4mGamesLoad();
   const r=await fetch("/api/games/list");const d=await r.json();if(!d.ok)return;
   gamesCache=d.games||[];gamesRender();
@@ -5694,6 +5713,10 @@ void handle_client(int fd) {
     handle_fs_download(fd, "/data/MaxHEN/maxhen.png", true, "");
     return;
   }
+  if (method == "GET" && path == "/api/playtime") {
+    send_json(fd, 200, max::daemon::game_profiles::get_playtime_json());
+    return;
+  }
   if (method == "GET" && path == "/api/profiles") {
     const std::string tid = query_param(query, "tid");
     send_json(fd, 200, max::daemon::game_profiles::get_profile_json(tid));
@@ -7366,6 +7389,29 @@ void handle_client(int fd) {
     } else {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write hero_theme.cfg\"}");
     }
+    return;
+  }
+  if (method == "POST" && path == "/api/tools/store_install") {
+    std::string repo, asset;
+    if (!extract_json_string(body, "repo", repo) ||
+        !extract_json_string(body, "asset", asset) ||
+        repo.empty() || asset.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing repo or asset\"}");
+      return;
+    }
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "repo", repo.c_str());
+    cJSON_AddStringToObject(req, "asset", asset.c_str());
+    char *printed = cJSON_PrintUnformatted(req);
+    std::string io_buf = printed ? printed : "";
+    cJSON_free(printed);
+    cJSON_Delete(req);
+    const bool ok = IPC_Client::get_instance(true).ipc_send_command(
+        BREW_UTIL_INSTALL_PAYLOAD_URL, io_buf, "", 60000);
+    send_json(fd, ok ? 200 : 500,
+              ok && !io_buf.empty()
+                  ? io_buf
+                  : "{\"ok\":false,\"message\":\"Store install failed\"}");
     return;
   }
   if (method == "POST" && path == "/api/patches/sync") {
