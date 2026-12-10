@@ -22,6 +22,7 @@
 #include <max/fps_sample.h>
 #include <max/ipc_client.hpp>
 #include <max/log.h>
+#include <max/net.h>
 #include <max/notify.h>
 #include <max/settings.hpp>
 #include <max/version.h>
