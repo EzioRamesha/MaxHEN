@@ -558,7 +558,9 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       </div>
     </div>
   </div>
+)HTML";
 
+const char kIndexHtmlBody2[] = R"HTML(
   <div id="tab-saves" class="grid two hidden">
     <div class="card">
       <h2>
@@ -6227,6 +6229,7 @@ void handle_client(int fd) {
   }
   if (method == "GET" && path == "/") {
     const size_t head_len = sizeof(kIndexHtmlHead) - 1;
+    const size_t body2_len = sizeof(kIndexHtmlBody2) - 1;
     const size_t script_len = sizeof(kIndexHtmlScript) - 1;
     const size_t script2_len = sizeof(kIndexHtmlScript2) - 1;
     const size_t script3_len = sizeof(kIndexHtmlScript3) - 1;
@@ -6236,7 +6239,7 @@ void handle_client(int fd) {
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
         "Content-Length: %zu\r\nConnection: close\r\n"
         "Access-Control-Allow-Origin: *\r\n\r\n",
-        head_len + script_len + script2_len + script3_len);
+        head_len + body2_len + script_len + script2_len + script3_len);
     if (n > 0) {
       (void)send(fd, hdr, static_cast<size_t>(n), 0);
     }
@@ -6251,6 +6254,7 @@ void handle_client(int fd) {
       return true;
     };
     if (send_chunk(kIndexHtmlHead, head_len) &&
+        send_chunk(kIndexHtmlBody2, body2_len) &&
         send_chunk(kIndexHtmlScript, script_len) &&
         send_chunk(kIndexHtmlScript2, script2_len)) {
       (void)send_chunk(kIndexHtmlScript3, script3_len);
@@ -9450,9 +9454,8 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid trophy path\"}");
       return;
     }
-    std::string err;
-    if (!delete_recursive(tpath, err)) {
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+    if (!remove_recursive(tpath)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to remove trophy folder\"}");
       return;
     }
     send_json(fd, 200, "{\"ok\":true}");
