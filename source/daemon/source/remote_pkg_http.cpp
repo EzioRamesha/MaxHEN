@@ -4564,6 +4564,7 @@ struct FsTaskState {
 FsTaskState g_fs_task;
 
 void *fs_task_worker(void *);
+void maybe_trigger_post_task_power();
 
 bool start_fs_task(const std::string &op, bool overwrite,
                    std::vector<FsTaskItem> items, bool auto_install,
