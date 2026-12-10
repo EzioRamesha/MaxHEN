@@ -277,13 +277,13 @@ static bool sync_existing_elf_in_dir(const std::string &dir,
 Reply handle_download_kstuff(const RequestContext &) {
   max::cheats::sync::Ps5HttpTransport http;
   std::string dl_url =
-      "https://github.com/EchoStretch/kstuff/releases/latest/download/kstuff.elf";
+      "https://github.com/EchoStretch/kstuff-ng/releases/latest/download/kstuff.elf";
   std::string tag = "latest";
 
   {
     max::cheats::sync::HttpRequest api_req{};
     api_req.url =
-        "https://api.github.com/repos/EchoStretch/kstuff/releases/latest";
+        "https://api.github.com/repos/EchoStretch/kstuff-ng/releases/latest";
     api_req.method = "GET";
     api_req.accept = "application/vnd.github+json";
     api_req.user_agent = "MaxHEN-KstuffFetcher/1.0";

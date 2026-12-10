@@ -364,8 +364,8 @@ static bool request_util_download_kstuff(void) {
 
 static bool fetch_and_inject_kstuff(LaunchContext *context) {
   static const char kStagedKstuff[] = "/data/MaxHEN/tmp/kstuff.elf";
-  max_notify_debug(/*show_watermark=*/0, "Fetching latest kstuff...");
-  LOG_INFO("kstuff not loaded; fetching latest EchoStretch/kstuff release");
+  max_notify_debug(/*show_watermark=*/0, "Fetching latest kstuff-ng...");
+  LOG_INFO("kstuff not loaded; fetching latest EchoStretch/kstuff-ng release");
 
   if (!request_util_download_kstuff()) {
     LOG_ERROR("util failed to fetch latest kstuff.elf");
