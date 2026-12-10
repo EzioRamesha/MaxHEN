@@ -11,12 +11,20 @@
 #include <max/proc_query.h>
 #include <max/ready.h>
 #include <max/runtime_bins.h>
+#include <max/system_tmp.h>
 
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 extern uint8_t daemon_start[];
@@ -270,6 +278,151 @@ static void note_user_kstuff(void) {
   max_ready_signal(MAX_READY_KSTUFF);
 }
 
+static bool write_all_fd(int fd, const uint8_t *buf, size_t len) {
+  size_t off = 0;
+  while (off < len) {
+    const ssize_t n = write(fd, buf + off, len - off);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      return false;
+    }
+    if (n == 0)
+      return false;
+    off += (size_t)n;
+  }
+  return true;
+}
+
+static bool read_all_fd(int fd, uint8_t *buf, size_t len) {
+  size_t off = 0;
+  while (off < len) {
+    const ssize_t n = read(fd, buf + off, len - off);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      return false;
+    }
+    if (n == 0)
+      return false;
+    off += (size_t)n;
+  }
+  return true;
+}
+
+static void put_le32(uint8_t *dst, uint32_t v) {
+  dst[0] = (uint8_t)(v & 0xffu);
+  dst[1] = (uint8_t)((v >> 8) & 0xffu);
+  dst[2] = (uint8_t)((v >> 16) & 0xffu);
+  dst[3] = (uint8_t)((v >> 24) & 0xffu);
+}
+
+static bool request_util_download_kstuff(void) {
+  const int sock = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (sock < 0)
+    return false;
+
+  struct timeval tv = {.tv_sec = 65, .tv_usec = 0};
+  (void)setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  (void)setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+  struct sockaddr_un addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sun_family = AF_UNIX;
+  snprintf(addr.sun_path, sizeof(addr.sun_path), "%s",
+           MAX_SYSTEM_TMP_UTIL_SOCKET);
+  if (connect(sock, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+    close(sock);
+    return false;
+  }
+
+  /* ONIP v1 DaemonRpc frame for BREW_UTIL_DOWNLOAD_KSTUFF (0x800000Eu). */
+  uint8_t req[24];
+  memset(req, 0, sizeof(req));
+  put_le32(req + 0, 0x50494E4Fu);
+  req[4] = 1;
+  req[5] = 0;
+  req[6] = 1;
+  req[7] = 0;
+  put_le32(req + 8, 0x800000Eu);
+  put_le32(req + 12, 1u);
+
+  uint8_t resp[24];
+  const bool io_ok =
+      write_all_fd(sock, req, sizeof(req)) && read_all_fd(sock, resp, sizeof(resp));
+  close(sock);
+  if (!io_ok)
+    return false;
+
+  const uint32_t magic = (uint32_t)resp[0] | ((uint32_t)resp[1] << 8) |
+                         ((uint32_t)resp[2] << 16) | ((uint32_t)resp[3] << 24);
+  const int32_t status = (int32_t)((uint32_t)resp[16] | ((uint32_t)resp[17] << 8) |
+                                   ((uint32_t)resp[18] << 16) |
+                                   ((uint32_t)resp[19] << 24));
+  return magic == 0x50494E4Fu && status == 0;
+}
+
+static bool fetch_and_inject_kstuff(LaunchContext *context) {
+  static const char kStagedKstuff[] = "/data/MaxHEN/tmp/kstuff.elf";
+  max_notify_debug(/*show_watermark=*/0, "Fetching latest kstuff...");
+  LOG_INFO("kstuff not loaded; fetching latest EchoStretch/kstuff release");
+
+  if (!request_util_download_kstuff()) {
+    LOG_ERROR("util failed to fetch latest kstuff.elf");
+    return false;
+  }
+
+  const int fd = open(kStagedKstuff, O_RDONLY);
+  if (fd < 0) {
+    LOG_ERROR("cannot open staged %s", kStagedKstuff);
+    return false;
+  }
+  struct stat st;
+  if (fstat(fd, &st) != 0 || st.st_size < 4096 ||
+      st.st_size > 32 * 1024 * 1024) {
+    close(fd);
+    unlink(kStagedKstuff);
+    return false;
+  }
+  const size_t elf_size = (size_t)st.st_size;
+  uint8_t *elf_buf = (uint8_t *)malloc(elf_size);
+  if (!elf_buf) {
+    close(fd);
+    unlink(kStagedKstuff);
+    return false;
+  }
+  const bool read_ok = read_all_fd(fd, elf_buf, elf_size);
+  close(fd);
+  unlink(kStagedKstuff);
+  if (!read_ok || memcmp(elf_buf, "\x7f" "ELF", 4) != 0) {
+    free(elf_buf);
+    LOG_ERROR("staged kstuff.elf failed ELF check");
+    return false;
+  }
+
+  bool sent = elfldr_remote_send_bytes_to(context->loader_port, elf_buf, elf_size);
+  if (!sent && context->loader_port != ELFLDR_REMOTE_PORT) {
+    sent = elfldr_remote_send_bytes_to(ELFLDR_REMOTE_PORT, elf_buf, elf_size);
+    if (sent)
+      context->loader_port = ELFLDR_REMOTE_PORT;
+  }
+  free(elf_buf);
+  if (!sent) {
+    LOG_ERROR("failed to send kstuff.elf to elfldr");
+    return false;
+  }
+
+  for (int i = 0; i < 50; ++i) {
+    if (kstuff_mprotect_available()) {
+      LOG_INFO("latest kstuff injected and active");
+      return true;
+    }
+    usleep(200 * 1000);
+  }
+  LOG_ERROR("kstuff.elf injected but mprotect probe stayed false");
+  return false;
+}
+
 static bool launch_daemon(LaunchContext *context) {
   pid_t pid = -1;
   LOG_DEBUG("Starting daemon via %u (toolbox inject) ...",
@@ -287,13 +440,7 @@ static bool launch_daemon(LaunchContext *context) {
 }
 
 int bootstrap_launch_services(void) {
-  /* kstuff is loaded by the user before MaxHEN. RWX mprotect means it is
-   * already there. Do not start util, daemon, or the toolbox without it. */
-  if (!kstuff_mprotect_available()) {
-    LOG_INFO("kstuff is not loaded; stopping");
-    max_notify_debug(/*show_watermark=*/0, "notify.kstuff.not_loaded");
-    return -2;
-  }
+  const bool had_kstuff = kstuff_mprotect_available();
 
   if (!elfldr_remote_available()) {
     LOG_DEBUG("FATAL: no elfldr on 127.0.0.1:9021");
@@ -317,6 +464,10 @@ int bootstrap_launch_services(void) {
 
   if (!launch_util(&context))
     return -2;
+  if (!had_kstuff && !fetch_and_inject_kstuff(&context)) {
+    max_notify_debug(/*show_watermark=*/0, "notify.kstuff.not_loaded");
+    return -2;
+  }
   note_user_kstuff();
   return launch_daemon(&context) ? 0 : -2;
 }
