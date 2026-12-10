@@ -322,6 +322,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
   <div class="tabs">
     <button class="tab active" data-tab="pkg">📦 Remote PKG</button>
     <button class="tab" data-tab="fm">📂 File Manager</button>
+    <button class="tab" data-tab="bridge">🌉 Bridge</button>
     <button class="tab" data-tab="games">🕹️ Games</button>
     <button class="tab" data-tab="saves">💾 Saves</button>
     <button class="tab" data-tab="media">📸 Media</button>
@@ -438,6 +439,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <button class="btn hidden" style="padding:6px 10px;font-size:12px" id="fmInstallPkgsBtn" title="Install selected .pkg files">📦 Install PKGs</button>
         <button class="btn hidden" style="padding:6px 10px;font-size:12px" id="fmCopyOtherBtn" disabled title="Copy selected items directly to the other pane">📋 Copy → Other</button>
         <button class="btn sec hidden" style="padding:6px 10px;font-size:12px" id="fmMoveOtherBtn" disabled title="Move selected items directly to the other pane">✂️ Move → Other</button>
+        <button class="btn hidden" style="padding:6px 10px;font-size:12px" id="fmBridgeBatchBtn" disabled title="Transfer all checked items between this console and peer">🌉 Transfer Selected</button>
         <label class="row" style="gap:6px;font-size:12px;margin-left:auto;cursor:pointer" title="Overwrite existing files without asking">
           <input type="checkbox" id="fmOverwrite"> Overwrite
         </label>
@@ -571,6 +573,53 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
 )HTML";
 
 const char kIndexHtmlBody2[] = R"HTML(
+  <div id="tab-bridge" class="grid two hidden">
+    <div class="card" style="grid-column:1/-1;background:linear-gradient(135deg,rgba(14,165,233,.12),rgba(168,85,247,.10))">
+      <h2>
+        <span>🌉 PS4 ↔ PS5 Console Bridge</span>
+        <span class="row">
+          <button class="btn sec" style="padding:5px 11px;font-size:12px" id="brgScanLanBtn">🔍 Auto-Scan LAN</button>
+          <button class="btn" style="padding:5px 11px;font-size:12px" id="brgOpenFmBtn">📂 Side-by-Side File Bridge</button>
+        </span>
+      </h2>
+      <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;margin:10px 0">
+        <div style="padding:12px;border-radius:12px;background:rgba(15,23,42,.72);border:1px solid var(--border)">
+          <div style="font-size:13px;font-weight:700" id="brgLocalTitle">💻 This Console</div>
+          <div class="sub" id="brgLocalMeta">Detecting...</div>
+        </div>
+        <div style="text-align:center">
+          <div id="brgLinkBadge" class="sub" style="padding:5px 12px;border-radius:999px;border:1px solid var(--border);background:rgba(15,23,42,.8)">⚪ Not Connected</div>
+        </div>
+        <div style="padding:12px;border-radius:12px;background:rgba(15,23,42,.72);border:1px solid var(--border)">
+          <div style="font-size:13px;font-weight:700" id="brgPeerTitle">🌉 Peer Console</div>
+          <div class="sub" id="brgPeerMeta">Enter IP or click Auto-Scan LAN</div>
+        </div>
+      </div>
+      <div class="row" style="flex-wrap:wrap;gap:8px">
+        <input id="brgPageIp" type="text" placeholder="Peer Console IP (e.g. 192.168.1.55)" style="max-width:220px;padding:6px 10px;font-size:12px">
+        <input id="brgNickIn" type="text" placeholder="Nickname (e.g. PS4 Pro)" style="max-width:160px;padding:6px 10px;font-size:12px">
+        <button class="btn" style="padding:6px 12px;font-size:12px" id="brgPageConnBtn">🔗 Connect &amp; Save</button>
+      </div>
+      <div class="row" id="brgSavedPills" style="margin-top:8px;flex-wrap:wrap;gap:6px"></div>
+      <div class="list hidden" id="brgLanList" style="max-height:140px;margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h2>⚡ 1-Click Console Sync &amp; Screen Peek</h2>
+      <div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">
+        <button class="btn sec" style="font-size:12px" onclick="brgQuickSync('cheats')">🎮 Sync Cheats</button>
+        <button class="btn sec" style="font-size:12px" onclick="brgQuickSync('profiles')">⚙️ Sync Profiles</button>
+        <button class="btn sec" style="font-size:12px" id="brgPeekBtn">📺 Peek Peer Screen</button>
+        <button class="btn sec" style="font-size:12px" id="brgLoadPkgsBtn">📦 Find Peer PKGs</button>
+      </div>
+      <img id="brgPeerImg" class="hidden" style="width:100%;border-radius:10px;border:1px solid var(--border)" alt="Peer Screen">
+      <div class="sub" id="brgSyncStat">Connect a peer console to enable 1-click transfers</div>
+    </div>
+    <div class="card">
+      <h2>📦 Peer Console PKGs (Direct LAN Install)</h2>
+      <div class="list" id="brgPkgList" style="max-height:220px"></div>
+    </div>
+  </div>
+
   <div id="tab-browser" class="grid hidden">
     <div class="card">
       <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
@@ -1219,10 +1268,11 @@ $("screenRateSel").onchange=()=>{
 };
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
-  ["pkg","fm","games","saves","media","music","cheats","tools","logs","cfg","ui","screen","browser"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
+  ["pkg","fm","bridge","games","saves","media","music","cheats","tools","logs","cfg","ui","screen","browser"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
   if(btn.dataset.tab==="screen")screenLoad();
   if(btn.dataset.tab==="saves")savesPageLoad();
   if(btn.dataset.tab==="browser")brRender();
+  if(btn.dataset.tab==="bridge")brgPageInit();
   if(btn.dataset.tab==="fm"){
     fmLoad(0,fmPanes[0].cur);if(fmDual)fmLoad(1,fmPanes[1].cur);
     fetch("/api/fs/task").then(r=>r.json()).then(t=>{if(t.active)fmStartTaskPoll();}).catch(()=>{});
@@ -4024,6 +4074,117 @@ async function bridgePush(localPath,isDir){
   const d=await r.json();toast(d.ok?(d.message||"Pushing in background..."):(d.message||"Push failed"));
   if(d.ok)setTimeout(()=>fmLoad(1,destDir),2000);
 }
+const origFmUpdateTb=fmUpdateToolbar;
+fmUpdateToolbar=function(){
+  origFmUpdateTb();
+  const bb=$("fmBridgeBatchBtn");
+  if(!bb)return;
+  const pn=fmPanes[fmActive];
+  bb.classList.toggle("hidden",!bridgePeerIp);
+  bb.disabled=!bridgePeerIp||pn.sel.size===0;
+  bb.textContent=fmActive===0?"🌉 Push Selected → Peer":"🌉 Pull Selected ← Peer";
+};
+$("fmBridgeBatchBtn").onclick=async()=>{
+  if(!bridgePeerIp)return;
+  const pn=fmPanes[fmActive];const names=Array.from(pn.sel);
+  if(!names.length)return;
+  for(const nm of names){
+    const ent=pn.entries.find(x=>x.name===nm)||{dir:false};
+    const full=fmJoin(pn.cur,nm);
+    if(fmActive===0)await bridgePush(full,ent.dir);
+    else await bridgePull(full,ent.dir);
+  }
+  pn.sel.clear();fmRender(fmActive);
+};
+
+/* ---- Dedicated Bridge Tab: Auto-Scan LAN, Saved Consoles, Quick Sync & Peer PKGs ---- */
+let brgSaved=JSON.parse(localStorage.getItem("mh_saved_peers")||"[]");
+function brgRenderSaved(){
+  const sp=$("brgSavedPills");sp.innerHTML="";
+  brgSaved.forEach((p,idx)=>{
+    const b=document.createElement("button");b.className="btn sec";b.style.cssText="padding:4px 9px;font-size:11px";
+    b.textContent="🎮 "+(p.name||p.ip)+" ("+p.ip+")";
+    b.onclick=()=>brgConnectIp(p.ip);
+    b.oncontextmenu=e=>{e.preventDefault();if(confirm("Remove "+p.ip+"?")){brgSaved.splice(idx,1);localStorage.setItem("mh_saved_peers",JSON.stringify(brgSaved));brgRenderSaved();}};
+    sp.appendChild(b);
+  });
+}
+async function brgPageInit(){
+  brgRenderSaved();
+  try{
+    const r=await fetch("/api/info");const d=await r.json();
+    $("brgLocalTitle").textContent="💻 This "+(d.platform||"Console")+" ("+(d.ip||"LAN")+")";
+    $("brgLocalMeta").textContent=`FW ${d.fw||"?"} • MaxHEN ${d.version||"?"} • CPU ${d.cpu_temp||"--"}°C`;
+  }catch{}
+  if(bridgePeerIp)$("brgPageIp").value=bridgePeerIp;
+}
+async function brgConnectIp(ip,nick){
+  $("brgPageIp").value=ip;$("bridgeIpIn").value=ip;
+  const t0=performance.now();
+  const r=await fetch("/api/sync/peer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ip,action:"ping"})});
+  const d=await r.json();const ms=Math.round(performance.now()-t0);
+  if(!d.ok){$("brgLinkBadge").textContent="🔴 Unreachable";return toast(d.message||"Peer unreachable");}
+  bridgePeerIp=ip;localStorage.setItem("mh_bridge_ip",ip);
+  if(nick&&!brgSaved.some(x=>x.ip===ip)){brgSaved.push({ip,name:nick});localStorage.setItem("mh_saved_peers",JSON.stringify(brgSaved));brgRenderSaved();}
+  $("brgLinkBadge").textContent=`🟢 Connected • ${ms} ms`;
+  $("brgPeerTitle").textContent=`🌉 ${d.platform||"Peer"} (${ip})`;
+  $("brgPeerMeta").textContent=`FW ${d.fw||"?"} • MaxHEN ${d.version||"?"} • CPU ${d.cpu_temp||"--"}°C`;
+  $("brgSyncStat").textContent="Connected! Ready to transfer files, saves, cheats, or PKGs.";
+  $("bridgeDiscBtn").classList.remove("hidden");
+  $("bridgeStat").textContent="Connected to "+ip+" (Right pane = Peer Console)";
+  toast("Bridge connected to "+ip);
+}
+$("brgPageConnBtn").onclick=()=>{const ip=$("brgPageIp").value.trim();if(!ip)return toast("Enter peer IP");brgConnectIp(ip,$("brgNickIn").value.trim());};
+$("brgOpenFmBtn").onclick=async()=>{
+  const ip=$("brgPageIp").value.trim()||bridgePeerIp;
+  if(ip&&!bridgePeerIp)await brgConnectIp(ip);
+  document.querySelector('.tab[data-tab="fm"]').click();
+  if(bridgePeerIp){if(!fmDual){fmDual=true;$("fmPane1").classList.remove("hidden");$("fmPanes").classList.add("dual");$("fmDualBtn").textContent="▣ Single Pane";}fmLoad(1,"/data");}
+};
+$("brgScanLanBtn").onclick=async()=>{
+  const ll=$("brgLanList");ll.classList.remove("hidden");ll.innerHTML='<div class="sub">Scanning LAN :9080 for PS4/PS5 MaxHEN consoles (~2s)...</div>';
+  const r=await fetch("/api/bridge/scan",{method:"POST"});const d=await r.json();
+  ll.innerHTML="";
+  const peers=d.peers||[];
+  if(!peers.length){ll.innerHTML='<div class="sub">No other MaxHEN consoles found on subnet</div>';return;}
+  for(const p of peers){
+    const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+    el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">🎮 ${escHtml(p.platform)} • ${escHtml(p.ip)}</div><div class="meta">FW ${escHtml(p.fw||"?")} • MaxHEN ${escHtml(p.version||"?")}</div></div>`;
+    const cb=document.createElement("button");cb.className="btn";cb.style.cssText="padding:4px 9px;font-size:11px";cb.textContent="🔗 Connect";
+    cb.onclick=()=>brgConnectIp(p.ip,p.platform+" "+p.fw);
+    el.appendChild(cb);ll.appendChild(el);
+  }
+};
+async function brgQuickSync(action){
+  if(!bridgePeerIp)return toast("Connect a peer console first");
+  $("brgSyncStat").textContent="Syncing "+action+"...";
+  const r=await fetch("/api/sync/peer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ip:bridgePeerIp,action})});
+  const d=await r.json();
+  $("brgSyncStat").textContent=d.ok?(action==="cheats"?`Synced ${d.synced||0} cheat(s)`:(d.message||"Synced!")):(d.message||"Sync failed");
+  toast($("brgSyncStat").textContent);
+}
+$("brgPeekBtn").onclick=()=>{
+  if(!bridgePeerIp)return toast("Connect a peer console first");
+  const img=$("brgPeerImg");img.classList.remove("hidden");img.src="http://"+bridgePeerIp+":9080/api/screen/latest?t="+Date.now();
+};
+$("brgLoadPkgsBtn").onclick=async()=>{
+  if(!bridgePeerIp)return toast("Connect a peer console first");
+  const pl=$("brgPkgList");pl.innerHTML='<div class="sub">Scanning /data/pkg &amp; /mnt/usb0 on '+escHtml(bridgePeerIp)+'...</div>';
+  const dirs=["/data/pkg","/mnt/usb0"];let found=[];
+  for(const dir of dirs){
+    try{const r=await fetch("/api/bridge/list?ip="+encodeURIComponent(bridgePeerIp)+"&path="+encodeURIComponent(dir));const d=await r.json();
+      for(const e of (d.entries||[])){if(!e.dir&&e.name.toLowerCase().endsWith(".pkg"))found.push({name:e.name,size:e.size,path:dir+"/"+e.name});}
+    }catch{}
+  }
+  pl.innerHTML="";if(!found.length){pl.innerHTML='<div class="sub">No .pkg files found in /data/pkg or /mnt/usb0</div>';return;}
+  for(const f of found){
+    const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+    el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">📦 ${escHtml(f.name)}</div><div class="meta">${escHtml(f.path)} • ${fmtBytes(f.size)}</div></div>`;
+    const ib=document.createElement("button");ib.className="btn";ib.style.cssText="padding:4px 9px;font-size:11px";ib.textContent="Install";
+    ib.onclick=async()=>{const u="http://"+bridgePeerIp+":9080/api/fs/download?path="+encodeURIComponent(f.path);const rr=await fetch("/api/install-url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u,install:true})});const dd=await rr.json();toast(dd.message||(dd.ok?"Installing...":"Failed"));};
+    el.appendChild(ib);pl.appendChild(el);
+  }
+};
 </script>
 </body>
 </html>
@@ -10034,6 +10195,74 @@ void handle_client(int fd) {
               "{\"ok\":true,\"blocked\":false,\"blocked_count\":" +
                   std::to_string(blocked_count) + ",\"url\":\"" +
                   json_escape(url) + "\",\"html\":\"" + json_escape(html) + "\"}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/bridge/scan") {
+    char my_ip[64]{};
+    if (max_net_get_ip_address(my_ip, sizeof(my_ip)) != 0 || !my_ip[0]) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Local IP unavailable\"}");
+      return;
+    }
+    const std::string ip_s(my_ip);
+    const size_t dot = ip_s.find_last_of('.');
+    if (dot == std::string::npos) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Invalid local IP\"}");
+      return;
+    }
+    const std::string prefix = ip_s.substr(0, dot + 1);
+    std::string j = "{\"ok\":true,\"self_ip\":\"" + json_escape(ip_s) + "\",\"peers\":[";
+    bool first = true;
+    for (int base = 1; base <= 254; base += 32) {
+      struct Probe { int s; std::string ip; bool connected; };
+      std::vector<Probe> probes;
+      for (int o = base; o < base + 32 && o <= 254; ++o) {
+        const std::string tip = prefix + std::to_string(o);
+        if (tip == ip_s) continue;
+        const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (s < 0) continue;
+        const int fl = ::fcntl(s, F_GETFL, 0);
+        if (fl >= 0) (void)::fcntl(s, F_SETFL, fl | O_NONBLOCK);
+        sockaddr_in sin{};
+        sin.sin_family = AF_INET;
+        sin.sin_port = htons(9080);
+        (void)::inet_pton(AF_INET, tip.c_str(), &sin.sin_addr);
+        (void)::connect(s, reinterpret_cast<sockaddr *>(&sin), sizeof(sin));
+        probes.push_back({s, tip, false});
+      }
+      std::vector<pollfd> pfds(probes.size());
+      for (size_t i = 0; i < probes.size(); ++i)
+        pfds[i] = {probes[i].s, POLLOUT, 0};
+      if (!pfds.empty())
+        (void)::poll(pfds.data(), static_cast<nfds_t>(pfds.size()), 160);
+      for (size_t i = 0; i < probes.size(); ++i) {
+        int err = 0;
+        socklen_t elen = sizeof(err);
+        const bool alive = (pfds[i].revents & POLLOUT) &&
+                           ::getsockopt(probes[i].s, SOL_SOCKET, SO_ERROR, &err, &elen) == 0 &&
+                           err == 0;
+        ::close(probes[i].s);
+        if (alive) {
+          int st_code = 502;
+          std::string resp;
+          if (proxy_http_host(probes[i].ip, 9080, "GET", "/api/info", "", st_code, resp) &&
+              st_code == 200) {
+            std::string plat, fw, ver;
+            (void)extract_json_string(resp, "platform", plat);
+            (void)extract_json_string(resp, "fw", fw);
+            (void)extract_json_string(resp, "version", ver);
+            if (!first) j += ",";
+            first = false;
+            j += "{\"ip\":\"" + json_escape(probes[i].ip) +
+                 "\",\"platform\":\"" + json_escape(plat.empty() ? "Console" : plat) +
+                 "\",\"fw\":\"" + json_escape(fw) +
+                 "\",\"version\":\"" + json_escape(ver) + "\"}";
+          }
+        }
+      }
+    }
+    j += "]}";
+    send_json(fd, 200, j);
     return;
   }
 
