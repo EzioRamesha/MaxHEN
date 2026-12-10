@@ -7,6 +7,7 @@
 
 #include "daemon_klog.hpp"
 #include "daemon_mem_scan.hpp"
+#include "daemon_ntfs.hpp"
 #include "game_profiles.hpp"
 #include "daemon_ops.hpp"
 #include "elfldr_remote.h"
@@ -413,6 +414,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
           <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmBackupSavesBtn" title="Copy PS5 savedata folders to USB">💾 Saves → USB</button>
           <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmBackupLocalBtn" title="Backup PS5 savedata to /data/MaxHEN/backups/savedata">📁 Saves → Local</button>
           <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmRefreshDrivesBtn" title="Rescan USB & internal drives">🔄 Refresh Drives</button>
+          <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmScanNtfsBtn" title="Scan & mount NTFS USB drives">💽 Scan NTFS</button>
           <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmDualBtn" title="Show two folders side-by-side for easy USB transfers">⇄ Dual Pane (USB ↔ PS5)</button>
         </span>
       </h2>
@@ -1516,7 +1518,9 @@ $("refreshBtn").onclick=refresh;
 
 const fmPanes=[{cur:"/data",entries:[],sel:new Set()},{cur:"/mnt/usb0",entries:[],sel:new Set()}];
 let fmActive=0,fmDual=false,fmClip=null,fmEditTarget="",fmRootsInfo=[],fmPollTm=null;
-function fmJoin(d,n){return d==="/"?"/"+n:d+"/"+n;}
+function fmJoin(d,n){if(d.endsWith(":/"))return d+n;return d==="/"?"/"+n:d+"/"+n;}
+function isNtfsPath(p){return /^ntfs[0-9]+:\//.test(p||"");}
+function parseNtfsPath(p){const i=p.indexOf(":/");return{vol:p.slice(0,i),sub:p.slice(i+1)||"/"};}
 function fmSetActive(p){
   fmActive=p;
   $("fmPane0").classList.toggle("active",p===0);
@@ -1704,8 +1708,16 @@ function fmRender(p){
       el.append(chk,left,act);list.appendChild(el);continue;
     }
     if(!e.dir && e.name.toLowerCase().endsWith(".pkg")){
-      act.appendChild(mkBtn("👁️","btn sec","Preview PKG metadata & icon",()=>pkgPreview(full)));
-      act.appendChild(mkBtn("📦 Install","btn","Install PKG on PS5",()=>installPkg(full)));
+      if(isNtfsPath(full)){
+        act.appendChild(mkBtn("📦 Install","btn","Install PKG from NTFS to internal",async()=>{
+          const np=parseNtfsPath(full);
+          const r=await fetch("/api/ntfs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({vol:np.vol,path:np.sub})});
+          const d=await r.json();toast(d.message||(d.ok?"Installing PKG from NTFS...":"Install failed"));
+        }));
+      }else{
+        act.appendChild(mkBtn("👁️","btn sec","Preview PKG metadata & icon",()=>pkgPreview(full)));
+        act.appendChild(mkBtn("📦 Install","btn","Install PKG on PS5",()=>installPkg(full)));
+      }
     }
     if(!e.dir && /\.(elf|bin)$/i.test(e.name)){
       act.appendChild(mkBtn("⚡","btn","Inject ELF/BIN payload",async()=>{
@@ -1742,7 +1754,10 @@ function fmRender(p){
       if(kind==="video"||kind==="audio")act.appendChild(mkBtn("▶️ Play","btn","Stream & play without downloading",()=>fmPreviewList(previewables,pIdx,p)));
       else if(kind)act.appendChild(mkBtn("👁️ View","btn sec","Preview inline without downloading",()=>fmPreviewList(previewables,pIdx,p)));
       act.appendChild(mkBtn("🔍","btn sec","Hex preview (first 4 KB)",()=>openHex(full,e.name)));
-      act.appendChild(mkBtn("⬇️","btn sec","Download",()=>location.href="/api/fs/download?path="+encodeURIComponent(full)));
+      act.appendChild(mkBtn("⬇️","btn sec","Download",()=>{
+        if(isNtfsPath(full)){const np=parseNtfsPath(full);location.href="/api/ntfs/stream?vol="+encodeURIComponent(np.vol)+"&path="+encodeURIComponent(np.sub)+"&dl=1";}
+        else location.href="/api/fs/download?path="+encodeURIComponent(full);
+      }));
       if(e.size<=524288)act.appendChild(mkBtn("📝","btn sec","Edit text",()=>fmOpenEdit(full)));
     }
     act.appendChild(mkBtn("📋","btn sec","Copy",()=>fmSetClip("copy",pn.cur,[e.name])));
@@ -1758,6 +1773,11 @@ function fmRender(p){
     }));
     act.appendChild(mkBtn("🗑️","btn danger","Delete",async()=>{
       if(!confirm("Delete "+e.name+"?"))return;
+      if(isNtfsPath(full)){
+        const np=parseNtfsPath(full);
+        const r=await fetch("/api/ntfs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({vol:np.vol,path:np.sub})});
+        const d=await r.json();toast(d.ok?"Deleted from NTFS":(d.message||"Delete failed"));fmLoad(p,pn.cur);return;
+      }
       const r=await fetch("/api/fs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full})});
       const d=await r.json();toast(d.ok?"Deleted":(d.message||"Delete failed"));fmLoad(p,pn.cur);
     }));
@@ -1872,6 +1892,13 @@ $("fmBackupLocalBtn").onclick=async()=>{
   fmStartTaskPoll();
 };
 $("fmRefreshDrivesBtn").onclick=()=>{fmLoad(0,fmPanes[0].cur);if(fmDual)fmLoad(1,fmPanes[1].cur);};
+$("fmScanNtfsBtn").onclick=async()=>{
+  toast("Scanning USB for NTFS drives...");
+  const r=await fetch("/api/ntfs/rescan",{method:"POST"});const d=await r.json();
+  toast(d.ok?("Found "+(d.volumes||[]).length+" NTFS volume(s)"):"NTFS scan failed");
+  fmLoad(0,fmPanes[0].cur);
+  if(fmDual)fmLoad(1,fmPanes[1].cur);
+};
 $("fmDualBtn").onclick=()=>{
   fmDual=!fmDual;
   $("fmPanes").classList.toggle("dual",fmDual);
@@ -1911,6 +1938,18 @@ const fmSendOther=async(op)=>{
   const srcP=fmActive,dstP=1-fmActive;
   const names=Array.from(fmPanes[srcP].sel);
   if(!names.length)return;
+  if(isNtfsPath(fmPanes[srcP].cur)||isNtfsPath(fmPanes[dstP].cur)){
+    for(const n of names){
+      const ent=fmPanes[srcP].entries.find(x=>x.name===n)||{dir:false};
+      const src=fmJoin(fmPanes[srcP].cur,n);
+      const dst=isNtfsPath(fmPanes[dstP].cur)?fmPanes[dstP].cur:fmJoin(fmPanes[dstP].cur,n);
+      toast((op==="move"?"Moving ":"Copying ")+n+"...");
+      const r=await fetch("/api/ntfs/copy",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({src,dst,is_dir:!!ent.dir,move:op==="move"})});
+      const d=await r.json();if(!d.ok){toast(d.message||"NTFS transfer failed");break;}
+    }
+    fmPanes[srcP].sel.clear();fmLoad(0,fmPanes[0].cur);fmLoad(1,fmPanes[1].cur);
+    return toast("NTFS transfer complete!");
+  }
   const items=names.map(n=>({from:fmJoin(fmPanes[srcP].cur,n),to:fmJoin(fmPanes[dstP].cur,n)}));
   await fmRunBatch(op,items);
 };
@@ -1922,7 +1961,7 @@ for(const p of [0,1]){
   pane.onclick=()=>fmSetActive(p);
   $("fmGo"+p).onclick=()=>{fmSetActive(p);fmLoad(p,$("fmPath"+p).value||"/data");};
   $("fmPath"+p).onkeydown=e=>{if(e.key==="Enter")$("fmGo"+p).click();};
-  $("fmUp"+p).onclick=()=>{fmSetActive(p);const c=fmPanes[p].cur;if(c==="/")return;const i=c.lastIndexOf("/");fmLoad(p,i<=0?"/":c.slice(0,i));};
+  $("fmUp"+p).onclick=()=>{fmSetActive(p);const c=fmPanes[p].cur;if(c==="/"||/^ntfs[0-9]+:\/$/.test(c))return;const i=c.lastIndexOf("/");const minI=c.indexOf(":/");fmLoad(p,(minI>=0&&i<=minI+1)?c.slice(0,minI+2):(i<=0?"/":c.slice(0,i)));};
   $("fmSearch"+p).oninput=()=>fmRender(p);
   $("fmMkdir"+p).onclick=async()=>{
     fmSetActive(p);
@@ -5500,8 +5539,70 @@ bool zip_create_archive(const std::string &src, const std::string &dst_zip,
 void handle_fs_list(int fd, std::string dir_path) {
   if (dir_path.empty())
     dir_path = "/data";
-  while (dir_path.size() > 1 && dir_path.back() == '/')
+  while (dir_path.size() > 1 && dir_path.back() == '/' &&
+         !(dir_path.size() >= 3 && dir_path[dir_path.size() - 2] == ':'))
     dir_path.pop_back();
+
+  struct RootMeta {
+    std::string path;
+    std::string label;
+    uint64_t free_b;
+    uint64_t total_b;
+  };
+  auto append_ntfs_roots = [&](std::vector<RootMeta> &rm) {
+    for (const auto &nv : max::daemon::ntfs_mgr::list_volumes()) {
+      rm.push_back({nv.id + ":/", "NTFS: " + nv.label, nv.free_bytes, nv.total_bytes});
+    }
+  };
+
+  if (dir_path.rfind("ntfs", 0) == 0) {
+    const size_t colon = dir_path.find(":/");
+    if (colon != std::string::npos) {
+      const std::string vol_id = dir_path.substr(0, colon);
+      const std::string sub = dir_path.substr(colon + 1);
+      std::vector<max::daemon::ntfs_mgr::NtfsEntry> nents;
+      std::string nerr;
+      if (!max::daemon::ntfs_mgr::list_dir(vol_id, sub, nents, nerr)) {
+        send_json(fd, 404, "{\"ok\":false,\"message\":\"" + json_escape(nerr) + "\"}");
+        return;
+      }
+      std::vector<RootMeta> rmetas;
+      rmetas.push_back({"/data", "/data", 0, 0});
+      rmetas.push_back({"/user", "/user", 0, 0});
+      append_ntfs_roots(rmetas);
+      uint64_t nf = 0, nt = 0;
+      for (const auto &nv : max::daemon::ntfs_mgr::list_volumes()) {
+        if (nv.id == vol_id) { nf = nv.free_bytes; nt = nv.total_bytes; break; }
+      }
+      std::string json = "{\"ok\":true,\"path\":\"" + json_escape(dir_path) +
+                         "\",\"free_bytes\":" + std::to_string(nf) +
+                         ",\"total_bytes\":" + std::to_string(nt) +
+                         ",\"roots\":[";
+      for (size_t i = 0; i < rmetas.size(); ++i) {
+        if (i > 0) json += ",";
+        json += "\"" + json_escape(rmetas[i].path) + "\"";
+      }
+      json += "],\"root_info\":[";
+      for (size_t i = 0; i < rmetas.size(); ++i) {
+        if (i > 0) json += ",";
+        json += "{\"path\":\"" + json_escape(rmetas[i].path) +
+                "\",\"label\":\"" + json_escape(rmetas[i].label) +
+                "\",\"free_bytes\":" + std::to_string(rmetas[i].free_b) +
+                ",\"total_bytes\":" + std::to_string(rmetas[i].total_b) + "}";
+      }
+      json += "],\"entries\":[";
+      for (size_t i = 0; i < nents.size(); ++i) {
+        if (i > 0) json += ",";
+        json += "{\"name\":\"" + json_escape(nents[i].name) + "\",\"dir\":" +
+                (nents[i].is_dir ? "true" : "false") +
+                ",\"size\":" + std::to_string(nents[i].size) + "}";
+      }
+      json += "]}";
+      send_json(fd, 200, json);
+      return;
+    }
+  }
+
   if (!is_safe_abs_path(dir_path)) {
     send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
     return;
@@ -5545,12 +5646,6 @@ void handle_fs_list(int fd, std::string dir_path) {
   uint64_t cur_free = 0, cur_total = 0;
   get_fs_space(dir_path, cur_free, cur_total);
 
-  struct RootMeta {
-    std::string path;
-    std::string label;
-    uint64_t free_b;
-    uint64_t total_b;
-  };
   std::vector<RootMeta> rmetas;
   struct stat st_mnt {};
   const bool has_mnt = (::stat("/mnt", &st_mnt) == 0);
@@ -5572,6 +5667,7 @@ void handle_fs_list(int fd, std::string dir_path) {
     add_root("/mnt/usb" + std::to_string(i), "USB" + std::to_string(i));
   for (int i = 0; i <= 3; ++i)
     add_root("/mnt/ext" + std::to_string(i), "EXT" + std::to_string(i));
+  append_ntfs_roots(rmetas);
 
   std::string json = "{\"ok\":true,\"path\":\"" + json_escape(dir_path) +
                      "\",\"free_bytes\":" + std::to_string(cur_free) +
@@ -10267,6 +10363,118 @@ void handle_client(int fd) {
     }
     j += "]}";
     send_json(fd, 200, j);
+    return;
+  }
+
+  if (method == "POST" && path == "/api/ntfs/rescan") {
+    (void)max::daemon::ntfs_mgr::rescan(true);
+    const auto vols = max::daemon::ntfs_mgr::list_volumes();
+    std::string j = "{\"ok\":true,\"volumes\":[";
+    for (size_t i = 0; i < vols.size(); ++i) {
+      if (i > 0) j += ",";
+      j += "{\"id\":\"" + json_escape(vols[i].id) + "\",\"label\":\"" +
+           json_escape(vols[i].label) + "\",\"device\":\"" +
+           json_escape(vols[i].device) + "\",\"total_bytes\":" +
+           std::to_string(vols[i].total_bytes) + ",\"free_bytes\":" +
+           std::to_string(vols[i].free_bytes) + ",\"writable\":" +
+           (vols[i].writable ? "true" : "false") + "}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  }
+
+  if (method == "GET" && path == "/api/ntfs/stream") {
+    std::string range_hdr;
+    size_t rp = hdr_view.find("\r\nRange:");
+    if (rp == std::string_view::npos) rp = hdr_view.find("\r\nrange:");
+    if (rp != std::string_view::npos) {
+      size_t vs = rp + 8;
+      while (vs < hdr_view.size() && hdr_view[vs] == ' ') ++vs;
+      const size_t ve = hdr_view.find("\r\n", vs);
+      if (ve != std::string_view::npos)
+        range_hdr.assign(hdr_view.data() + vs, ve - vs);
+    }
+    if (!max::daemon::ntfs_mgr::stream_to_http_fd(
+            fd, query_param(query, "vol"), query_param(query, "path"),
+            query_param(query, "dl") == "1", range_hdr)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"NTFS file not found\"}");
+    }
+    return;
+  }
+
+  if (method == "POST" && path == "/api/ntfs/install") {
+    std::string vol, npath;
+    if (!extract_json_string(body, "vol", vol) ||
+        !extract_json_string(body, "path", npath) || vol.empty() || npath.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing vol or path\"}");
+      return;
+    }
+    const std::string url = "http://127.0.0.1:9080/api/ntfs/stream?vol=" +
+                            url_encode(vol) + "&path=" + url_encode(npath);
+    const bool ok = plugin_ui_bridge::install_pkg(url);
+    send_json(fd, ok ? 200 : 500,
+              ok ? "{\"ok\":true,\"message\":\"Installing PKG directly from NTFS to internal!\"}"
+                 : "{\"ok\":false,\"message\":\"NTFS PKG install failed or ShellUI offline\"}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/ntfs/copy") {
+    std::string src, dst;
+    bool is_dir = false, do_move = false;
+    if (!extract_json_string(body, "src", src) ||
+        !extract_json_string(body, "dst", dst) || src.empty() || dst.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing src or dst\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "is_dir", is_dir);
+    (void)extract_json_bool(body, "move", do_move);
+    std::string err;
+    bool ok = false;
+    const size_t sc = src.find(":/");
+    const size_t dc = dst.find(":/");
+    if (sc != std::string::npos && dc == std::string::npos && is_safe_abs_path(dst)) {
+      const std::string vol = src.substr(0, sc);
+      const std::string sub = src.substr(sc + 1);
+      ok = max::daemon::ntfs_mgr::copy_to_local(vol, sub, dst, is_dir, err);
+      if (ok && do_move)
+        (void)max::daemon::ntfs_mgr::remove_path(vol, sub, err);
+    } else if (sc == std::string::npos && dc != std::string::npos && is_safe_abs_path(src)) {
+      const std::string vol = dst.substr(0, dc);
+      const std::string sub = dst.substr(dc + 1);
+      ok = max::daemon::ntfs_mgr::copy_from_local(src, vol, sub, is_dir, err);
+      if (ok && do_move)
+        (void)remove_recursive(src);
+    } else {
+      err = "One side must be NTFS (ntfs0:/...) and the other internal/external (/data or /mnt/usb0)";
+    }
+    send_json(fd, ok ? 200 : 500,
+              ok ? "{\"ok\":true}" : ("{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}"));
+    return;
+  }
+
+  if (method == "POST" && path == "/api/ntfs/delete") {
+    std::string vol, npath;
+    if (!extract_json_string(body, "vol", vol) ||
+        !extract_json_string(body, "path", npath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing vol or path\"}");
+      return;
+    }
+    std::string err;
+    const bool ok = max::daemon::ntfs_mgr::remove_path(vol, npath, err);
+    send_json(fd, ok ? 200 : 500,
+              ok ? "{\"ok\":true}" : ("{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}"));
+    return;
+  }
+
+  if (method == "POST" && path == "/api/ntfs/eject") {
+    std::string vol;
+    if (!extract_json_string(body, "vol", vol)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing vol\"}");
+      return;
+    }
+    const bool ok = max::daemon::ntfs_mgr::eject_volume(vol);
+    send_json(fd, ok ? 200 : 404, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
   }
 
