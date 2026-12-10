@@ -315,6 +315,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <option value="violet">💜 Violet</option>
         <option value="light">☀️ Light Frost</option>
       </select>
+      <button class="btn sec" style="padding:6px 10px;font-size:12px" id="installShortcutBtn" title="Create Desktop/Phone App Shortcut">📌 Shortcut</button>
     </div>
   </div>
 
@@ -331,6 +332,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
     <button class="tab" data-tab="cfg">⚙️ Console Settings</button>
     <button class="tab" data-tab="ui">🎨 Themes &amp; UI</button>
     <button class="tab" data-tab="screen">📺 Screen</button>
+    <button class="tab" data-tab="browser">🌐 Browser</button>
   </div>
 
   <div id="tab-pkg" class="grid two">
@@ -561,6 +563,27 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
 )HTML";
 
 const char kIndexHtmlBody2[] = R"HTML(
+  <div id="tab-browser" class="grid hidden">
+    <div class="card">
+      <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+        <div id="brTabs" class="row" style="flex:1;overflow-x:auto;gap:4px"></div>
+        <button class="btn sec" style="padding:4px 9px;font-size:11px" id="brNewTabBtn">+ Tab</button>
+        <button class="btn sec" style="padding:4px 9px;font-size:11px" id="brPs5OpenBtn" title="Launch Browser on PS5/PS4 TV">🖥️ Open on PS5</button>
+      </div>
+      <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+        <button class="btn sec" style="padding:5px 9px;font-size:12px" id="brBackBtn">◀</button>
+        <button class="btn sec" style="padding:5px 9px;font-size:12px" id="brReloadBtn">↻</button>
+        <button class="btn sec" style="padding:5px 9px;font-size:12px" id="brHomeBtn">🏠</button>
+        <input id="brUrlInput" type="text" placeholder="Enter http:// URL or pick a Speed-Dial bookmark..." style="flex:1;min-width:200px;padding:6px 10px;font-size:12px">
+        <button class="btn" style="padding:6px 12px;font-size:12px" id="brGoBtn">Go</button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brShieldBtn" title="Brave-Style Built-in Ad &amp; Tracker Blocker">🛡️ Shields ON (<span id="brAdsBlocked">0</span>)</button>
+        <button class="btn sec" style="padding:6px 9px;font-size:12px" id="brBmAddBtn" title="Bookmark current URL">⭐</button>
+      </div>
+      <div id="brSpeedDial" class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px"></div>
+      <iframe id="brFrame" sandbox="allow-forms allow-same-origin allow-scripts" style="width:100%;height:520px;border:1px solid var(--border);border-radius:10px;background:#fff"></iframe>
+    </div>
+  </div>
+
   <div id="tab-saves" class="grid two hidden">
     <div class="card">
       <h2>
@@ -1188,9 +1211,10 @@ $("screenRateSel").onchange=()=>{
 };
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
-  ["pkg","fm","games","saves","media","music","cheats","tools","logs","cfg","ui","screen"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
+  ["pkg","fm","games","saves","media","music","cheats","tools","logs","cfg","ui","screen","browser"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
   if(btn.dataset.tab==="screen")screenLoad();
   if(btn.dataset.tab==="saves")savesPageLoad();
+  if(btn.dataset.tab==="browser")brRender();
   if(btn.dataset.tab==="fm"){
     fmLoad(0,fmPanes[0].cur);if(fmDual)fmLoad(1,fmPanes[1].cur);
     fetch("/api/fs/task").then(r=>r.json()).then(t=>{if(t.active)fmStartTaskPoll();}).catch(()=>{});
@@ -3858,6 +3882,77 @@ $("savZipUpIn").onchange=async e=>{
   },1200);
   $("savZipUpIn").value="";
 };
+
+/* ---- PWA Shortcut Installer & Brave-Style Tabbed Ad-Block Browser ---- */
+let deferredInstallPrompt=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstallPrompt=e;});
+$("installShortcutBtn").onclick=async()=>{
+  if(deferredInstallPrompt){deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;return;}
+  toast("Tip: Browser Menu -> Add to Home Screen / Install MaxHEN Studio (or scan QR in Toolbox)");
+};
+$("brPs5OpenBtn").onclick=async()=>{
+  const r=await fetch("/api/system/open_browser",{method:"POST"});const d=await r.json();
+  toast(d.launched?"Launched PS5/PS4 Browser!":(d.message||"Sent shortcut notification"));
+};
+
+let brTabs=[{id:1,title:"Home",url:"about:home",history:["about:home"],idx:0,html:""}],brActive=1,brNextId=2,brShields=true,brBlockedTotal=0;
+let brBookmarks=JSON.parse(localStorage.getItem("mh_bookmarks")||'[{"name":"MaxHEN Studio","url":"http://127.0.0.1:9080/"},{"name":"Local Share :8000","url":"http://192.168.1.2:8000/"}]');
+function brSaveBm(){localStorage.setItem("mh_bookmarks",JSON.stringify(brBookmarks));}
+function brCurTab(){return brTabs.find(t=>t.id===brActive)||brTabs[0];}
+function brRender(){
+  const tb=$("brTabs");tb.innerHTML="";
+  for(const t of brTabs){
+    const b=document.createElement("button");b.className="btn "+(t.id===brActive?"":"sec");
+    b.style.cssText="padding:4px 9px;font-size:11px;white-space:nowrap";
+    b.textContent=(t.title||"Tab").slice(0,18)+(brTabs.length>1?" ✕":"");
+    b.onclick=e=>{
+      if(brTabs.length>1&&e.offsetX>b.offsetWidth-18){brTabs=brTabs.filter(x=>x.id!==t.id);if(brActive===t.id)brActive=brTabs[0].id;brRender();return;}
+      brActive=t.id;brRender();
+    };
+    tb.appendChild(b);
+  }
+  const sd=$("brSpeedDial");sd.innerHTML="";
+  brBookmarks.forEach((bm,idx)=>{
+    const a=document.createElement("button");a.className="btn sec";a.style.cssText="padding:4px 9px;font-size:11px";
+    a.textContent="🔖 "+bm.name;a.onclick=()=>brNavigate(bm.url);
+    a.oncontextmenu=e=>{e.preventDefault();if(confirm("Remove bookmark "+bm.name+"?")){brBookmarks.splice(idx,1);brSaveBm();brRender();}};
+    sd.appendChild(a);
+  });
+  const cur=brCurTab();
+  $("brUrlInput").value=cur.url==="about:home"?"":cur.url;
+  $("brShieldBtn").innerHTML=`🛡️ Shields ${brShields?"ON":"OFF"} (<span id="brAdsBlocked">${brBlockedTotal}</span>)`;
+  if(cur.url==="about:home"){
+    $("brFrame").srcdoc=`<body style="font-family:system-ui;background:#0b1120;color:#e2e8f0;padding:24px"><h2>🌐 MaxHEN Brave-Style Browser</h2><p style="color:#94a3b8">Built-in Ad, Tracker &amp; Popup Blocker active (${brBlockedTotal} blocked this session).</p><p style="color:#94a3b8">Enter any <b>http://</b> URL above or click a bookmark pill. Tip: click <b>📌 Shortcut</b> in the top bar to install MaxHEN Studio as a desktop/phone app.</p></body>`;
+  }else if(cur.html){
+    $("brFrame").srcdoc=cur.html;
+  }
+}
+async function brNavigate(url,pushHist=true){
+  if(!url||url==="about:home"){const t=brCurTab();t.url="about:home";t.title="Home";t.html="";brRender();return;}
+  if(!/^https?:\/\//i.test(url))url="http://"+url;
+  const t=brCurTab();t.url=url;t.title=url.replace(/^https?:\/\//,"").split("/")[0];
+  if(pushHist){t.history=t.history.slice(0,t.idx+1);t.history.push(url);t.idx=t.history.length-1;}
+  if(/\.(pkg|elf|bin|zip)$/i.test(url.split("?")[0])){
+    if(confirm("Send "+url+" to MaxHEN Background Download Queue?")){
+      await fetch("/api/dlqueue/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls:url,auto_install:true})});
+      toast("Added to Download Queue!");return;
+    }
+  }
+  if(url.startsWith("https://")){window.open(url,"_blank");toast("Opened HTTPS site in system browser");brRender();return;}
+  $("brFrame").srcdoc='<body style="font-family:system-ui;background:#0b1120;color:#94a3b8;padding:24px">Loading '+escHtml(url)+'...</body>';
+  const r=await fetch("/api/browser/fetch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,shields:brShields})});
+  const d=await r.json();
+  if(!d.ok){t.html='<body style="font-family:system-ui;background:#0b1120;color:#f87171;padding:24px"><h3>Failed to load</h3><p>'+escHtml(d.message||"Error")+'</p></body>';brRender();return;}
+  brBlockedTotal+=(d.blocked_count||0);t.html=d.html||"";brRender();
+}
+$("brGoBtn").onclick=()=>brNavigate($("brUrlInput").value.trim());
+$("brUrlInput").onkeydown=e=>{if(e.key==="Enter")brNavigate($("brUrlInput").value.trim());};
+$("brHomeBtn").onclick=()=>brNavigate("about:home");
+$("brReloadBtn").onclick=()=>brNavigate(brCurTab().url,false);
+$("brBackBtn").onclick=()=>{const t=brCurTab();if(t.idx>0){t.idx--;brNavigate(t.history[t.idx],false);}};
+$("brNewTabBtn").onclick=()=>{const id=brNextId++;brTabs.push({id,title:"Home",url:"about:home",history:["about:home"],idx:0,html:""});brActive=id;brRender();};
+$("brShieldBtn").onclick=()=>{brShields=!brShields;toast("Brave Shields "+(brShields?"ON":"OFF"));brRender();};
+$("brBmAddBtn").onclick=()=>{const u=$("brUrlInput").value.trim();if(!u)return toast("Enter URL first");const nm=prompt("Bookmark name:",u.replace(/^https?:\/\//,"").split("/")[0]);if(!nm)return;brBookmarks.push({name:nm,url:u});brSaveBm();brRender();};
 </script>
 </body>
 </html>
@@ -9752,6 +9847,107 @@ void handle_client(int fd) {
     }
     const int n = max::daemon::game_profiles::sync_all_save_vault();
     send_json(fd, 200, "{\"ok\":true,\"synced\":" + std::to_string(n) + "}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/system/open_browser") {
+    const char *browser_tid =
+#ifdef PS4
+        "NPXS20102";
+#else
+        "NPXS40013";
+#endif
+    const int rc = launch_app_by_tid(browser_tid);
+    max_notify(1, "MaxHEN Studio: http://<PS5-IP>:9080/");
+    send_json(fd, rc >= 0 ? 200 : 200,
+              rc >= 0 ? "{\"ok\":true,\"launched\":true}"
+                      : "{\"ok\":true,\"launched\":false,\"message\":\"Sent URL toast to TV (open Browser or scan QR)\"}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/browser/fetch") {
+    std::string url;
+    bool shields = true;
+    if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// URLs are supported by proxy\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "shields", shields);
+    static constexpr const char *kAdHosts[] = {
+        "doubleclick.net", "googlesyndication.com", "google-analytics.com",
+        "googletagmanager.com", "adservice.google", "taboola.com",
+        "outbrain.com", "popads.net", "propellerads.com", "adnxs.com",
+        "criteo.com", "scorecardresearch.com", "facebook.net",
+        "amazon-adsystem.com", "pubmatic.com", "rubiconproject.com",
+        "openx.net", "adsafeprotected.com", "moatads.com", "zedo.com",
+        "revcontent.com", "mgid.com", "exoclick.com", "trafficjunky.com",
+        "juicyads.com", "clickadu.com", "adsterra.com"
+    };
+    auto is_ad_str = [&](const std::string &s) -> bool {
+      for (const char *h : kAdHosts) {
+        if (s.find(h) != std::string::npos) return true;
+      }
+      return false;
+    };
+    if (shields && is_ad_str(url)) {
+      send_json(fd, 200, "{\"ok\":true,\"blocked\":true,\"blocked_count\":1,\"html\":\"<h3>🛡️ Blocked by MaxHEN Brave Shields</h3><p>Ad/tracker domain blocked.</p>\"}");
+      return;
+    }
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string tmp_p = "/data/MaxHEN/tmp/browser_page.html";
+    std::string err;
+    if (!download_http_pkg(url, tmp_p, err, false)) {
+      send_json(fd, 502, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    std::string html;
+    struct stat st {};
+    if (::stat(tmp_p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= 1024 * 1024) {
+      const int hfd = ::open(tmp_p.c_str(), O_RDONLY);
+      if (hfd >= 0) {
+        html.resize(static_cast<size_t>(st.st_size));
+        if (!html.empty() && !read_at(hfd, 0, html.data(), html.size()))
+          html.clear();
+        ::close(hfd);
+      }
+    }
+    (void)::unlink(tmp_p.c_str());
+    int blocked_count = 0;
+    if (shields && !html.empty()) {
+      auto strip_tag_with_ad = [&](const char *open_tag, const char *close_tag) {
+        size_t pos = 0;
+        const size_t olen = std::strlen(open_tag);
+        const size_t clen = std::strlen(close_tag);
+        while ((pos = html.find(open_tag, pos)) != std::string::npos) {
+          const size_t end = html.find(close_tag, pos + olen);
+          if (end == std::string::npos) break;
+          const std::string seg = html.substr(pos, end + clen - pos);
+          if (is_ad_str(seg)) {
+            html.erase(pos, end + clen - pos);
+            ++blocked_count;
+            continue;
+          }
+          pos = end + clen;
+        }
+      };
+      strip_tag_with_ad("<script", "</script>");
+      strip_tag_with_ad("<iframe", "</iframe>");
+      // Strip popup window.open hijacks
+      size_t wp = 0;
+      while ((wp = html.find("window.open(", wp)) != std::string::npos) {
+        html.replace(wp, 12, "void(0&&");
+        ++blocked_count;
+      }
+    }
+    // Inject <base href="..."> so relative assets resolve
+    const size_t hp = html.find("<head>");
+    const std::string base_tag = "<base href=\"" + url + "\">";
+    if (hp != std::string::npos) html.insert(hp + 6, base_tag);
+    else html = base_tag + html;
+    send_json(fd, 200,
+              "{\"ok\":true,\"blocked\":false,\"blocked_count\":" +
+                  std::to_string(blocked_count) + ",\"url\":\"" +
+                  json_escape(url) + "\",\"html\":\"" + json_escape(html) + "\"}");
     return;
   }
 
