@@ -104,7 +104,6 @@ void restore_locked() {
     s.enable_fan_speed = snap.enable_fan_speed;
     s.fan_threshold = snap.fan_threshold;
   });
-  (void)max::publish_settings_snapshot(g_settings.snapshot());
   LOG_INFO("[profiles] Restored global settings after %s",
            snap.title_id.c_str());
 }
@@ -141,7 +140,6 @@ void on_game_started(const std::string &title_id) {
     if (p.fan_threshold >= 50 && p.fan_threshold <= 85)
       s.fan_threshold = p.fan_threshold;
   });
-  (void)max::publish_settings_snapshot(g_settings.snapshot());
   LOG_INFO("[profiles] Applied per-game profile for %s", title_id.c_str());
   max_notify(1, "Profile applied: %s", title_id.c_str());
 }
