@@ -14,9 +14,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <dirent.h>
+#include <fcntl.h>
 #include <map>
 #include <mutex>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace max::daemon::game_profiles {
 namespace {
@@ -181,6 +184,128 @@ void restore_locked() {
            snap.title_id.c_str());
 }
 
+constexpr const char *kSaveVaultDir = "/data/MaxHEN/save_vault";
+
+void mkdir_p_vault(const std::string &dir) {
+  std::string cur;
+  for (size_t i = 0; i < dir.size(); ++i) {
+    cur.push_back(dir[i]);
+    if (dir[i] == '/' && cur.size() > 1)
+      (void)::mkdir(cur.c_str(), 0777);
+  }
+  if (!cur.empty())
+    (void)::mkdir(cur.c_str(), 0777);
+}
+
+bool dir_has_files(const std::string &dir) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d) return false;
+  bool any = false;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (de->d_name[0] == '.' &&
+        (de->d_name[1] == '\0' || (de->d_name[1] == '.' && de->d_name[2] == '\0')))
+      continue;
+    any = true;
+    break;
+  }
+  ::closedir(d);
+  return any;
+}
+
+bool copy_dir_vault(const std::string &src, const std::string &dst) {
+  DIR *d = ::opendir(src.c_str());
+  if (!d) return false;
+  mkdir_p_vault(dst);
+  bool ok = true;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (de->d_name[0] == '.' &&
+        (de->d_name[1] == '\0' || (de->d_name[1] == '.' && de->d_name[2] == '\0')))
+      continue;
+    const std::string sp = src + "/" + de->d_name;
+    const std::string dp = dst + "/" + de->d_name;
+    struct stat st {};
+    if (::stat(sp.c_str(), &st) != 0) continue;
+    if (S_ISDIR(st.st_mode)) {
+      if (!copy_dir_vault(sp, dp)) ok = false;
+    } else if (S_ISREG(st.st_mode)) {
+      const int rfd = ::open(sp.c_str(), O_RDONLY);
+      if (rfd < 0) { ok = false; continue; }
+      const int wfd = ::open(dp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+      if (wfd < 0) { ::close(rfd); ok = false; continue; }
+      char buf[32768];
+      ssize_t nr = 0;
+      while ((nr = ::read(rfd, buf, sizeof(buf))) > 0) {
+        ssize_t off = 0;
+        while (off < nr) {
+          const ssize_t nw = ::write(wfd, buf + off, static_cast<size_t>(nr - off));
+          if (nw <= 0) { ok = false; break; }
+          off += nw;
+        }
+        if (!ok) break;
+      }
+      ::close(wfd);
+      ::close(rfd);
+    }
+  }
+  ::closedir(d);
+  return ok;
+}
+
+uint64_t dir_size_bytes(const std::string &dir) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d) return 0;
+  uint64_t tot = 0;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (de->d_name[0] == '.' &&
+        (de->d_name[1] == '\0' || (de->d_name[1] == '.' && de->d_name[2] == '\0')))
+      continue;
+    const std::string p = dir + "/" + de->d_name;
+    struct stat st {};
+    if (::stat(p.c_str(), &st) != 0) continue;
+    if (S_ISDIR(st.st_mode)) tot += dir_size_bytes(p);
+    else if (S_ISREG(st.st_mode)) tot += static_cast<uint64_t>(st.st_size);
+  }
+  ::closedir(d);
+  return tot;
+}
+
+void sync_save_vault_tid_impl(const std::string &title_id, bool allow_restore) {
+  if (!valid_tid(title_id))
+    return;
+  DIR *hd = ::opendir("/user/home");
+  if (!hd) return;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(hd)) != nullptr) {
+    if (de->d_name[0] == '.') continue;
+    const std::string uid = de->d_name;
+    const std::string live_sd = "/user/home/" + uid + "/savedata/" + title_id;
+    const std::string live_md = "/user/home/" + uid + "/savedata_meta/" + title_id;
+    const std::string vault_base = std::string(kSaveVaultDir) + "/" + uid + "/" + title_id;
+    const std::string vault_sd = vault_base + "/savedata";
+    const std::string vault_md = vault_base + "/savedata_meta";
+
+    if (dir_has_files(live_sd)) {
+      if (copy_dir_vault(live_sd, vault_sd)) {
+        if (dir_has_files(live_md))
+          (void)copy_dir_vault(live_md, vault_md);
+        LOG_INFO("[save-vault] Synced %s (%s) -> vault", title_id.c_str(), uid.c_str());
+      }
+    } else if (allow_restore && dir_has_files(vault_sd)) {
+      if (copy_dir_vault(vault_sd, live_sd)) {
+        if (dir_has_files(vault_md))
+          (void)copy_dir_vault(vault_md, live_md);
+        LOG_INFO("[save-vault] Auto-restored %s (%s) from vault",
+                 title_id.c_str(), uid.c_str());
+        max_notify(1, "Save Vault: Auto-restored %s", title_id.c_str());
+      }
+    }
+  }
+  ::closedir(hd);
+}
+
 } // namespace
 
 void on_game_started(const std::string &title_id) {
@@ -197,6 +322,7 @@ void on_game_started(const std::string &title_id) {
   }
   g_active_tid = title_id;
   g_active_start = std::time(nullptr);
+  sync_save_vault_tid_impl(title_id, true);
 
   if (g_saved.active && g_saved.title_id != title_id)
     restore_locked();
@@ -234,12 +360,88 @@ void on_game_started(const std::string &title_id) {
 
 void on_game_exited(const std::string &title_id) {
   std::lock_guard<std::mutex> lk(g_mu);
+  const std::string tid = title_id.empty() ? g_active_tid : title_id;
+  if (!tid.empty())
+    sync_save_vault_tid_impl(tid, false);
   flush_active_playtime_locked();
   max::daemon::mem_scan::clear_freezes();
   if (g_saved.active &&
       (title_id.empty() || g_saved.title_id == title_id)) {
     restore_locked();
   }
+}
+
+void sync_save_vault_for_tid(const std::string &title_id, bool allow_restore) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  sync_save_vault_tid_impl(title_id, allow_restore);
+}
+
+int sync_all_save_vault() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  int count = 0;
+  DIR *hd = ::opendir("/user/home");
+  if (!hd) return 0;
+  struct dirent *ude = nullptr;
+  while ((ude = ::readdir(hd)) != nullptr) {
+    if (ude->d_name[0] == '.') continue;
+    const std::string uid = ude->d_name;
+    const std::string sd_root = "/user/home/" + uid + "/savedata";
+    DIR *sd = ::opendir(sd_root.c_str());
+    if (!sd) continue;
+    struct dirent *tde = nullptr;
+    while ((tde = ::readdir(sd)) != nullptr) {
+      if (tde->d_name[0] == '.') continue;
+      const std::string tid = tde->d_name;
+      if (!valid_tid(tid)) continue;
+      const std::string live_sd = sd_root + "/" + tid;
+      if (!dir_has_files(live_sd)) continue;
+      const std::string vault_base = std::string(kSaveVaultDir) + "/" + uid + "/" + tid;
+      if (copy_dir_vault(live_sd, vault_base + "/savedata")) {
+        const std::string live_md = "/user/home/" + uid + "/savedata_meta/" + tid;
+        if (dir_has_files(live_md))
+          (void)copy_dir_vault(live_md, vault_base + "/savedata_meta");
+        ++count;
+      }
+    }
+    ::closedir(sd);
+  }
+  ::closedir(hd);
+  return count;
+}
+
+std::string get_save_vault_json() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  std::string j = "{\"ok\":true,\"entries\":[";
+  bool first = true;
+  DIR *vd = ::opendir(kSaveVaultDir);
+  if (vd) {
+    struct dirent *ude = nullptr;
+    while ((ude = ::readdir(vd)) != nullptr) {
+      if (ude->d_name[0] == '.') continue;
+      const std::string uid = ude->d_name;
+      const std::string upath = std::string(kSaveVaultDir) + "/" + uid;
+      DIR *td = ::opendir(upath.c_str());
+      if (!td) continue;
+      struct dirent *tde = nullptr;
+      while ((tde = ::readdir(td)) != nullptr) {
+        if (tde->d_name[0] == '.') continue;
+        const std::string tid = tde->d_name;
+        const std::string vsd = upath + "/" + tid + "/savedata";
+        if (!dir_has_files(vsd)) continue;
+        const bool live = dir_has_files("/user/home/" + uid + "/savedata/" + tid);
+        const uint64_t bytes = dir_size_bytes(vsd);
+        if (!first) j += ",";
+        first = false;
+        j += "{\"uid\":\"" + uid + "\",\"tid\":\"" + tid +
+             "\",\"bytes\":" + std::to_string(bytes) +
+             ",\"live\":" + (live ? "true" : "false") + "}";
+      }
+      ::closedir(td);
+    }
+    ::closedir(vd);
+  }
+  j += "]}";
+  return j;
 }
 
 std::string get_playtime_json() {

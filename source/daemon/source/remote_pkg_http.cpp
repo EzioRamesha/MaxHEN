@@ -524,10 +524,15 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
     <div class="grid">
       <div class="card">
         <h2>
-          <span>💾 Save Backups &amp; Restore</span>
-          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="saveBackupsRefreshBtn">Refresh</button>
+          <span>💾 Save Backups &amp; ☁️ Auto Save Vault</span>
+          <span class="row">
+            <button class="btn sec" style="padding:5px 10px;font-size:12px" id="vaultSyncBtn">☁️ Sync Vault Now</button>
+            <button class="btn sec" style="padding:5px 10px;font-size:12px" id="saveBackupsRefreshBtn">Refresh</button>
+          </span>
         </h2>
-        <div class="list" id="saveBackupsList" style="max-height:175px"></div>
+        <div class="sub" style="margin-bottom:6px">Auto-snapshots saves on game exit &amp; auto-restores on PKG reinstall or ps4mount/folder mount</div>
+        <div class="list" id="saveVaultList" style="max-height:110px;margin-bottom:8px"></div>
+        <div class="list" id="saveBackupsList" style="max-height:130px"></div>
       </div>
       <div class="card">
         <h2>
@@ -3696,6 +3701,22 @@ async function syncPeer(action){
   else $("peerStatus").textContent=d.message||"Synced!";
   toast($("peerStatus").textContent);
 }
+async function vaultLoad(){
+  try{
+    const r=await fetch("/api/saves/vault");const d=await r.json();
+    const vl=$("saveVaultList");vl.innerHTML="";
+    const arr=d.entries||[];if(!arr.length){vl.innerHTML='<div class="sub">Save Vault empty (auto-fills when games exit or you click Sync Vault Now)</div>';return;}
+    for(const e of arr){
+      const el=document.createElement("div");el.className="item";el.style.padding="5px 10px";
+      el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(e.tid)} <span class="sub">(${escHtml(e.uid)})</span></div><div class="meta">${fmtBytes(e.bytes)} • ${e.live?"Live + Vault":"Vault Protected (Reinstall Ready)"}</div></div>`;
+      const rb=document.createElement("button");rb.className="btn sec";rb.style.cssText="padding:3px 7px;font-size:11px";rb.textContent="♻️ Apply";
+      rb.onclick=async()=>{const rr=await fetch("/api/saves/vault_sync",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid:e.tid})});const dd=await rr.json();toast(dd.ok?("Vault applied for "+e.tid):"Failed");vaultLoad();};
+      el.appendChild(rb);vl.appendChild(el);
+    }
+  }catch{}
+}
+$("vaultSyncBtn").onclick=async()=>{const r=await fetch("/api/saves/vault_sync",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const d=await r.json();toast(d.ok?(`Vault synced ${d.synced||0} game(s)`):"Sync failed");vaultLoad();};
+setTimeout(vaultLoad,1000);
 </script>
 </body>
 </html>
@@ -7882,6 +7903,7 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid Title ID\"}");
       return;
     }
+    max::daemon::game_profiles::sync_save_vault_for_tid(tid, true);
     const int rc = launch_app_by_tid(tid.c_str());
     send_json(fd, rc >= 0 ? 200 : 500,
               rc >= 0 ? "{\"ok\":true,\"message\":\"Launched\"}"
@@ -8030,6 +8052,14 @@ void handle_client(int fd) {
     if (!proxy_local_http(8770, "POST", endpoint, "", st_code, resp)) {
       send_json(fd, 502, "{\"ok\":false,\"offline\":true,\"message\":\"ps4mount not reachable\"}");
       return;
+    }
+    if (endpoint.rfind("/api/unmount", 0) == 0) {
+      (void)max::daemon::game_profiles::sync_all_save_vault();
+    } else if (endpoint.rfind("/api/mount", 0) == 0 ||
+               endpoint.rfind("/api/launch", 0) == 0) {
+      const size_t q = endpoint.find("tid=");
+      if (q != std::string::npos && q + 13 <= endpoint.size())
+        max::daemon::game_profiles::sync_save_vault_for_tid(endpoint.substr(q + 4, 9), true);
     }
     send_json(fd, st_code, resp.empty() ? "{\"ok\":true}" : resp);
     return;
@@ -9408,6 +9438,23 @@ void handle_client(int fd) {
     return;
   }
 
+  if (method == "GET" && path == "/api/saves/vault") {
+    send_json(fd, 200, max::daemon::game_profiles::get_save_vault_json());
+    return;
+  }
+
+  if (method == "POST" && path == "/api/saves/vault_sync") {
+    std::string tid;
+    if (extract_json_string(body, "tid", tid) && is_valid_tid(tid)) {
+      max::daemon::game_profiles::sync_save_vault_for_tid(tid, true);
+      send_json(fd, 200, "{\"ok\":true,\"tid\":\"" + json_escape(tid) + "\"}");
+      return;
+    }
+    const int n = max::daemon::game_profiles::sync_all_save_vault();
+    send_json(fd, 200, "{\"ok\":true,\"synced\":" + std::to_string(n) + "}");
+    return;
+  }
+
   if (method == "POST" && path == "/api/sync/peer") {
     std::string ip, action;
     if (!extract_json_string(body, "ip", ip) || ip.empty()) {
@@ -9483,6 +9530,7 @@ void *client_worker(void *arg) {
 }
 
 void *server_loop(void *) {
+  (void)max::daemon::game_profiles::sync_all_save_vault();
   while (g_running.load(std::memory_order_acquire)) {
     const int lfd = g_listen_fd.load(std::memory_order_acquire);
     if (lfd < 0)

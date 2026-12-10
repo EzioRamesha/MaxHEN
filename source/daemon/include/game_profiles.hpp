@@ -13,6 +13,10 @@ namespace max::daemon::game_profiles {
 void on_game_started(const std::string &title_id);
 void on_game_exited(const std::string &title_id);
 
+void sync_save_vault_for_tid(const std::string &title_id, bool allow_restore);
+int sync_all_save_vault();
+std::string get_save_vault_json();
+
 std::string get_playtime_json();
 std::string get_profile_json(const std::string &title_id);
 bool save_profile(const std::string &title_id, bool enabled,
