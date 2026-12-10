@@ -127,10 +127,22 @@ bool receive_snapshots(int socket) {
 
     if (header.type == max::plugin_bridge::MessageType::InstallPkg) {
       std::string sys_path(payload.begin(), payload.end());
-      const std::string sh_path = pkg_search_path_shellui_view(sys_path);
-      const std::size_t slash = sys_path.find_last_of('/');
-      const std::string name =
-          slash == std::string::npos ? sys_path : sys_path.substr(slash + 1);
+      const bool remote_url =
+          sys_path.rfind("http://", 0) == 0 ||
+          sys_path.rfind("https://", 0) == 0;
+      const std::string sh_path =
+          remote_url ? std::string() : pkg_search_path_shellui_view(sys_path);
+      std::string url_clean = sys_path;
+      if (remote_url) {
+        const std::size_t q = url_clean.find_first_of("?#");
+        if (q != std::string::npos)
+          url_clean.resize(q);
+      }
+      const std::size_t slash = url_clean.find_last_of('/');
+      std::string name =
+          slash == std::string::npos ? url_clean : url_clean.substr(slash + 1);
+      if (name.empty())
+        name = "Package";
       const PkgInstallerResult res = install_pkg_file(sys_path, sh_path, name);
       if (res.started) {
         notify("notify.pkg.install_started_fmt", name.c_str());

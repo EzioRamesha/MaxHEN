@@ -64,6 +64,7 @@ struct Ps4BgftState {
   Ps4BgftHeap mem{MAP_FAILED, 1024 * 1024};
   int (*init)(Ps4BgftHeap *) = nullptr;
   int (*reg_local)(Ps4BgftParamEx *, int *) = nullptr;
+  int (*reg_remote)(Ps4BgftParam *, int *) = nullptr;
   int (*start)(int) = nullptr;
   int (*user_init)(void *) = nullptr;
   int (*user_fg)(int *) = nullptr;
@@ -103,6 +104,9 @@ bool ensure_bgft_ready() {
   g_bgft.reg_local = reinterpret_cast<int (*)(Ps4BgftParamEx *, int *)>(
       kernel_dynlib_dlsym(-1, bgft_handle,
                           "sceBgftServiceIntDownloadRegisterTaskByStorageEx"));
+  g_bgft.reg_remote = reinterpret_cast<int (*)(Ps4BgftParam *, int *)>(
+      kernel_dynlib_dlsym(-1, bgft_handle,
+                          "sceBgftServiceIntDebugDownloadRegisterPkg"));
   g_bgft.start = reinterpret_cast<int (*)(int)>(
       kernel_dynlib_dlsym(-1, bgft_handle, "sceBgftServiceDownloadStartTask"));
 
@@ -200,15 +204,23 @@ bool read_ps4_pkg_meta(const char *raw_path, std::string &canon_path,
 } // namespace
 
 extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
-  std::string path;
+  if (!pkg_path || !pkg_path[0])
+    return false;
+  const bool remote_url = std::strncmp(pkg_path, "http://", 7) == 0 ||
+                          std::strncmp(pkg_path, "https://", 8) == 0;
+  std::string path = pkg_path;
   std::string content_id;
   uint64_t size = 0;
-  if (!read_ps4_pkg_meta(pkg_path, path, content_id, size))
+  if (!remote_url && !read_ps4_pkg_meta(pkg_path, path, content_id, size))
     return false;
 
   std::lock_guard<std::mutex> lk(g_bgft.mu);
   if (!ensure_bgft_ready())
     return false;
+  if (remote_url && !g_bgft.reg_remote) {
+    LOG_ERROR("[PS4-PKG] Missing sceBgftServiceIntDebugDownloadRegisterPkg");
+    return false;
+  }
 
   int user_id = 0x10000000;
   if (g_bgft.user_fg) {
@@ -223,6 +235,11 @@ extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
   }
 
   std::string name = path;
+  if (remote_url) {
+    const size_t q = name.find_first_of("?#");
+    if (q != std::string::npos)
+      name.resize(q);
+  }
   const size_t slash = name.find_last_of('/');
   if (slash != std::string::npos)
     name = name.substr(slash + 1);
@@ -242,7 +259,8 @@ extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
   params.slot = 0;
 
   int task_id = -1;
-  int rc = g_bgft.reg_local(&params, &task_id);
+  int rc = remote_url ? g_bgft.reg_remote(&params.param, &task_id)
+                      : g_bgft.reg_local(&params, &task_id);
   if (rc != 0 || task_id < 0) {
     LOG_ERROR("[PS4-PKG] Register failed for %s: 0x%08x", path.c_str(),
               static_cast<unsigned>(rc));

@@ -6569,16 +6569,23 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// local network URLs are supported\"}");
       return;
     }
+    bool do_install = true;
+    (void)extract_json_bool(body, "install", do_install);
+    if (do_install) {
+      const bool ok = plugin_ui_bridge::install_pkg(url);
+      send_json(fd, ok ? 200 : 500,
+                ok ? "{\"ok\":true,\"async\":false,\"message\":\"Background install started (check Notifications)\"}"
+                   : "{\"ok\":false,\"message\":\"Install failed or ShellUI bridge offline\"}");
+      return;
+    }
     const size_t sl = url.find_last_of('/');
     const std::string name = sanitize_pkg_name(
         sl == std::string::npos ? "remote.pkg" : url.substr(sl + 1));
     const std::string dest = std::string(kPkgStageDir) + "/" + name;
     (void)mkdir(kPkgStageDir, 0777);
-    bool do_install = true;
-    (void)extract_json_bool(body, "install", do_install);
     int st_code = 200;
     std::string err;
-    if (!start_fs_task("url_dl", true, {{url, dest}}, do_install, st_code, err)) {
+    if (!start_fs_task("url_dl", true, {{url, dest}}, false, st_code, err)) {
       send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
       return;
     }

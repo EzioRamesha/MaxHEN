@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <dirent.h>
+#include <memory>
 #include <mutex>
 #include <string_view>
 #include <sys/stat.h>
@@ -182,15 +183,24 @@ bool pkg_search_path_exists(const std::string &system_path) {
   return true;
 }
 
+bool is_http_url(std::string_view value) {
+  return value.size() <= 2048 &&
+         (has_prefix(value, "http://") || has_prefix(value, "https://")) &&
+         value.find_first_of("\r\n") == std::string_view::npos;
+}
+
 PkgInstallerResult install_pkg_file(const std::string &system_path,
                                     const std::string &shellui_path,
                                     const std::string &name) {
-  if (!has_pkg_suffix(name) || !pkg_search_path_is_valid(system_path) ||
-      shellui_path.empty())
-    return {false, -EINVAL, name};
-  struct stat st {};
-  if (::stat(shellui_path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
-    return {false, errno ? -errno : -ENOENT, name};
+  const bool remote_url = is_http_url(system_path);
+  if (!remote_url) {
+    if (!has_pkg_suffix(name) || !pkg_search_path_is_valid(system_path) ||
+        shellui_path.empty())
+      return {false, -EINVAL, name};
+    struct stat st {};
+    if (::stat(shellui_path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+      return {false, errno ? -errno : -ENOENT, name};
+  }
 
   static std::mutex g_install_mutex;
   std::lock_guard<std::mutex> lock(g_install_mutex);
@@ -199,9 +209,10 @@ PkgInstallerResult install_pkg_file(const std::string &system_path,
   if (init_rc != 0)
     return {false, init_rc, name};
 
+  const std::string display_name = name.empty() ? "Package" : name;
+  auto playgo = std::make_unique<PlayGoInfo>();
   AppInstallPkgInfo pkg_info{};
-  PlayGoInfo playgo{};
-  MetaInfo meta{system_path.c_str(), "", "", "", name.c_str(), ""};
-  const int rc = g_appinst.install_by_package(&meta, &pkg_info, &playgo);
-  return {rc == 0, rc, name};
+  MetaInfo meta{system_path.c_str(), "", "", "", display_name.c_str(), ""};
+  const int rc = g_appinst.install_by_package(&meta, &pkg_info, playgo.get());
+  return {rc == 0, rc, display_name};
 }
