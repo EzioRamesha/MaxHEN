@@ -61,7 +61,7 @@ void UserCustomElementReset_Hook(MonoObject *instance, MonoObject *item) {
   if (g_ui.active_page != toolbox::Page::CheatProgress &&
       g_ui.active_page != toolbox::Page::PluginProgress &&
       g_ui.active_page != toolbox::Page::MusicFocus &&
-      g_ui.active_page != toolbox::Page::Root) {
+      g_ui.active_page != toolbox::Page::DebugSettings) {
     return;
   }
 
@@ -80,7 +80,7 @@ void UserCustomElementReset_Hook(MonoObject *instance, MonoObject *item) {
     plugin_progress_attach_panel(id, item);
   } else if (g_ui.active_page == toolbox::Page::MusicFocus) {
     max::shellui::music_focus::attach_panel(id, item);
-  } else if (g_ui.active_page == toolbox::Page::Root) {
+  } else if (g_ui.active_page == toolbox::Page::DebugSettings) {
     max::shellui::toolbox_hero::attach_panel(id, item);
   }
 }
