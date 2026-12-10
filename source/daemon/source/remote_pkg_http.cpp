@@ -7280,9 +7280,9 @@ void handle_client(int fd) {
     return;
   }
   if (method == "POST" && path == "/api/patches/sync") {
-    std::string out;
+    std::string req_arg, out;
     const bool ok = IPC_Client::get_instance(true).ipc_send_command(
-        BREW_UTIL_SYNC_PATCHES, "", out, nullptr);
+        BREW_UTIL_SYNC_PATCHES, req_arg, out, nullptr);
     send_json(fd, ok ? 200 : 500,
               ok && !out.empty() ? out
                                  : "{\"ok\":false,\"message\":\"Patch sync failed\"}");
