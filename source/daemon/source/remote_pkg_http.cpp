@@ -3146,6 +3146,7 @@ async function rmStartLiveFallback(f,myGen){
   eqTail.connect(rmAnalyser);rmAnalyser.connect(rmProcNode);rmProcNode.connect(rmGainNode);rmGainNode.connect(ctx.destination);
   rmAudEl.onended=()=>{if(myGen===rmGen){if(rmLoop===2)rmPlayIdx(rmIdx);else rmNext(true);}};
   await rmAudEl.play();
+  rmKeepAliveStart();
   $("rmPlayBtn").textContent="⏸️ Pause";$("rmState").textContent="Streaming Hi-Res";
   if(!rmPumpTmr)rmPumpTmr=setInterval(rmPump,120);
 }
@@ -3174,6 +3175,7 @@ async function rmPlayIdx(i){
     const r=await rmStartControl(f,myGen);
     const d=await r.json();if(!d.ok){$("rmState").textContent=d.error||"Audio Error";return toast(d.error||"PS5 AudioOut failed");}
     $("rmPlayBtn").textContent="⏸️ Pause";$("rmState").textContent="Streaming";
+    rmKeepAliveStart();
     if(!rmPumpTmr)rmPumpTmr=setInterval(rmPump,180);
     rmPump();
   }catch(_){
@@ -3259,7 +3261,7 @@ function rmNext(auto){
   else rmStop();
 }
 async function rmStop(){
-  rmGen++;rmPcmL=rmPcmR=null;rmTotal=rmSent=rmRateBps=0;rmCleanupLive();rmDrawViz(null);
+  rmGen++;rmPcmL=rmPcmR=null;rmTotal=rmSent=rmRateBps=0;rmCleanupLive();rmKeepAliveStop();rmDrawViz(null);
   if(rmPumpTmr){clearInterval(rmPumpTmr);rmPumpTmr=null;}
   await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"stop"})}).catch(()=>{});
   $("rmState").textContent="Stopped";$("rmPlayBtn").textContent="▶️ Play";$("rmSeek").value=0;$("rmTime").textContent="0:00 / 0:00";$("rmBuf").textContent="Buffer: 0.0s";
@@ -3310,6 +3312,7 @@ $("rmDrop").ondrop=async e=>{
 $("rmPlayBtn").onclick=async()=>{
   if(rmIdx<0){if(rmQueue.length)rmPlayIdx(0);return;}
   rmPaused=!rmPaused;
+  if(rmPaused)rmKeepAliveStop();else rmKeepAliveStart();
   if(rmLiveMode&&rmAudEl){if(rmPaused)rmAudEl.pause();else rmAudEl.play().catch(()=>{});}
   await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:rmPaused?"pause":"resume"})});
   $("rmPlayBtn").textContent=rmPaused?"▶️ Resume":"⏸️ Pause";
@@ -3345,6 +3348,36 @@ if("mediaSession" in navigator){
     navigator.mediaSession.setActionHandler("pause",()=>{if(!rmPaused)$("rmPlayBtn").click();});
   }catch{}
 }
+let rmKeepEl=null;
+function rmKeepAliveStart(){
+  try{
+    if(!rmKeepEl){
+      // 1-second 8kHz mono silent WAV keeps mobile browsers streaming when screen locks
+      const b=new ArrayBuffer(44+8000);const v=new DataView(b);
+      const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
+      ws(0,"RIFF");v.setUint32(4,36+8000,true);ws(8,"WAVEfmt ");v.setUint32(16,16,true);
+      v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);
+      v.setUint16(32,1,true);v.setUint16(34,8,true);ws(36,"data");v.setUint32(40,8000,true);
+      new Uint8Array(b,44).fill(128);
+      rmKeepEl=new Audio(URL.createObjectURL(new Blob([b],{type:"audio/wav"})));
+      rmKeepEl.loop=true;rmKeepEl.volume=0.01;
+    }
+    rmKeepEl.play().catch(()=>{});
+    if("mediaSession" in navigator)navigator.mediaSession.playbackState="playing";
+  }catch{}
+}
+function rmKeepAliveStop(){
+  try{
+    if(rmKeepEl)rmKeepEl.pause();
+    if("mediaSession" in navigator)navigator.mediaSession.playbackState="paused";
+  }catch{}
+}
+document.addEventListener("visibilitychange",()=>{
+  if(!rmPaused&&rmIdx>=0){
+    if(rmCtx&&rmCtx.state==="suspended")rmCtx.resume().catch(()=>{});
+    if(rmKeepEl&&rmKeepEl.paused)rmKeepEl.play().catch(()=>{});
+  }
+});
 document.addEventListener("keydown",(e)=>{
   if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"||e.target.tagName==="SELECT"))return;
   if($("tab-music").classList.contains("hidden"))return;
