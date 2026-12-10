@@ -12,6 +12,7 @@
 #include "progress_dialog.hpp"
 #include "plugin_progress.hpp"
 #include "music_focus_ui.hpp"
+#include "toolbox_hero_ui.hpp"
 #include "shellui_state.hpp"
 
 namespace {
@@ -59,7 +60,8 @@ void UserCustomElementReset_Hook(MonoObject *instance, MonoObject *item) {
 
   if (g_ui.active_page != toolbox::Page::CheatProgress &&
       g_ui.active_page != toolbox::Page::PluginProgress &&
-      g_ui.active_page != toolbox::Page::MusicFocus) {
+      g_ui.active_page != toolbox::Page::MusicFocus &&
+      g_ui.active_page != toolbox::Page::Root) {
     return;
   }
 
@@ -78,6 +80,8 @@ void UserCustomElementReset_Hook(MonoObject *instance, MonoObject *item) {
     plugin_progress_attach_panel(id, item);
   } else if (g_ui.active_page == toolbox::Page::MusicFocus) {
     max::shellui::music_focus::attach_panel(id, item);
+  } else if (g_ui.active_page == toolbox::Page::Root) {
+    max::shellui::toolbox_hero::attach_panel(id, item);
   }
 }
 
