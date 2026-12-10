@@ -415,6 +415,13 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
           <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmDualBtn" title="Show two folders side-by-side for easy USB transfers">⇄ Dual Pane (USB ↔ PS5)</button>
         </span>
       </h2>
+      <div class="row" style="margin-bottom:8px;padding:7px 10px;border-radius:10px;background:rgba(56,189,248,.07);border:1px solid var(--border);flex-wrap:wrap">
+        <span style="font-size:12px;font-weight:600">🌉 Console Bridge (PS4 ↔ PS5):</span>
+        <input id="bridgeIpIn" type="text" placeholder="Peer PS4/PS5 IP (e.g. 192.168.1.55)" style="max-width:210px;padding:5px 9px;font-size:12px">
+        <button class="btn" style="padding:5px 10px;font-size:12px" id="bridgeConnBtn">🔗 Connect</button>
+        <button class="btn sec hidden" style="padding:5px 10px;font-size:12px" id="bridgeDiscBtn">Disconnect</button>
+        <span class="sub" id="bridgeStat">Access internal &amp; external drives on another PS4/PS5 directly</span>
+      </div>
       <div class="row" id="fmRoots" style="margin-bottom:10px"></div>
       <div class="row" style="margin-bottom:8px">
         <input id="fmGlobalQ" type="text" placeholder="Global search in active drive (e.g. .pkg, param.sfo)..." style="flex:1;padding:6px 10px;font-size:12px">
@@ -460,6 +467,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
           <div class="list" id="fmList0" style="max-height:430px"></div>
         </div>
         <div class="fm-pane hidden" id="fmPane1">
+          <div class="row hidden" id="bridgeRoots1" style="margin-bottom:6px;flex-wrap:wrap"></div>
           <div class="crumbs" id="fmCrumbs1"></div>
           <div class="row" style="margin-bottom:8px">
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmUp1" title="Go to parent folder">⬆️ Up</button>
@@ -1630,6 +1638,21 @@ function fmRender(p){
     else left.onclick=()=>fmSetActive(p);
     const act=document.createElement("div");act.className="row";
     const mkBtn=(txt,cls,title,fn)=>{const b=document.createElement("button");b.className=cls;b.style.cssText="padding:5px 8px;font-size:11px";b.textContent=txt;b.title=title;b.onclick=ev=>{ev.stopPropagation();fmSetActive(p);fn();};return b;};
+    if(bridgePeerIp&&p===0){
+      act.appendChild(mkBtn("🌉 → Peer","btn","Send directly to peer console",()=>bridgePush(full,e.dir)));
+    }
+    if(bridgePeerIp&&p===1){
+      act.appendChild(mkBtn("🌉 ← Pull","btn","Pull directly to this console",()=>bridgePull(full,e.dir)));
+      if(!e.dir && e.name.toLowerCase().endsWith(".pkg")){
+        act.appendChild(mkBtn("📦 Install","btn sec","Install PKG directly from peer",async()=>{
+          const u="http://"+bridgePeerIp+":9080/api/fs/download?path="+encodeURIComponent(full);
+          const r=await fetch("/api/install-url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u,install:true})});
+          const d=await r.json();toast(d.message||(d.ok?"Installing from peer...":"Failed"));
+        }));
+      }
+      if(!e.dir)act.appendChild(mkBtn("⬇️","btn sec","Download from peer",()=>location.href="http://"+bridgePeerIp+":9080/api/fs/download?path="+encodeURIComponent(full)));
+      el.append(chk,left,act);list.appendChild(el);continue;
+    }
     if(!e.dir && e.name.toLowerCase().endsWith(".pkg")){
       act.appendChild(mkBtn("👁️","btn sec","Preview PKG metadata & icon",()=>pkgPreview(full)));
       act.appendChild(mkBtn("📦 Install","btn","Install PKG on PS5",()=>installPkg(full)));
@@ -1693,7 +1716,10 @@ function fmRender(p){
   fmUpdateToolbar();
 }
 async function fmLoad(p,path){
-  const res=await fetch("/api/fs/list?path="+encodeURIComponent(path));
+  const url=(p===1&&bridgePeerIp)
+    ?("/api/bridge/list?ip="+encodeURIComponent(bridgePeerIp)+"&path="+encodeURIComponent(path))
+    :("/api/fs/list?path="+encodeURIComponent(path));
+  const res=await fetch(url);
   const d=await res.json();
   if(!d.ok){
     if(p===1&&path==="/mnt/usb0"){
@@ -1707,9 +1733,17 @@ async function fmLoad(p,path){
   const dirs=fmPanes[p].entries.filter(x=>x.dir).length;
   const files=fmPanes[p].entries.length-dirs;
   const sp=d.total_bytes?(" • Free "+fmtBytes(d.free_bytes)+" / "+fmtBytes(d.total_bytes)):"";
-  $("fmDisk"+p).textContent=dirs+" folders, "+files+" files"+sp;
-  fmRootsInfo=d.root_info||[];
-  fmRenderRoots();
+  $("fmDisk"+p).textContent=((p===1&&bridgePeerIp)?("🌉 "+bridgePeerIp+" • "):"")+dirs+" folders, "+files+" files"+sp;
+  if(p===1&&bridgePeerIp){
+    const br=$("bridgeRoots1");br.classList.remove("hidden");br.innerHTML="";
+    for(const r of (d.root_info||[])){
+      const b=document.createElement("button");b.className="btn sec";b.style.cssText="padding:3px 8px;font-size:11px";
+      b.textContent="🌉 "+r.path;b.onclick=()=>fmLoad(1,r.path);br.appendChild(b);
+    }
+  }else{
+    fmRootsInfo=d.root_info||[];
+    fmRenderRoots();
+  }
   fmRender(p);
 }
 function fmSetClip(mode,dir,names){
@@ -3953,6 +3987,43 @@ $("brBackBtn").onclick=()=>{const t=brCurTab();if(t.idx>0){t.idx--;brNavigate(t.
 $("brNewTabBtn").onclick=()=>{const id=brNextId++;brTabs.push({id,title:"Home",url:"about:home",history:["about:home"],idx:0,html:""});brActive=id;brRender();};
 $("brShieldBtn").onclick=()=>{brShields=!brShields;toast("Brave Shields "+(brShields?"ON":"OFF"));brRender();};
 $("brBmAddBtn").onclick=()=>{const u=$("brUrlInput").value.trim();if(!u)return toast("Enter URL first");const nm=prompt("Bookmark name:",u.replace(/^https?:\/\//,"").split("/")[0]);if(!nm)return;brBookmarks.push({name:nm,url:u});brSaveBm();brRender();};
+
+/* ---- Console Bridge (PS4 <-> PS5 Network File Sharing) ---- */
+let bridgePeerIp="";
+$("bridgeIpIn").value=localStorage.getItem("mh_bridge_ip")||"";
+async function bridgeConnect(){
+  const ip=$("bridgeIpIn").value.trim();if(!ip)return toast("Enter peer PS4/PS5 IP");
+  $("bridgeStat").textContent="Connecting to "+ip+"...";
+  const r=await fetch("/api/bridge/list?ip="+encodeURIComponent(ip)+"&path=%2Fdata");
+  const d=await r.json();
+  if(!d.ok){$("bridgeStat").textContent=d.message||"Connection failed";return toast($("bridgeStat").textContent);}
+  bridgePeerIp=ip;localStorage.setItem("mh_bridge_ip",ip);
+  $("bridgeDiscBtn").classList.remove("hidden");
+  $("bridgeStat").textContent="Connected to "+ip+" (Right pane = Peer Console)";
+  if(!fmDual){fmDual=true;$("fmPane1").classList.remove("hidden");$("fmPanes").classList.add("dual");$("fmDualBtn").textContent="▣ Single Pane";}
+  fmLoad(1,"/data");fmRender(0);
+}
+function bridgeDisconnect(){
+  bridgePeerIp="";$("bridgeDiscBtn").classList.add("hidden");$("bridgeRoots1").classList.add("hidden");
+  $("bridgeStat").textContent="Disconnected";
+  fmLoad(1,"/mnt/usb0");fmRender(0);
+}
+$("bridgeConnBtn").onclick=bridgeConnect;
+$("bridgeDiscBtn").onclick=bridgeDisconnect;
+async function bridgePull(remotePath,isDir){
+  const destDir=fmPanes[0].cur||"/data";
+  toast("Pulling from "+bridgePeerIp+" -> "+destDir+"...");
+  const r=await fetch("/api/bridge/pull",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ip:bridgePeerIp,remote_path:remotePath,local_dir:destDir,is_dir:!!isDir})});
+  const d=await r.json();if(!d.ok)return toast(d.message||"Pull failed");
+  fmStartTaskPoll();
+}
+async function bridgePush(localPath,isDir){
+  const destDir=fmPanes[1].cur||"/data";
+  toast("Pushing to "+bridgePeerIp+" -> "+destDir+"...");
+  const r=await fetch("/api/bridge/push",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ip:bridgePeerIp,local_path:localPath,remote_dir:destDir,is_dir:!!isDir})});
+  const d=await r.json();toast(d.ok?(d.message||"Pushing in background..."):(d.message||"Push failed"));
+  if(d.ok)setTimeout(()=>fmLoad(1,destDir),2000);
+}
 </script>
 </body>
 </html>
@@ -3994,6 +4065,21 @@ std::string json_escape(std::string_view s) {
       out += "\\n";
     } else if (static_cast<unsigned char>(c) >= 0x20) {
       out.push_back(c);
+    }
+  }
+  return out;
+}
+
+std::string url_encode(std::string_view s) {
+  std::string out;
+  out.reserve(s.size() * 2);
+  char hex[4]{};
+  for (unsigned char c : s) {
+    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/') {
+      out.push_back(static_cast<char>(c));
+    } else {
+      std::snprintf(hex, sizeof(hex), "%%%02X", c);
+      out += hex;
     }
   }
   return out;
@@ -9948,6 +10034,198 @@ void handle_client(int fd) {
               "{\"ok\":true,\"blocked\":false,\"blocked_count\":" +
                   std::to_string(blocked_count) + ",\"url\":\"" +
                   json_escape(url) + "\",\"html\":\"" + json_escape(html) + "\"}");
+    return;
+  }
+
+  if (method == "GET" && path == "/api/bridge/list") {
+    const std::string ip = query_param(query, "ip");
+    std::string bpath = query_param(query, "path");
+    if (ip.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing peer ip\"}");
+      return;
+    }
+    if (bpath.empty()) bpath = "/data";
+    int st_code = 502;
+    std::string resp;
+    if (!proxy_http_host(ip, 9080, "GET",
+                         "/api/fs/list?path=" + url_encode(bpath), "",
+                         st_code, resp)) {
+      send_json(fd, 502, "{\"ok\":false,\"message\":\"Peer console unreachable on :9080\"}");
+      return;
+    }
+    send_json(fd, st_code, resp);
+    return;
+  }
+
+  if (method == "POST" && path == "/api/bridge/pull") {
+    std::string ip, rpath, ldir;
+    bool is_dir = false;
+    if (!extract_json_string(body, "ip", ip) ||
+        !extract_json_string(body, "remote_path", rpath) ||
+        !extract_json_string(body, "local_dir", ldir) ||
+        ip.empty() || !is_safe_abs_path(rpath) || !is_safe_abs_path(ldir)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid bridge pull parameters\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "is_dir", is_dir);
+    std::vector<FsTaskItem> items;
+    if (!is_dir) {
+      const size_t sl = rpath.find_last_of('/');
+      const std::string nm = (sl == std::string::npos) ? rpath : rpath.substr(sl + 1);
+      const std::string url = "http://" + ip + ":9080/api/fs/download?path=" + url_encode(rpath);
+      items.push_back({url, ldir + "/" + nm});
+    } else {
+      const size_t sl = rpath.find_last_of('/');
+      const std::string base_nm = (sl == std::string::npos) ? "folder" : rpath.substr(sl + 1);
+      struct DirWalk { std::string remote; std::string local; };
+      std::vector<DirWalk> stack{{rpath, ldir + "/" + base_nm}};
+      while (!stack.empty() && items.size() < 500) {
+        const DirWalk cur = std::move(stack.back());
+        stack.pop_back();
+        mkdirs_for_parent(cur.local + "/x");
+        int st_code = 502;
+        std::string resp;
+        if (!proxy_http_host(ip, 9080, "GET",
+                             "/api/fs/list?path=" + url_encode(cur.remote), "",
+                             st_code, resp) || st_code != 200)
+          continue;
+        size_t pos = 0;
+        while ((pos = resp.find("\"name\":\"", pos)) != std::string::npos &&
+               items.size() < 500) {
+          pos += 8;
+          const size_t q2 = resp.find('"', pos);
+          if (q2 == std::string::npos) break;
+          const std::string nm = resp.substr(pos, q2 - pos);
+          const size_t dir_k = resp.find("\"dir\":", q2);
+          const bool sub_dir = (dir_k != std::string::npos &&
+                                dir_k < resp.find('}', q2) &&
+                                resp.compare(dir_k + 6, 4, "true") == 0);
+          pos = q2 + 1;
+          if (nm.empty() || nm == "." || nm == ".." || nm.find('/') != std::string::npos)
+            continue;
+          if (sub_dir) {
+            stack.push_back({cur.remote + "/" + nm, cur.local + "/" + nm});
+          } else {
+            const std::string url = "http://" + ip + ":9080/api/fs/download?path=" +
+                                    url_encode(cur.remote + "/" + nm);
+            items.push_back({url, cur.local + "/" + nm});
+          }
+        }
+      }
+    }
+    if (items.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No files found to pull\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string err;
+    if (!start_fs_task("url_dl", true, std::move(items), false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"async\":true}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/bridge/push") {
+    std::string ip, lpath, rdir;
+    bool is_dir = false;
+    if (!extract_json_string(body, "ip", ip) ||
+        !extract_json_string(body, "local_path", lpath) ||
+        !extract_json_string(body, "remote_dir", rdir) ||
+        ip.empty() || !is_safe_abs_path(lpath) || !is_safe_abs_path(rdir)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid bridge push parameters\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "is_dir", is_dir);
+    struct PushArgs { std::string ip; std::string lpath; std::string rdir; bool is_dir; };
+    auto *args = new PushArgs{ip, lpath, rdir, is_dir};
+    pthread_t th{};
+    pthread_attr_t attr{};
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    auto worker = [](void *vp) -> void * {
+      PushArgs *a = static_cast<PushArgs *>(vp);
+      std::vector<std::pair<std::string, std::string>> files;
+      const size_t sl = a->lpath.find_last_of('/');
+      const std::string base_nm = (sl == std::string::npos) ? "file" : a->lpath.substr(sl + 1);
+      if (!a->is_dir) {
+        files.push_back({a->lpath, base_nm});
+      } else {
+        std::vector<std::pair<std::string, std::string>> stack{{a->lpath, base_nm}};
+        while (!stack.empty() && files.size() < 500) {
+          auto cur = std::move(stack.back());
+          stack.pop_back();
+          DIR *d = ::opendir(cur.first.c_str());
+          if (!d) continue;
+          struct dirent *de = nullptr;
+          while ((de = ::readdir(d)) != nullptr && files.size() < 500) {
+            if (de->d_name[0] == '.' &&
+                (de->d_name[1] == '\0' || (de->d_name[1] == '.' && de->d_name[2] == '\0')))
+              continue;
+            const std::string sp = cur.first + "/" + de->d_name;
+            const std::string rp = cur.second + "/" + de->d_name;
+            struct stat st {};
+            if (::stat(sp.c_str(), &st) != 0) continue;
+            if (S_ISDIR(st.st_mode)) stack.push_back({sp, rp});
+            else if (S_ISREG(st.st_mode)) files.push_back({sp, rp});
+          }
+          ::closedir(d);
+        }
+      }
+      constexpr size_t kChunk = 2u * 1024u * 1024u;
+      std::vector<char> buf(kChunk);
+      for (const auto &[src, rel] : files) {
+        struct stat st {};
+        if (::stat(src.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        const uint64_t total = static_cast<uint64_t>(st.st_size);
+        const int rfd = ::open(src.c_str(), O_RDONLY);
+        if (rfd < 0) continue;
+        uint64_t off = 0;
+        do {
+          const ssize_t nr = total == 0 ? 0 : ::read(rfd, buf.data(), buf.size());
+          if (nr < 0) break;
+          const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+          if (s >= 0) {
+            struct sockaddr_in sin {};
+            sin.sin_family = AF_INET;
+            sin.sin_port = htons(9080);
+            if (::inet_pton(AF_INET, a->ip.c_str(), &sin.sin_addr) == 1 &&
+                ::connect(s, reinterpret_cast<struct sockaddr *>(&sin), sizeof(sin)) == 0) {
+              const std::string req =
+                  "POST /api/fs/upload_chunk?dir=" + url_encode(a->rdir) +
+                  "&rel=" + url_encode(rel) +
+                  "&offset=" + std::to_string(off) +
+                  "&total=" + std::to_string(total) +
+                  " HTTP/1.0\r\nHost: " + a->ip + "\r\nContent-Length: " +
+                  std::to_string(nr) + "\r\nConnection: close\r\n\r\n";
+              (void)::send(s, req.data(), req.size(), 0);
+              size_t soff = 0;
+              while (soff < static_cast<size_t>(nr)) {
+                const ssize_t w = ::send(s, buf.data() + soff, static_cast<size_t>(nr) - soff, 0);
+                if (w <= 0) break;
+                soff += static_cast<size_t>(w);
+              }
+              char rbuf[512];
+              while (::recv(s, rbuf, sizeof(rbuf), 0) > 0) {}
+            }
+            ::close(s);
+          }
+          off += static_cast<uint64_t>(nr);
+        } while (off < total);
+        ::close(rfd);
+      }
+      delete a;
+      return nullptr;
+    };
+    if (pthread_create(&th, &attr, worker, args) != 0) {
+      delete args;
+      pthread_attr_destroy(&attr);
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to start bridge push\"}");
+      return;
+    }
+    pthread_attr_destroy(&attr);
+    send_json(fd, 200, "{\"ok\":true,\"message\":\"Pushing to peer console in background\"}");
     return;
   }
 
