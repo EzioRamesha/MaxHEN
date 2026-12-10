@@ -70,17 +70,25 @@ Most console HENs force you to choose between a lightweight payload with almost 
 
 | Feature | PS5 (`MaxHEN.elf`) | PS4 (`MaxHEN-PS4.elf`) |
 | --- | :---: | :---: |
-| **WebUI Studio (`:9080`)** — Dashboard, File Manager, Media, Backup, Logs, Config | ✅ | ✅ |
-| **Remote PKG Installer** (Drag-and-drop, HTTP URL, Auto-Delete After Install) | ✅ (AppInstUtil) | ✅ (Native BGFT) |
+| **WebUI Studio (`:9080`) + Mobile PWA & QR Connect** — Installable App Mode & Hero QR | ✅ | ✅ |
+| **Remote PKG Installer + Background Download Queue** (Drag-and-drop, HTTP URL, Multi-URL Queue, Auto-Delete) | ✅ (AppInstUtil) | ✅ (Native BGFT) |
+| **All-in-One File Manager (`ps5upload`-style + NTFS R/W)** — 4 MB Resumable Chunked Upload, Free-Space Check, 3x Retry, Speed/ETA, Folder Upload, **NTFS Drive Read/Write & Direct `.pkg` Install** | ✅ | ✅ |
+| **PS4 ↔ PS5 Console Bridge** — Auto-Scan LAN (`:9080`), Side-by-Side Internal & External Drive Explorer, Batch Push/Pull, Peer PKG Direct Install, Screen Peek | ✅ | ✅ |
+| **Save Data Manager & Auto Cloud-Style Save Vault** — Auto-backup on exit, Auto-restore on PKG/mount reinstall, **PS4 → PS5 Save Importer** (USB `/PS4/SAVEDATA` & `.zip`) | ✅ | ✅ |
+| **Live Memory Scanner, AOB Pattern Scan & Cheat Auto-Adopter** — Scalar + Wildcard AOB (`??`), Freeze, 1-Click Export & Cross-Version Offset Relocator | ✅ | ✅ |
+| **Built-In Brave-Style Ad-Blocking Browser (`🌐 Browser`)** — Multi-Tab, Speed-Dial Bookmarks, Ad/Tracker/Popup Blocker, PWA & Console Shortcut | ✅ | ✅ |
+| **Community Cheat & 60/120FPS XML Patch Repo Sync** — 1-Click GitHub Sync in Toolbox & WebUI | ✅ | ✅ (DB & UI) |
+| **Per-Game Auto Profiles, Playtime Tracker & Built-In Game Dumper** — Auto-apply FPS/Fan/120Hz per Title ID, Background USB/Local Dumper | ✅ | ✅ |
 | **Remote Music Player + 8-Channel Music Focus Mode** (`:9081` HDMI audio + BGM mute + Album Art) | ✅ | ✅ |
-| **Live Overlay Customization** (RGB Label/Value/BG, Opacity, °C/°F, Font Size, Position, Metrics) | ✅ | ✅ (Telemetry + Config) |
+| **Live Overlay Customization + Theme Engine** (RGB Label/Value/BG, Opacity, °C/°F, Font Size, Hero Accent Sync) | ✅ | ✅ |
 | **Fan Control** (Target Temp, Dynamic Fan Curve, PS4 Intelligent Auto-Adaptive Syscon Servo) | ✅ | ✅ (28-byte Adaptive) |
+| **Live `klog` Terminal + Crash Blackbox** — Severity Filters (`PANIC`, `kstuff`, `ShellCore`) & Auto-Captured Crash Snapshots | ✅ | ✅ |
+| **Storage Analyzer, Orphan Cleaner, Disk Benchmark & Trophy Manager** — 16 MB Read/Write Bench, Trophy Backup/Restore/Delete | ✅ | ✅ |
+| **Auto `kstuff-ng` Injector & Built-In Payload Store** — Auto-fetch latest `EchoStretch/kstuff-ng` & `ps5-payload-dev` tools | ✅ | N/A |
 | **Services & Servers Supervisor** (`ftpsrv`, `klogsrv`, `binsrv`, `shsrv`, `gdbsrv`, `rpcsrv`) | ✅ | ✅ |
 | **ShellUI Toolbox & In-Game Quick Menu (`L1+R1+Options`)** | ✅ | ✅ |
 | **PRX / SPRX Plugin Manager & User Payload Loader** | ✅ | ✅ |
-| **Cheat Engine (JSON/SHN/MC4/ShnExt) & XML Game Patches** | ✅ | 🚧 (DB & UI ready) |
-| **Forced 120Hz Output & HFR/VRR Unlock** | ✅ | N/A |
-| **Offline Remote Play Pairing, Rest Mode Recovery & App Jailbreak** | ✅ | ✅ (Rest Mode / JB) |
+| **Forced 120Hz Output, HFR/VRR Unlock, Live Screen View & Offline Remote Play Pairing** | ✅ | ✅ (Rest Mode / JB) |
 
 # Shortcuts & Controls
 
@@ -98,12 +106,56 @@ Most console HENs force you to choose between a lightweight payload with almost 
 ### PS5 (`MaxHEN.elf`)
 
 1. Run your PS5 kernel exploit and start an external [PS5 `elfldr`](https://github.com/ps5-payload-dev/elfldr) on port **9021**.
-2. Load your own `kstuff`, then send **`MaxHEN.elf`** to port **9021**.
-3. Open **PS5 Settings → ★ MaxHEN Toolbox**, or open **`http://<PS5-IP>:9080/`** in any browser on your LAN.
+2. Send **`MaxHEN.elf`** to port **9021**. *(If `kstuff` is not loaded yet, MaxHEN can auto-fetch and inject the latest `EchoStretch/kstuff-ng` via **Toolbox → Payloads / Payload Store**).*
+3. Open **PS5 Settings → ★ MaxHEN Toolbox** (which displays a scannable **QR Code** in the Hero Dashboard), or open **`http://<PS5-IP>:9080/`** in any browser on your LAN.
 
 ```text
 MaxHEN.elf → bootstrapper → max_elfldr.elf (:9020) → util.elf → daemon.elf → ShellUI Toolbox + WebUI (:9080)
 ```
+
+---
+
+# Detailed User Guide (MaxHEN Studio `:9080` & Toolbox)
+
+### 1. Mobile PWA, QR Connect & Shortcuts
+- **Phone / Tablet:** Scan the **QR Code** shown in the **Toolbox Hero Dashboard** on your TV to open `http://<Console-IP>:9080/`. Tap **📌 Shortcut** in the top bar (or *Add to Home Screen*) to install MaxHEN Studio as a standalone app.
+- **On Console:** Click **🖥️ Open on PS5** inside the **🌐 Browser** tab to launch the console browser shortcut.
+
+### 2. Remote PKG & Background Download Queue (`📦 Remote PKG`)
+- **Direct HTTP Streaming:** Drag & drop `.pkg` files or paste an `http://` LAN URL — MaxHEN streams directly via `AppInstUtil` (PS5) or `BGFT` (PS4).
+- **Multi-URL Download Queue:** Paste multiple `http://` links (one per line) into **📥 Background Download Queue**, check **Auto-Install PKGs**, and click **Add to Queue** to download and install sequentially in the background.
+
+### 3. All-in-One File Manager (`📂 File Manager`) — `ps5upload` Resume + NTFS Support
+- **Resumable 4 MB Chunked Uploads:** Files `> 4 MB` automatically upload in 4 MB chunks with `statvfs` free-space pre-checks, 3x automatic retry on dropped connections, resume from partial size, live MB/s + ETA, and full **folder upload** support.
+- **Built-In NTFS USB Drive Support (Zero Extra Payloads):**
+  1. Plug in any **NTFS** formatted USB drive or HDD.
+  2. Click **💽 Scan NTFS** in File Manager — `ntfs0:/` (`NTFS: <Label>`) appears right alongside `/data`, `/user`, and `/mnt/usb0`.
+  3. **Direct NTFS PKG Install:** Click **📦 Install** on any `.pkg` inside `ntfs0:/...` to stream and install directly to internal storage without copying twice.
+  4. **Copy / Move Across Drives:** Turn on **⇄ Dual Pane**, open `ntfs0:/` in one pane and `/data` or `/mnt/usb0` in the other, select files/folders, and click **📋 Copy → Other** or **✂️ Move → Other**.
+
+### 4. PS4 ↔ PS5 Console Bridge (`🌉 Bridge` & Dual-Pane File Manager)
+- **Auto-Discover Consoles:** Open **🌉 Bridge** and click **🔍 Auto-Scan LAN** to find all PS4 and PS5 consoles running MaxHEN on your network (`:9080`), or enter the peer IP and save a nickname.
+- **Side-by-Side Internal & External Access:** Click **📂 Side-by-Side File Bridge** to browse your console on the Left Pane and the Peer Console's internal (`/data`, `/user`) + external (`/mnt/usb0`, `/mnt/ext0`) drives on the Right Pane.
+- **Direct Console-to-Console Transfers:** Use **🌉 → Peer**, **🌉 ← Pull**, or **🌉 Transfer Selected** to move files/folders directly between PS4 and PS5 without a PC, or **📦 Find Peer PKGs** to install a `.pkg` hosted on your other console.
+
+### 5. Save Data Manager & Auto Cloud-Style Save Vault (`💾 Saves`)
+- **Auto Cloud-Style Save Vault:** MaxHEN automatically snapshots `/user/home/*/savedata/*` into `/data/MaxHEN/save_vault/` on startup and whenever a game exits. If you delete a game and later reinstall it (via **PKG**, **`ps4mount`**, or **folder mount**), launching it automatically restores your backed-up save!
+- **Live Save Management:** Filter by User UID or Title ID (`CUSA`/`PPSA`), **☁️ Backup to Vault**, **👥 Copy to another User**, or **🗑️ Delete live save** (while keeping the Vault backup).
+- **PS4 → PS5 Save Importer:** Plug in a USB drive containing PS4 saves (`/PS4/SAVEDATA/...` or MaxHEN backups) and click **🔍 Scan USB PS4 Saves**, or upload a `.zip` and click **📥 Restore to PS5**.
+
+### 6. Live Memory Scanner, AOB & Cross-Version Cheat Auto-Adopter (`🎮 Cheats & Patches`)
+- **Value Scanner:** Scan `u8`/`u16`/`u32`/`u64`/`f32`/`f64` values (`Initial Scan` → `Changed` / `Unchanged` / `Increased` / `Decreased`), write/freeze values (auto-cleared safely on game exit), and click **Export JSON** to save as a reusable cheat.
+- **Wildcard AOB Scanner:** Enter byte signatures with `??` wildcards (e.g. `48 8B ?? ?? 89 43 10`) and click **🧬 AOB Scan**.
+- **🧬 Auto-Adopt Cheats:** Click **🧬 Adopt** on any `.json` cheat file from another game version/region to automatically relocate its offsets to the currently running game's `eboot.bin`.
+- **1-Click Community Repo Sync:** Sync both **Cheats** and **60/120FPS / Resolution XML Patches** directly from Toolbox or WebUI.
+
+### 7. Brave-Style Tabbed Ad-Blocking Browser (`🌐 Browser`)
+- Browse `http://` LAN/web pages in multiple tabs with **Speed-Dial Bookmarks** (`⭐`), **🛡️ Brave Shields** (blocks ad/tracker domains, ad `<script>`/`<iframe>` tags, and `window.open` popup hijacks with a live counter), and 1-click handoff of `.pkg`/`.elf`/`.zip` links to the Background Download Queue.
+
+### 8. Game Dumper, Profiles, Playtime, Logs & Storage Tools
+- **Game Dumper & Profiles (`🕹️ Games` & Game Options Menu):** Dump running games to USB/local storage with live progress, view offline **Playtime**, and configure **Per-Game Auto Profiles** (FPS overlay, 120Hz/VRR, Fan temp) that apply on launch and restore on exit.
+- **Live `klog` & Crash Blackbox (`📜 Logs`):** Stream `/dev/klog` with severity filters (`Errors & Panics`, `kstuff`, `ShellCore/UI`); panics/faults auto-save 32 KB blackbox snapshots to `/data/MaxHEN/crashes/`.
+- **Storage Analyzer, Benchmark & Trophy Manager (`🔌 Payloads & Plugins` / `🕹️ Games`):** Inspect free space & orphan temp files, run a **16 MB sequential Read/Write Disk Benchmark**, install tools from the **🏪 Payload Store**, and backup/restore/remove local **🏆 Trophies**.
 
 ### PS4 (`MaxHEN-PS4.elf`, FW 5.05–13.00)
 
@@ -421,12 +473,17 @@ See [the architecture document](docs/arch.md) for the complete module and IPC ma
 
 ### Special Thanks & Contributors
 - **ItsJokerZz** ([nexHEN](https://github.com/ItsJokerZz/nexHEN)) — PS4/PS5 architecture, overlay customization, BGFT/Syscon fan reference & service supervisor inspiration
-- **LightningMods** ([etaHEN](https://github.com/etaHEN/etaHEN)) — original etaHEN foundation
-- **SiSTRo** ([GoldHEN](https://github.com/GoldHEN/GoldHEN) / [OpenGoldHEN](https://github.com/EzioRamesha/opengoldhen)) — PS4 HEN architecture & firmware offset references
-- **Scene Researchers & Developers:** John Tornblom, EchoStretch, Specter, Sleirsgoevy, earthonion, OSM (Master Odin), Flatz, qwertyoruiopz, fail0verflow, Kiwidog, ChendoChap, Drakmor, Buzzer-re, Znullptr, Al-Azif, BestPig, Sonic-Iso, zecoxao, SocraticBliss, Biorn1950, idc, Joonie, Vortex, red_prig, Kernel Panic, TheMagicalBlob, Niels Lohmann, Lee Thomason, kokke, Lasse Collin, Igor Pavlov, Tsuda Kageyu, Michael Maltsev, Andrey Unis, Vyacheslav Patkov, illusionyy, Bucanero, and all community testers.
+- **LightningMods** ([etaHEN](https://github.com/etaHEN/etaHEN)) — original etaHEN foundation & Toolbox architecture
+- **EchoStretch** ([kstuff-ng](https://github.com/EchoStretch/kstuff-ng)) — next-gen `kstuff-ng` kernel patches & auto-injection payload
+- **abcde6543** ([PS5-NTFS-BROWSER](https://github.com/abcde6543/PS5-NTFS-BROWSER)) — self-contained C11 NTFS read/write driver (`bdev`, `part`, `ntfs`, `ntfs_write`, `utf`) integrated into MaxHEN File Manager
+- **phantomptr** ([ps5upload](https://github.com/phantomptr/ps5upload)) — inspiration for 4 MB resumable chunked uploads, `statvfs` free-space pre-checks, retry & speed/ETA UX
+- **ps5-payload-dev / John Tornblom** ([ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), [elfldr](https://github.com/ps5-payload-dev/elfldr), `ftpsrv`, `klogsrv`, `websrv`, `shsrv`) — SDK & core payload server ecosystem
+- **SiSTRo** ([GoldHEN](https://github.com/GoldHEN/GoldHEN) / [OpenGoldHEN](https://github.com/EzioRamesha/opengoldhen)) — PS4 HEN architecture, cheat format & firmware offset references
+- **Bucanero** ([Apollo Save Tool](https://github.com/bucanero/apollo-ps4)) — save management & PS4/PS5 save workflow inspiration
+- **Scene Researchers & Developers:** Specter, Sleirsgoevy, earthonion, OSM (Master Odin), Flatz, qwertyoruiopz, fail0verflow, Kiwidog, ChendoChap, Drakmor, Buzzer-re, Znullptr, Al-Azif, BestPig, Sonic-Iso, zecoxao, SocraticBliss, Biorn1950, idc, Joonie, Vortex, red_prig, Kernel Panic, TheMagicalBlob, Niels Lohmann, Lee Thomason, kokke, Lasse Collin, Igor Pavlov, Tsuda Kageyu, Michael Maltsev, Andrey Unis, Vyacheslav Patkov, illusionyy, and all community testers.
 
 ### Open-Source References
-`nexHEN` · `etaHEN (+ forks)` · `OpenGoldHEN / GoldHEN` · `PS4-HEN` · `Orbis Toolbox` · `kstuff` · `NineS` · `OpenOrbis` · `PS4/PS5 Payload SDK` · `elfldr` · `StubMaker` · `MinHook` · `cJSON` · `TinyXML-2` · `psdevwiki.com`
+`nexHEN` · `etaHEN` · `PS5-NTFS-BROWSER` · `ps5upload` · `kstuff-ng` · `OpenGoldHEN / GoldHEN` · `Apollo Save Tool` · `PS4-HEN` · `Orbis Toolbox` · `NineS` · `OpenOrbis` · `PS4/PS5 Payload SDK` · `elfldr` · `StubMaker` · `MinHook` · `miniz` · `keystone` · `cJSON` · `TinyXML-2` · `psdevwiki.com`
 
 <br>
 
