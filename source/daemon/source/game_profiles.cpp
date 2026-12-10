@@ -291,6 +291,13 @@ void sync_save_vault_tid_impl(const std::string &title_id, bool allow_restore) {
       if (copy_dir_vault(live_sd, vault_sd)) {
         if (dir_has_files(live_md))
           (void)copy_dir_vault(live_md, vault_md);
+        struct stat usb_st {};
+        if (::stat("/mnt/usb0/MaxHEN/save_vault", &usb_st) == 0 && S_ISDIR(usb_st.st_mode)) {
+          const std::string usb_base = "/mnt/usb0/MaxHEN/save_vault/" + uid + "/" + title_id;
+          (void)copy_dir_vault(live_sd, usb_base + "/savedata");
+          if (dir_has_files(live_md))
+            (void)copy_dir_vault(live_md, usb_base + "/savedata_meta");
+        }
         LOG_INFO("[save-vault] Synced %s (%s) -> vault", title_id.c_str(), uid.c_str());
       }
     } else if (allow_restore && dir_has_files(vault_sd)) {
@@ -406,6 +413,42 @@ int sync_all_save_vault() {
     ::closedir(sd);
   }
   ::closedir(hd);
+  return count;
+}
+
+int mirror_vault_to_usb() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  struct stat st {};
+  if (::stat("/mnt/usb0", &st) != 0 || !S_ISDIR(st.st_mode))
+    return -1;
+  mkdir_p_vault("/mnt/usb0/MaxHEN/save_vault");
+  int count = 0;
+  DIR *vd = ::opendir(kSaveVaultDir);
+  if (!vd) return 0;
+  struct dirent *ude = nullptr;
+  while ((ude = ::readdir(vd)) != nullptr) {
+    if (ude->d_name[0] == '.') continue;
+    const std::string uid = ude->d_name;
+    const std::string upath = std::string(kSaveVaultDir) + "/" + uid;
+    DIR *td = ::opendir(upath.c_str());
+    if (!td) continue;
+    struct dirent *tde = nullptr;
+    while ((tde = ::readdir(td)) != nullptr) {
+      if (tde->d_name[0] == '.') continue;
+      const std::string tid = tde->d_name;
+      const std::string src_sd = upath + "/" + tid + "/savedata";
+      if (!dir_has_files(src_sd)) continue;
+      const std::string dst_base = "/mnt/usb0/MaxHEN/save_vault/" + uid + "/" + tid;
+      if (copy_dir_vault(src_sd, dst_base + "/savedata")) {
+        const std::string src_md = upath + "/" + tid + "/savedata_meta";
+        if (dir_has_files(src_md))
+          (void)copy_dir_vault(src_md, dst_base + "/savedata_meta");
+        ++count;
+      }
+    }
+    ::closedir(td);
+  }
+  ::closedir(vd);
   return count;
 }
 

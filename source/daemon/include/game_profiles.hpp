@@ -15,6 +15,7 @@ void on_game_exited(const std::string &title_id);
 
 void sync_save_vault_for_tid(const std::string &title_id, bool allow_restore);
 int sync_all_save_vault();
+int mirror_vault_to_usb();
 std::string get_save_vault_json();
 
 std::string get_playtime_json();

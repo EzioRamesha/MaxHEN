@@ -636,7 +636,9 @@ std::string build_ps4_page_xml(const std::string &res_name) {
   }
 
   ps5ui::Page page("id_maxhen_toolbox", "★ MaxHEN Toolbox (PS4)");
-  page.link("id_ps4_music", "Music Focus Mode", "maxhen_music_focus.xml",
+  page.button("id_ps4_open_browser", "🌐 Open MaxHEN Studio Browser",
+              "WebUI Studio (:9080) — open http://127.0.0.1:9080/ in PS4 Browser")
+      .link("id_ps4_music", "Music Focus Mode", "maxhen_music_focus.xml",
             "Mute Home BGM & view Remote Music now-playing")
       .link("id_ps4_overlay", "Overlay & Telemetry", "maxhen_overlay.xml",
             "Live APU/Fan stats & RGB overlay customization")

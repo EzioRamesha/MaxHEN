@@ -306,8 +306,15 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       <a id="ps4mPill" class="pill hidden" href="#" target="_blank" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">🔗 PS4Mount :8770</a>
       <a id="pldMgrPill" class="pill hidden" href="#" target="_blank" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">🚀 Payload Manager :8084</a>
       <a id="cheatRunPill" class="pill hidden" href="#" target="_blank" style="text-decoration:none;border-color:var(--accent2);color:var(--accent2)">🎯 CheatRunner :9999</a>
+      <button id="safetyPill" class="pill hidden" style="cursor:pointer;border-color:#ef4444;color:#fca5a5"></button>
       <button id="qrBtn" class="pill" style="cursor:pointer" title="Mobile QR Quick Connect">📱 QR</button>
+      <button id="guideBtn" class="pill" style="cursor:pointer" title="1-Minute Quick Start Guide">❓ Guide</button>
       <button id="cmdBtn" class="pill" style="cursor:pointer" title="Command Palette (Ctrl+K)">⌘</button>
+      <select id="langSel" title="Language" style="padding:5px 8px;font-size:12px;border-radius:999px;cursor:pointer">
+        <option value="en">🌐 EN</option>
+        <option value="zh">🌐 中文</option>
+        <option value="es">🌐 ES</option>
+      </select>
       <select id="quickTheme" title="Switch Theme" style="padding:5px 9px;font-size:12px;border-radius:999px;cursor:pointer">
         <option value="cyan">🎨 Cyber Cyan</option>
         <option value="ps5">💙 PS5 Cobalt</option>
@@ -387,6 +394,12 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <span>Staged PKGs</span>
         <span class="row">
           <label class="row" style="gap:4px;font-size:11px"><input type="checkbox" id="pkgAutoDel"> Auto-del</label>
+          <select id="afterTaskSel" title="Power action after background task finishes" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:4px 7px;border-radius:8px;font-size:11px">
+            <option value="none">⏻ After: Stay On</option>
+            <option value="rest">😴 After: Rest Mode</option>
+            <option value="shutdown">⏻ After: Shutdown</option>
+          </select>
+          <button class="btn sec" style="padding:5px 9px;font-size:11px" id="pkgAutoRenameBtn" title="Rename PKGs by Title &amp; Version">🏷️ Rename</button>
           <button class="btn" style="padding:5px 10px;font-size:12px" id="pkgInstallSelBtn" disabled>Install Selected</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="refreshBtn">Refresh</button>
         </span>
@@ -674,6 +687,7 @@ const char kIndexHtmlBody2[] = R"HTML(
       <h2>
         <span>☁️ Auto Save Vault &amp; Backups (Cloud-Style Reinstall Protection)</span>
         <span class="row">
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savMirrorUsbBtn">💾 Mirror Vault → USB</button>
           <button class="btn" style="padding:5px 10px;font-size:12px" id="savVaultAllBtn">☁️ Backup All Saves Now</button>
         </span>
       </h2>
@@ -4016,7 +4030,14 @@ function savRenderLive(){
       const r=await fetch("/api/saves/delete_live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:s.uid,tid:s.tid,keep_vault:true})});
       const d=await r.json();toast(d.ok?"Deleted (Vault copy kept)":"Delete failed");savesPageLoad();
     };
-    act.append(vb,cp,db);el.appendChild(act);sl.appendChild(el);
+    const kb=document.createElement("button");kb.className="btn sec";kb.style.cssText="padding:4px 7px;font-size:11px";kb.textContent="🔑";kb.title="Patch ACCOUNT_ID in param.sfo to active local user";
+    kb.onclick=async()=>{
+      const acct=prompt("Leave blank to use active console Account ID, or enter 16-hex Account ID:","");
+      if(acct===null)return;
+      const r=await fetch("/api/saves/resign_param",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:s.uid,tid:s.tid,account_id:acct.trim()})});
+      const d=await r.json();toast(d.ok?(`Patched ${d.patched} param.sfo`):(d.message||"Patch failed"));
+    };
+    act.append(vb,cp,kb,db);el.appendChild(act);sl.appendChild(el);
   }
 }
 $("savUidSel").onchange=savRenderLive;
@@ -4275,6 +4296,52 @@ $("brgLoadPkgsBtn").onclick=async()=>{
     el.appendChild(ib);pl.appendChild(el);
   }
 };
+
+/* ---- QoL: After-Task Power, PKG Auto-Rename, Vault USB Mirror, Safety Guard, Guide & i18n ---- */
+$("afterTaskSel").onchange=async()=>{
+  const mode=$("afterTaskSel").value;
+  await fetch("/api/system/after_task_power",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode})});
+  toast(mode==="none"?"Auto power-off disabled":("Will "+mode+" after task finishes"));
+};
+$("pkgAutoRenameBtn").onclick=async()=>{
+  const r=await fetch("/api/pkgs/auto_rename",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();toast(d.ok?(`Renamed ${d.renamed} PKG(s)`):(d.message||"Rename failed"));
+  if(d.ok)refresh();
+};
+$("savMirrorUsbBtn").onclick=async()=>{
+  const r=await fetch("/api/saves/vault_mirror_usb",{method:"POST"});
+  const d=await r.json();toast(d.ok?(`Mirrored ${d.mirrored} save(s) to USB`):(d.message||"Mirror failed"));
+};
+const origRefreshSafety=refresh;
+refresh=async function(){
+  await origRefreshSafety();
+  try{
+    const r=await fetch("/api/info");const d=await r.json();
+    const sp=$("safetyPill");
+    if(d.thermalWarn){
+      sp.classList.remove("hidden");sp.textContent=`🔥 ${d.cpuTemp}°C Boost Fan`;
+      sp.onclick=async()=>{await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enable_fan_speed:true,fan_threshold:62})});toast("Fan boosted to 62°C target");refresh();};
+    }else if(d.lowSpaceWarn){
+      sp.classList.remove("hidden");sp.textContent="⚠️ Low Space (<5GB) Clean";
+      sp.onclick=async()=>{const cr=await fetch("/api/storage/clean_orphans",{method:"POST"});const cd=await cr.json();toast(`Freed ${cd.freed_mb||0} MB`);refresh();};
+    }else sp.classList.add("hidden");
+  }catch{}
+};
+$("guideBtn").onclick=()=>{
+  alert("MaxHEN Studio (:9080) Quick-Start:\n\n1. Remote PKG: Drop .pkg or queue http:// URLs (with Auto Rest Mode).\n2. File Manager: Drag/drop files (>4MB resumes), click Scan NTFS for NTFS USB drives & direct PKG install.\n3. Bridge: Auto-scan LAN to connect PS4 <-> PS5 and transfer files/PKGs.\n4. Saves: Auto-backups on exit & auto-restores on reinstall; scan USB for PS4 -> PS5 saves.\n5. Cheats: Scan values or AOB patterns, and click Adopt on .json cheats for new versions.");
+};
+const mhI18n={
+  en:{pkg:"📦 Remote PKG",fm:"📂 File Manager",bridge:"🌉 Bridge",games:"🕹️ Games",saves:"💾 Saves",media:"📸 Media",music:"🎵 Remote Music",cheats:"🎮 Cheats & Patches",tools:"🔌 Payloads & Plugins",logs:"📜 Logs",cfg:"⚙️ Console Settings",ui:"🎨 Themes & UI",screen:"📺 Screen",browser:"🌐 Browser"},
+  zh:{pkg:"📦 远程安装",fm:"📂 文件管理",bridge:"🌉 双机互联",games:"🕹️ 游戏",saves:"💾 存档",media:"📸 媒体",music:"🎵 远程音乐",cheats:"🎮 金手指与补丁",tools:"🔌 载荷与插件",logs:"📜 日志",cfg:"⚙️ 系统设置",ui:"🎨 主题界面",screen:"📺 屏幕",browser:"🌐 浏览器"},
+  es:{pkg:"📦 PKG Remoto",fm:"📂 Archivos",bridge:"🌉 Puente",games:"🕹️ Juegos",saves:"💾 Partidas",media:"📸 Medios",music:"🎵 Música",cheats:"🎮 Trucos y Parches",tools:"🔌 Payloads",logs:"📜 Registros",cfg:"⚙️ Ajustes",ui:"🎨 Temas",screen:"📺 Pantalla",browser:"🌐 Navegador"}
+};
+function applyLang(l){
+  const m=mhI18n[l]||mhI18n.en;
+  document.querySelectorAll(".tab").forEach(b=>{if(m[b.dataset.tab])b.textContent=m[b.dataset.tab];});
+}
+$("langSel").value=localStorage.getItem("mh_lang")||"en";
+applyLang($("langSel").value);
+$("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);applyLang($("langSel").value);};
 </script>
 </body>
 </html>
@@ -4969,7 +5036,25 @@ void *fs_task_worker(void *) {
   g_fs_task.error = err;
   g_fs_task.active = false;
   pthread_mutex_unlock(&g_fs_task.mu);
+  maybe_trigger_post_task_power();
   return nullptr;
+}
+
+std::atomic<int> g_post_task_power{0}; // 0=none, 1=rest_mode, 2=shutdown
+
+void maybe_trigger_post_task_power() {
+  const int mode = g_post_task_power.exchange(0, std::memory_order_acq_rel);
+  if (mode <= 0)
+    return;
+  max_notify(1, "MaxHEN: Task complete — %s in 5s",
+             mode == 1 ? "entering Rest Mode" : "shutting down");
+  ::sleep(5);
+  using PowerFn = int (*)(void);
+  const char *sym = (mode == 1) ? "sceSystemServiceEnterSuspend" : "sceSystemServicePowerOff";
+  PowerFn fn = reinterpret_cast<PowerFn>(::dlsym(RTLD_DEFAULT, sym));
+  if (fn) {
+    (void)fn();
+  }
 }
 
 bool write_all_fd(int fd, const void *buf, size_t len) {
@@ -5267,6 +5352,18 @@ void handle_info(int fd) {
   (void)sceKernelGetSocSensorTemperature(0, &soc_t);
   json += "\"cpuTemp\":" + std::to_string(cpu_t) + ",";
   json += "\"socTemp\":" + std::to_string(soc_t) + ",";
+  const bool low_space = (disk_total > 0 && disk_free < 5ULL * 1024ULL * 1024ULL * 1024ULL);
+  const bool thermal_warn = (cpu_t >= 80 || soc_t >= 80);
+  if (cpu_t >= 82) {
+    static std::atomic<int64_t> g_last_therm_toast{0};
+    const int64_t now_s = static_cast<int64_t>(std::time(nullptr));
+    if (now_s - g_last_therm_toast.load(std::memory_order_relaxed) >= 300) {
+      g_last_therm_toast.store(now_s, std::memory_order_relaxed);
+      max_notify(1, "Thermal Guard: CPU %dC! Consider boosting fan.", cpu_t);
+    }
+  }
+  json += std::string("\"lowSpaceWarn\":") + (low_space ? "true" : "false") + ",";
+  json += std::string("\"thermalWarn\":") + (thermal_warn ? "true" : "false") + ",";
   json += "\"ps4mountActive\":" + std::string(is_port_open_local(8770) ? "true" : "false") + ",";
   json += "\"pldMgrActive\":" + std::string(is_port_open_local(8084) ? "true" : "false") + ",";
   json += "\"cheatRunnerActive\":" + std::string(is_port_open_local(9999) ? "true" : "false") + ",";
@@ -6381,6 +6478,7 @@ void *dlq_worker(void *) {
       }
       if (!found) {
         g_dlq_worker_running = false;
+        maybe_trigger_post_task_power();
         return nullptr;
       }
     }
@@ -10355,6 +10453,149 @@ void handle_client(int fd) {
               "{\"ok\":true,\"blocked\":false,\"blocked_count\":" +
                   std::to_string(blocked_count) + ",\"url\":\"" +
                   json_escape(url) + "\",\"html\":\"" + json_escape(html) + "\"}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/system/after_task_power") {
+    std::string mode_s;
+    (void)extract_json_string(body, "mode", mode_s);
+    int mode = 0;
+    if (mode_s == "rest") mode = 1;
+    else if (mode_s == "shutdown") mode = 2;
+    g_post_task_power.store(mode, std::memory_order_release);
+    send_json(fd, 200, "{\"ok\":true,\"mode\":" + std::to_string(mode) + "}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/pkgs/auto_rename") {
+    std::string dir = kPkgStageDir;
+    (void)extract_json_string(body, "dir", dir);
+    if (!is_safe_abs_path(dir)) dir = kPkgStageDir;
+    DIR *d = ::opendir(dir.c_str());
+    if (!d) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Directory not found\"}");
+      return;
+    }
+    int renamed = 0;
+    struct dirent *de = nullptr;
+    while ((de = ::readdir(d)) != nullptr) {
+      const std::string nm = de->d_name;
+      if (nm.size() < 5 || strcasecmp(nm.c_str() + nm.size() - 4, ".pkg") != 0)
+        continue;
+      const std::string full = dir + "/" + nm;
+      const PkgMeta meta = inspect_pkg_file(full);
+      if (meta.title.empty() && meta.title_id.empty())
+        continue;
+      std::string clean;
+      for (char c : meta.title) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '-' || c == '_')
+          clean.push_back(c);
+      }
+      while (!clean.empty() && clean.back() == ' ') clean.pop_back();
+      if (clean.empty()) clean = meta.title_id;
+      std::string new_nm = clean;
+      if (!meta.title_id.empty()) {
+        new_nm += " [" + meta.title_id;
+        if (!meta.version.empty()) new_nm += " v" + meta.version;
+        new_nm += "]";
+      }
+      new_nm += ".pkg";
+      if (new_nm == nm) continue;
+      const std::string dst = dir + "/" + new_nm;
+      if (::rename(full.c_str(), dst.c_str()) == 0)
+        ++renamed;
+    }
+    ::closedir(d);
+    send_json(fd, 200, "{\"ok\":true,\"renamed\":" + std::to_string(renamed) + "}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/saves/vault_mirror_usb") {
+    const int n = max::daemon::game_profiles::mirror_vault_to_usb();
+    if (n < 0) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No /mnt/usb0 drive detected\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"mirrored\":" + std::to_string(n) + "}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/saves/resign_param") {
+    std::string uid, tid, acct_hex;
+    if (!extract_json_string(body, "uid", uid) ||
+        !extract_json_string(body, "tid", tid) ||
+        !is_safe_segment(uid) || !is_valid_tid(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid or tid\"}");
+      return;
+    }
+    (void)extract_json_string(body, "account_id", acct_hex);
+    uint64_t acct_id = 0;
+    if (!acct_hex.empty()) {
+      acct_id = std::strtoull(acct_hex.c_str(), nullptr, 16);
+    } else {
+      using GetAcctFn = int (*)(int, uint64_t *);
+      GetAcctFn fn = reinterpret_cast<GetAcctFn>(
+          ::dlsym(RTLD_DEFAULT, "sceUserServiceGetAccountId"));
+      int fg_uid = 0;
+      if (fn && sceUserServiceGetForegroundUser(&fg_uid) == 0)
+        (void)fn(fg_uid, &acct_id);
+      if (acct_id == 0)
+        acct_id = std::strtoull(uid.c_str(), nullptr, 16);
+    }
+    if (acct_id == 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Could not determine target Account ID\"}");
+      return;
+    }
+    const std::string cands[] = {
+        "/user/home/" + uid + "/savedata/" + tid + "/sce_sys/param.sfo",
+        "/user/home/" + uid + "/savedata_meta/" + tid + "/param.sfo",
+    };
+    int patched = 0;
+    for (const auto &sp : cands) {
+      const int sfd = ::open(sp.c_str(), O_RDWR);
+      if (sfd < 0) continue;
+      struct stat st {};
+      if (::fstat(sfd, &st) == 0 && st.st_size >= 20 && st.st_size <= 262144) {
+        std::vector<uint8_t> buf(static_cast<size_t>(st.st_size));
+        if (read_at(sfd, 0, buf.data(), buf.size()) &&
+            buf[0] == 0x00 && buf[1] == 'P' && buf[2] == 'S' && buf[3] == 'F') {
+          auto u32le = [&](size_t o) -> uint32_t {
+            return static_cast<uint32_t>(buf[o]) |
+                   (static_cast<uint32_t>(buf[o + 1]) << 8) |
+                   (static_cast<uint32_t>(buf[o + 2]) << 16) |
+                   (static_cast<uint32_t>(buf[o + 3]) << 24);
+          };
+          auto u16le = [&](size_t o) -> uint16_t {
+            return static_cast<uint16_t>(buf[o]) |
+                   (static_cast<uint16_t>(buf[o + 1]) << 8);
+          };
+          const uint32_t key_off = u32le(8);
+          const uint32_t val_off = u32le(12);
+          const uint32_t cnt = u32le(16);
+          for (uint32_t i = 0; i < cnt && 20 + i * 16 + 16 <= buf.size(); ++i) {
+            const size_t e = 20 + i * 16;
+            const uint16_t k_rel = u16le(e);
+            const uint32_t d_len = u32le(e + 8);
+            const uint32_t d_rel = u32le(e + 12);
+            const size_t k_abs = key_off + k_rel;
+            const size_t d_abs = val_off + d_rel;
+            if (k_abs < buf.size() &&
+                std::strcmp(reinterpret_cast<const char *>(&buf[k_abs]), "ACCOUNT_ID") == 0 &&
+                d_len >= 8 && d_abs + 8 <= buf.size()) {
+              std::memcpy(&buf[d_abs], &acct_id, 8);
+              (void)::lseek(sfd, static_cast<off_t>(d_abs), SEEK_SET);
+              if (write_all_fd(sfd, &acct_id, 8))
+                ++patched;
+              break;
+            }
+          }
+        }
+      }
+      ::close(sfd);
+    }
+    send_json(fd, patched > 0 ? 200 : 404,
+              patched > 0 ? ("{\"ok\":true,\"patched\":" + std::to_string(patched) + "}")
+                          : "{\"ok\":false,\"message\":\"No ACCOUNT_ID field found in param.sfo\"}");
     return;
   }
 
