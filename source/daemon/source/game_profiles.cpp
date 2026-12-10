@@ -27,6 +27,8 @@ struct GameProfile {
   bool overlay_fps = false;
   bool force_120hz = false;
   bool enable_fan_speed = false;
+  bool fan_curve_enabled = false;
+  bool unlock_hfr_vrr = false;
   int fan_threshold = 70;
 };
 
@@ -37,6 +39,8 @@ struct SavedGlobalState {
   bool overlay_fps = false;
   bool force_120hz = false;
   bool enable_fan_speed = false;
+  bool fan_curve_enabled = false;
+  bool unlock_hfr_vrr = false;
   int fan_threshold = 70;
 };
 
@@ -85,6 +89,10 @@ GameProfile read_profile_locked(const std::string &tid) {
       p.force_120hz = (v == "1");
     else if (k == "enable_fan_speed")
       p.enable_fan_speed = (v == "1");
+    else if (k == "fan_curve_enabled")
+      p.fan_curve_enabled = (v == "1");
+    else if (k == "unlock_hfr_vrr")
+      p.unlock_hfr_vrr = (v == "1");
     else if (k == "fan_threshold")
       p.fan_threshold = std::atoi(v.c_str());
   }
@@ -102,6 +110,8 @@ void restore_locked() {
     s.overlay_fps = snap.overlay_fps;
     s.force_120hz = snap.force_120hz;
     s.enable_fan_speed = snap.enable_fan_speed;
+    s.fan_curve_enabled = snap.fan_curve_enabled;
+    s.unlock_hfr_vrr = snap.unlock_hfr_vrr;
     s.fan_threshold = snap.fan_threshold;
   });
   LOG_INFO("[profiles] Restored global settings after %s",
@@ -129,6 +139,8 @@ void on_game_started(const std::string &title_id) {
     g_saved.overlay_fps = cur.overlay_fps;
     g_saved.force_120hz = cur.force_120hz;
     g_saved.enable_fan_speed = cur.enable_fan_speed;
+    g_saved.fan_curve_enabled = cur.fan_curve_enabled;
+    g_saved.unlock_hfr_vrr = cur.unlock_hfr_vrr;
     g_saved.fan_threshold = cur.fan_threshold;
   }
 
@@ -137,6 +149,8 @@ void on_game_started(const std::string &title_id) {
     s.overlay_fps = p.overlay_fps;
     s.force_120hz = p.force_120hz;
     s.enable_fan_speed = p.enable_fan_speed;
+    s.fan_curve_enabled = p.fan_curve_enabled;
+    s.unlock_hfr_vrr = p.unlock_hfr_vrr;
     if (p.fan_threshold >= 50 && p.fan_threshold <= 85)
       s.fan_threshold = p.fan_threshold;
   });

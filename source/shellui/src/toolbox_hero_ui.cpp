@@ -219,38 +219,52 @@ std::string build_status_line() {
 struct HeroPalette {
   float ar, ag, ab;
   float sr, sg, sb;
+  float bg_alpha;
+  std::string bg_image;
 };
 
 HeroPalette load_hero_palette() {
   std::string accent = "cyan";
+  float bg_alpha = 0.90f;
+  std::string bg_image;
   const char *paths[] = {"/user/data/MaxHEN/hero_theme.cfg",
                          "/data/MaxHEN/hero_theme.cfg"};
   for (const char *p : paths) {
     FILE *fp = std::fopen(p, "r");
     if (!fp)
       continue;
-    char buf[128];
+    char buf[256];
     while (std::fgets(buf, sizeof(buf), fp)) {
       std::string line(buf);
       while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
         line.pop_back();
       if (line.rfind("accent=", 0) == 0)
         accent = line.substr(7);
+      else if (line.rfind("opacity=", 0) == 0) {
+        const int pct = std::atoi(line.substr(8).c_str());
+        if (pct >= 20 && pct <= 100)
+          bg_alpha = static_cast<float>(pct) / 100.0f;
+      } else if (line.rfind("banner=", 0) == 0) {
+        bg_image = line.substr(7);
+      }
     }
     std::fclose(fp);
     break;
   }
+  if (bg_image.empty() && ::access("/user/data/MaxHEN/hero_bg.png", R_OK) == 0)
+    bg_image = "/user/data/MaxHEN/hero_bg.png";
+
   if (accent == "crimson")
-    return {0.98f, 0.30f, 0.45f, 0.99f, 0.56f, 0.65f};
+    return {0.98f, 0.30f, 0.45f, 0.99f, 0.56f, 0.65f, bg_alpha, bg_image};
   if (accent == "emerald")
-    return {0.20f, 0.83f, 0.60f, 0.43f, 0.91f, 0.72f};
+    return {0.20f, 0.83f, 0.60f, 0.43f, 0.91f, 0.72f, bg_alpha, bg_image};
   if (accent == "amber" || accent == "gold")
-    return {0.98f, 0.75f, 0.14f, 0.99f, 0.84f, 0.40f};
+    return {0.98f, 0.75f, 0.14f, 0.99f, 0.84f, 0.40f, bg_alpha, bg_image};
   if (accent == "violet")
-    return {0.75f, 0.52f, 0.99f, 0.84f, 0.68f, 0.99f};
+    return {0.75f, 0.52f, 0.99f, 0.84f, 0.68f, 0.99f, bg_alpha, bg_image};
   if (accent == "ps5")
-    return {0.00f, 0.60f, 1.00f, 0.38f, 0.75f, 1.00f};
-  return {0.14f, 0.82f, 0.96f, 0.28f, 0.88f, 0.98f};
+    return {0.00f, 0.60f, 1.00f, 0.38f, 0.75f, 1.00f, bg_alpha, bg_image};
+  return {0.14f, 0.82f, 0.96f, 0.28f, 0.88f, 0.98f, bg_alpha, bg_image};
 }
 
 } // namespace
@@ -261,7 +275,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
 
   const HeroPalette pal = load_hero_palette();
   MonoObject *card = make_rect_panel(0.0f, 0.0f, 1300.0f, 188.0f, 0.06f, 0.09f,
-                                     0.15f, 0.90f);
+                                     0.15f, pal.bg_alpha);
   if (!card) {
     LOG_WARN("[toolbox_hero] UI3.Panel unavailable");
     return;
@@ -269,6 +283,30 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
 
   set_float(item, "Widget", "Width", 1300.0f);
   set_float(item, "Widget", "Height", 188.0f);
+
+  // Optional custom background banner image (/user/data/MaxHEN/hero_bg.png).
+  if (!pal.bg_image.empty() && ::access(pal.bg_image.c_str(), R_OK) == 0) {
+    if (MonoObject *bg_img = new_ui3_object("ImageBox")) {
+      call_init_elements(bg_img, "ImageBox");
+      set_float(bg_img, "Widget", "X", 0.0f);
+      set_float(bg_img, "Widget", "Y", 0.0f);
+      set_float(bg_img, "Widget", "Width", 1300.0f);
+      set_float(bg_img, "Widget", "Height", 188.0f);
+      set_int(bg_img, "ImageBox", "ImageScaleType", 2);
+      MonoImage *pui = max::shellui::runtime().mono.pui_img;
+      MonoDomain *dom = current_domain();
+      MonoClass *cls = pui ? mono_class_from_name(pui, kPuiUi3Namespace, "ImageBox") : nullptr;
+      MonoMethod *la = cls ? mono_class_get_method_from_name(cls, "LoadAsync", 1) : nullptr;
+      if (la && dom && mono_string_new) {
+        MonoString *u = mono_string_new(dom, pal.bg_image.c_str());
+        void *a[] = {u};
+        MonoObject *exc = nullptr;
+        if (u)
+          mono_runtime_invoke(la, bg_img, a, &exc);
+      }
+      append_child(card, bg_img);
+    }
+  }
 
   // Dynamic accent left bar + top/bottom glass borders.
   if (MonoObject *bar = make_rect_panel(0.0f, 0.0f, 6.0f, 188.0f, pal.ar, pal.ag,
