@@ -125,13 +125,15 @@ jobs:
             -DMAXHEN_PLATFORM=PS4 \
             -DPS4_PAYLOAD_SDK="$PS4_PAYLOAD_SDK"
           cmake --build build-ps4 -- -j"$(nproc)"
-          ls -lh build-ps4/bin/shellui.elf build-ps4/bin/daemon.elf build-ps4/bin/MaxHEN-PS4.elf
+          llvm-objcopy -O binary build-ps4/bin/MaxHEN-PS4.elf build-ps4/bin/MaxHEN-PS4.bin
+          ls -lh build-ps4/bin/shellui.elf build-ps4/bin/daemon.elf build-ps4/bin/MaxHEN-PS4.elf build-ps4/bin/MaxHEN-PS4.bin
 
       - uses: actions/upload-artifact@v7
         with:
           name: MaxHEN-PS4
           path: |
             build-ps4/bin/MaxHEN-PS4.elf
+            build-ps4/bin/MaxHEN-PS4.bin
             build-ps4/bin/daemon.elf
             build-ps4/bin/shellui.elf
           if-no-files-found: error

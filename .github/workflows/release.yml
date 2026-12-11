@@ -143,11 +143,15 @@ jobs:
             -DMAXHEN_PLATFORM=PS4 \
             -DPS4_PAYLOAD_SDK="$PS4_PAYLOAD_SDK"
           cmake --build build-ps4 -- -j"$(nproc)"
+          llvm-objcopy -O binary build-ps4/bin/MaxHEN-PS4.elf build-ps4/bin/MaxHEN-PS4.bin
+          ls -lh build-ps4/bin/MaxHEN-PS4.elf build-ps4/bin/MaxHEN-PS4.bin
 
       - uses: actions/upload-artifact@v7
         with:
           name: MaxHEN-PS4-${{ github.ref_name }}
-          path: build-ps4/bin/MaxHEN-PS4.elf
+          path: |
+            build-ps4/bin/MaxHEN-PS4.elf
+            build-ps4/bin/MaxHEN-PS4.bin
           if-no-files-found: error
           retention-days: 7
 
@@ -176,6 +180,7 @@ jobs:
           short=${GITHUB_SHA::7}
           sha="$(sha256sum MaxHEN.elf | cut -d' ' -f1)"
           sha_ps4="$(sha256sum MaxHEN-PS4.elf | cut -d' ' -f1)"
+          sha_ps4_bin="$(sha256sum MaxHEN-PS4.bin | cut -d' ' -f1)"
           now_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           cat > payloads.json <<EOF
           {
@@ -206,6 +211,19 @@ jobs:
                 "category": "HEN",
                 "checksum": "$sha_ps4",
                 "last_update": "$now_iso"
+              },
+              {
+                "id": "maxhen-ps4-bin",
+                "name": "MaxHEN (PS4 BIN)",
+                "filename": "MaxHEN-PS4.bin",
+                "url": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/MaxHEN-PS4.bin",
+                "source": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY",
+                "author": "EzioRamesha",
+                "description": "PS4 raw flat BIN payload for BinLoader (:9090) / WebKit / PPPwn / ESP hosts (FW 5.05-13.00).",
+                "version": "$tag",
+                "category": "HEN",
+                "checksum": "$sha_ps4_bin",
+                "last_update": "$now_iso"
               }
             ]
           }
@@ -214,7 +232,8 @@ jobs:
             echo "MaxHEN **$tag** ([\`$short\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)) — Unified PS5 & PS4 Release."
             echo
             echo "- \`MaxHEN.elf\` (PS5) SHA-256: \`$sha\`"
-            echo "- \`MaxHEN-PS4.elf\` (PS4) SHA-256: \`$sha_ps4\`"
+            echo "- \`MaxHEN-PS4.elf\` (PS4 ELF) SHA-256: \`$sha_ps4\`"
+            echo "- \`MaxHEN-PS4.bin\` (PS4 BIN) SHA-256: \`$sha_ps4_bin\`"
             echo "- Payload Manager JSON: \`$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/payloads.json\`"
           } > notes.md
 
@@ -228,8 +247,8 @@ jobs:
               [ -n "$asset" ] && gh release delete-asset "$tag" "$asset" --yes
             done < <(gh release view "$tag" --json assets --jq '.assets[].name')
             gh release edit "$tag" --title "MaxHEN $tag" --notes-file notes.md $prerelease_flag
-            gh release upload "$tag" MaxHEN.elf MaxHEN-PS4.elf payloads.json
+            gh release upload "$tag" MaxHEN.elf MaxHEN-PS4.elf MaxHEN-PS4.bin payloads.json
           else
-            gh release create "$tag" MaxHEN.elf MaxHEN-PS4.elf payloads.json --target "$GITHUB_SHA" \
+            gh release create "$tag" MaxHEN.elf MaxHEN-PS4.elf MaxHEN-PS4.bin payloads.json --target "$GITHUB_SHA" \
               --title "MaxHEN $tag" --notes-file notes.md $prerelease_flag
           fi
