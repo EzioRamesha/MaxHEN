@@ -18,6 +18,7 @@
 #include <fcntl.h>
 #include <map>
 #include <mutex>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -288,6 +289,11 @@ void sync_save_vault_tid_impl(const std::string &title_id, bool allow_restore) {
     const std::string vault_md = vault_base + "/savedata_meta";
 
     if (dir_has_files(live_sd)) {
+      if (allow_restore) {
+        // Skip slow backup copy on the synchronous game-launch path;
+        // boot sync and background on_game_exited handle backups.
+        continue;
+      }
       if (copy_dir_vault(live_sd, vault_sd)) {
         if (dir_has_files(live_md))
           (void)copy_dir_vault(live_md, vault_md);
@@ -366,15 +372,32 @@ void on_game_started(const std::string &title_id) {
 }
 
 void on_game_exited(const std::string &title_id) {
-  std::lock_guard<std::mutex> lk(g_mu);
-  const std::string tid = title_id.empty() ? g_active_tid : title_id;
-  if (!tid.empty())
-    sync_save_vault_tid_impl(tid, false);
-  flush_active_playtime_locked();
-  max::daemon::mem_scan::clear_freezes();
-  if (g_saved.active &&
-      (title_id.empty() || g_saved.title_id == title_id)) {
-    restore_locked();
+  std::string tid;
+  {
+    std::lock_guard<std::mutex> lk(g_mu);
+    tid = title_id.empty() ? g_active_tid : title_id;
+    flush_active_playtime_locked();
+    max::daemon::mem_scan::clear_freezes();
+    if (g_saved.active &&
+        (title_id.empty() || g_saved.title_id == title_id)) {
+      restore_locked();
+    }
+  }
+  if (valid_tid(tid)) {
+    std::string *arg = new std::string(tid);
+    pthread_t th{};
+    pthread_attr_t attr{};
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    auto bg = [](void *vp) -> void * {
+      std::string *t = static_cast<std::string *>(vp);
+      sync_save_vault_tid_impl(*t, false);
+      delete t;
+      return nullptr;
+    };
+    if (pthread_create(&th, &attr, bg, arg) != 0)
+      delete arg;
+    pthread_attr_destroy(&attr);
   }
 }
 

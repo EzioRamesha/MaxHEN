@@ -11047,7 +11047,18 @@ void *client_worker(void *arg) {
 }
 
 void *server_loop(void *) {
-  (void)max::daemon::game_profiles::sync_all_save_vault();
+  {
+    pthread_t sth{};
+    pthread_attr_t attr{};
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    auto bg = [](void *) -> void * {
+      (void)max::daemon::game_profiles::sync_all_save_vault();
+      return nullptr;
+    };
+    (void)pthread_create(&sth, &attr, bg, nullptr);
+    pthread_attr_destroy(&attr);
+  }
   while (g_running.load(std::memory_order_acquire)) {
     const int lfd = g_listen_fd.load(std::memory_order_acquire);
     if (lfd < 0)

@@ -49,10 +49,11 @@ bool contains_crash_marker(const char *data, size_t len) {
   if (!data || len == 0)
     return false;
   const std::string s(data, len);
-  return s.find("panic") != std::string::npos ||
+  return s.find("kernel panic") != std::string::npos ||
          s.find("SIGSEGV") != std::string::npos ||
          s.find("page fault") != std::string::npos ||
-         s.find("Fatal") != std::string::npos;
+         s.find("Fatal trap") != std::string::npos ||
+         s.find("Fatal error") != std::string::npos;
 }
 
 std::string write_crash_file_locked(const std::string &reason) {
@@ -173,13 +174,39 @@ void *klog_worker(void *) {
         const ssize_t n = (kfd >= 0) ? ::read(kfd, buf, sizeof(buf))
                                      : ::recv(proxy_fd, buf, sizeof(buf), 0);
         if (n > 0) {
-          std::lock_guard<std::mutex> lock(g_mu);
-          append_bytes_locked(buf, static_cast<size_t>(n));
-          if (contains_crash_marker(buf, static_cast<size_t>(n))) {
-            const std::time_t now = std::time(nullptr);
-            if (now - g_last_crash_ts >= 30) {
-              g_last_crash_ts = now;
-              (void)write_crash_file_locked("klog crash marker");
+          bool snap = false;
+          std::vector<char> snap_copy;
+          {
+            std::lock_guard<std::mutex> lock(g_mu);
+            append_bytes_locked(buf, static_cast<size_t>(n));
+            if (contains_crash_marker(buf, static_cast<size_t>(n))) {
+              const std::time_t now = std::time(nullptr);
+              if (now - g_last_crash_ts >= 30) {
+                g_last_crash_ts = now;
+                snap = true;
+                const size_t cap = 32768;
+                const size_t start = g_ring.size() > cap ? g_ring.size() - cap : 0;
+                snap_copy.assign(g_ring.begin() + static_cast<ptrdiff_t>(start), g_ring.end());
+              }
+            }
+          }
+          if (snap) {
+            (void)::mkdir("/data/MaxHEN", 0777);
+            (void)::mkdir("/data/MaxHEN/crashes", 0777);
+            char cpath[128]{};
+            std::snprintf(cpath, sizeof(cpath), "/data/MaxHEN/crashes/crash_%lld.log",
+                          static_cast<long long>(std::time(nullptr)));
+            const int cfd = ::open(cpath, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+            if (cfd >= 0) {
+              const char hdr[] = "# MaxHEN Crash Blackbox (klog crash marker)\n";
+              (void)::write(cfd, hdr, sizeof(hdr) - 1);
+              size_t off = 0;
+              while (off < snap_copy.size()) {
+                const ssize_t nw = ::write(cfd, snap_copy.data() + off, snap_copy.size() - off);
+                if (nw <= 0) break;
+                off += static_cast<size_t>(nw);
+              }
+              ::close(cfd);
             }
           }
           continue;
