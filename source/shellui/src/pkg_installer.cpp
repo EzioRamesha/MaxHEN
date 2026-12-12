@@ -85,11 +85,22 @@ int resolve_appinst_api() {
   if (g_appinst.initialized)
     return 0;
   if (g_appinst.module_id < 0) {
-    g_appinst.module_id = sceKernelLoadStartModule(
-        "/system/common/lib/libSceAppInstUtil.sprx", 0, nullptr, 0, 0,
-        nullptr);
+    static const char *const kPaths[] = {
+        "/system/common/lib/libSceAppInstUtil.sprx",
+        "/common/lib/libSceAppInstUtil.sprx",
+        "libSceAppInstUtil.sprx",
+    };
+    int last_err = -ENOENT;
+    for (const char *p : kPaths) {
+      const int id = sceKernelLoadStartModule(p, 0, nullptr, 0, 0, nullptr);
+      if (id >= 0) {
+        g_appinst.module_id = id;
+        break;
+      }
+      last_err = id;
+    }
     if (g_appinst.module_id < 0)
-      return g_appinst.module_id;
+      return last_err;
   }
 
   void *initialize = nullptr;
@@ -221,6 +232,11 @@ PkgInstallerResult install_pkg_file(const std::string &system_path,
   auto playgo = std::make_unique<PlayGoInfo>();
   AppInstallPkgInfo pkg_info{};
   MetaInfo meta{install_target.c_str(), "", "", "", display_name.c_str(), ""};
-  const int rc = g_appinst.install_by_package(&meta, &pkg_info, playgo.get());
+  int rc = g_appinst.install_by_package(&meta, &pkg_info, playgo.get());
+  if (rc != 0 && !remote_url && !shellui_path.empty() &&
+      shellui_path != install_target) {
+    MetaInfo sh_meta{shellui_path.c_str(), "", "", "", display_name.c_str(), ""};
+    rc = g_appinst.install_by_package(&sh_meta, &pkg_info, playgo.get());
+  }
   return {rc == 0, rc, display_name};
 }
