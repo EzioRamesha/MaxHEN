@@ -246,8 +246,9 @@ static int test_pkg_path_and_size_helpers(void) {
                     pkg_search_path_shellui_view("/user/data").c_str());
   TEST_ASSERT_STREQ("/user/data/pkg",
                     pkg_search_path_shellui_view("/data/pkg").c_str());
-  TEST_ASSERT_STREQ("/user/data/pkg/game.pkg",
-                    pkg_search_path_shellui_view("/user/data/pkg/game.pkg").c_str());
+  const std::string sh_user_pkg =
+      pkg_search_path_shellui_view("/user/data/pkg/game.pkg");
+  TEST_ASSERT_STREQ("/user/data/pkg/game.pkg", sh_user_pkg.c_str());
   TEST_ASSERT_STREQ("/usb0/pkgs",
                     pkg_search_path_shellui_view("/mnt/usb0/pkgs").c_str());
 
