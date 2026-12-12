@@ -7943,6 +7943,29 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing path\"}");
       return;
     }
+    if (pkg_path.rfind("/user/data/", 0) == 0) {
+      pkg_path = "/data/" + pkg_path.substr(11);
+    }
+    if (pkg_path.find("..") != std::string::npos ||
+        (pkg_path.rfind("/data/", 0) != 0 && pkg_path.rfind("/mnt/", 0) != 0)) {
+      send_json(fd, 400,
+                "{\"ok\":false,\"message\":\"PKG must be in /data, /user/data, or /mnt/*\"}");
+      return;
+    }
+    struct stat pkg_st {};
+    if (::stat(pkg_path.c_str(), &pkg_st) != 0 || !S_ISREG(pkg_st.st_mode)) {
+      send_json(fd, 404,
+                "{\"ok\":false,\"message\":\"PKG file not found: " +
+                    json_escape(pkg_path) + "\"}");
+      return;
+    }
+#if !defined(__ORBIS__) && !defined(PS4)
+    if (!plugin_ui_bridge::is_client_connected()) {
+      send_json(fd, 503,
+                "{\"ok\":false,\"message\":\"ShellUI bridge offline (open Home and retry)\"}");
+      return;
+    }
+#endif
     const bool ok = plugin_ui_bridge::install_pkg(pkg_path);
     if (ok && g_settings.snapshot().pkg_delete_after &&
         pkg_path.rfind(std::string(kPkgStageDir) + "/", 0) == 0 &&

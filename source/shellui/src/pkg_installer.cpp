@@ -135,11 +135,13 @@ bool pkg_search_path_is_valid(const std::string &path) {
   if (path.size() < 5 || path.size() > kMaxPathLength || path.front() != '/' ||
       path.find_first_of(",\\\r\n") != std::string::npos)
     return false;
-  if (path == "/data")
+  if (path == "/data" || path == "/user/data")
     return true;
   std::size_t start = std::string::npos;
   if (path.rfind("/data/", 0) == 0)
     start = 6;
+  else if (path.rfind("/user/data/", 0) == 0)
+    start = 11;
   else if (path.rfind("/mnt/", 0) == 0)
     start = 5;
   else
@@ -161,6 +163,8 @@ bool pkg_search_path_is_valid(const std::string &path) {
 }
 
 std::string pkg_search_path_shellui_view(const std::string &system_path) {
+  if (system_path == "/user/data" || has_prefix(system_path, "/user/data/"))
+    return system_path;
   if (has_prefix(system_path, "/data/"))
     return "/user" + system_path;
   if (system_path == "/data")
@@ -210,9 +214,13 @@ PkgInstallerResult install_pkg_file(const std::string &system_path,
     return {false, init_rc, name};
 
   const std::string display_name = name.empty() ? "Package" : name;
+  const std::string install_target =
+      (!remote_url && has_prefix(system_path, "/user/data/"))
+          ? ("/data/" + system_path.substr(11))
+          : system_path;
   auto playgo = std::make_unique<PlayGoInfo>();
   AppInstallPkgInfo pkg_info{};
-  MetaInfo meta{system_path.c_str(), "", "", "", display_name.c_str(), ""};
+  MetaInfo meta{install_target.c_str(), "", "", "", display_name.c_str(), ""};
   const int rc = g_appinst.install_by_package(&meta, &pkg_info, playgo.get());
   return {rc == 0, rc, display_name};
 }

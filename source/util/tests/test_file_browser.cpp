@@ -230,17 +230,24 @@ static int test_pkg_path_and_size_helpers(void) {
   TEST_ASSERT_STREQ("/data", normalize_pkg_search_path("/data/").c_str());
 
   TEST_ASSERT_TRUE(pkg_search_path_is_valid("/data"));
+  TEST_ASSERT_TRUE(pkg_search_path_is_valid("/user/data"));
   TEST_ASSERT_TRUE(pkg_search_path_is_valid("/data/MaxHEN/pkgs"));
+  TEST_ASSERT_TRUE(pkg_search_path_is_valid("/user/data/downloads/packages"));
   TEST_ASSERT_TRUE(pkg_search_path_is_valid("/mnt/usb0/pkgs"));
   TEST_ASSERT_TRUE(!pkg_search_path_is_valid("/etc/passwd"));
   TEST_ASSERT_TRUE(!pkg_search_path_is_valid("/data/../etc"));
+  TEST_ASSERT_TRUE(!pkg_search_path_is_valid("/user/data/../etc"));
   TEST_ASSERT_TRUE(!pkg_search_path_is_valid("/data/./pkgs"));
   TEST_ASSERT_TRUE(!pkg_search_path_is_valid("/data/a,b"));
   TEST_ASSERT_TRUE(!pkg_search_path_is_valid("data/pkgs"));
 
   TEST_ASSERT_STREQ("/user/data", pkg_search_path_shellui_view("/data").c_str());
+  TEST_ASSERT_STREQ("/user/data",
+                    pkg_search_path_shellui_view("/user/data").c_str());
   TEST_ASSERT_STREQ("/user/data/pkg",
                     pkg_search_path_shellui_view("/data/pkg").c_str());
+  TEST_ASSERT_STREQ("/user/data/pkg/game.pkg",
+                    pkg_search_path_shellui_view("/user/data/pkg/game.pkg").c_str());
   TEST_ASSERT_STREQ("/usb0/pkgs",
                     pkg_search_path_shellui_view("/mnt/usb0/pkgs").c_str());
 
