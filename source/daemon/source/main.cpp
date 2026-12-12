@@ -27,6 +27,7 @@ along with this program; see the file COPYING. If not, see
 #include "game_profiles.hpp"
 #include "remote_pkg_http.hpp"
 #include <atomic>
+#include <dlfcn.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -165,23 +166,34 @@ bool start_daemon_services() {
   if (!max::daemon::remote_pkg_http::start())
     LOG_WARN("[daemon] Remote PKG Web UI failed to start");
 
-  max::daemon::klog::set_emergency_backup_callback([](const char *reason) {
-    static std::atomic<bool> g_backup_busy{false};
-    if (g_backup_busy.exchange(true, std::memory_order_acq_rel))
-      return;
-    const std::string why = reason ? reason : "crash";
-    std::thread([why]() {
-      LOG_WARN("[emergency] Triggering auto save backup (%s)", why.c_str());
-      const int saved = max::daemon::game_profiles::sync_all_save_vault();
-      const int usb = max::daemon::game_profiles::mirror_vault_to_usb();
-      ::sync();
-      LOG_INFO("[emergency] Auto save backup complete (vault=%d usb=%d)",
-               saved, usb);
-      max_notify(1, "MaxHEN Emergency Save Backup (%s): %d saves secured%s",
-                 why.c_str(), saved, usb >= 0 ? " + USB0" : "");
-      g_backup_busy.store(false, std::memory_order_release);
-    }).detach();
-  });
+  max::daemon::klog::set_emergency_backup_callback(
+      [](const char *reason, bool severe_freeze) {
+        static std::atomic<bool> g_backup_busy{false};
+        if (g_backup_busy.exchange(true, std::memory_order_acq_rel))
+          return;
+        const std::string why = reason ? reason : "crash";
+        std::thread([why, severe_freeze]() {
+          LOG_WARN("[emergency] Triggering auto save backup (%s, severe=%d)",
+                   why.c_str(), severe_freeze ? 1 : 0);
+          const int saved = max::daemon::game_profiles::sync_all_save_vault();
+          const int usb = max::daemon::game_profiles::mirror_vault_to_usb();
+          ::sync();
+          LOG_INFO("[emergency] Auto save backup complete (vault=%d usb=%d)",
+                   saved, usb);
+          if (severe_freeze && get_auto_poweroff_on_freeze()) {
+            max_notify(1,
+                       "Freeze detected (%s)! %d saves backed up%s — "
+                       "powering off cleanly...",
+                       why.c_str(), saved, usb >= 0 ? " + USB0" : "");
+            ::sleep(3);
+            perform_clean_poweroff();
+          } else {
+            max_notify(1, "MaxHEN Emergency Save Backup (%s): %d saves secured%s",
+                       why.c_str(), saved, usb >= 0 ? " + USB0" : "");
+          }
+          g_backup_busy.store(false, std::memory_order_release);
+        }).detach();
+      });
 
   if (!max::daemon::klog::start())
     LOG_WARN("[daemon] klog streamer failed to start");
@@ -323,4 +335,28 @@ int main() {
   daemon_wait_for_stack_shutdown();
   cmd_shutdown_max_stack();
   return 0;
+}
+
+namespace {
+std::atomic<bool> g_auto_poweroff_on_freeze{true};
+} // namespace
+
+void set_auto_poweroff_on_freeze(bool enabled) noexcept {
+  g_auto_poweroff_on_freeze.store(enabled, std::memory_order_release);
+}
+
+bool get_auto_poweroff_on_freeze() noexcept {
+  return g_auto_poweroff_on_freeze.load(std::memory_order_acquire);
+}
+
+void perform_clean_poweroff() noexcept {
+  ::sync();
+  using PowerOffFn = int (*)();
+  PowerOffFn fn = reinterpret_cast<PowerOffFn>(
+      ::dlsym(RTLD_DEFAULT, "sceKernelPowerOff"));
+  if (fn) {
+    (void)fn();
+  }
+  // FreeBSD RB_POWEROFF (0x4000) | RB_HALT (0x08) via SYS_reboot (55).
+  (void)::syscall(55, 0x4008);
 }

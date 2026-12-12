@@ -48,7 +48,7 @@ std::time_t g_unmount_win_ts = 0;
 int g_unmount_win_hits = 0;
 std::string g_unmount_tid;
 std::string g_last_crash_reason;
-void (*g_emergency_cb)(const char *reason) = nullptr;
+void (*g_emergency_cb)(const char *reason, bool severe_freeze) = nullptr;
 pthread_t g_thread{};
 bool g_thread_started = false;
 
@@ -238,14 +238,17 @@ void *klog_worker(void *) {
         if (n > 0) {
           bool snap = false;
           bool trigger_backup = false;
+          bool severe_freeze = false;
           std::string crash_reason;
-          void (*cb)(const char *) = nullptr;
+          void (*cb)(const char *, bool) = nullptr;
           std::vector<char> snap_copy;
           {
             std::lock_guard<std::mutex> lock(g_mu);
             append_bytes_locked(buf, static_cast<size_t>(n));
             const std::time_t now = std::time(nullptr);
             crash_reason = detect_crash_reason(buf, static_cast<size_t>(n));
+            if (crash_reason == "kernel panic" || crash_reason == "Fatal trap")
+              severe_freeze = true;
             const std::string chunk(buf, static_cast<size_t>(n));
             const int um_hits = count_unmount_markers(chunk);
             if (um_hits > 0) {
@@ -265,6 +268,8 @@ void *klog_worker(void *) {
                                      ? "PFS unmount deadlock"
                                      : ("PFS unmount deadlock (" + g_unmount_tid + ")");
                 }
+                if (g_unmount_win_hits >= 30)
+                  severe_freeze = true;
               }
             }
             if (!crash_reason.empty()) {
@@ -303,7 +308,7 @@ void *klog_worker(void *) {
             }
           }
           if (trigger_backup && cb) {
-            cb(crash_reason.c_str());
+            cb(crash_reason.c_str(), severe_freeze);
           }
           continue;
         }
@@ -483,7 +488,8 @@ std::time_t last_crash_ts() noexcept {
   return g_last_crash_ts;
 }
 
-void set_emergency_backup_callback(void (*cb)(const char *reason)) noexcept {
+void set_emergency_backup_callback(
+    void (*cb)(const char *reason, bool severe_freeze)) noexcept {
   std::lock_guard<std::mutex> lock(g_mu);
   g_emergency_cb = cb;
 }

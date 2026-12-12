@@ -887,6 +887,7 @@ const char kIndexHtmlBody2[] = R"HTML(
         <button class="btn sec" style="font-size:12px" id="notifySendBtn">🔔 Notify TV</button>
         <button class="btn danger" style="font-size:12px" id="shutdownStackBtn">⏻ Stop MaxHEN</button>
         <button class="btn danger" style="font-size:12px" id="emergencyRebootBtn">🔄 Emergency Clean Reboot</button>
+        <button class="btn danger" style="font-size:12px" id="emergencyPoweroffBtn">⏻ Emergency Power Off</button>
       </div>
       <div id="elfDropZone" class="drop" style="padding:14px;margin-bottom:8px">
         ⚡ Drop any <b>.elf</b> / <b>.bin</b> payload here to upload &amp; inject immediately
@@ -998,6 +999,10 @@ const char kIndexHtmlBody2[] = R"HTML(
       <div class="switch">
         <span>Manual Fan Control</span>
         <input type="checkbox" id="cfgFanEn">
+      </div>
+      <div class="switch">
+        <span>Auto Clean Power Off on Freeze</span>
+        <input type="checkbox" id="cfgAutoPoweroffFreeze">
       </div>
       <div class="switch">
         <span>Fan Target Temp: <b id="fanVal">65</b>&deg;C</span>
@@ -1377,6 +1382,7 @@ $("saveCfgBtn").onclick=async()=>{
   const lc=hexToRgb($("cfgOvLblCol").value),vc=hexToRgb($("cfgOvValCol").value),bc=hexToRgb($("cfgOvBgCol").value);
   const body={
     enable_fan_speed:$("cfgFanEn").checked,
+    auto_poweroff_on_freeze:$("cfgAutoPoweroffFreeze").checked,
     fan_threshold:Number($("cfgFanTemp").value),
     force_120hz:$("cfg120").checked,
     unlock_hfr_vrr:$("cfgHfrVrr").checked,
@@ -1466,6 +1472,7 @@ async function refresh(){
     if(d.usbTotal)sb.push(`USB: ${fmtBytes(d.usbFree)} free`);
     $("storageBreakdown").textContent=sb.join(" • ");
     $("cfgFanEn").checked=!!d.cfg.enable_fan_speed;
+    if($("cfgAutoPoweroffFreeze"))$("cfgAutoPoweroffFreeze").checked=(d.autoPoweroffOnFreeze!==false);
     $("cfgFanTemp").value=d.cfg.fan_threshold||65;
     $("fanVal").textContent=$("cfgFanTemp").value;
     $("cfg120").checked=!!d.cfg.force_120hz;
@@ -2704,7 +2711,14 @@ async function emergencyReboot(){
   const r=await fetch("/api/system/emergency_reboot",{method:"POST"});const d=await r.json();
   toast(d.message||"Rebooting...");
 }
+async function emergencyPoweroff(){
+  if(!confirm("Flush all game saves to USB0, sync SSD, and cleanly POWER OFF the console?"))return;
+  toast("Backing up saves to USB0 & powering off cleanly...");
+  const r=await fetch("/api/system/emergency_poweroff",{method:"POST"});const d=await r.json();
+  toast(d.message||"Powering off...");
+}
 $("emergencyRebootBtn").onclick=emergencyReboot;
+$("emergencyPoweroffBtn").onclick=emergencyPoweroff;
 
 /* Remote Music Player (HiBy / Poweramp Mode -> 48kHz S16 PCM -> PS5 sceAudioOut) */
 let rmQueue=[],rmIdx=-1,rmGen=0,rmPaused=false,rmLoop=0,rmShuf=false,rmCtx=null,rmPcmL=null,rmPcmR=null,rmTotal=0,rmSent=0,rmBaseFrame=0,rmPumpTmr=null,rmBusy=false,rmRateBps=0;
@@ -4327,8 +4341,8 @@ refresh=async function(){
     const r=await fetch("/api/info");const d=await r.json();
     const sp=$("safetyPill");
     if(d.unmountDeadlock){
-      sp.classList.remove("hidden");sp.textContent=`🚨 Unmount Freeze (${d.unmountDeadlockTid||"PFS"}) — Clean Reboot`;
-      sp.onclick=emergencyReboot;
+      sp.classList.remove("hidden");sp.textContent=`🚨 Unmount Freeze (${d.unmountDeadlockTid||"PFS"}) — Power Off`;
+      sp.onclick=emergencyPoweroff;
     }else if(d.thermalWarn){
       sp.classList.remove("hidden");sp.textContent=`🔥 ${d.cpuTemp}°C Boost Fan`;
       sp.onclick=async()=>{await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enable_fan_speed:true,fan_threshold:62})});toast("Fan boosted to 62°C target");refresh();};
@@ -5387,6 +5401,8 @@ void handle_info(int fd) {
           json_escape(max::daemon::klog::last_crash_reason()) + "\",";
   json += "\"lastCrashTs\":" +
           std::to_string(static_cast<long long>(max::daemon::klog::last_crash_ts())) + ",";
+  json += std::string("\"autoPoweroffOnFreeze\":") +
+          (get_auto_poweroff_on_freeze() ? "true" : "false") + ",";
   json += "\"ps4mountActive\":" + std::string(is_port_open_local(8770) ? "true" : "false") + ",";
   json += "\"pldMgrActive\":" + std::string(is_port_open_local(8084) ? "true" : "false") + ",";
   json += "\"cheatRunnerActive\":" + std::string(is_port_open_local(9999) ? "true" : "false") + ",";
@@ -8118,6 +8134,8 @@ void handle_client(int fd) {
       kvs.push_back({"overlay.show_cpu", b ? "1" : "0"});
     if (extract_json_bool(body, "overlay_gpu", b))
       kvs.push_back({"overlay.show_gpu", b ? "1" : "0"});
+    if (extract_json_bool(body, "auto_poweroff_on_freeze", b))
+      set_auto_poweroff_on_freeze(b);
     if (extract_json_bool(body, "overlay_ram", b))
       kvs.push_back({"overlay.show_memory", b ? "1" : "0"});
     if (extract_json_bool(body, "overlay_fan", b))
@@ -9209,6 +9227,20 @@ void handle_client(int fd) {
   if (method == "POST" && path == "/api/system/shutdown_stack") {
     send_json(fd, 200, "{\"ok\":true,\"message\":\"Stopping MaxHEN stack...\"}");
     daemon_request_stack_shutdown();
+    return;
+  }
+  if (method == "POST" && path == "/api/system/emergency_poweroff") {
+    const int saved = max::daemon::game_profiles::sync_all_save_vault();
+    const int usb = max::daemon::game_profiles::mirror_vault_to_usb();
+    ::sync();
+    send_json(fd, 200,
+              "{\"ok\":true,\"message\":\"Saves backed up (" +
+                  std::to_string(saved) + (usb >= 0 ? " + USB0" : "") +
+                  "), SSD synced. Powering off cleanly...\"}");
+    std::thread([]() {
+      ::usleep(300000);
+      perform_clean_poweroff();
+    }).detach();
     return;
   }
   if (method == "POST" && path == "/api/system/emergency_reboot") {

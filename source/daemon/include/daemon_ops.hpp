@@ -128,6 +128,10 @@ void app_jailbreak_runtime_stop() noexcept;
 bool app_lifecycle_listener_start() noexcept;
 /** Wake and join the SceSysCore kqueue lifecycle listener. */
 void app_lifecycle_listener_stop() noexcept;
+
+void set_auto_poweroff_on_freeze(bool enabled) noexcept;
+bool get_auto_poweroff_on_freeze() noexcept;
+void perform_clean_poweroff() noexcept;
 /** PID owned by the current util readiness marker, or -1. */
 pid_t runtime_owned_util_pid();
 /** PID owned by the private-loader state marker, or -1. */

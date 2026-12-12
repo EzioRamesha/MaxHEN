@@ -21,6 +21,7 @@ bool unmount_deadlock_active() noexcept;
 std::string unmount_deadlock_tid();
 std::string last_crash_reason();
 std::time_t last_crash_ts() noexcept;
-void set_emergency_backup_callback(void (*cb)(const char *reason)) noexcept;
+void set_emergency_backup_callback(void (*cb)(const char *reason,
+                                          bool severe_freeze)) noexcept;
 
 } // namespace max::daemon::klog
