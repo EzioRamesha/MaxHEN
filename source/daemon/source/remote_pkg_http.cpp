@@ -8103,20 +8103,20 @@ void handle_client(int fd) {
     std::vector<max::SettingsKeyValue> kvs;
     bool b = false;
     if (extract_json_bool(body, "force_120hz", b))
-      kvs.push_back({"force_120hz", b ? "1" : "0"});
+      kvs.push_back({"display.force_120hz", b ? "1" : "0"});
     if (extract_json_bool(body, "unlock_hfr_vrr", b))
-      kvs.push_back({"unlock_hfr_vrr", b ? "1" : "0"});
+      kvs.push_back({"display.unlock_hfr_vrr", b ? "1" : "0"});
     if (extract_json_bool(body, "display_tids", b))
-      kvs.push_back({"display_tids", b ? "1" : "0"});
+      kvs.push_back({"home_screen.show_title_ids", b ? "1" : "0"});
     if (extract_json_bool(body, "overlay_enabled", b))
-      kvs.push_back({"overlay_enabled", b ? "1" : "0"});
+      kvs.push_back({"overlay.enabled", b ? "1" : "0"});
     int iv = 0;
     if (extract_json_int(body, "overlay_offset_x", iv))
       kvs.push_back({"overlay.offset_x", std::to_string(iv)});
     if (extract_json_int(body, "overlay_offset_y", iv))
       kvs.push_back({"overlay.offset_y", std::to_string(iv)});
     if (extract_json_bool(body, "app_jailbreak_enabled", b))
-      kvs.push_back({"app_jailbreak_enabled", b ? "1" : "0"});
+      kvs.push_back({"app_jailbreak.enabled", b ? "1" : "0"});
     if (extract_json_bool(body, "fan_curve_enabled", b))
       kvs.push_back({"cooling.fan_curve_enabled", b ? "1" : "0"});
     std::string sv;
