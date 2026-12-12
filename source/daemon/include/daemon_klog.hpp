@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <string>
 
 namespace max::daemon::klog {
@@ -15,5 +16,11 @@ bool is_klog_open() noexcept;
 
 std::string tail(uint64_t since_seq, size_t max_bytes, uint64_t &out_seq);
 std::string capture_crash_snapshot(const std::string &reason);
+
+bool unmount_deadlock_active() noexcept;
+std::string unmount_deadlock_tid();
+std::string last_crash_reason();
+std::time_t last_crash_ts() noexcept;
+void set_emergency_backup_callback(void (*cb)(const char *reason)) noexcept;
 
 } // namespace max::daemon::klog

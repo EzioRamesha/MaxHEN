@@ -886,6 +886,7 @@ const char kIndexHtmlBody2[] = R"HTML(
         <input id="notifyMsgInput" type="text" placeholder="Send PS5 on-screen notification..." style="padding:6px 10px;font-size:12px">
         <button class="btn sec" style="font-size:12px" id="notifySendBtn">🔔 Notify TV</button>
         <button class="btn danger" style="font-size:12px" id="shutdownStackBtn">⏻ Stop MaxHEN</button>
+        <button class="btn danger" style="font-size:12px" id="emergencyRebootBtn">🔄 Emergency Clean Reboot</button>
       </div>
       <div id="elfDropZone" class="drop" style="padding:14px;margin-bottom:8px">
         ⚡ Drop any <b>.elf</b> / <b>.bin</b> payload here to upload &amp; inject immediately
@@ -2697,6 +2698,13 @@ $("shutdownStackBtn").onclick=async()=>{
   const r=await fetch("/api/system/shutdown_stack",{method:"POST"});const d=await r.json();
   toast(d.message||"Shutting down...");
 };
+async function emergencyReboot(){
+  if(!confirm("Flush all game saves to USB0, sync SSD, and cleanly reboot the console?"))return;
+  toast("Backing up saves to USB0 & syncing SSD...");
+  const r=await fetch("/api/system/emergency_reboot",{method:"POST"});const d=await r.json();
+  toast(d.message||"Rebooting...");
+}
+$("emergencyRebootBtn").onclick=emergencyReboot;
 
 /* Remote Music Player (HiBy / Poweramp Mode -> 48kHz S16 PCM -> PS5 sceAudioOut) */
 let rmQueue=[],rmIdx=-1,rmGen=0,rmPaused=false,rmLoop=0,rmShuf=false,rmCtx=null,rmPcmL=null,rmPcmR=null,rmTotal=0,rmSent=0,rmBaseFrame=0,rmPumpTmr=null,rmBusy=false,rmRateBps=0;
@@ -4318,12 +4326,18 @@ refresh=async function(){
   try{
     const r=await fetch("/api/info");const d=await r.json();
     const sp=$("safetyPill");
-    if(d.thermalWarn){
+    if(d.unmountDeadlock){
+      sp.classList.remove("hidden");sp.textContent=`🚨 Unmount Freeze (${d.unmountDeadlockTid||"PFS"}) — Clean Reboot`;
+      sp.onclick=emergencyReboot;
+    }else if(d.thermalWarn){
       sp.classList.remove("hidden");sp.textContent=`🔥 ${d.cpuTemp}°C Boost Fan`;
       sp.onclick=async()=>{await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enable_fan_speed:true,fan_threshold:62})});toast("Fan boosted to 62°C target");refresh();};
     }else if(d.lowSpaceWarn){
       sp.classList.remove("hidden");sp.textContent="⚠️ Low Space (<5GB) Clean";
       sp.onclick=async()=>{const cr=await fetch("/api/storage/clean_orphans",{method:"POST"});const cd=await cr.json();toast(`Freed ${cd.freed_mb||0} MB`);refresh();};
+    }else if(d.lastCrashReason){
+      sp.classList.remove("hidden");sp.textContent=`🛡️ Crash Saved (${d.lastCrashReason})`;
+      sp.onclick=()=>setTab("logs");
     }else sp.classList.add("hidden");
   }catch{}
 };
@@ -5365,6 +5379,14 @@ void handle_info(int fd) {
   }
   json += std::string("\"lowSpaceWarn\":") + (low_space ? "true" : "false") + ",";
   json += std::string("\"thermalWarn\":") + (thermal_warn ? "true" : "false") + ",";
+  json += std::string("\"unmountDeadlock\":") +
+          (max::daemon::klog::unmount_deadlock_active() ? "true" : "false") + ",";
+  json += "\"unmountDeadlockTid\":\"" +
+          json_escape(max::daemon::klog::unmount_deadlock_tid()) + "\",";
+  json += "\"lastCrashReason\":\"" +
+          json_escape(max::daemon::klog::last_crash_reason()) + "\",";
+  json += "\"lastCrashTs\":" +
+          std::to_string(static_cast<long long>(max::daemon::klog::last_crash_ts())) + ",";
   json += "\"ps4mountActive\":" + std::string(is_port_open_local(8770) ? "true" : "false") + ",";
   json += "\"pldMgrActive\":" + std::string(is_port_open_local(8084) ? "true" : "false") + ",";
   json += "\"cheatRunnerActive\":" + std::string(is_port_open_local(9999) ? "true" : "false") + ",";
@@ -9187,6 +9209,26 @@ void handle_client(int fd) {
   if (method == "POST" && path == "/api/system/shutdown_stack") {
     send_json(fd, 200, "{\"ok\":true,\"message\":\"Stopping MaxHEN stack...\"}");
     daemon_request_stack_shutdown();
+    return;
+  }
+  if (method == "POST" && path == "/api/system/emergency_reboot") {
+    const int saved = max::daemon::game_profiles::sync_all_save_vault();
+    const int usb = max::daemon::game_profiles::mirror_vault_to_usb();
+    ::sync();
+    send_json(fd, 200,
+              "{\"ok\":true,\"message\":\"Saves backed up (" +
+                  std::to_string(saved) + (usb >= 0 ? " + USB0" : "") +
+                  "), SSD synced. Rebooting...\"}");
+    std::thread([]() {
+      ::usleep(300000);
+      ::sync();
+      using RebootFn = int (*)();
+      RebootFn fn = reinterpret_cast<RebootFn>(::dlsym(RTLD_DEFAULT, "sceKernelReboot"));
+      if (fn) {
+        (void)fn();
+      }
+      (void)::syscall(55, 0);
+    }).detach();
     return;
   }
   if (method == "GET" && path == "/api/stats.json") {

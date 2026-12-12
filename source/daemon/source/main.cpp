@@ -24,10 +24,14 @@ along with this program; see the file COPYING. If not, see
 #include "daemon_klog.hpp"
 #include "daemon_services.hpp"
 #include "daemon_ops.hpp"
+#include "game_profiles.hpp"
 #include "remote_pkg_http.hpp"
+#include <atomic>
 #include <stdio.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include <thread>
+#include <unistd.h>
 #include <string>
 #include <fcntl.h>
 #include <unistd.h>
@@ -160,6 +164,24 @@ bool start_daemon_services() {
 
   if (!max::daemon::remote_pkg_http::start())
     LOG_WARN("[daemon] Remote PKG Web UI failed to start");
+
+  max::daemon::klog::set_emergency_backup_callback([](const char *reason) {
+    static std::atomic<bool> g_backup_busy{false};
+    if (g_backup_busy.exchange(true, std::memory_order_acq_rel))
+      return;
+    const std::string why = reason ? reason : "crash";
+    std::thread([why]() {
+      LOG_WARN("[emergency] Triggering auto save backup (%s)", why.c_str());
+      const int saved = max::daemon::game_profiles::sync_all_save_vault();
+      const int usb = max::daemon::game_profiles::mirror_vault_to_usb();
+      ::sync();
+      LOG_INFO("[emergency] Auto save backup complete (vault=%d usb=%d)",
+               saved, usb);
+      max_notify(1, "MaxHEN Emergency Save Backup (%s): %d saves secured%s",
+                 why.c_str(), saved, usb >= 0 ? " + USB0" : "");
+      g_backup_busy.store(false, std::memory_order_release);
+    }).detach();
+  });
 
   if (!max::daemon::klog::start())
     LOG_WARN("[daemon] klog streamer failed to start");

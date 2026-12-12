@@ -297,8 +297,10 @@ void sync_save_vault_tid_impl(const std::string &title_id, bool allow_restore) {
       if (copy_dir_vault(live_sd, vault_sd)) {
         if (dir_has_files(live_md))
           (void)copy_dir_vault(live_md, vault_md);
-        struct stat usb_st {};
-        if (::stat("/mnt/usb0/MaxHEN/save_vault", &usb_st) == 0 && S_ISDIR(usb_st.st_mode)) {
+        struct stat usb_st {}, mnt_st {};
+        if (::stat("/mnt/usb0", &usb_st) == 0 && S_ISDIR(usb_st.st_mode) &&
+            ::stat("/mnt", &mnt_st) == 0 && usb_st.st_dev != mnt_st.st_dev) {
+          mkdir_p_vault("/mnt/usb0/MaxHEN/save_vault");
           const std::string usb_base = "/mnt/usb0/MaxHEN/save_vault/" + uid + "/" + title_id;
           (void)copy_dir_vault(live_sd, usb_base + "/savedata");
           if (dir_has_files(live_md))
@@ -441,8 +443,9 @@ int sync_all_save_vault() {
 
 int mirror_vault_to_usb() {
   std::lock_guard<std::mutex> lk(g_mu);
-  struct stat st {};
-  if (::stat("/mnt/usb0", &st) != 0 || !S_ISDIR(st.st_mode))
+  struct stat st {}, mnt_st {};
+  if (::stat("/mnt/usb0", &st) != 0 || !S_ISDIR(st.st_mode) ||
+      ::stat("/mnt", &mnt_st) != 0 || st.st_dev == mnt_st.st_dev)
     return -1;
   mkdir_p_vault("/mnt/usb0/MaxHEN/save_vault");
   int count = 0;
