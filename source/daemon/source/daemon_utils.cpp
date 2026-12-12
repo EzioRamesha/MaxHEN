@@ -75,6 +75,23 @@ bool get_running_app_tid(std::string &title_id, int &big_app_id) {
     }
   }
 
+  if (!found) {
+    const int gpid = get_game_pid();
+    if (gpid > 1) {
+      daemon_app_info_t info{};
+      if (sceKernelGetAppInfo(static_cast<pid_t>(gpid), &info) == 0 &&
+          info.app_id > 0) {
+        char tid_buf[sizeof(info.title_id) + 1] = {};
+        std::memcpy(tid_buf, info.title_id, sizeof(info.title_id));
+        if (is_game_tid(tid_buf)) {
+          found = true;
+          found_appid = static_cast<int>(info.app_id);
+          found_tid = tid_buf;
+        }
+      }
+    }
+  }
+
   s_last = now;
   s_cached_ok = found;
   s_cached_appid = found_appid;

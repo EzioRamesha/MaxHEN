@@ -542,7 +542,9 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
       now - rt->last_pid_check >= static_cast<time_t>(kPidRefreshSec)) {
     const pid_t old_pid = rt->cached_pid;
     const std::string old_tid = rt->cached_tid;
-    const pid_t pid = max_find_pid_ex("", false, true);
+    pid_t pid = max_find_pid_ex("", false, true);
+    if (pid <= 1)
+      pid = static_cast<pid_t>(get_game_pid());
     rt->last_pid_check = now;
     if (pid != rt->cached_pid || tid != rt->cached_tid) {
       rt->reset_render_target();
