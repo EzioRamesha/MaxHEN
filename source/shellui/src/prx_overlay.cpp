@@ -13,15 +13,16 @@
 #include "shellui_state.hpp"
 #include "startup_guard.hpp"
 
-#include <max/fps_dce.hpp>
 #include <max/fps_sample.h>
 #include <max/net.h>
 #include <max/settings.hpp>
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <memory>
+#include <sys/ioctl.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 
@@ -276,31 +277,53 @@ void format_fps_text(char *buf, size_t buf_sz) {
     return;
   }
   // Hardware /dev/dce fallback when daemon_fps shared-memory sample isn't active
-  static max::fps::DceSource s_dce_fallback;
+  static int s_dce_fd = -1;
+  static bool s_dce_tried = false;
   static uint64_t s_prev_flips = 0;
   static uint64_t s_prev_ns = 0;
   static float s_last_dce_fps = 0.0f;
-  uint64_t flips = 0;
-  max::fps::DceSampleStatus st = max::fps::DceSampleStatus::NotAttempted;
-  if (s_dce_fallback.sample(&flips, &st)) {
-    OrbisKernelTimespec ts{};
-    if (sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &ts) == 0) {
-      const uint64_t now_ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL +
-                              static_cast<uint64_t>(ts.tv_nsec);
-      if (s_prev_ns != 0 && now_ns > s_prev_ns) {
-        const double dt = static_cast<double>(now_ns - s_prev_ns) * 1e-9;
-        if (dt >= 0.25) {
-          if (flips >= s_prev_flips) {
-            const float raw = static_cast<float>(static_cast<double>(flips - s_prev_flips) / dt);
-            if (raw >= 1.0f && raw <= 245.0f)
-              s_last_dce_fps = raw;
+  if (s_dce_fd < 0 && !s_dce_tried) {
+    s_dce_tried = true;
+    s_dce_fd = ::open("/dev/dce", O_RDWR);
+    if (s_dce_fd < 0)
+      s_dce_fd = ::open("/dev/dce", O_RDONLY);
+  }
+  if (s_dce_fd >= 0) {
+    struct DceArg {
+      uint64_t selector;
+      uint64_t mask;
+      uint64_t output;
+      uint64_t reserved[3];
+    } arg{};
+    uint8_t out[0x60]{};
+    arg.selector = 0x10000000AULL;
+    arg.mask = 0x8000000000ULL;
+    arg.output = reinterpret_cast<uint64_t>(out);
+    int rc = ::ioctl(s_dce_fd, 0x80308217UL, &arg);
+    if (rc != 0)
+      rc = ::ioctl(s_dce_fd, static_cast<unsigned long>(0xFFFFFFFF80308217ULL), &arg);
+    if (rc == 0) {
+      uint64_t flips = 0;
+      std::memcpy(&flips, out + 8, sizeof(flips));
+      OrbisKernelTimespec ts{};
+      if (sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &ts) == 0) {
+        const uint64_t now_ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL +
+                                static_cast<uint64_t>(ts.tv_nsec);
+        if (s_prev_ns != 0 && now_ns > s_prev_ns) {
+          const double dt = static_cast<double>(now_ns - s_prev_ns) * 1e-9;
+          if (dt >= 0.25) {
+            if (flips >= s_prev_flips) {
+              const float raw = static_cast<float>(static_cast<double>(flips - s_prev_flips) / dt);
+              if (raw >= 1.0f && raw <= 245.0f)
+                s_last_dce_fps = raw;
+            }
+            s_prev_flips = flips;
+            s_prev_ns = now_ns;
           }
+        } else {
           s_prev_flips = flips;
           s_prev_ns = now_ns;
         }
-      } else {
-        s_prev_flips = flips;
-        s_prev_ns = now_ns;
       }
     }
   }
