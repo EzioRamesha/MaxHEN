@@ -89,6 +89,14 @@ public:
       return -1;
     }
     (void)plugin_ipc::disconnect_owner(plugin_file.descriptor.plugin_id);
+    struct stat st{};
+    if (stat(plugin_file.path.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
+        (st.st_mode & 0111) != 0111) {
+      if (chmod(plugin_file.path.c_str(), (st.st_mode & 07777) | 0111) != 0) {
+        LOG_WARN("[plugins] chmod +x failed for %s: errno=%d",
+                 plugin_file.path.c_str(), errno);
+      }
+    }
     const pid_t pid = elfldr_remote_max_launch_file_get_pid(
         plugin_file.path.c_str(), nullptr);
     if (pid > 1) {

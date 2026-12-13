@@ -681,6 +681,7 @@ along with this program; see the file COPYING. If not, see
   var HAUL = {list: 33, image: 552, viewer: 501, space: 818, select: 95,
               key: "experiencesBySpaceIdState"};
   var REFOCUS_DELAY = 500;
+  var NUDGE_DELAY = 2000;
   var WATCH_REPORT = 5000;
   var WEBPACK = {list: 46, atom: 7};
   var LABEL_RETRY = 1000;
@@ -752,6 +753,8 @@ along with this program; see the file COPYING. If not, see
   var selectPatched = false;
   var wantedFocus = null;
   var resetVertical = null;
+  var homeNudged = false;
+  var hiddenFirst = {};
 
   log("starting on " + access.kind + ", instance " + instance + ", version " +
       version);
@@ -892,6 +895,9 @@ along with this program; see the file COPYING. If not, see
     tile.hubUri = hub;
     tile.linkUri = null;
 
+    if (!members.length && folders[index].titles.length)
+      tile.titleId = folders[index].titles[0];
+
     trace("tile|" + slot,
           "folder tile " + tile.id + " '" + tile.experienceName + "' with " +
               members.length + " member(s) in the row, copied from " +
@@ -916,10 +922,40 @@ along with this program; see the file COPYING. If not, see
   function fold(source, space) {
     var out = foldList(source, space);
 
-    if (out && out.length)
+    if (out && out.length) {
       foldedLists[space] = out;
 
+      if (space === SPACE)
+        nudgeHome();
+    }
+
     return out;
+  }
+
+  function nudgeHome() {
+    if (homeNudged || access.kind === "haul" ||
+        typeof g.setTimeout !== "function")
+      return;
+
+    homeNudged = true;
+    g.setTimeout(function () {
+      if (lastFocus) {
+        log("home already focused, no nudge needed");
+        return;
+      }
+
+      if (!focusDefault) {
+        log("home nudge skipped, space focus unavailable");
+        return;
+      }
+
+      try {
+        focusDefault(SPACE);
+        log("home nudged to the " + SPACE + " space");
+      } catch (e) {
+        log("nudging the home failed: " + e);
+      }
+    }, NUDGE_DELAY);
   }
 
   function patchHubViewer(exports) {
@@ -981,6 +1017,94 @@ along with this program; see the file COPYING. If not, see
     return true;
   }
 
+  function experienceTitle(id, list) {
+    if (Array.isArray(list))
+      for (var i = 0; i < list.length; i++)
+        if (list[i] && list[i].id === id && typeof list[i].titleId === "string")
+          return list[i].titleId;
+
+    var match = typeof id === "string" && /[A-Z]{4}[0-9]{5}/.exec(id);
+
+    return match ? match[0] : "";
+  }
+
+  function folderHolding(titleId, experiences) {
+    for (var i = 0; i < experiences.length; i++) {
+      var id = experiences[i] && experiences[i].id;
+
+      if (!isFolder(id))
+        continue;
+
+      var index = parseInt(id.replace(/^.*[^0-9]/, ""), 10);
+      var folder = folders[index];
+
+      if (folder && folder.titles.indexOf(titleId) !== -1)
+        return id;
+    }
+
+    return "";
+  }
+
+  function foldedSelection(args) {
+    var experiences = args.experiences;
+
+    if (!Array.isArray(experiences) || !folders.length)
+      return "";
+
+    var present = {};
+
+    for (var i = 0; i < experiences.length; i++)
+      if (experiences[i])
+        present[experiences[i].id] = true;
+
+    var wanted = [args.selectedExperienceId, args.fallbackId];
+
+    for (var w = 0; w < wanted.length; w++) {
+      var id = wanted[w];
+
+      if (!id || present[id])
+        continue;
+
+      var titleId = experienceTitle(id, args.prevExperiences);
+      var folder = titleId && folderHolding(titleId, experiences);
+
+      if (folder) {
+        trace("select|" + id,
+              "focus for " + id + " moved to its folder " + folder);
+        return folder;
+      }
+    }
+
+    return "";
+  }
+
+  function shiftedFallback(args) {
+    var experiences = args.experiences;
+
+    if (args.prevExperiences !== undefined || !Array.isArray(experiences) ||
+        experiences.length < 2 || !experiences[0] || !experiences[1] ||
+        args.fallbackId !== experiences[1].id)
+      return null;
+
+    for (var space in hiddenFirst) {
+      var row = foldedLists[space];
+
+      if (hiddenFirst[space] && row && row[0] &&
+          row[0].id === experiences[0].id) {
+        var out = NX.copy(args);
+
+        out.fallbackId = experiences[0].id;
+        trace("fallback|" + space, "default focus in " + space +
+                                       " moved to the first tile " +
+                                       experiences[0].id);
+
+        return out;
+      }
+    }
+
+    return null;
+  }
+
   function patchSelectedExperience(exports) {
     var original = exports && exports.findSelectedExperienceId;
 
@@ -1003,6 +1127,21 @@ along with this program; see the file COPYING. If not, see
           }
 
         log("new folder " + id + " is not in the experiences yet");
+      }
+
+      var folded = args && foldedSelection(args);
+
+      if (folded)
+        return folded;
+
+      var shifted = args && shiftedFallback(args);
+
+      if (shifted) {
+        var call = Array.prototype.slice.call(arguments);
+
+        call[0] = shifted;
+
+        return original.apply(this, call);
       }
 
       return original.apply(this, arguments);
@@ -1148,6 +1287,8 @@ along with this program; see the file COPYING. If not, see
 
     var list = hide(source);
 
+    hiddenFirst[space] = !!(source[0] && HIDDEN[source[0].titleId]);
+
     remember(list, space);
 
     if (!folders.length) {
@@ -1282,7 +1423,7 @@ along with this program; see the file COPYING. If not, see
     });
 
     var family = Recoil.selectorFamily({
-      key: "maxhenExperiencesBySpaceId",
+      key: "nexhenExperiencesBySpaceId",
       get: function (param) {
         return function (state) {
           var list = state.get(original(param));
@@ -1508,7 +1649,7 @@ along with this program; see the file COPYING. If not, see
       return made;
 
     var key = made && made.key !== null && made.key !== undefined
-                  ? made.key : "maxhen-" + props.index;
+                  ? made.key : "nexhen-" + props.index;
 
     return create(
         React.Fragment, {key: key}, made,
@@ -1925,6 +2066,26 @@ along with this program; see the file COPYING. If not, see
     }
   });
 
+  NX.watch("findSelectedExperienceId", function (exports, id) {
+    try {
+      selectPatched = patchSelectedExperience(exports) || selectPatched;
+      log("selected experience " + (selectPatched ? "patched" : "not patched") +
+          " in module " + id);
+    } catch (e) {
+      log("patching the selected experience failed: " + e);
+    }
+  });
+
+  NX.watch("useSpaceFocus", function (exports, id) {
+    try {
+      spacePatched = patchSpaceFocus(exports) || spacePatched;
+      log("space focus " + (spacePatched ? "patched" : "not patched") +
+          " in module " + id);
+    } catch (e) {
+      log("patching the space focus failed: " + e);
+    }
+  });
+
   if (access.kind === "haul")
     startHaul();
   else
@@ -2083,6 +2244,8 @@ along with this program; see the file COPYING. If not, see
   };
   var BLANK_LABEL = "msgid_sf_installed";
   var PLAY_LABELS = {"Play Game": true, Play: true, Start: true};
+  var PLAY_KEYS = {msgid_play_game: true, msgid_play_game_cta: true};
+  var TAB_LIST_NAME = "hubSDKtabList";
   var FOLDER_ROW = "NEXF";
   var VIEW_LIFE = 1000;
   var SEARCH_POLL = 500;
@@ -2214,6 +2377,57 @@ along with this program; see the file COPYING. If not, see
     var folder = folders[index];
 
     return !!folder && folder.titles.indexOf(runningTitle) !== -1;
+  }
+
+  function folderLink(titleId) {
+    var match = FOLDER_ID.exec(titleId);
+    var folder = match && folders[parseInt(match[1], 10) - 1];
+
+    if (!folder)
+      return "";
+
+    return HUB_BASE + space + "&maxhenFolder=" +
+           encodeURIComponent(folder.name) + "&maxhenTitles=" +
+           folder.titles.join(",");
+  }
+
+  function relabeled(props, label) {
+    var out = NX.copy(props);
+
+    out.label = label;
+
+    if (NX.has(props, "title"))
+      out.title = label;
+
+    if (NX.has(props, "titleForMenu"))
+      out.titleForMenu = label;
+
+    return out;
+  }
+
+  function folderButton(props) {
+    if (!props || (props.testID !== "play-play-button" &&
+                   props.id !== "play-play-button") ||
+        !props.actionData || !props.actionData.params ||
+        typeof props.actionData.params.url !== "string")
+      return null;
+
+    var titleId = props.actionData.params.url.replace(/^.*[?&]id=/, "")
+                      .replace(/&.*$/, "");
+    var link = folderLink(titleId);
+
+    if (!link)
+      return null;
+
+    var out = relabeled(props, "Open");
+
+    out.actionData = NX.copy(props.actionData);
+    out.actionData.params = NX.copy(props.actionData.params);
+    out.actionData.params.url = link;
+    once("open|" + titleId,
+         "play button for folder " + titleId + " now opens " + link);
+
+    return out;
   }
 
   function decode(text) {
@@ -2474,6 +2688,7 @@ along with this program; see the file COPYING. If not, see
         for (var i = 0; i < out.length; i++)
           if (typeof out[i].titleId === "string" &&
               TITLE_ID.test(out[i].titleId) &&
+              !FOLDER_ID.test(out[i].titleId) &&
               typeof out[i].deeplinkUri === "string") {
             out[i] = NX.copy(out[i]);
             out[i].deeplinkUri = LAUNCH_URI + out[i].titleId;
@@ -2784,12 +2999,12 @@ along with this program; see the file COPYING. If not, see
     }
 
     return create(searchParts.View,
-                  {key: "maxhen-search", style: {height: 72, width: 72}},
+                  {key: "nexhen-search", style: {height: 72, width: 72}},
                   create(searchParts.Button, {
                     onPress: openSearch,
                     style: {height: "100%", width: "100%"},
                     iconId: "search",
-                    testID: "maxhen-search-icon",
+                    testID: "nexhen-search-icon",
                     name: "nexhenSearchIcon",
                     accessibilitySpeakable: true,
                     accessibilityLabel: "Search",
@@ -2854,7 +3069,7 @@ along with this program; see the file COPYING. If not, see
     for (var i = 0; i < list.length; i++) {
       var inner = list[i] && list[i].props && list[i].props.children;
 
-      if (inner && inner.key === "maxhen-search")
+      if (inner && inner.key === "nexhen-search")
         at = i;
     }
 
@@ -3215,7 +3430,7 @@ along with this program; see the file COPYING. If not, see
     }
 
     tiles.push(make(focusLabelFor(React, make),
-                    {key: "maxhen-title-id", tile: match[2], id: id,
+                    {key: "nexhen-title-id", tile: match[2], id: id,
                      View: View, Text: Text}));
 
     return tiles;
@@ -3223,6 +3438,27 @@ along with this program; see the file COPYING. If not, see
 
   var tabBarSeen = false;
   var tabBarOpacity = null;
+  function tabListProp(props) {
+    var keys = NX.names(props);
+
+    for (var i = 0; i < keys.length; i++) {
+      var value = props[keys[i]];
+
+      if (typeof value !== "string")
+        continue;
+
+      if (value === TAB_LIST_NAME)
+        return keys[i];
+
+      if (value.toLowerCase().indexOf("tablist") !== -1)
+        once("tab-list-seen|" + keys[i] + "=" + value,
+             "tab list element " + keys[i] + "=" + value + ", props " +
+                 keys.join(","));
+    }
+
+    return "";
+  }
+
   function hiddenTabBar(props) {
     var next = NX.copy(props);
     var shown = props.tabListOpacity;
@@ -3274,6 +3510,28 @@ along with this program; see the file COPYING. If not, see
           } else if (optionsOpenFor === menuTitle && !optionsClosedAt) {
             optionsClosedAt = Date.now();
           }
+
+          if (props.open && typeof props.onClose === "function" &&
+              !props.onClose.nexhen) {
+            var onClose = props.onClose;
+            var tracked = NX.copy(props);
+            var menuCloseArgs = Array.prototype.slice.call(arguments);
+
+            if (!onClose.nexhenClose) {
+              onClose.nexhenClose = function () {
+                if (optionsOpenFor && !optionsClosedAt)
+                  optionsClosedAt = Date.now();
+
+                return onClose.apply(this, arguments);
+              };
+              onClose.nexhenClose.nexhen = true;
+            }
+
+            tracked.onClose = onClose.nexhenClose;
+            menuCloseArgs[1] = tracked;
+
+            return create.apply(this, menuCloseArgs);
+          }
         }
       }
 
@@ -3284,25 +3542,25 @@ along with this program; see the file COPYING. If not, see
         var playTitle = props.actionData.params.url.replace(/^.*[?&]id=/, "")
                             .replace(/&.*$/, "");
 
+        var opener = folderButton(props);
+
+        if (opener) {
+          var openArgs = Array.prototype.slice.call(arguments);
+
+          openArgs[1] = opener;
+
+          return create.apply(this, openArgs);
+        }
+
         if (TITLE_ID.test(playTitle)) {
           selectedTitleId = playTitle;
           once("play|" + playTitle, "play button for " + playTitle);
 
           if (playTitle === g.__maxhenRunningTitle) {
-            var relabeled = NX.copy(props);
             var label = g.__maxhenRunningMedia ? "Close Media" : "Close Game";
-
-            relabeled.label = label;
-
-            if (NX.has(props, "title"))
-              relabeled.title = label;
-
-            if (NX.has(props, "titleForMenu"))
-              relabeled.titleForMenu = label;
-
             var relabeledArgs = Array.prototype.slice.call(arguments);
 
-            relabeledArgs[1] = relabeled;
+            relabeledArgs[1] = relabeled(props, label);
             once("relabel|" + playTitle, "play button for " + playTitle +
                                              " now reads " + label);
 
@@ -3452,7 +3710,8 @@ along with this program; see the file COPYING. If not, see
              "text asked in a folder: " + key + " = " + NX.show(text, 60));
       }
 
-      if (PLAY_LABELS[text] && (space === "game" || space === "media")) {
+      if ((PLAY_LABELS[text] || PLAY_KEYS[key]) &&
+          (space === "game" || space === "media")) {
         if (selectionIsRunning(g.__maxhenRunningTitle))
           return g.__maxhenRunningMedia ? "Close Media" : "Close Game";
       }
@@ -3898,6 +4157,7 @@ along with this program; see the file COPYING. If not, see
         typeof data.tileDeeplinkUri !== "string" ||
         data.tileDeeplinkUri.indexOf(STORE_HUB) !== 0 ||
         typeof data.titleId !== "string" || !TITLE_ID.test(data.titleId) ||
+        FOLDER_ID.test(data.titleId) ||
         data.isInMediaSpace || data.isInstalled === false ||
         data.isExtHDDDisconnectedTitle || data.numTitles > 1)
       return data;
@@ -3943,8 +4203,19 @@ along with this program; see the file COPYING. If not, see
     if (props.testID === "hubsdk-TabViewPS")
       next = hiddenTabBar(next || props);
 
+    var tabListKey = props.testID === "hubsdk-TabViewPS" ? "" : tabListProp(props);
+
+    if (tabListKey && props.focusable !== false) {
+      next = NX.copy(next || props);
+      next.focusable = false;
+      once("tab-list-focus|" + tabListKey,
+           "tab list made unfocusable through " + tabListKey + ", props " +
+               NX.names(props).join(","));
+    }
+
     next = untaggedHeader(next || props) || next;
     next = withoutGameLists(next || props) || next;
+    next = folderButton(next || props) || next;
 
     if (typeof props.onSortChange === "function" && props.sortOptions &&
         typeof props.sortOptions.length === "number") {

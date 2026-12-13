@@ -66,6 +66,9 @@ struct Ps4BgftState {
   int (*reg_local)(Ps4BgftParamEx *, int *) = nullptr;
   int (*reg_remote)(Ps4BgftParam *, int *) = nullptr;
   int (*start)(int) = nullptr;
+  int (*stop)(int) = nullptr;
+  int (*unregister)(int) = nullptr;
+  int (*find)(const char *, int, int *) = nullptr;
   int (*user_init)(void *) = nullptr;
   int (*user_fg)(int *) = nullptr;
 } g_bgft;
@@ -109,6 +112,13 @@ bool ensure_bgft_ready() {
                           "sceBgftServiceIntDebugDownloadRegisterPkg"));
   g_bgft.start = reinterpret_cast<int (*)(int)>(
       kernel_dynlib_dlsym(-1, bgft_handle, "sceBgftServiceDownloadStartTask"));
+  g_bgft.stop = reinterpret_cast<int (*)(int)>(
+      kernel_dynlib_dlsym(-1, bgft_handle, "sceBgftServiceDownloadStopTask"));
+  g_bgft.unregister = reinterpret_cast<int (*)(int)>(kernel_dynlib_dlsym(
+      -1, bgft_handle, "sceBgftServiceIntDownloadUnregisterTask"));
+  g_bgft.find = reinterpret_cast<int (*)(const char *, int, int *)>(
+      kernel_dynlib_dlsym(-1, bgft_handle,
+                          "sceBgftServiceDownloadFindTaskByContentId"));
 
   if (!g_bgft.init || !g_bgft.reg_local || !g_bgft.start) {
     LOG_ERROR("[PS4-PKG] Missing BGFT exports");
@@ -261,6 +271,28 @@ extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
   int task_id = -1;
   int rc = remote_url ? g_bgft.reg_remote(&params.param, &task_id)
                       : g_bgft.reg_local(&params, &task_id);
+  if (static_cast<uint32_t>(rc) == 0x80990086u && !content_id.empty() &&
+      g_bgft.find && g_bgft.unregister) {
+    bool cleared = false;
+    for (int sub_type = 0; sub_type < 5; ++sub_type) {
+      int stale_task = -1;
+      if (g_bgft.find(content_id.c_str(), sub_type, &stale_task) == 0 &&
+          stale_task >= 0) {
+        if (g_bgft.stop)
+          (void)g_bgft.stop(stale_task);
+        if (g_bgft.unregister(stale_task) == 0) {
+          cleared = true;
+          LOG_INFO("[PS4-PKG] Cleared stale queued task %d for %s (sub=%d)",
+                   stale_task, content_id.c_str(), sub_type);
+        }
+      }
+    }
+    if (cleared) {
+      task_id = -1;
+      rc = remote_url ? g_bgft.reg_remote(&params.param, &task_id)
+                      : g_bgft.reg_local(&params, &task_id);
+    }
+  }
   if (rc != 0 || task_id < 0) {
     LOG_ERROR("[PS4-PKG] Register failed for %s: 0x%08x", path.c_str(),
               static_cast<unsigned>(rc));

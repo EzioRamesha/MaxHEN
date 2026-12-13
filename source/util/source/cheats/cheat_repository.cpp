@@ -57,11 +57,20 @@ void fill_signature(FileSignature &out, const std::string &path,
 }
 
 bool cheat_directory_available() {
-  struct stat st {};
-  if (::stat(MAX_CHEATS_DIR, &st) != 0 || !S_ISDIR(st.st_mode)) {
-    return false;
+  static constexpr const char *kDirs[] = {
+      MAX_CHEATS_DIR,
+      "/data/GoldHEN/cheats",
+      "/data/GoldHEN/cheats/json",
+      "/data/GoldHEN/cheats/shn",
+      "/data/GoldHEN/cheats/mc4",
+  };
+  for (const char *dir : kDirs) {
+    struct stat st {};
+    if (::stat(dir, &st) == 0 && S_ISDIR(st.st_mode)) {
+      return true;
+    }
   }
-  return true;
+  return false;
 }
 
 bool is_regular_entry(const char *directory, const struct dirent *entry) {
@@ -91,6 +100,7 @@ bool is_regular_entry(const char *directory, const struct dirent *entry) {
 
 struct ScannedCandidate {
   max_cheat_filename_t parts{};
+  std::string dir;
   std::string name;
 };
 
@@ -98,48 +108,57 @@ std::vector<ScannedCandidate> scan_matching_paths(
     const char *title_id, const std::string &version, std::string_view process,
     bool allow_any_process) {
   std::vector<ScannedCandidate> matches;
-  DIR *directory = ::opendir(MAX_CHEATS_DIR);
-  if (directory == nullptr) {
-    return matches;
-  }
+  static constexpr const char *kDirs[] = {
+      MAX_CHEATS_DIR,
+      "/data/GoldHEN/cheats",
+      "/data/GoldHEN/cheats/json",
+      "/data/GoldHEN/cheats/shn",
+      "/data/GoldHEN/cheats/mc4",
+  };
+  for (const char *cheat_dir : kDirs) {
+    DIR *directory = ::opendir(cheat_dir);
+    if (directory == nullptr) {
+      continue;
+    }
 
-  while (const struct dirent *entry = ::readdir(directory)) {
-    if (entry->d_name[0] == '.') {
-      continue;
+    while (const struct dirent *entry = ::readdir(directory)) {
+      if (entry->d_name[0] == '.') {
+        continue;
+      }
+      max_cheat_filename_t parts{};
+      if (max_cheat_parse_filename(entry->d_name, &parts) < 0) {
+        LOG_DEBUG("[cheats] skip %s: filename parse failed", entry->d_name);
+        continue;
+      }
+      const char *extension =
+          max_cheat_extension_for_rank(parts.extension_rank);
+      /* XML game patches live in /data/MaxHEN/patches/xml/ with their own lifecycle. */
+      if (extension != nullptr && std::strcmp(extension, "xml") == 0) {
+        continue;
+      }
+      if (strcasecmp(parts.title_id, title_id) != 0 ||
+          std::strcmp(parts.version, version.c_str()) != 0) {
+        continue;
+      }
+      if (!is_regular_entry(cheat_dir, entry)) {
+        LOG_DEBUG("[cheats] skip %s: not a regular file", entry->d_name);
+        continue;
+      }
+      if (!allow_any_process &&
+          !max_cheat_filename_compatible(&parts, process.data())) {
+        LOG_DEBUG("[cheats] skip %s: process mismatch file_process='%s' "
+                  "runtime_process='%s' suffix='%s' source_id='%s'",
+                  entry->d_name, parts.process, process.data(), parts.suffix,
+                  parts.source_id);
+        continue;
+      }
+      LOG_DEBUG("[cheats] match %s/%s: process='%s' source_id='%s'%s", cheat_dir,
+                entry->d_name, parts.process, parts.source_id,
+                allow_any_process ? " (title browsing)" : "");
+      matches.push_back({parts, cheat_dir, entry->d_name});
     }
-    max_cheat_filename_t parts{};
-    if (max_cheat_parse_filename(entry->d_name, &parts) < 0) {
-      LOG_DEBUG("[cheats] skip %s: filename parse failed", entry->d_name);
-      continue;
-    }
-    const char *extension =
-        max_cheat_extension_for_rank(parts.extension_rank);
-    /* XML game patches live in /data/MaxHEN/patches/xml/ with their own lifecycle. */
-    if (extension != nullptr && std::strcmp(extension, "xml") == 0) {
-      continue;
-    }
-    if (strcasecmp(parts.title_id, title_id) != 0 ||
-        std::strcmp(parts.version, version.c_str()) != 0) {
-      continue;
-    }
-    if (!is_regular_entry(MAX_CHEATS_DIR, entry)) {
-      LOG_DEBUG("[cheats] skip %s: not a regular file", entry->d_name);
-      continue;
-    }
-    if (!allow_any_process &&
-        !max_cheat_filename_compatible(&parts, process.data())) {
-      LOG_DEBUG("[cheats] skip %s: process mismatch file_process='%s' "
-                "runtime_process='%s' suffix='%s' source_id='%s'",
-                entry->d_name, parts.process, process.data(), parts.suffix,
-                parts.source_id);
-      continue;
-    }
-    LOG_DEBUG("[cheats] match %s: process='%s' source_id='%s'%s", entry->d_name,
-              parts.process, parts.source_id,
-              allow_any_process ? " (title browsing)" : "");
-    matches.push_back({parts, entry->d_name});
+    ::closedir(directory);
   }
-  ::closedir(directory);
   std::sort(matches.begin(), matches.end(),
             [](const ScannedCandidate &lhs, const ScannedCandidate &rhs) {
               return max_cheat_filename_compare(&lhs.parts, lhs.name.c_str(),
@@ -155,7 +174,7 @@ std::vector<CheatSourceDescriptor> to_descriptors(
   result.reserve(candidates.size());
   for (const ScannedCandidate &candidate : candidates) {
     CheatSourceDescriptor descriptor;
-    descriptor.path = std::string(MAX_CHEATS_DIR) + "/" + candidate.name;
+    descriptor.path = candidate.dir + "/" + candidate.name;
     descriptor.source_id = candidate.parts.source_id;
     descriptor.process = candidate.parts.process;
     descriptor.extension_rank = candidate.parts.extension_rank;

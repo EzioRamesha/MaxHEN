@@ -7323,19 +7323,37 @@ void handle_client(int fd) {
     const auto plugins = max::daemon::plugins::inventory();
     std::vector<std::string> payloads;
     const char *pdirs[] = {"/data/MaxHEN/payloads", "/data/payloads"};
-    for (const char *pd : pdirs) {
-      DIR *d = ::opendir(pd);
+    auto scan_payload_dir = [&](const std::string &dir_path) {
+      DIR *d = ::opendir(dir_path.c_str());
       if (!d)
-        continue;
+        return;
       struct dirent *de = nullptr;
       while ((de = ::readdir(d)) != nullptr) {
         const std::string n = de->d_name;
-        if (n.size() > 4 && n.rfind(".elf") == n.size() - 4)
-          payloads.push_back(std::string(pd) + "/" + n);
+        if (n.size() > 4 &&
+            (n.rfind(".elf") == n.size() - 4 || n.rfind(".bin") == n.size() - 4))
+          payloads.push_back(dir_path + "/" + n);
       }
       ::closedir(d);
+    };
+    for (const char *pd : pdirs)
+      scan_payload_dir(pd);
+    for (const char *kind : {"repo", "local"}) {
+      const std::string root = std::string("/data/pldmgr/payloads/") + kind;
+      DIR *kd = ::opendir(root.c_str());
+      if (!kd)
+        continue;
+      struct dirent *kde = nullptr;
+      while ((kde = ::readdir(kd)) != nullptr) {
+        const std::string slot = kde->d_name;
+        if (slot.empty() || slot[0] == '.')
+          continue;
+        scan_payload_dir(root + "/" + slot);
+      }
+      ::closedir(kd);
     }
     std::sort(payloads.begin(), payloads.end());
+    payloads.erase(std::unique(payloads.begin(), payloads.end()), payloads.end());
     std::string json = "{\"ok\":true,\"plugins\":[";
     for (size_t i = 0; i < plugins.size(); ++i) {
       if (i > 0)
