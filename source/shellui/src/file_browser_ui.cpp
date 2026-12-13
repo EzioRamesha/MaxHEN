@@ -619,6 +619,64 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
   }
 
   if (entry.kind == FileKind::Pkg) {
+    auto daemon_install_pkg = [](const std::string &sys_path) -> bool {
+      const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+      if (fd < 0)
+        return false;
+      struct timeval tv {3, 0};
+      (void)::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+      (void)::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+      struct sockaddr_in addr {};
+      addr.sin_family = AF_INET;
+      addr.sin_port = htons(9080);
+      addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      if (::connect(fd, reinterpret_cast<struct sockaddr *>(&addr),
+                    sizeof(addr)) != 0) {
+        ::close(fd);
+        return false;
+      }
+      std::string esc;
+      for (char c : sys_path) {
+        if (c == '"' || c == '\\')
+          esc += '\\';
+        esc += c;
+      }
+      const std::string body = "{\"path\":\"" + esc + "\"}";
+      const std::string req =
+          "POST /api/pkgs/install HTTP/1.1\r\nHost: 127.0.0.1:9080\r\n"
+          "Content-Type: application/json\r\nConnection: close\r\n"
+          "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+      size_t off = 0;
+      while (off < req.size()) {
+        const ssize_t n = ::send(fd, req.data() + off, req.size() - off, 0);
+        if (n <= 0) {
+          ::close(fd);
+          return false;
+        }
+        off += static_cast<size_t>(n);
+      }
+      char rbuf[1024]{};
+      std::string resp;
+      for (;;) {
+        const ssize_t n = ::recv(fd, rbuf, sizeof(rbuf), 0);
+        if (n <= 0)
+          break;
+        resp.append(rbuf, static_cast<size_t>(n));
+        if (resp.size() > 8192)
+          break;
+      }
+      ::close(fd);
+      return resp.find("\"ok\":true") != std::string::npos;
+    };
+
+    if (daemon_install_pkg(system_file)) {
+      if (!entry.name.empty())
+        notify("notify.pkg.install_started_fmt", entry.name.c_str());
+      else
+        notify("notify.pkg.install_started");
+      return;
+    }
+
     auto launch_pkg = [&](const std::string &shellui_file) {
       const PkgInstallerResult result =
           install_pkg_file(system_file, shellui_file, entry.name);

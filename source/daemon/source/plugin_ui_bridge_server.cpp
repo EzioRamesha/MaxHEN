@@ -679,10 +679,37 @@ bool daemon_ps5_appinst_install(const std::string &uri,
       }
     }
     if (s_ready) {
+      struct AppInstAuthGuard {
+        uintptr_t ucred_addr = 0;
+        uintptr_t orig_authid = 0;
+        bool active = false;
+        AppInstAuthGuard() {
+          ucred_addr = static_cast<uintptr_t>(kernel_get_proc_ucred(getpid()));
+          if (ucred_addr == 0)
+            return;
+          if (kernel_copyout(ucred_addr + 0x58, &orig_authid,
+                             sizeof(uintptr_t)) != 0 ||
+              orig_authid == 0)
+            return;
+          uintptr_t elevated = 0x3800000000000010ULL; // SHELLCORE_AUTH_ID
+          active = (kernel_copyin(&elevated, ucred_addr + 0x58,
+                                  sizeof(uintptr_t)) == 0);
+        }
+        ~AppInstAuthGuard() {
+          if (active)
+            (void)kernel_copyin(&orig_authid, ucred_addr + 0x58,
+                                sizeof(uintptr_t));
+        }
+      };
+
       auto playgo = std::make_unique<PlayGoInfo>();
       AppInstallPkgInfo pkg_info{};
-      MetaInfo meta{uri.c_str(), "", "", content_id.c_str(), disp.c_str(), ""};
-      const int rc = s_install(&meta, &pkg_info, playgo.get());
+      MetaInfo meta{uri.c_str(), "", "", "", disp.c_str(), ""};
+      int rc = -1;
+      {
+        AppInstAuthGuard auth;
+        rc = s_install(&meta, &pkg_info, playgo.get());
+      }
       if (rc == 0) {
         LOG_INFO("[daemon-pkg] Install started: %s", uri.c_str());
         appinst_ok = true;
