@@ -493,13 +493,122 @@ bool is_client_connected() {
 #if defined(__ORBIS__) || defined(PS4)
 extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path);
 #elif !defined(MAX_HOST_TEST)
+#include <sys/mman.h>
 extern "C" int sceKernelLoadStartModule(const char *name, size_t argc,
                                         const void *argv, uint32_t flags,
                                         uint32_t opt, int *result);
 extern "C" int sceKernelDlsym(int handle, const char *symbol, void **addrp);
+extern "C" int sceUserServiceGetForegroundUser(int *userId);
 
 namespace {
-bool daemon_ps5_appinst_install(const std::string &uri) {
+bool daemon_ps5_bgft_http_install(const std::string &uri,
+                                  const std::string &disp,
+                                  const std::string &content_id,
+                                  uint64_t pkg_size) {
+  struct BgftParam {
+    int user_id;
+    int entitlement_type;
+    const char *id;
+    const char *content_url;
+    const char *content_ex_url;
+    const char *content_name;
+    const char *icon_path;
+    const char *sku_id;
+    uint32_t option;
+    const char *playgo_scenario_id;
+    const char *release_date;
+    const char *package_type;
+    const char *package_sub_type;
+    uint64_t package_size;
+  };
+  static_assert(sizeof(BgftParam) == 104, "BGFT param ABI mismatch");
+  struct BgftHeap {
+    void *heap;
+    size_t size;
+  };
+  static std::mutex s_bgft_mu;
+  static bool s_bgft_ready = false;
+  static BgftHeap s_heap{MAP_FAILED, 1024 * 1024};
+  static int (*s_init)(BgftHeap *) = nullptr;
+  static int (*s_reg_remote)(BgftParam *, int *) = nullptr;
+  static int (*s_start)(int) = nullptr;
+
+  std::lock_guard<std::mutex> lk(s_bgft_mu);
+  if (!s_bgft_ready) {
+    uint32_t bh = 0;
+    if (kernel_dynlib_handle(-1, "libSceBgft.sprx", &bh) != 0) {
+      const int loaded = sceKernelLoadStartModule(
+          "/system/common/lib/libSceBgft.sprx", 0, nullptr, 0, 0, nullptr);
+      if (loaded >= 0)
+        bh = static_cast<uint32_t>(loaded);
+    }
+    if (bh == 0) {
+      LOG_WARN("[daemon-pkg] failed to load libSceBgft.sprx");
+      return false;
+    }
+    s_init = reinterpret_cast<int (*)(BgftHeap *)>(
+        kernel_dynlib_dlsym(-1, bh, "sceBgftServiceInit"));
+    s_reg_remote = reinterpret_cast<int (*)(BgftParam *, int *)>(
+        kernel_dynlib_dlsym(-1, bh,
+                            "sceBgftServiceIntDebugDownloadRegisterPkg"));
+    s_start = reinterpret_cast<int (*)(int)>(
+        kernel_dynlib_dlsym(-1, bh, "sceBgftServiceDownloadStartTask"));
+    if (!s_init || !s_reg_remote || !s_start) {
+      LOG_WARN("[daemon-pkg] missing BGFT exports");
+      return false;
+    }
+    if (s_heap.heap == MAP_FAILED) {
+      s_heap.heap = ::mmap(nullptr, s_heap.size, PROT_READ | PROT_WRITE,
+                           MAP_PRIVATE | MAP_ANON, -1, 0);
+      if (s_heap.heap == MAP_FAILED)
+        return false;
+    }
+    const int irc = s_init(&s_heap);
+    if (irc != 0 && static_cast<uint32_t>(irc) != 0x80990001u) {
+      LOG_WARN("[daemon-pkg] sceBgftServiceInit failed rc=0x%x",
+               static_cast<unsigned>(irc));
+      return false;
+    }
+    s_bgft_ready = true;
+  }
+
+  int uid = 0x10000000;
+  (void)sceUserServiceGetForegroundUser(&uid);
+  BgftParam p{uid,
+              5,
+              content_id.c_str(),
+              uri.c_str(),
+              "",
+              disp.c_str(),
+              "",
+              "",
+              0x10000u,
+              "0",
+              "",
+              "",
+              "",
+              pkg_size};
+  int task_id = -1;
+  int rc = s_reg_remote(&p, &task_id);
+  if (rc != 0 || task_id < 0) {
+    LOG_WARN("[daemon-pkg] BGFT remote register failed (%s) rc=0x%x",
+             uri.c_str(), static_cast<unsigned>(rc));
+    return false;
+  }
+  rc = s_start(task_id);
+  if (rc != 0) {
+    LOG_WARN("[daemon-pkg] BGFT start task=%d failed rc=0x%x", task_id,
+             static_cast<unsigned>(rc));
+    return false;
+  }
+  LOG_INFO("[daemon-pkg] BGFT HTTP install started: %s (task=%d)",
+           disp.c_str(), task_id);
+  return true;
+}
+
+bool daemon_ps5_appinst_install(const std::string &uri,
+                                const std::string &content_id,
+                                uint64_t pkg_size) {
   struct MetaInfo {
     const char *uri;
     const char *ex_uri;
@@ -522,48 +631,6 @@ bool daemon_ps5_appinst_install(const std::string &uri) {
   using InitFn = int (*)();
   using InstallFn = int (*)(MetaInfo *, AppInstallPkgInfo *, PlayGoInfo *);
 
-  static std::mutex s_appinst_mu;
-  static uint32_t s_handle = 0;
-  static InitFn s_init = nullptr;
-  static InstallFn s_install = nullptr;
-  static bool s_ready = false;
-
-  std::lock_guard<std::mutex> lk(s_appinst_mu);
-  if (!s_ready) {
-    if (s_handle == 0 &&
-        kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &s_handle) != 0) {
-      const int loaded = sceKernelLoadStartModule(
-          "/system/common/lib/libSceAppInstUtil.sprx", 0, nullptr, 0, 0,
-          nullptr);
-      if (loaded >= 0) {
-        s_handle = static_cast<uint32_t>(loaded);
-      } else {
-        LOG_WARN("[daemon-pkg] load libSceAppInstUtil.sprx failed rc=0x%x",
-                 static_cast<unsigned>(loaded));
-        return false;
-      }
-    }
-    if (s_handle == 0) {
-      LOG_WARN("[daemon-pkg] libSceAppInstUtil.sprx handle=0");
-      return false;
-    }
-    s_init = reinterpret_cast<InitFn>(
-        kernel_dynlib_dlsym(-1, s_handle, "sceAppInstUtilInitialize"));
-    s_install = reinterpret_cast<InstallFn>(
-        kernel_dynlib_dlsym(-1, s_handle, "sceAppInstUtilInstallByPackage"));
-    if (!s_init || !s_install) {
-      LOG_WARN("[daemon-pkg] kernel_dynlib_dlsym AppInstUtil failed");
-      return false;
-    }
-    const int irc = s_init();
-    if (irc != 0) {
-      LOG_WARN("[daemon-pkg] sceAppInstUtilInitialize failed rc=0x%x",
-               static_cast<unsigned>(irc));
-      return false;
-    }
-    s_ready = true;
-  }
-
   const size_t sl = uri.find_last_of('/');
   std::string disp =
       (sl == std::string::npos) ? uri : uri.substr(sl + 1);
@@ -573,30 +640,87 @@ bool daemon_ps5_appinst_install(const std::string &uri) {
   if (disp.empty())
     disp = "Package";
 
-  auto playgo = std::make_unique<PlayGoInfo>();
-  AppInstallPkgInfo pkg_info{};
-  MetaInfo meta{uri.c_str(), "", "", "", disp.c_str(), ""};
-  const int rc = s_install(&meta, &pkg_info, playgo.get());
-  if (rc != 0) {
-    LOG_WARN("[daemon-pkg] sceAppInstUtilInstallByPackage(%s) failed rc=0x%x",
-             uri.c_str(), static_cast<unsigned>(rc));
-    return false;
+  static std::mutex s_appinst_mu;
+  static uint32_t s_handle = 0;
+  static InitFn s_init = nullptr;
+  static InstallFn s_install = nullptr;
+  static bool s_ready = false;
+
+  bool appinst_ok = false;
+  {
+    std::lock_guard<std::mutex> lk(s_appinst_mu);
+    if (!s_ready) {
+      if (s_handle == 0 &&
+          kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &s_handle) != 0) {
+        const int loaded = sceKernelLoadStartModule(
+            "/system/common/lib/libSceAppInstUtil.sprx", 0, nullptr, 0, 0,
+            nullptr);
+        if (loaded >= 0) {
+          s_handle = static_cast<uint32_t>(loaded);
+        } else {
+          LOG_WARN("[daemon-pkg] load libSceAppInstUtil.sprx failed rc=0x%x",
+                   static_cast<unsigned>(loaded));
+        }
+      }
+      if (s_handle != 0) {
+        s_init = reinterpret_cast<InitFn>(
+            kernel_dynlib_dlsym(-1, s_handle, "sceAppInstUtilInitialize"));
+        s_install = reinterpret_cast<InstallFn>(
+            kernel_dynlib_dlsym(-1, s_handle,
+                                "sceAppInstUtilInstallByPackage"));
+        if (s_init && s_install) {
+          const int irc = s_init();
+          if (irc == 0)
+            s_ready = true;
+          else
+            LOG_WARN("[daemon-pkg] sceAppInstUtilInitialize failed rc=0x%x",
+                     static_cast<unsigned>(irc));
+        }
+      }
+    }
+    if (s_ready) {
+      auto playgo = std::make_unique<PlayGoInfo>();
+      AppInstallPkgInfo pkg_info{};
+      MetaInfo meta{uri.c_str(), "", "", content_id.c_str(), disp.c_str(), ""};
+      const int rc = s_install(&meta, &pkg_info, playgo.get());
+      if (rc == 0) {
+        LOG_INFO("[daemon-pkg] Install started: %s", uri.c_str());
+        appinst_ok = true;
+      } else {
+        LOG_WARN("[daemon-pkg] sceAppInstUtilInstallByPackage(%s) failed rc=0x%x",
+                 uri.c_str(), static_cast<unsigned>(rc));
+      }
+    }
   }
-  LOG_INFO("[daemon-pkg] Install started: %s", uri.c_str());
-  return true;
+  if (appinst_ok)
+    return true;
+  if (uri.rfind("http://", 0) == 0 || uri.rfind("https://", 0) == 0) {
+    return daemon_ps5_bgft_http_install(uri, disp, content_id, pkg_size);
+  }
+  return false;
 }
 } // namespace
 #endif
 
 bool install_pkg(const std::string &system_pkg_path) {
+  return install_pkg_ex(system_pkg_path, std::string(), 0);
+}
+
+bool install_pkg_ex(const std::string &system_pkg_path,
+                    const std::string &content_id, uint64_t pkg_size) {
   if (system_pkg_path.empty())
     return false;
 #if defined(__ORBIS__) || defined(PS4)
+  (void)content_id;
+  (void)pkg_size;
   return max_ps4_bgft_install_pkg(system_pkg_path.c_str());
 #else
 #ifndef MAX_HOST_TEST
-  if (daemon_ps5_appinst_install(system_pkg_path))
+  if (daemon_ps5_appinst_install(system_pkg_path, content_id, pkg_size))
     return true;
+#else
+  (void)content_id;
+  (void)pkg_size;
 #endif
   std::lock_guard<std::mutex> send_lock(g_send_mutex);
   const int client = g_client.load(std::memory_order_acquire);

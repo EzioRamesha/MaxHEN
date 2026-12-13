@@ -1351,7 +1351,13 @@ $("streamBtn").onclick=async()=>{
   const f=chosenFile,t0=Date.now();
   let streamed=0;
   try{
-    const ir=await fetch("/api/pkg/stream_init",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:f.name,size:f.size})});
+    let content_id="";
+    try{
+      const hdr=new Uint8Array(await f.slice(0x40,0x64).arrayBuffer());
+      const cid=Array.from(hdr,b=>String.fromCharCode(b)).join("");
+      if(/^[A-Za-z0-9_-]{36}$/.test(cid))content_id=cid;
+    }catch{}
+    const ir=await fetch("/api/pkg/stream_init",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:f.name,size:f.size,content_id})});
     const idata=await ir.json();
     if(!idata.ok||!idata.id){toast(idata.message||"Stream init failed");throw new Error("init");}
     const sid=idata.id;streamActiveId=sid;
@@ -8076,13 +8082,14 @@ void handle_client(int fd) {
   }
 
   if (method == "POST" && path == "/api/pkg/stream_init") {
-    std::string name;
+    std::string name, content_id;
     uint64_t sz = 0;
     if (!extract_json_string(body, "name", name) || name.empty() ||
         !extract_json_u64(body, "size", sz) || sz == 0) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing PKG name or size\"}");
       return;
     }
+    (void)extract_json_string(body, "content_id", content_id);
     const std::string clean_name = sanitize_pkg_name(name);
     if (clean_name.size() < 5) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PKG filename\"}");
@@ -8107,7 +8114,7 @@ void handle_client(int fd) {
     }
     const std::string url = "http://127.0.0.1:" + std::to_string(kDefaultPort) +
                             "/api/pkg/stream/" + sess->id + "/" + url_encode(clean_name);
-    const bool ok = plugin_ui_bridge::install_pkg(url);
+    const bool ok = plugin_ui_bridge::install_pkg_ex(url, content_id, sz);
     if (!ok) {
       std::lock_guard<std::mutex> lk(sess->mu);
       sess->active = false;

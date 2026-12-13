@@ -12,6 +12,8 @@ void restart();
 bool is_listening();
 bool is_client_connected();
 bool install_pkg(const std::string &system_pkg_path);
+bool install_pkg_ex(const std::string &system_pkg_path,
+                    const std::string &content_id, uint64_t pkg_size);
 plugin_session::EventSource &event_source();
 
 /**
