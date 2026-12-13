@@ -33,14 +33,18 @@
 #include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <memory>
 #include <netdb.h>
 #include <mutex>
 #include <netinet/in.h>
@@ -55,6 +59,7 @@
 #include <sys/statvfs.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <unordered_map>
 #include <vector>
 
 extern "C" int sceKernelGetCpuTemperature(int *cputemp);
@@ -364,6 +369,8 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
           <input type="checkbox" id="autoInstall" checked> Auto-install
         </label>
         <button class="btn" id="uploadBtn" disabled>Upload PKG</button>
+        <button class="btn sec" id="streamBtn" disabled title="Stream PKG directly from PC/Phone browser to PS5 installer (0 GB temp copy)">⚡ Direct Stream Install</button>
+        <button class="btn danger hidden" id="streamStopBtn">⏹ Stop Stream</button>
       </div>
       <div class="bar"><i id="upBar"></i></div>
       <div class="sub" id="upStat">Idle</div>
@@ -1323,10 +1330,56 @@ function bgTransferStop(){
   try{if(typeof rmKeepAliveStop==="function"&&typeof rmIdx!=="undefined"&&(rmIdx<0||rmPaused))rmKeepAliveStop();}catch{}
 }
 $("dropZone").onclick=()=>$("fileInput").click();
-$("fileInput").onchange=e=>{if(e.target.files[0]){chosenFile=e.target.files[0];$("uploadBtn").disabled=false;$("upStat").textContent="Selected: "+chosenFile.name+" ("+fmtBytes(chosenFile.size)+")";}};
+$("fileInput").onchange=e=>{if(e.target.files[0]){chosenFile=e.target.files[0];$("uploadBtn").disabled=false;$("streamBtn").disabled=false;$("upStat").textContent="Selected: "+chosenFile.name+" ("+fmtBytes(chosenFile.size)+")";}};
 $("dropZone").ondragover=e=>{e.preventDefault();$("dropZone").classList.add("over");};
 $("dropZone").ondragleave=()=>$("dropZone").classList.remove("over");
-$("dropZone").ondrop=e=>{e.preventDefault();$("dropZone").classList.remove("over");if(e.dataTransfer.files[0]){chosenFile=e.dataTransfer.files[0];$("uploadBtn").disabled=false;$("upStat").textContent="Selected: "+chosenFile.name+" ("+fmtBytes(chosenFile.size)+")";}};
+$("dropZone").ondrop=e=>{e.preventDefault();$("dropZone").classList.remove("over");if(e.dataTransfer.files[0]){chosenFile=e.dataTransfer.files[0];$("uploadBtn").disabled=false;$("streamBtn").disabled=false;$("upStat").textContent="Selected: "+chosenFile.name+" ("+fmtBytes(chosenFile.size)+")";}};
+
+let streamActiveId=null;
+$("streamStopBtn").onclick=async()=>{
+  const id=streamActiveId;streamActiveId=null;
+  $("streamStopBtn").classList.add("hidden");$("streamBtn").disabled=!chosenFile;$("uploadBtn").disabled=!chosenFile;
+  bgTransferStop();
+  if(id)fetch("/api/pkg/stream_stop?id="+encodeURIComponent(id),{method:"POST"}).catch(()=>{});
+  $("upStat").textContent="Stream stopped";
+};
+$("streamBtn").onclick=async()=>{
+  if(!chosenFile)return;
+  if(!chosenFile.name.toLowerCase().endsWith(".pkg"))return toast("Select a .pkg file");
+  $("streamBtn").disabled=true;$("uploadBtn").disabled=true;$("streamStopBtn").classList.remove("hidden");
+  bgTransferStart();
+  const f=chosenFile,t0=Date.now();
+  let streamed=0;
+  try{
+    const ir=await fetch("/api/pkg/stream_init",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:f.name,size:f.size})});
+    const idata=await ir.json();
+    if(!idata.ok||!idata.id){toast(idata.message||"Stream init failed");throw new Error("init");}
+    const sid=idata.id;streamActiveId=sid;
+    toast("Direct Stream Install started — keep tab open!");
+    $("upStat").textContent="Waiting for PS5 installer...";
+    const pump=async()=>{
+      while(streamActiveId===sid){
+        const nr=await fetch("/api/pkg/stream_next?id="+encodeURIComponent(sid));
+        const nd=await nr.json();
+        if(!nd.ok){if(nd.stopped)break;await new Promise(r=>setTimeout(r,200));continue;}
+        if(nd.idle)continue;
+        const blob=f.slice(nd.offset,nd.offset+nd.length);
+        const dr=await fetch("/api/pkg/stream_data?id="+encodeURIComponent(sid)+"&req_id="+nd.req_id,{method:"POST",body:blob});
+        if(!dr.ok)break;
+        streamed+=nd.length;
+        const pct=f.size>0?Math.min(100,(streamed*100/f.size)):0;
+        const sec=Math.max(.1,(Date.now()-t0)/1000);
+        $("upBar").style.width=pct.toFixed(1)+"%";
+        $("upStat").textContent=`Streaming ${pct.toFixed(1)}% • ${fmtBytes(streamed)} / ${fmtBytes(f.size)} (${fmtBytes(streamed/sec)}/s) • 0 GB temp`;
+      }
+    };
+    await Promise.all([pump(),pump()]);
+  }catch(e){
+    if(streamActiveId)toast("Direct stream ended");
+  }
+  streamActiveId=null;bgTransferStop();
+  $("streamStopBtn").classList.add("hidden");$("streamBtn").disabled=!chosenFile;$("uploadBtn").disabled=!chosenFile;
+};
 
 $("uploadBtn").onclick=()=>{
   if(!chosenFile)return;
@@ -5176,6 +5229,53 @@ bool extract_json_int(std::string_view json, std::string_view key, int &out) {
   return true;
 }
 
+bool extract_json_u64(std::string_view json, std::string_view key, uint64_t &out) {
+  const std::string pat = "\"" + std::string(key) + "\"";
+  const size_t p = json.find(pat);
+  if (p == std::string_view::npos)
+    return false;
+  const size_t colon = json.find(':', p + pat.size());
+  if (colon == std::string_view::npos)
+    return false;
+  char *end = nullptr;
+  const unsigned long long v = std::strtoull(json.data() + colon + 1, &end, 10);
+  if (end == json.data() + colon + 1)
+    return false;
+  out = static_cast<uint64_t>(v);
+  return true;
+}
+
+struct PkgStreamReq {
+  uint64_t id = 0;
+  uint64_t offset = 0;
+  uint64_t length = 0;
+  bool done = false;
+  std::string data;
+};
+
+struct PkgStreamSession {
+  std::string id;
+  std::string name;
+  uint64_t size = 0;
+  bool active = true;
+  std::mutex mu;
+  std::condition_variable cv;
+  std::deque<uint64_t> pending_q;
+  std::unordered_map<uint64_t, std::shared_ptr<PkgStreamReq>> reqs;
+  uint64_t next_req_id = 1;
+  std::time_t last_activity = 0;
+};
+
+std::mutex g_pkg_streams_mu;
+std::unordered_map<std::string, std::shared_ptr<PkgStreamSession>> g_pkg_streams;
+std::atomic<uint64_t> g_pkg_stream_seq{1};
+
+std::shared_ptr<PkgStreamSession> find_pkg_stream(const std::string &id) {
+  std::lock_guard<std::mutex> lk(g_pkg_streams_mu);
+  auto it = g_pkg_streams.find(id);
+  return (it == g_pkg_streams.end()) ? nullptr : it->second;
+}
+
 bool download_http_pkg(const std::string &url, const std::string &dest_path,
                        std::string &err_out, bool track_task) {
   if (url.rfind("http://", 0) != 0) {
@@ -7972,6 +8072,223 @@ void handle_client(int fd) {
       return;
     }
     send_json(fd, 200, "{\"ok\":true,\"async\":true,\"message\":\"Downloading in background\"}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/pkg/stream_init") {
+    std::string name;
+    uint64_t sz = 0;
+    if (!extract_json_string(body, "name", name) || name.empty() ||
+        !extract_json_u64(body, "size", sz) || sz == 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing PKG name or size\"}");
+      return;
+    }
+    const std::string clean_name = sanitize_name(name);
+    if (clean_name.size() < 5) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PKG filename\"}");
+      return;
+    }
+    auto sess = std::make_shared<PkgStreamSession>();
+    sess->id = "s" + std::to_string(g_pkg_stream_seq.fetch_add(1, std::memory_order_relaxed)) +
+               "_" + std::to_string(static_cast<long long>(std::time(nullptr)));
+    sess->name = clean_name;
+    sess->size = sz;
+    sess->last_activity = std::time(nullptr);
+    {
+      std::lock_guard<std::mutex> lk(g_pkg_streams_mu);
+      const std::time_t now = std::time(nullptr);
+      for (auto it = g_pkg_streams.begin(); it != g_pkg_streams.end();) {
+        if (!it->second->active || (now - it->second->last_activity) > 1800)
+          it = g_pkg_streams.erase(it);
+        else
+          ++it;
+      }
+      g_pkg_streams[sess->id] = sess;
+    }
+    const std::string url = "http://127.0.0.1:" + std::to_string(kDefaultPort) +
+                            "/api/pkg/stream/" + sess->id + "/" + url_encode(clean_name);
+    const bool ok = plugin_ui_bridge::install_pkg(url);
+    if (!ok) {
+      std::lock_guard<std::mutex> lk(sess->mu);
+      sess->active = false;
+      sess->cv.notify_all();
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Install failed or ShellUI bridge offline\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"id\":\"" + json_escape(sess->id) + "\"}");
+    return;
+  }
+
+  if (method == "GET" && path == "/api/pkg/stream_next") {
+    const std::string sid = query_param(query, "id");
+    auto sess = find_pkg_stream(sid);
+    if (!sess) {
+      send_json(fd, 404, "{\"ok\":false,\"stopped\":true}");
+      return;
+    }
+    std::shared_ptr<PkgStreamReq> req_obj;
+    bool stopped = false;
+    {
+      std::unique_lock<std::mutex> lk(sess->mu);
+      sess->last_activity = std::time(nullptr);
+      sess->cv.wait_for(lk, std::chrono::milliseconds(1500), [&]() {
+        return !sess->active || !sess->pending_q.empty();
+      });
+      if (!sess->active) {
+        stopped = true;
+      } else if (!sess->pending_q.empty()) {
+        const uint64_t rid = sess->pending_q.front();
+        sess->pending_q.pop_front();
+        auto it = sess->reqs.find(rid);
+        if (it != sess->reqs.end())
+          req_obj = it->second;
+      }
+    }
+    if (stopped) {
+      send_json(fd, 200, "{\"ok\":false,\"stopped\":true}");
+      return;
+    }
+    if (!req_obj) {
+      send_json(fd, 200, "{\"ok\":true,\"idle\":true}");
+      return;
+    }
+    send_json(fd, 200,
+              "{\"ok\":true,\"req_id\":" + std::to_string(req_obj->id) +
+                  ",\"offset\":" + std::to_string(req_obj->offset) +
+                  ",\"length\":" + std::to_string(req_obj->length) + "}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/pkg/stream_data") {
+    const std::string sid = query_param(query, "id");
+    const uint64_t rid = std::strtoull(query_param(query, "req_id").c_str(), nullptr, 10);
+    auto sess = find_pkg_stream(sid);
+    if (!sess) {
+      send_json(fd, 404, "{\"ok\":false}");
+      return;
+    }
+    std::lock_guard<std::mutex> lk(sess->mu);
+    sess->last_activity = std::time(nullptr);
+    auto it = sess->reqs.find(rid);
+    if (it != sess->reqs.end()) {
+      it->second->data = body;
+      it->second->done = true;
+      sess->cv.notify_all();
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+
+  if (method == "POST" && path == "/api/pkg/stream_stop") {
+    const std::string sid = query_param(query, "id");
+    auto sess = find_pkg_stream(sid);
+    if (sess) {
+      std::lock_guard<std::mutex> lk(sess->mu);
+      sess->active = false;
+      sess->cv.notify_all();
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  }
+
+  if ((method == "HEAD" || method == "GET") &&
+      path.rfind("/api/pkg/stream/", 0) == 0) {
+    const std::string_view rest = path.substr(16);
+    const size_t sl = rest.find('/');
+    const std::string sid(sl == std::string_view::npos ? rest : rest.substr(0, sl));
+    auto sess = find_pkg_stream(sid);
+    if (!sess) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Stream session not found\"}");
+      return;
+    }
+    const uint64_t total = sess->size;
+    uint64_t start = 0;
+    uint64_t end = total > 0 ? (total - 1) : 0;
+    bool has_range = false;
+    size_t rp = hdr_view.find("\r\nRange:");
+    if (rp == std::string_view::npos) rp = hdr_view.find("\r\nrange:");
+    if (rp != std::string_view::npos) {
+      size_t vs = rp + 8;
+      while (vs < hdr_view.size() && hdr_view[vs] == ' ') ++vs;
+      const size_t ve = hdr_view.find("\r\n", vs);
+      const std::string rstr(ve == std::string_view::npos
+                                 ? hdr_view.substr(vs)
+                                 : hdr_view.substr(vs, ve - vs));
+      if (rstr.rfind("bytes=", 0) == 0) {
+        const std::string spec = rstr.substr(6);
+        const size_t dash = spec.find('-');
+        if (dash != std::string::npos) {
+          has_range = true;
+          if (dash > 0)
+            start = std::strtoull(spec.substr(0, dash).c_str(), nullptr, 10);
+          if (dash + 1 < spec.size()) {
+            const uint64_t req_end =
+                std::strtoull(spec.substr(dash + 1).c_str(), nullptr, 10);
+            if (req_end < end) end = req_end;
+          }
+        }
+      }
+    }
+    if (start >= total || end < start) {
+      const char resp416[] = "HTTP/1.1 416 Range Not Satisfiable\r\nConnection: close\r\n\r\n";
+      (void)write_all_fd(fd, resp416, sizeof(resp416) - 1);
+      return;
+    }
+    const uint64_t span = (end - start) + 1;
+    char hbuf[512]{};
+    const int hlen = has_range
+        ? std::snprintf(
+              hbuf, sizeof(hbuf),
+              "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\n"
+              "Accept-Ranges: bytes\r\nContent-Range: bytes %llu-%llu/%llu\r\n"
+              "Content-Length: %llu\r\nConnection: close\r\n\r\n",
+              static_cast<unsigned long long>(start),
+              static_cast<unsigned long long>(end),
+              static_cast<unsigned long long>(total),
+              static_cast<unsigned long long>(span))
+        : std::snprintf(
+              hbuf, sizeof(hbuf),
+              "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+              "Accept-Ranges: bytes\r\nContent-Length: %llu\r\nConnection: close\r\n\r\n",
+              static_cast<unsigned long long>(span));
+    if (hlen <= 0 || !write_all_fd(fd, hbuf, static_cast<size_t>(hlen)))
+      return;
+    if (method == "HEAD")
+      return;
+
+    constexpr uint64_t kStreamChunk = 1024ULL * 1024ULL;
+    uint64_t cur = start;
+    while (cur <= end) {
+      const uint64_t want = std::min<uint64_t>(kStreamChunk, (end - cur) + 1);
+      auto req_obj = std::make_shared<PkgStreamReq>();
+      {
+        std::lock_guard<std::mutex> lk(sess->mu);
+        if (!sess->active)
+          return;
+        req_obj->id = sess->next_req_id++;
+        req_obj->offset = cur;
+        req_obj->length = want;
+        sess->reqs[req_obj->id] = req_obj;
+        sess->pending_q.push_back(req_obj->id);
+        sess->last_activity = std::time(nullptr);
+        sess->cv.notify_all();
+      }
+      bool ok_chunk = false;
+      {
+        std::unique_lock<std::mutex> lk(sess->mu);
+        ok_chunk = sess->cv.wait_for(lk, std::chrono::seconds(25), [&]() {
+          return !sess->active || req_obj->done;
+        });
+        sess->reqs.erase(req_obj->id);
+        if (!sess->active)
+          ok_chunk = false;
+      }
+      if (!ok_chunk || req_obj->data.size() != want ||
+          !write_all_fd(fd, req_obj->data.data(), req_obj->data.size())) {
+        return;
+      }
+      cur += want;
+    }
     return;
   }
 
