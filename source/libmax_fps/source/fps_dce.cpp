@@ -83,6 +83,8 @@ bool DceSource::open() {
     return true;
 
   fd_ = ::open("/dev/dce", O_RDWR);
+  if (fd_ < 0)
+    fd_ = ::open("/dev/dce", O_RDONLY);
   if (fd_ < 0) {
     const int err = errno;
     last_errno_ = err;

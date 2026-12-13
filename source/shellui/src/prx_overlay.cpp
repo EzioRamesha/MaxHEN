@@ -13,6 +13,7 @@
 #include "shellui_state.hpp"
 #include "startup_guard.hpp"
 
+#include <max/fps_dce.hpp>
 #include <max/fps_sample.h>
 #include <max/net.h>
 #include <max/settings.hpp>
@@ -21,6 +22,7 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <memory>
+#include <sys/sysctl.h>
 #include <unistd.h>
 
 using OrbisKernelTimespec = max::overlay::KernelTimespec;
@@ -103,16 +105,36 @@ OverlaySessionState g_overlay{};
 bool read_page_table_stats(int vm, int type, PageTableMemory *out) {
   int total = 0;
   int free_mem = 0;
-  if (get_page_table_stats(vm, type, &total, &free_mem) == -1) {
-    LOG_ERROR("get_page_table_stats() Failed.");
-    return false;
+  if (get_page_table_stats(vm, type, &total, &free_mem) != -1 && total > 0) {
+    if (out) {
+      out->total = total;
+      out->free = free_mem;
+      out->used = (total > free_mem) ? (total - free_mem) : 0;
+    }
+    return true;
   }
-  if (out) {
-    out->total = total;
-    out->free = free_mem;
-    out->used = total - free_mem;
+  if (type == kPageTableRam) {
+    uint64_t page_size = 4096;
+    uint64_t page_count = 0;
+    uint64_t free_count = 0;
+    size_t len = sizeof(page_size);
+    (void)::sysctlbyname("hw.pagesize", &page_size, &len, nullptr, 0);
+    len = sizeof(page_count);
+    const int rc1 = ::sysctlbyname("vm.stats.vm.v_page_count", &page_count, &len, nullptr, 0);
+    len = sizeof(free_count);
+    const int rc2 = ::sysctlbyname("vm.stats.vm.v_free_count", &free_count, &len, nullptr, 0);
+    if (rc1 == 0 && rc2 == 0 && page_count > 0) {
+      const int tot_mb = static_cast<int>((page_count * page_size) / (1024ULL * 1024ULL));
+      const int free_mb = static_cast<int>((free_count * page_size) / (1024ULL * 1024ULL));
+      if (out) {
+        out->total = tot_mb;
+        out->free = free_mb;
+        out->used = (tot_mb > free_mb) ? (tot_mb - free_mb) : 0;
+      }
+      return true;
+    }
   }
-  return true;
+  return false;
 }
 
 void discover_idle_thread_ids(CpuUsageSampler &sampler) {
@@ -251,6 +273,42 @@ void format_fps_text(char *buf, size_t buf_sz) {
       std::snprintf(buf, buf_sz, "%.0f", sample.fps);
     else
       std::snprintf(buf, buf_sz, "%.1f", sample.fps);
+    return;
+  }
+  // Hardware /dev/dce fallback when daemon_fps shared-memory sample isn't active
+  static max::fps::DceSource s_dce_fallback;
+  static uint64_t s_prev_flips = 0;
+  static uint64_t s_prev_ns = 0;
+  static float s_last_dce_fps = 0.0f;
+  uint64_t flips = 0;
+  max::fps::DceSampleStatus st = max::fps::DceSampleStatus::NotAttempted;
+  if (s_dce_fallback.sample(&flips, &st)) {
+    OrbisKernelTimespec ts{};
+    if (sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &ts) == 0) {
+      const uint64_t now_ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL +
+                              static_cast<uint64_t>(ts.tv_nsec);
+      if (s_prev_ns != 0 && now_ns > s_prev_ns) {
+        const double dt = static_cast<double>(now_ns - s_prev_ns) * 1e-9;
+        if (dt >= 0.25) {
+          if (flips >= s_prev_flips) {
+            const float raw = static_cast<float>(static_cast<double>(flips - s_prev_flips) / dt);
+            if (raw >= 1.0f && raw <= 245.0f)
+              s_last_dce_fps = raw;
+          }
+          s_prev_flips = flips;
+          s_prev_ns = now_ns;
+        }
+      } else {
+        s_prev_flips = flips;
+        s_prev_ns = now_ns;
+      }
+    }
+  }
+  if (s_last_dce_fps >= 1.0f) {
+    if (s_last_dce_fps >= 100.0f)
+      std::snprintf(buf, buf_sz, "%.0f", s_last_dce_fps);
+    else
+      std::snprintf(buf, buf_sz, "%.1f", s_last_dce_fps);
   } else {
     std::snprintf(buf, buf_sz, "--");
   }
