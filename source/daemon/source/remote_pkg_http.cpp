@@ -704,35 +704,36 @@ const char kIndexHtmlBody2[] = R"HTML(
     </div>
     <div class="card" style="grid-column:1/-1">
       <h2>
-        <span>🔐 Google Drive Cloud Save Backup (Self-Hosted • Zero Third-Party Access)</span>
+        <span>🔐 Google Drive Cloud Save Backup (Single Sign-In)</span>
         <span class="row">
-          <span class="pill" id="gdStatePill">Not Configured</span>
+          <span class="pill" id="gdStatePill">Not Connected</span>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="gdRefreshBtn">Refresh</button>
         </span>
       </h2>
-      <div class="sub" style="margin-bottom:8px">
-        100% private: uses <b>your own</b> Google Cloud OAuth Client ID &amp; Secret with restricted <code>drive.file</code> scope (MaxHEN can only access files it creates, never your personal Drive). Tokens stay locally on your console (<code>/data/MaxHEN/gdrive_token.json</code>).
+      <div class="sub" style="margin-bottom:10px">
+        1-click Google Sign-In using restricted <code>drive.file</code> scope (MaxHEN can only access files it creates in <code>MaxHEN_Saves/</code>, never your personal Drive). Tokens stay locally on your PS5.
       </div>
-      <details style="margin-bottom:10px;font-size:12px;color:var(--muted)">
-        <summary style="cursor:pointer;color:var(--accent);font-weight:600">How to create your own free Google Cloud OAuth Client ID (2 mins)</summary>
-        <div style="margin-top:6px;line-height:1.5">
-          1. Go to <b>console.cloud.google.com</b> → Create/select a project → Enable <b>Google Drive API</b>.<br>
-          2. Open <b>APIs &amp; Services → Credentials → Create Credentials → OAuth client ID</b> → Application type: <b>TVs and Limited Input devices</b>.<br>
-          3. Paste your Client ID &amp; Client Secret below, click <b>Save Credentials</b>, then click <b>Connect Google Drive</b> and approve the code on your phone/PC.
+      <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
+        <button class="btn" style="padding:8px 16px;font-size:13px;font-weight:700" id="gdConnectBtn">G &nbsp;Sign in with Google</button>
+        <button class="btn hidden" style="padding:7px 13px;font-size:12px" id="gdBackupAllBtn">☁️ Backup All Saves → Drive</button>
+        <button class="btn danger hidden" style="padding:7px 13px;font-size:12px" id="gdDisconnectBtn">Sign Out</button>
+      </div>
+      <details id="gdSetupDetails" style="margin-bottom:10px;font-size:12px;color:var(--muted)">
+        <summary style="cursor:pointer;color:var(--accent);font-weight:600">⚙️ OAuth Credentials (Optional — Use Your Own Google Cloud App)</summary>
+        <div style="margin-top:6px;line-height:1.5;margin-bottom:8px">
+          1. Go to <b>console.cloud.google.com</b> → Enable <b>Google Drive API</b> → <b>Credentials → Create OAuth client ID</b> (type: <b>TVs and Limited Input devices</b>).<br>
+          2. Paste your Client ID &amp; Secret once below (or set <code>MAXHEN_GDRIVE_CLIENT_ID</code> / <code>MAXHEN_GDRIVE_CLIENT_SECRET</code> in GitHub Secrets for zero-config builds).
+        </div>
+        <div class="row" style="flex-wrap:wrap;gap:8px">
+          <input id="gdClientId" type="text" placeholder="Google OAuth Client ID (...apps.googleusercontent.com)" style="flex:2;min-width:220px;padding:6px 9px;font-size:12px">
+          <input id="gdClientSecret" type="password" placeholder="Google OAuth Client Secret" style="flex:1;min-width:160px;padding:6px 9px;font-size:12px">
+          <button class="btn sec" style="padding:6px 11px;font-size:12px" id="gdSaveCfgBtn">Save Credentials</button>
         </div>
       </details>
-      <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
-        <input id="gdClientId" type="text" placeholder="Your Google OAuth Client ID (...apps.googleusercontent.com)" style="flex:2;min-width:220px;padding:6px 9px;font-size:12px">
-        <input id="gdClientSecret" type="password" placeholder="Your Google OAuth Client Secret" style="flex:1;min-width:160px;padding:6px 9px;font-size:12px">
-        <button class="btn sec" style="padding:6px 11px;font-size:12px" id="gdSaveCfgBtn">Save Credentials</button>
-        <button class="btn" style="padding:6px 11px;font-size:12px" id="gdConnectBtn">Connect Google Drive</button>
-        <button class="btn danger hidden" style="padding:6px 11px;font-size:12px" id="gdDisconnectBtn">Disconnect</button>
-        <button class="btn hidden" style="padding:6px 11px;font-size:12px" id="gdBackupAllBtn">☁️ Backup All Saves → Drive</button>
-      </div>
       <div id="gdAuthBox" class="hidden" style="margin-bottom:10px;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);font-size:13px">
-        <div>Open <a id="gdAuthUrl" href="https://www.google.com/device" target="_blank" style="color:var(--accent);font-weight:700">https://www.google.com/device</a> on your phone/PC and enter code:</div>
-        <div id="gdAuthCode" style="font-size:22px;font-weight:800;letter-spacing:3px;margin-top:4px;color:#fff">----</div>
-        <div class="sub" style="margin-top:4px">Waiting for approval...</div>
+        <div>1. Open <a id="gdAuthUrl" href="https://www.google.com/device" target="_blank" style="color:var(--accent);font-weight:700">https://www.google.com/device</a> on your phone/PC</div>
+        <div>2. Enter code: <span id="gdAuthCode" style="font-size:20px;font-weight:800;letter-spacing:3px;color:#fff">----</span></div>
+        <div class="sub" style="margin-top:4px">Waiting for Google approval... (auto-connects once approved)</div>
       </div>
       <div class="list" id="gdFilesList" style="max-height:240px"></div>
     </div>
@@ -4197,7 +4198,12 @@ $("gdSaveCfgBtn").onclick=async()=>{
 };
 $("gdConnectBtn").onclick=async()=>{
   const r=await fetch("/api/gdrive/auth",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-  const d=await r.json();if(!d.ok)toast(d.message||"Auth start failed");gdLoadStatus();
+  const d=await r.json();
+  if(!d.ok){
+    toast(d.message||"Configure OAuth Client ID once below");
+    const det=$("gdSetupDetails");if(det)det.open=true;
+  }
+  gdLoadStatus();
 };
 $("gdDisconnectBtn").onclick=async()=>{
   if(!confirm("Disconnect Google Drive and delete local OAuth tokens?"))return;

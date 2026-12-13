@@ -83,6 +83,9 @@ jobs:
           rm -rf "keystone-$KEYSTONE_VERSION" keystone-build
 
       - name: Build MaxHEN (Release)
+        env:
+          MAXHEN_GDRIVE_CLIENT_ID: ${{ secrets.MAXHEN_GDRIVE_CLIENT_ID }}
+          MAXHEN_GDRIVE_CLIENT_SECRET: ${{ secrets.MAXHEN_GDRIVE_CLIENT_SECRET }}
         run: |
           export PATH="/usr/lib/llvm-$LLVM_VERSION/bin:$PS5_PAYLOAD_SDK/bin:$PATH"
           ./scripts/build.sh --release --jobs "$(nproc)"

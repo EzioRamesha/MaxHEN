@@ -41,6 +41,12 @@ namespace {
 
 constexpr const char *kConfigPath = "/data/MaxHEN/gdrive_config.json";
 constexpr const char *kTokenPath = "/data/MaxHEN/gdrive_token.json";
+#ifndef MAXHEN_GDRIVE_CLIENT_ID
+#define MAXHEN_GDRIVE_CLIENT_ID ""
+#endif
+#ifndef MAXHEN_GDRIVE_CLIENT_SECRET
+#define MAXHEN_GDRIVE_CLIENT_SECRET ""
+#endif
 #if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
 constexpr const char *kTmpTarUpload = "/data/MaxHEN/tmp/gd_upload.tar";
 constexpr const char *kTmpTarRestore = "/data/MaxHEN/tmp/gd_restore.tar";
@@ -165,6 +171,10 @@ void load_locked() {
       cJSON_Delete(root);
     }
   }
+  if (g_drive.client_id.empty() && MAXHEN_GDRIVE_CLIENT_ID[0] != '\0')
+    g_drive.client_id = MAXHEN_GDRIVE_CLIENT_ID;
+  if (g_drive.client_secret.empty() && MAXHEN_GDRIVE_CLIENT_SECRET[0] != '\0')
+    g_drive.client_secret = MAXHEN_GDRIVE_CLIENT_SECRET;
 
   std::string tok_raw;
   if (read_file_str(kTokenPath, tok_raw)) {
@@ -686,9 +696,12 @@ std::string status_json() {
   load_locked();
   const bool configured =
       !g_drive.client_id.empty() && !g_drive.client_secret.empty();
+  const bool builtin_client =
+      (MAXHEN_GDRIVE_CLIENT_ID[0] != '\0' && MAXHEN_GDRIVE_CLIENT_SECRET[0] != '\0');
   const bool connected = configured && !g_drive.refresh_token.empty();
   return std::string("{\"ok\":true,\"configured\":") +
          (configured ? "true" : "false") +
+         ",\"builtin_client\":" + (builtin_client ? "true" : "false") +
          ",\"connected\":" + (connected ? "true" : "false") +
          ",\"polling\":" + (g_drive.polling ? "true" : "false") +
          ",\"client_id\":\"" + json_esc(g_drive.client_id) +
