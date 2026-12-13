@@ -8,10 +8,12 @@
 #include <cerrno>
 #include <cstdint>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <memory>
 #include <mutex>
 #include <string_view>
 #include <sys/stat.h>
+#include <vector>
 
 namespace {
 
@@ -84,43 +86,58 @@ int resolve_appinst_api() {
 #else
   if (g_appinst.initialized)
     return 0;
-  if (g_appinst.module_id < 0) {
-    static const char *const kPaths[] = {
-        "/system/common/lib/libSceAppInstUtil.sprx",
-        "/common/lib/libSceAppInstUtil.sprx",
-        "libSceAppInstUtil.sprx",
-    };
-    int last_err = -ENOENT;
-    for (const char *p : kPaths) {
-      const int id = sceKernelLoadStartModule(p, 0, nullptr, 0, 0, nullptr);
-      if (id >= 0) {
-        g_appinst.module_id = id;
-        break;
+  void *initialize = ::dlsym(RTLD_DEFAULT, "sceAppInstUtilInitialize");
+  void *install = ::dlsym(RTLD_DEFAULT, "sceAppInstUtilInstallByPackage");
+  if (!initialize || !install) {
+    if (g_appinst.module_id < 0) {
+      std::vector<std::string> candidates = {
+          "/system/common/lib/libSceAppInstUtil.sprx",
+          "/common/lib/libSceAppInstUtil.sprx",
+      };
+      if (DIR *root = ::opendir("/")) {
+        struct dirent *de = nullptr;
+        while ((de = ::readdir(root)) != nullptr) {
+          if (de->d_name[0] == '.')
+            continue;
+          const std::string p =
+              std::string("/") + de->d_name + "/common/lib/libSceAppInstUtil.sprx";
+          struct stat st {};
+          if (::stat(p.c_str(), &st) == 0)
+            candidates.insert(candidates.begin(), p);
+        }
+        ::closedir(root);
       }
-      last_err = id;
+      int last_err = -ENOENT;
+      for (const std::string &p : candidates) {
+        const int id =
+            sceKernelLoadStartModule(p.c_str(), 0, nullptr, 0, 0, nullptr);
+        if (id >= 0) {
+          g_appinst.module_id = id;
+          break;
+        }
+        last_err = id;
+      }
+      if (g_appinst.module_id < 0)
+        return last_err;
     }
-    if (g_appinst.module_id < 0)
-      return last_err;
-  }
 
-  void *initialize = nullptr;
-  int rc = sceKernelDlsym(g_appinst.module_id, "sceAppInstUtilInitialize",
-                          &initialize);
-  if (rc != 0 || !initialize)
-    return rc != 0 ? rc : -ENOENT;
-  void *install = nullptr;
-  rc = sceKernelDlsym(g_appinst.module_id, "sceAppInstUtilInstallByPackage",
-                      &install);
-  if (rc != 0 || !install)
-    return rc != 0 ? rc : -ENOENT;
+    int rc = sceKernelDlsym(g_appinst.module_id, "sceAppInstUtilInitialize",
+                            &initialize);
+    if (rc != 0 || !initialize)
+      return rc != 0 ? rc : -ENOENT;
+    rc = sceKernelDlsym(g_appinst.module_id, "sceAppInstUtilInstallByPackage",
+                        &install);
+    if (rc != 0 || !install)
+      return rc != 0 ? rc : -ENOENT;
+  }
 
   g_appinst.initialize = reinterpret_cast<InitializeFn>(initialize);
   g_appinst.install_by_package = reinterpret_cast<InstallByPackageFn>(install);
-  rc = g_appinst.initialize();
-  if (rc != 0) {
+  const int init_rc = g_appinst.initialize();
+  if (init_rc != 0) {
     g_appinst.initialize = nullptr;
     g_appinst.install_by_package = nullptr;
-    return rc;
+    return init_rc;
   }
   g_appinst.initialized = true;
   return 0;

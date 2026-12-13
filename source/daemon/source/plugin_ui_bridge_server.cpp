@@ -13,6 +13,7 @@
 #include <deque>
 #include <fcntl.h>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <pthread.h>
 #include <sys/types.h>
@@ -488,6 +489,96 @@ bool is_client_connected() {
 
 #if defined(__ORBIS__) || defined(PS4)
 extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path);
+#else
+extern "C" int sceKernelLoadStartModule(const char *name, size_t argc,
+                                        const void *argv, uint32_t flags,
+                                        uint32_t opt, int *result);
+extern "C" int sceKernelDlsym(int handle, const char *symbol, void **addrp);
+
+namespace {
+bool daemon_ps5_appinst_install(const std::string &uri) {
+  struct MetaInfo {
+    const char *uri;
+    const char *ex_uri;
+    const char *playgo_scenario_id;
+    const char *content_id;
+    const char *content_name;
+    const char *icon_url;
+  };
+  struct AppInstallPkgInfo {
+    char content_id[0x30];
+    int content_type;
+    int content_platform;
+  };
+  struct PlayGoInfo {
+    char languages[30][8];
+    char playgo_scenario_ids[64][3];
+    char content_ids[64][0x30];
+    unsigned char unknown[6480];
+  };
+  using InitFn = int (*)();
+  using InstallFn = int (*)(MetaInfo *, AppInstallPkgInfo *, PlayGoInfo *);
+
+  static std::mutex s_appinst_mu;
+  static int s_mod = -1;
+  static InitFn s_init = nullptr;
+  static InstallFn s_install = nullptr;
+  static bool s_ready = false;
+
+  std::lock_guard<std::mutex> lk(s_appinst_mu);
+  if (!s_ready) {
+    if (s_mod < 0) {
+      s_mod = sceKernelLoadStartModule(
+          "/system/common/lib/libSceAppInstUtil.sprx", 0, nullptr, 0, 0,
+          nullptr);
+    }
+    if (s_mod < 0) {
+      LOG_WARN("[daemon-pkg] load libSceAppInstUtil.sprx failed rc=0x%x",
+               static_cast<unsigned>(s_mod));
+      return false;
+    }
+    void *fn_init = nullptr;
+    void *fn_inst = nullptr;
+    if (sceKernelDlsym(s_mod, "sceAppInstUtilInitialize", &fn_init) != 0 ||
+        !fn_init ||
+        sceKernelDlsym(s_mod, "sceAppInstUtilInstallByPackage", &fn_inst) != 0 ||
+        !fn_inst) {
+      LOG_WARN("[daemon-pkg] dlsym AppInstUtil failed");
+      return false;
+    }
+    s_init = reinterpret_cast<InitFn>(fn_init);
+    s_install = reinterpret_cast<InstallFn>(fn_inst);
+    const int irc = s_init();
+    if (irc != 0) {
+      LOG_WARN("[daemon-pkg] sceAppInstUtilInitialize failed rc=0x%x",
+               static_cast<unsigned>(irc));
+      return false;
+    }
+    s_ready = true;
+  }
+
+  const size_t sl = uri.find_last_of('/');
+  std::string disp =
+      (sl == std::string::npos) ? uri : uri.substr(sl + 1);
+  const size_t qm = disp.find_first_of("?#");
+  if (qm != std::string::npos)
+    disp.resize(qm);
+  if (disp.empty())
+    disp = "Package";
+
+  auto playgo = std::make_unique<PlayGoInfo>();
+  AppInstallPkgInfo pkg_info{};
+  MetaInfo meta{uri.c_str(), "", "", "", disp.c_str(), ""};
+  const int rc = s_install(&meta, &pkg_info, playgo.get());
+  if (rc != 0) {
+    LOG_WARN("[daemon-pkg] sceAppInstUtilInstallByPackage(%s) failed rc=0x%x",
+             uri.c_str(), static_cast<unsigned>(rc));
+    return false;
+  }
+  LOG_INFO("[daemon-pkg] Install started: %s", uri.c_str());
+  return true;
+}
+} // namespace
 #endif
 
 bool install_pkg(const std::string &system_pkg_path) {
@@ -496,6 +587,8 @@ bool install_pkg(const std::string &system_pkg_path) {
 #if defined(__ORBIS__) || defined(PS4)
   return max_ps4_bgft_install_pkg(system_pkg_path.c_str());
 #else
+  if (daemon_ps5_appinst_install(system_pkg_path))
+    return true;
   std::lock_guard<std::mutex> send_lock(g_send_mutex);
   const int client = g_client.load(std::memory_order_acquire);
   if (client < 0)
