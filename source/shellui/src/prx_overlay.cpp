@@ -22,7 +22,6 @@
 #include <cstring>
 #include <fcntl.h>
 #include <memory>
-#include <sys/ioctl.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 
@@ -288,7 +287,7 @@ void format_fps_text(char *buf, size_t buf_sz) {
     if (s_dce_fd < 0)
       s_dce_fd = ::open("/dev/dce", O_RDONLY);
   }
-  if (s_dce_fd >= 0) {
+  if (s_dce_fd >= 0 && ioctl) {
     struct DceArg {
       uint64_t selector;
       uint64_t mask;
@@ -299,9 +298,7 @@ void format_fps_text(char *buf, size_t buf_sz) {
     arg.selector = 0x10000000AULL;
     arg.mask = 0x8000000000ULL;
     arg.output = reinterpret_cast<uint64_t>(out);
-    int rc = ::ioctl(s_dce_fd, 0x80308217UL, &arg);
-    if (rc != 0)
-      rc = ::ioctl(s_dce_fd, static_cast<unsigned long>(0xFFFFFFFF80308217ULL), &arg);
+    int rc = ioctl(s_dce_fd, static_cast<int>(0x80308217U), &arg);
     if (rc == 0) {
       uint64_t flips = 0;
       std::memcpy(&flips, out + 8, sizeof(flips));
