@@ -683,8 +683,7 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
       return;
     }
     if (already_installed) {
-      notify("notify.file_browser.import_failed_fmt",
-             (entry.name + " (Already installed)").c_str());
+      max_notify(1, "Already installed: %s", entry.name.c_str());
       return;
     }
 
