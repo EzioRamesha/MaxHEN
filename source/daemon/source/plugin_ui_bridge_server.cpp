@@ -1,6 +1,7 @@
 #include "plugin_ui_bridge_server.hpp"
 
 #include <max/ipc_server.hpp>
+#include <max/kernel_sdk.h>
 #include <max/log.h>
 #include <max/plugin_ui_bridge.hpp>
 #include <max/system_tmp.h>
@@ -520,34 +521,38 @@ bool daemon_ps5_appinst_install(const std::string &uri) {
   using InstallFn = int (*)(MetaInfo *, AppInstallPkgInfo *, PlayGoInfo *);
 
   static std::mutex s_appinst_mu;
-  static int s_mod = -1;
+  static uint32_t s_handle = 0;
   static InitFn s_init = nullptr;
   static InstallFn s_install = nullptr;
   static bool s_ready = false;
 
   std::lock_guard<std::mutex> lk(s_appinst_mu);
   if (!s_ready) {
-    if (s_mod < 0) {
-      s_mod = sceKernelLoadStartModule(
+    if (s_handle == 0 &&
+        kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &s_handle) != 0) {
+      const int loaded = sceKernelLoadStartModule(
           "/system/common/lib/libSceAppInstUtil.sprx", 0, nullptr, 0, 0,
           nullptr);
+      if (loaded >= 0) {
+        s_handle = static_cast<uint32_t>(loaded);
+      } else {
+        LOG_WARN("[daemon-pkg] load libSceAppInstUtil.sprx failed rc=0x%x",
+                 static_cast<unsigned>(loaded));
+        return false;
+      }
     }
-    if (s_mod < 0) {
-      LOG_WARN("[daemon-pkg] load libSceAppInstUtil.sprx failed rc=0x%x",
-               static_cast<unsigned>(s_mod));
+    if (s_handle == 0) {
+      LOG_WARN("[daemon-pkg] libSceAppInstUtil.sprx handle=0");
       return false;
     }
-    void *fn_init = nullptr;
-    void *fn_inst = nullptr;
-    if (sceKernelDlsym(s_mod, "sceAppInstUtilInitialize", &fn_init) != 0 ||
-        !fn_init ||
-        sceKernelDlsym(s_mod, "sceAppInstUtilInstallByPackage", &fn_inst) != 0 ||
-        !fn_inst) {
-      LOG_WARN("[daemon-pkg] dlsym AppInstUtil failed");
+    s_init = reinterpret_cast<InitFn>(
+        kernel_dynlib_dlsym(-1, s_handle, "sceAppInstUtilInitialize"));
+    s_install = reinterpret_cast<InstallFn>(
+        kernel_dynlib_dlsym(-1, s_handle, "sceAppInstUtilInstallByPackage"));
+    if (!s_init || !s_install) {
+      LOG_WARN("[daemon-pkg] kernel_dynlib_dlsym AppInstUtil failed");
       return false;
     }
-    s_init = reinterpret_cast<InitFn>(fn_init);
-    s_install = reinterpret_cast<InstallFn>(fn_inst);
     const int irc = s_init();
     if (irc != 0) {
       LOG_WARN("[daemon-pkg] sceAppInstUtilInitialize failed rc=0x%x",
