@@ -5,6 +5,7 @@
  */
 #include "remote_pkg_http.hpp"
 
+#include "daemon_gdrive.hpp"
 #include "daemon_klog.hpp"
 #include "daemon_mem_scan.hpp"
 #include "daemon_ntfs.hpp"
@@ -701,6 +702,40 @@ const char kIndexHtmlBody2[] = R"HTML(
       <div class="sub" style="margin-bottom:8px">Saves are auto-backed up when games exit and auto-restored if you delete &amp; reinstall via PKG or ps4mount/folder mount.</div>
       <div class="list" id="savPageVaultList" style="max-height:240px"></div>
     </div>
+    <div class="card" style="grid-column:1/-1">
+      <h2>
+        <span>🔐 Google Drive Cloud Save Backup (Self-Hosted • Zero Third-Party Access)</span>
+        <span class="row">
+          <span class="pill" id="gdStatePill">Not Configured</span>
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="gdRefreshBtn">Refresh</button>
+        </span>
+      </h2>
+      <div class="sub" style="margin-bottom:8px">
+        100% private: uses <b>your own</b> Google Cloud OAuth Client ID &amp; Secret with restricted <code>drive.file</code> scope (MaxHEN can only access files it creates, never your personal Drive). Tokens stay locally on your console (<code>/data/MaxHEN/gdrive_token.json</code>).
+      </div>
+      <details style="margin-bottom:10px;font-size:12px;color:var(--muted)">
+        <summary style="cursor:pointer;color:var(--accent);font-weight:600">How to create your own free Google Cloud OAuth Client ID (2 mins)</summary>
+        <div style="margin-top:6px;line-height:1.5">
+          1. Go to <b>console.cloud.google.com</b> → Create/select a project → Enable <b>Google Drive API</b>.<br>
+          2. Open <b>APIs &amp; Services → Credentials → Create Credentials → OAuth client ID</b> → Application type: <b>TVs and Limited Input devices</b>.<br>
+          3. Paste your Client ID &amp; Client Secret below, click <b>Save Credentials</b>, then click <b>Connect Google Drive</b> and approve the code on your phone/PC.
+        </div>
+      </details>
+      <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+        <input id="gdClientId" type="text" placeholder="Your Google OAuth Client ID (...apps.googleusercontent.com)" style="flex:2;min-width:220px;padding:6px 9px;font-size:12px">
+        <input id="gdClientSecret" type="password" placeholder="Your Google OAuth Client Secret" style="flex:1;min-width:160px;padding:6px 9px;font-size:12px">
+        <button class="btn sec" style="padding:6px 11px;font-size:12px" id="gdSaveCfgBtn">Save Credentials</button>
+        <button class="btn" style="padding:6px 11px;font-size:12px" id="gdConnectBtn">Connect Google Drive</button>
+        <button class="btn danger hidden" style="padding:6px 11px;font-size:12px" id="gdDisconnectBtn">Disconnect</button>
+        <button class="btn hidden" style="padding:6px 11px;font-size:12px" id="gdBackupAllBtn">☁️ Backup All Saves → Drive</button>
+      </div>
+      <div id="gdAuthBox" class="hidden" style="margin-bottom:10px;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);font-size:13px">
+        <div>Open <a id="gdAuthUrl" href="https://www.google.com/device" target="_blank" style="color:var(--accent);font-weight:700">https://www.google.com/device</a> on your phone/PC and enter code:</div>
+        <div id="gdAuthCode" style="font-size:22px;font-weight:800;letter-spacing:3px;margin-top:4px;color:#fff">----</div>
+        <div class="sub" style="margin-top:4px">Waiting for approval...</div>
+      </div>
+      <div class="list" id="gdFilesList" style="max-height:240px"></div>
+    </div>
   </div>
 
   <div id="tab-cheats" class="grid two hidden">
@@ -1068,6 +1103,8 @@ const char kIndexHtmlBody2[] = R"HTML(
           <label>BG <input type="color" id="cfgOvBgCol" value="#000000"></label>
           <label>Alpha <input type="range" id="cfgOvBgA" min="0" max="255" value="140" style="width:80px"></label>
           <label>Size <select id="cfgOvFont" style="width:auto"><option value="0">Small</option><option value="1">Medium</option><option value="2">Large</option></select></label>
+          <label>Pos <select id="cfgOvPos" style="width:auto"><option value="0">Top</option><option value="2">Bottom</option></select></label>
+          <label>Align <select id="cfgOvAlign" style="width:auto"><option value="0">Left</option><option value="1">Center</option><option value="2">Right</option></select></label>
         </div>
       </div>
       <div style="margin:10px 0;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
@@ -1459,6 +1496,8 @@ $("saveCfgBtn").onclick=async()=>{
     overlay_fahrenheit:$("cfgOvFahr").checked,
     overlay_background:$("cfgOvBg").checked,
     overlay_font_size:Number($("cfgOvFont").value),
+    overlay_pos:Number($("cfgOvPos").value),
+    overlay_align:Number($("cfgOvAlign").value),
     overlay_label_r:lc[0],overlay_label_g:lc[1],overlay_label_b:lc[2],
     overlay_value_r:vc[0],overlay_value_g:vc[1],overlay_value_b:vc[2],
     overlay_bg_r:bc[0],overlay_bg_g:bc[1],overlay_bg_b:bc[2],
@@ -1554,6 +1593,8 @@ async function refresh(){
     $("cfgOvFahr").checked=!!d.cfg.overlay_fahrenheit;
     $("cfgOvBg").checked=!!d.cfg.overlay_background;
     $("cfgOvFont").value=String(d.cfg.overlay_font_size??1);
+    $("cfgOvPos").value=String((d.cfg.overlay_pos??0)>=2?2:0);
+    $("cfgOvAlign").value=String(d.cfg.overlay_align??1);
     $("cfgOvLblCol").value=rgbToHex(d.cfg.overlay_label_r??255,d.cfg.overlay_label_g??0,d.cfg.overlay_label_b??255);
     $("cfgOvValCol").value=rgbToHex(d.cfg.overlay_value_r??255,d.cfg.overlay_value_g??255,d.cfg.overlay_value_b??255);
     $("cfgOvBgCol").value=rgbToHex(d.cfg.overlay_bg_r??0,d.cfg.overlay_bg_g??0,d.cfg.overlay_bg_b??0);
@@ -4085,7 +4126,95 @@ async function savesPageLoad(){
       el.appendChild(rb);vl.appendChild(el);
     }
   }catch{}
+  gdLoadStatus();
 }
+let gdPollTimer=null;
+async function gdLoadStatus(){
+  try{
+    const r=await fetch("/api/gdrive/status");const d=await r.json();
+    if(d.client_id&&!$("gdClientId").value)$("gdClientId").value=d.client_id;
+    const pill=$("gdStatePill");
+    if(d.connected){
+      pill.textContent="Connected";pill.style.color="var(--good)";
+      $("gdConnectBtn").classList.add("hidden");
+      $("gdDisconnectBtn").classList.remove("hidden");
+      $("gdBackupAllBtn").classList.remove("hidden");
+      $("gdAuthBox").classList.add("hidden");
+      if(gdPollTimer){clearInterval(gdPollTimer);gdPollTimer=null;}
+      gdLoadFiles();
+    }else if(d.polling){
+      pill.textContent="Waiting for Google Approval...";pill.style.color="var(--warn)";
+      $("gdAuthBox").classList.remove("hidden");
+      $("gdAuthUrl").href=d.verification_url||"https://www.google.com/device";
+      $("gdAuthUrl").textContent=d.verification_url||"https://www.google.com/device";
+      $("gdAuthCode").textContent=d.user_code||"----";
+      if(!gdPollTimer)gdPollTimer=setInterval(gdLoadStatus,3000);
+    }else{
+      pill.textContent=d.configured?"Configured (Disconnected)":"Not Configured";
+      pill.style.color=d.error?"var(--bad)":"";
+      $("gdConnectBtn").classList.remove("hidden");
+      $("gdDisconnectBtn").classList.add("hidden");
+      $("gdBackupAllBtn").classList.add("hidden");
+      $("gdAuthBox").classList.add("hidden");
+      if(gdPollTimer){clearInterval(gdPollTimer);gdPollTimer=null;}
+      $("gdFilesList").innerHTML=d.error?(`<div class="sub">${escHtml(d.error)}</div>`):'<div class="sub">Connect your Google Drive to view and restore cloud save backups.</div>';
+    }
+  }catch(e){}
+}
+async function gdLoadFiles(){
+  const fl=$("gdFilesList");fl.innerHTML='<div class="sub">Loading Drive backups...</div>';
+  try{
+    const r=await fetch("/api/gdrive/files");const d=await r.json();
+    if(!d.ok){fl.innerHTML=`<div class="sub">${escHtml(d.message||"Failed to list Drive backups")}</div>`;return;}
+    const arr=d.files||[];
+    if(!arr.length){fl.innerHTML='<div class="sub">No backups in MaxHEN_Saves yet. Click "Backup All Saves → Drive" or ☁️↑ on any save.</div>';return;}
+    fl.innerHTML="";
+    for(const f of arr){
+      const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+      const sz=f.size?(Number(f.size)/1024).toFixed(1)+" KB":"";
+      const dt=(f.modifiedTime||"").replace("T"," ").slice(0,19);
+      el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(f.name)}</div><div class="meta">${escHtml(sz)} • ${escHtml(dt)}</div></div>`;
+      const rb=document.createElement("button");rb.className="btn";rb.style.cssText="padding:4px 9px;font-size:11px";rb.textContent="📥 Restore";
+      rb.onclick=async()=>{
+        const m=f.name.toUpperCase().match(/(CUSA|PPSA)[0-9]{5}/);
+        const tid=prompt("Restore to Title ID:",m?m[0]:"");
+        if(!tid)return;
+        const uid=$("savTargetUid").value||(savProfiles[0]||"10000000");
+        if(!confirm("Restore "+f.name+" to user "+uid+" / "+tid.trim().toUpperCase()+"? (A local pre-restore backup will be kept)"))return;
+        const rr=await fetch("/api/gdrive/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file_id:f.id,uid,tid:tid.trim().toUpperCase()})});
+        const dd=await rr.json();toast(dd.message||(dd.ok?"Restored":"Restore failed"));if(dd.ok)savesPageLoad();
+      };
+      el.appendChild(rb);fl.appendChild(el);
+    }
+  }catch(e){fl.innerHTML='<div class="sub">Error loading Drive backups</div>';}
+}
+$("gdRefreshBtn").onclick=gdLoadStatus;
+$("gdSaveCfgBtn").onclick=async()=>{
+  const client_id=$("gdClientId").value.trim();
+  const client_secret=$("gdClientSecret").value.trim();
+  const r=await fetch("/api/gdrive/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({client_id,client_secret})});
+  const d=await r.json();toast(d.message||(d.ok?"Saved":"Failed"));gdLoadStatus();
+};
+$("gdConnectBtn").onclick=async()=>{
+  const r=await fetch("/api/gdrive/auth",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();if(!d.ok)toast(d.message||"Auth start failed");gdLoadStatus();
+};
+$("gdDisconnectBtn").onclick=async()=>{
+  if(!confirm("Disconnect Google Drive and delete local OAuth tokens?"))return;
+  const r=await fetch("/api/gdrive/disconnect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();toast(d.message||"Disconnected");gdLoadStatus();
+};
+$("gdBackupAllBtn").onclick=async()=>{
+  if(!savLiveCache.length)return toast("No live saves found");
+  toast("Backing up "+savLiveCache.length+" save(s) to Google Drive...");
+  let okCount=0;
+  for(const s of savLiveCache){
+    const r=await fetch("/api/gdrive/backup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:s.uid,tid:s.tid})});
+    const d=await r.json();if(d.ok)okCount++;
+  }
+  toast("Uploaded "+okCount+"/"+savLiveCache.length+" save(s) to Google Drive");
+  gdLoadFiles();
+};
 function savRenderLive(){
   const sl=$("savLiveList");sl.innerHTML="";
   const q=($("savSearch").value||"").trim().toUpperCase();
@@ -4118,7 +4247,13 @@ function savRenderLive(){
       const r=await fetch("/api/saves/resign_param",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:s.uid,tid:s.tid,account_id:acct.trim()})});
       const d=await r.json();toast(d.ok?(`Patched ${d.patched} param.sfo`):(d.message||"Patch failed"));
     };
-    act.append(vb,cp,kb,db);el.appendChild(act);sl.appendChild(el);
+    const gdb=document.createElement("button");gdb.className="btn sec";gdb.style.cssText="padding:4px 7px;font-size:11px";gdb.textContent="☁️↑";gdb.title="Upload save to your Google Drive";
+    gdb.onclick=async()=>{
+      toast("Uploading "+s.tid+" to Google Drive...");
+      const r=await fetch("/api/gdrive/backup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:s.uid,tid:s.tid})});
+      const d=await r.json();toast(d.message||(d.ok?"Uploaded":"Upload failed"));if(d.ok)gdLoadFiles();
+    };
+    act.append(vb,gdb,cp,kb,db);el.appendChild(act);sl.appendChild(el);
   }
 }
 $("savUidSel").onchange=savRenderLive;
@@ -5543,6 +5678,8 @@ void handle_info(int fd) {
   json += "\"overlay_fahrenheit\":" + std::string(cfg.overlay_fahrenheit ? "true" : "false") + ",";
   json += "\"overlay_background\":" + std::string(cfg.overlay_background ? "true" : "false") + ",";
   json += "\"overlay_font_size\":" + std::to_string(cfg.overlay_font_size) + ",";
+  json += "\"overlay_pos\":" + std::to_string(cfg.overlay_pos) + ",";
+  json += "\"overlay_align\":" + std::to_string(cfg.overlay_align) + ",";
   json += "\"overlay_label_r\":" + std::to_string(cfg.overlay_label_r) + ",";
   json += "\"overlay_label_g\":" + std::to_string(cfg.overlay_label_g) + ",";
   json += "\"overlay_label_b\":" + std::to_string(cfg.overlay_label_b) + ",";
@@ -7642,6 +7779,83 @@ void handle_client(int fd) {
     send_json(fd, 200, en ? "{\"ok\":true,\"tcp_enabled\":true}" : "{\"ok\":true,\"tcp_enabled\":false}");
     return;
   }
+  if (method == "GET" && path == "/api/gdrive/status") {
+    send_json(fd, 200, max::daemon::gdrive::status_json());
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/config") {
+    std::string cid, csec, msg;
+    (void)extract_json_string(body, "client_id", cid);
+    (void)extract_json_string(body, "client_secret", csec);
+    const bool ok = max::daemon::gdrive::save_config(cid, csec, msg);
+    send_json(fd, ok ? 200 : 400,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/auth") {
+    std::string out_json, err;
+    if (max::daemon::gdrive::start_device_auth(out_json, err)) {
+      send_json(fd, 200, out_json);
+    } else {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+    }
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/disconnect") {
+    std::string msg;
+    const bool ok = max::daemon::gdrive::disconnect(msg);
+    send_json(fd, 200,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  }
+  if (method == "GET" && path == "/api/gdrive/files") {
+    std::string files_json, err;
+    if (max::daemon::gdrive::list_backups_json(files_json, err)) {
+      if (!files_json.empty() && files_json.front() == '{') {
+        send_json(fd, 200, "{\"ok\":true," + files_json.substr(1));
+      } else {
+        send_json(fd, 200, "{\"ok\":true,\"files\":[]}");
+      }
+    } else {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+    }
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/backup") {
+    std::string uid, tid, msg;
+    (void)extract_json_string(body, "uid", uid);
+    (void)extract_json_string(body, "tid", tid);
+    if (!is_safe_token(uid) || !is_safe_token(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid or tid\"}");
+      return;
+    }
+    const std::string src_dir = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string archive =
+        tid + "_" + uid + "_" + std::to_string(static_cast<long long>(std::time(nullptr))) + ".tar";
+    const bool ok = max::daemon::gdrive::backup_dir(src_dir, archive, msg);
+    send_json(fd, ok ? 200 : 400,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/restore") {
+    std::string file_id, uid, tid, msg;
+    (void)extract_json_string(body, "file_id", file_id);
+    (void)extract_json_string(body, "uid", uid);
+    (void)extract_json_string(body, "tid", tid);
+    if (file_id.empty() || !is_safe_token(uid) || !is_safe_token(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid file_id, uid, or tid\"}");
+      return;
+    }
+    const std::string dest_dir = "/user/home/" + uid + "/savedata/" + tid;
+    const bool ok = max::daemon::gdrive::restore_backup(file_id, dest_dir, msg);
+    send_json(fd, ok ? 200 : 400,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  }
   if (method == "GET" && path == "/api/saves/profiles") {
     std::string j = "{\"ok\":true,\"profiles\":[";
     bool first = true;
@@ -8492,6 +8706,10 @@ void handle_client(int fd) {
       kvs.push_back({"overlay.background", b ? "1" : "0"});
     if (extract_json_int(body, "overlay_font_size", iv))
       kvs.push_back({"overlay.font_size", max::overlay_font_size_name(iv)});
+    if (extract_json_int(body, "overlay_pos", iv))
+      kvs.push_back({"overlay.edge", (iv >= 2) ? "bottom" : "top"});
+    if (extract_json_int(body, "overlay_align", iv))
+      kvs.push_back({"overlay.align", (iv == 0) ? "left" : (iv == 2 ? "right" : "center")});
     if (extract_json_int(body, "overlay_label_r", iv))
       kvs.push_back({"overlay.label_r", std::to_string(iv)});
     if (extract_json_int(body, "overlay_label_g", iv))
@@ -9802,6 +10020,83 @@ void handle_client(int fd) {
     max::daemon::klog::set_tcp_enabled(en);
     (void)update_settings_kv({{"logging.klog_server_enabled", en ? "1" : "0"}});
     send_json(fd, 200, en ? "{\"ok\":true,\"tcp_enabled\":true}" : "{\"ok\":true,\"tcp_enabled\":false}");
+    return;
+  }
+  if (method == "GET" && path == "/api/gdrive/status") {
+    send_json(fd, 200, max::daemon::gdrive::status_json());
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/config") {
+    std::string cid, csec, msg;
+    (void)extract_json_string(body, "client_id", cid);
+    (void)extract_json_string(body, "client_secret", csec);
+    const bool ok = max::daemon::gdrive::save_config(cid, csec, msg);
+    send_json(fd, ok ? 200 : 400,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/auth") {
+    std::string out_json, err;
+    if (max::daemon::gdrive::start_device_auth(out_json, err)) {
+      send_json(fd, 200, out_json);
+    } else {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+    }
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/disconnect") {
+    std::string msg;
+    const bool ok = max::daemon::gdrive::disconnect(msg);
+    send_json(fd, 200,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  }
+  if (method == "GET" && path == "/api/gdrive/files") {
+    std::string files_json, err;
+    if (max::daemon::gdrive::list_backups_json(files_json, err)) {
+      if (!files_json.empty() && files_json.front() == '{') {
+        send_json(fd, 200, "{\"ok\":true," + files_json.substr(1));
+      } else {
+        send_json(fd, 200, "{\"ok\":true,\"files\":[]}");
+      }
+    } else {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+    }
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/backup") {
+    std::string uid, tid, msg;
+    (void)extract_json_string(body, "uid", uid);
+    (void)extract_json_string(body, "tid", tid);
+    if (!is_safe_token(uid) || !is_safe_token(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid or tid\"}");
+      return;
+    }
+    const std::string src_dir = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string archive =
+        tid + "_" + uid + "_" + std::to_string(static_cast<long long>(std::time(nullptr))) + ".tar";
+    const bool ok = max::daemon::gdrive::backup_dir(src_dir, archive, msg);
+    send_json(fd, ok ? 200 : 400,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/restore") {
+    std::string file_id, uid, tid, msg;
+    (void)extract_json_string(body, "file_id", file_id);
+    (void)extract_json_string(body, "uid", uid);
+    (void)extract_json_string(body, "tid", tid);
+    if (file_id.empty() || !is_safe_token(uid) || !is_safe_token(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid file_id, uid, or tid\"}");
+      return;
+    }
+    const std::string dest_dir = "/user/home/" + uid + "/savedata/" + tid;
+    const bool ok = max::daemon::gdrive::restore_backup(file_id, dest_dir, msg);
+    send_json(fd, ok ? 200 : 400,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
     return;
   }
   if (method == "GET" && path == "/api/saves/profiles") {

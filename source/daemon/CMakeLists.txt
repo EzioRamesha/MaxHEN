@@ -29,6 +29,28 @@ target_include_directories(daemon PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/cheat_support"
   "${_ntfs_dir}"
 )
+if(MAXHEN_PLATFORM STREQUAL "PS5")
+  set(MAX_CURL_ROOT "${PS5_PAYLOAD_SDK}/target/user/homebrew")
+  set(MAX_CURL_CA_BUNDLE "${MAX_CURL_ROOT}/etc/ca-bundle.crt")
+  if(EXISTS "${MAX_CURL_ROOT}/include/curl/curl.h" AND
+     EXISTS "${MAX_CURL_ROOT}/lib/libcurl.a" AND
+     EXISTS "${MAX_CURL_CA_BUNDLE}")
+    target_compile_definitions(daemon PRIVATE
+      CURL_STATICLIB
+      MAX_DAEMON_HAS_CURL=1
+      MAX_CURL_CA_BUNDLE="${MAX_CURL_CA_BUNDLE}"
+    )
+    set_source_files_properties(
+      "${CMAKE_CURRENT_SOURCE_DIR}/source/daemon_gdrive.cpp"
+      PROPERTIES OBJECT_DEPENDS "${MAX_CURL_CA_BUNDLE}"
+    )
+    target_include_directories(daemon SYSTEM PRIVATE "${MAX_CURL_ROOT}/include")
+    target_link_directories(daemon PRIVATE
+      "${MAX_CURL_ROOT}/lib"
+      "${PS5_PAYLOAD_SDK}/target/lib"
+    )
+  endif()
+endif()
 add_dependencies(daemon max_version)
 # Supervises private :9020 via external :9021 (raw ELF bytes), then restarts
 # staged /data/MaxHEN/bin/util.elf via private :9020 file: URI.
@@ -56,5 +78,11 @@ target_link_libraries(daemon PRIVATE
   $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceAudioOut>
   SceNetCtl
   $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:SceSysCore>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:curl>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:psl>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:ssl>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:crypto>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:zstd>
+  $<$<STREQUAL:${MAXHEN_PLATFORM},PS5>:z>
   kernel_sys
 )

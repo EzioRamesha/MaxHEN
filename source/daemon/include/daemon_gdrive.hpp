@@ -1,0 +1,31 @@
+#pragma once
+
+#include <string>
+
+namespace max::daemon::gdrive {
+
+/** Returns JSON describing Google Drive configuration, auth state, and active device-flow prompt. */
+std::string status_json();
+
+/** Saves the user's own Google Cloud OAuth2 Client ID & Secret locally (/data/MaxHEN/gdrive_config.json). */
+bool save_config(const std::string &client_id, const std::string &client_secret,
+                 std::string &out_msg);
+
+/** Starts Google OAuth2 Device Authorization Flow (scope: drive.file) and polls in the background. */
+bool start_device_auth(std::string &out_json, std::string &out_err);
+
+/** Disconnects Google Drive by deleting the locally stored OAuth2 tokens. */
+bool disconnect(std::string &out_msg);
+
+/** Lists save backup .tar files inside the user's MaxHEN_Saves Google Drive folder as JSON. */
+bool list_backups_json(std::string &out_json, std::string &out_err);
+
+/** Archives `src_dir` to a .tar file and uploads it to MaxHEN_Saves on Google Drive. */
+bool backup_dir(const std::string &src_dir, const std::string &archive_name,
+                std::string &out_msg);
+
+/** Downloads `file_id` from Google Drive and restores it into `dest_dir` (making a safety backup first). */
+bool restore_backup(const std::string &file_id, const std::string &dest_dir,
+                    std::string &out_msg);
+
+} // namespace max::daemon::gdrive

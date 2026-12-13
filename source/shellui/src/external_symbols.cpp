@@ -29,6 +29,10 @@ int (*sceSystemServiceGetAppTitleId)(int appid, char* titleid) = nullptr;
 /* ====================================== Dynamic libkernel_sys Symbols ===================================*/
 int (*sceKernelGetProcessName)(int pid, char* name) = nullptr;
 int (*sceKernelGetCurrentFanDuty)(uint16_t* out_duty, uint64_t* out_chassis_info) = nullptr;
+int (*sceKernelGetSocClock)(uint32_t* out_raw_domains) = nullptr;
+int (*sceKernelGetSocPowerConsumption)(void* out_raw) = nullptr;
+int (*sceKernelGetCpuCoreClock)(int* out_mhz_per_core) = nullptr;
+long (*sceKernelGetCpuFrequency)(void) = nullptr;
 int (*sceKernelMprotect)(void* addr, size_t len, int prot) = nullptr;
 int (*sceKernelDebugOutText)(int DBG_CHANNEL, const char* text) = nullptr;
 int (*sceKernelMkdir)( const char* path,int mode) = nullptr;

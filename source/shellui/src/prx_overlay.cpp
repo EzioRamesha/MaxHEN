@@ -85,12 +85,12 @@ struct OverlaySessionState {
   bool has_built_cfg = false;
 
   char gpu_temp[32] = {};
-  char gpu_usage[32] = {};
+  char gpu_usage[48] = {};
   char cpu_temp[32] = {};
   char cpu_usage[120] = {};
-  char ram_str[32] = {};
+  char ram_str[48] = {};
   char ip_address[64] = {};
-  char fan_str[32] = "--%";
+  char fan_str[48] = "--%";
   char fps_str[16] = "--";
   bool vr_hidden = false;
   int frames_until_vr_check = 0;
@@ -263,10 +263,39 @@ void update_overlay_metrics(const max::Settings &cfg) {
   }
 
   (void)sample_cpu_usage(cfg, g_overlay.cpu_usage, sizeof(g_overlay.cpu_usage));
+  if (!cfg.all_cpu_usage && (cfg.overlay_cpu)) {
+    int cpu_mhz = 0;
+    int core_clocks[16] = {};
+    if (sceKernelGetCpuCoreClock && sceKernelGetCpuCoreClock(core_clocks) == 0) {
+      for (int c = 0; c < 16; ++c) {
+        if (core_clocks[c] > cpu_mhz)
+          cpu_mhz = core_clocks[c];
+      }
+    }
+    if (cpu_mhz <= 0 && sceKernelGetCpuFrequency) {
+      const long hz = sceKernelGetCpuFrequency();
+      if (hz > 0)
+        cpu_mhz = static_cast<int>(hz / 1000000L);
+    }
+    if (cpu_mhz > 0) {
+      const size_t len = std::strlen(g_overlay.cpu_usage);
+      if (len + 12 < sizeof(g_overlay.cpu_usage)) {
+        std::snprintf(g_overlay.cpu_usage + len, sizeof(g_overlay.cpu_usage) - len,
+                      " @%.1fG", static_cast<float>(cpu_mhz) / 1000.0f);
+      }
+    }
+  }
 
   if (cfg.overlay_ram) {
     PageTableMemory ram{};
-    if (read_page_table_stats(kVmSystem, kPageTableRam, &ram)) {
+    PageTableMemory vram{};
+    const bool has_ram = read_page_table_stats(kVmSystem, kPageTableRam, &ram);
+    const bool has_vram = read_page_table_stats(kVmSystem, kPageTableVram, &vram);
+    if (has_ram && has_vram && vram.total > 0) {
+      std::snprintf(g_overlay.ram_str, sizeof(g_overlay.ram_str), "%uM V:%uM",
+                    static_cast<unsigned>(ram.used),
+                    static_cast<unsigned>(vram.used));
+    } else if (has_ram) {
       std::snprintf(g_overlay.ram_str, sizeof(g_overlay.ram_str), "%u MB",
                     static_cast<unsigned>(ram.used));
     }
@@ -286,6 +315,12 @@ void update_overlay_metrics(const max::Settings &cfg) {
       std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "--");
     }
     PageTableMemory vram{};
+    uint32_t gpu_mhz = 0;
+    if (sceKernelGetSocClock) {
+      uint32_t soc_clocks[32] = {};
+      if (sceKernelGetSocClock(soc_clocks) == 0)
+        gpu_mhz = soc_clocks[20]; // GFXCLK
+    }
     if (read_page_table_stats(kVmSystem, kPageTableVram, &vram)) {
       const float pct =
           (vram.total > 0)
@@ -293,8 +328,16 @@ void update_overlay_metrics(const max::Settings &cfg) {
                  static_cast<float>(vram.total)) *
                     100.0f
               : 0.0f;
-      std::snprintf(g_overlay.gpu_usage, sizeof(g_overlay.gpu_usage), "%.0f%%",
-                    pct);
+      if (gpu_mhz > 0) {
+        std::snprintf(g_overlay.gpu_usage, sizeof(g_overlay.gpu_usage),
+                      "%.0f%% %uM", pct, gpu_mhz);
+      } else {
+        std::snprintf(g_overlay.gpu_usage, sizeof(g_overlay.gpu_usage), "%.0f%%",
+                      pct);
+      }
+    } else if (gpu_mhz > 0) {
+      std::snprintf(g_overlay.gpu_usage, sizeof(g_overlay.gpu_usage), "%uMHz",
+                    gpu_mhz);
     }
   }
 
@@ -319,12 +362,42 @@ void update_overlay_metrics(const max::Settings &cfg) {
   if (cfg.overlay_fan) {
     uint16_t duty = 0;
     uint64_t chassis = 0;
+    char base[16] = "--%";
     if (sceKernelGetCurrentFanDuty &&
         sceKernelGetCurrentFanDuty(&duty, &chassis) == 0) {
-      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%.0f%%",
+      std::snprintf(base, sizeof(base), "%.0f%%",
                     static_cast<double>(duty) * 100.0 / 1024.0);
+    }
+    float power_w = 0.0f;
+    if (sceKernelGetSocPowerConsumption) {
+      struct {
+        uint32_t u32[28];
+      } sample{};
+      if (sceKernelGetSocPowerConsumption(&sample) == 0) {
+        uint32_t total_mw = 0;
+        for (int lane = 0; lane < 8; ++lane)
+          total_mw += sample.u32[lane * 3];
+        if (total_mw > 0)
+          power_w = static_cast<float>(total_mw) / 1000.0f;
+      }
+    }
+    int ssd_temp = 0;
+    const bool has_ssd =
+        sceKernelGetSocSensorTemperature(2, &ssd_temp) == 0 &&
+        ssd_temp >= 20 && ssd_temp <= 130;
+    if (power_w > 0.1f && has_ssd) {
+      const int ssd_disp = cfg.overlay_fahrenheit ? ((ssd_temp * 9) / 5 + 32) : ssd_temp;
+      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s %.0fW SSD:%d%c",
+                    base, power_w, ssd_disp, cfg.overlay_fahrenheit ? 'F' : 'C');
+    } else if (power_w > 0.1f) {
+      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s %.0fW",
+                    base, power_w);
+    } else if (has_ssd) {
+      const int ssd_disp = cfg.overlay_fahrenheit ? ((ssd_temp * 9) / 5 + 32) : ssd_temp;
+      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s SSD:%d%c",
+                    base, ssd_disp, cfg.overlay_fahrenheit ? 'F' : 'C');
     } else {
-      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "--%%");
+      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s", base);
     }
   }
 }
