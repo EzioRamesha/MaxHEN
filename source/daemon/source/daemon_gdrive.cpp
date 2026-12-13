@@ -22,19 +22,16 @@
 
 #if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
 #include <curl/curl.h>
-#if defined(__PROSPERO__)
-#include <orbis/Net.h>
-#endif
 
 __asm__(
-    ".section .rodata\n"
+    ".pushsection .rodata\n"
     ".balign 16\n"
     ".global max_daemon_ca_bundle_start\n"
     "max_daemon_ca_bundle_start:\n"
     ".incbin \"" MAX_CURL_CA_BUNDLE "\"\n"
     ".global max_daemon_ca_bundle_end\n"
     "max_daemon_ca_bundle_end:\n"
-    ".previous\n");
+    ".popsection\n");
 extern "C" const unsigned char max_daemon_ca_bundle_start[];
 extern "C" const unsigned char max_daemon_ca_bundle_end[];
 #endif
@@ -44,10 +41,12 @@ namespace {
 
 constexpr const char *kConfigPath = "/data/MaxHEN/gdrive_config.json";
 constexpr const char *kTokenPath = "/data/MaxHEN/gdrive_token.json";
+#if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
 constexpr const char *kTmpTarUpload = "/data/MaxHEN/tmp/gd_upload.tar";
 constexpr const char *kTmpTarRestore = "/data/MaxHEN/tmp/gd_restore.tar";
 constexpr const char *kDriveScope = "https://www.googleapis.com/auth/drive.file";
 constexpr const char *kFolderName = "MaxHEN_Saves";
+#endif
 
 struct DriveState {
   std::mutex mu;
@@ -91,6 +90,7 @@ std::string json_esc(const std::string &s) {
   return out;
 }
 
+#if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
 std::string url_encode(const std::string &s) {
   static constexpr char kHex[] = "0123456789ABCDEF";
   std::string out;
@@ -106,6 +106,7 @@ std::string url_encode(const std::string &s) {
   }
   return out;
 }
+#endif
 
 void ensure_parent_dirs() {
   (void)::mkdir("/data/MaxHEN", 0777);
@@ -180,6 +181,8 @@ void load_locked() {
   }
 }
 
+#if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
+
 bool save_tokens_locked() {
   cJSON *root = cJSON_CreateObject();
   if (!root)
@@ -198,15 +201,10 @@ bool save_tokens_locked() {
   return write_file_str(kTokenPath, json);
 }
 
-#if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
-
 bool ensure_curl_ready() {
   static std::once_flag once;
   static bool ok = false;
   std::call_once(once, []() {
-#if defined(__PROSPERO__)
-    (void)sceNetInit();
-#endif
     ok = (curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK);
   });
   return ok;
