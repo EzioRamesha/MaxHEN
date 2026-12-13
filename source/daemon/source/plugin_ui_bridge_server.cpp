@@ -1,7 +1,9 @@
 #include "plugin_ui_bridge_server.hpp"
 
 #include <max/ipc_server.hpp>
+#ifndef MAX_HOST_TEST
 #include <max/kernel_sdk.h>
+#endif
 #include <max/log.h>
 #include <max/plugin_ui_bridge.hpp>
 #include <max/system_tmp.h>
