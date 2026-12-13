@@ -13,6 +13,7 @@
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
+#include <map>
 #include <mutex>
 #include <string>
 #include <sys/stat.h>
@@ -69,6 +70,12 @@ struct DriveState {
   std::string user_code;
   std::string verification_url;
   std::string last_error;
+
+  bool auto_sync = false;
+  int auto_sync_min = 10;
+  int64_t last_sync_at = 0;
+  bool sync_thread_started = false;
+  std::map<std::string, uint64_t> last_dir_sig;
 } g_drive;
 
 std::string json_esc(const std::string &s) {
@@ -168,6 +175,8 @@ void load_locked() {
     if (root) {
       g_drive.client_id = max_cjson::string_item(root, "client_id", "");
       g_drive.client_secret = max_cjson::string_item(root, "client_secret", "");
+      g_drive.auto_sync = max_cjson::bool_item(root, "auto_sync", false);
+      g_drive.auto_sync_min = std::max(1, max_cjson::int_item(root, "auto_sync_min", 10));
       cJSON_Delete(root);
     }
   }
@@ -191,7 +200,130 @@ void load_locked() {
   }
 }
 
+bool save_config_locked() {
+  cJSON *root = cJSON_CreateObject();
+  if (!root)
+    return false;
+  cJSON_AddStringToObject(root, "client_id", g_drive.client_id.c_str());
+  cJSON_AddStringToObject(root, "client_secret", g_drive.client_secret.c_str());
+  cJSON_AddBoolToObject(root, "auto_sync", g_drive.auto_sync);
+  cJSON_AddNumberToObject(root, "auto_sync_min", g_drive.auto_sync_min);
+  char *printed = cJSON_PrintUnformatted(root);
+  cJSON_Delete(root);
+  if (!printed)
+    return false;
+  std::string json(printed);
+  cJSON_free(printed);
+  return write_file_str(kConfigPath, json);
+}
+
 #if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
+
+uint64_t dir_fingerprint(const std::string &dir_path) {
+  DIR *d = ::opendir(dir_path.c_str());
+  if (!d)
+    return 0;
+  uint64_t sig = 1469598103934665603ULL;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    const std::string full = dir_path + "/" + de->d_name;
+    struct stat st {};
+    if (::stat(full.c_str(), &st) != 0)
+      continue;
+    if (S_ISDIR(st.st_mode)) {
+      sig ^= dir_fingerprint(full);
+      sig *= 1099511628211ULL;
+    } else if (S_ISREG(st.st_mode)) {
+      sig ^= static_cast<uint64_t>(st.st_size) ^
+             (static_cast<uint64_t>(st.st_mtime) << 20);
+      sig *= 1099511628211ULL;
+    }
+  }
+  ::closedir(d);
+  return sig;
+}
+
+void run_auto_sync_pass() {
+  std::vector<std::tuple<std::string, std::string, std::string, uint64_t>> todo;
+  DIR *hd = ::opendir("/user/home");
+  if (!hd)
+    return;
+  struct dirent *ude = nullptr;
+  while ((ude = ::readdir(hd)) != nullptr) {
+    if (ude->d_name[0] == '.')
+      continue;
+    const std::string uid = ude->d_name;
+    for (const char *sub : {"savedata_prospero", "savedata"}) {
+      const std::string root = "/user/home/" + uid + "/" + sub;
+      DIR *sd = ::opendir(root.c_str());
+      if (!sd)
+        continue;
+      struct dirent *tde = nullptr;
+      while ((tde = ::readdir(sd)) != nullptr) {
+        const std::string tid = tde->d_name;
+        if (tid.size() != 9 || (tid.rfind("PPSA", 0) != 0 && tid.rfind("CUSA", 0) != 0))
+          continue;
+        const std::string full = root + "/" + tid;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+          continue;
+        const uint64_t fp = dir_fingerprint(full);
+        if (fp == 0)
+          continue;
+        std::lock_guard<std::mutex> lk(g_drive.mu);
+        const std::string key = uid + "/" + tid;
+        auto it = g_drive.last_dir_sig.find(key);
+        if (it == g_drive.last_dir_sig.end() || it->second != fp) {
+          todo.emplace_back(full, tid + "_" + uid + "_auto.tar", key, fp);
+        }
+      }
+      ::closedir(sd);
+    }
+  }
+  ::closedir(hd);
+
+  for (const auto &[src, name, key, fp] : todo) {
+    std::string msg;
+    if (backup_dir(src, name, msg)) {
+      std::lock_guard<std::mutex> lk(g_drive.mu);
+      g_drive.last_dir_sig[key] = fp;
+      g_drive.last_sync_at = static_cast<int64_t>(std::time(nullptr));
+    }
+  }
+}
+
+void ensure_auto_sync_thread_locked() {
+  if (g_drive.sync_thread_started)
+    return;
+  g_drive.sync_thread_started = true;
+  std::thread([]() {
+    int elapsed = 0;
+    for (;;) {
+      ::sleep(5);
+      bool should_run = false;
+      {
+        std::lock_guard<std::mutex> lk(g_drive.mu);
+        load_locked();
+        const bool connected = !g_drive.client_id.empty() &&
+                               !g_drive.client_secret.empty() &&
+                               !g_drive.refresh_token.empty();
+        if (g_drive.auto_sync && connected) {
+          elapsed += 5;
+          if (elapsed >= g_drive.auto_sync_min * 60) {
+            elapsed = 0;
+            should_run = true;
+          }
+        } else {
+          elapsed = 0;
+        }
+      }
+      if (should_run)
+        run_auto_sync_pass();
+    }
+  }).detach();
+}
 
 bool save_tokens_locked() {
   cJSON *root = cJSON_CreateObject();
@@ -694,6 +826,9 @@ bool extract_tar_to_dir(const char *tar_path, const std::string &dest_dir,
 std::string status_json() {
   std::lock_guard<std::mutex> lk(g_drive.mu);
   load_locked();
+#if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
+  ensure_auto_sync_thread_locked();
+#endif
   const bool configured =
       !g_drive.client_id.empty() && !g_drive.client_secret.empty();
   const bool builtin_client =
@@ -703,6 +838,9 @@ std::string status_json() {
          (configured ? "true" : "false") +
          ",\"builtin_client\":" + (builtin_client ? "true" : "false") +
          ",\"connected\":" + (connected ? "true" : "false") +
+         ",\"auto_sync\":" + (g_drive.auto_sync ? "true" : "false") +
+         ",\"auto_sync_min\":" + std::to_string(g_drive.auto_sync_min) +
+         ",\"last_sync_at\":" + std::to_string(static_cast<long long>(g_drive.last_sync_at)) +
          ",\"polling\":" + (g_drive.polling ? "true" : "false") +
          ",\"client_id\":\"" + json_esc(g_drive.client_id) +
          "\",\"user_code\":\"" + json_esc(g_drive.user_code) +
@@ -730,22 +868,29 @@ bool save_config(const std::string &client_id, const std::string &client_secret,
     g_drive.folder_id.clear();
     (void)::unlink(kTokenPath);
   }
-  cJSON *root = cJSON_CreateObject();
-  cJSON_AddStringToObject(root, "client_id", g_drive.client_id.c_str());
-  cJSON_AddStringToObject(root, "client_secret", g_drive.client_secret.c_str());
-  char *printed = cJSON_PrintUnformatted(root);
-  cJSON_Delete(root);
-  if (!printed) {
-    out_msg = "Out of memory";
-    return false;
-  }
-  std::string json(printed);
-  cJSON_free(printed);
-  if (!write_file_str(kConfigPath, json)) {
+  if (!save_config_locked()) {
     out_msg = "Failed to save /data/MaxHEN/gdrive_config.json";
     return false;
   }
   out_msg = "Google Drive OAuth credentials saved locally";
+  return true;
+}
+
+bool set_auto_sync(bool enabled, int interval_min, std::string &out_msg) {
+  std::lock_guard<std::mutex> lk(g_drive.mu);
+  load_locked();
+  g_drive.auto_sync = enabled;
+  g_drive.auto_sync_min = std::max(1, interval_min);
+#if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
+  ensure_auto_sync_thread_locked();
+#endif
+  if (!save_config_locked()) {
+    out_msg = "Failed to save auto-sync setting";
+    return false;
+  }
+  out_msg = enabled ? ("Google Drive auto-sync enabled (every " +
+                       std::to_string(g_drive.auto_sync_min) + " min)")
+                    : "Google Drive auto-sync disabled";
   return true;
 }
 

@@ -11,6 +11,9 @@ std::string status_json();
 bool save_config(const std::string &client_id, const std::string &client_secret,
                  std::string &out_msg);
 
+/** Enables/disables automatic background sync of all game saves to Google Drive (default 10 min). */
+bool set_auto_sync(bool enabled, int interval_min, std::string &out_msg);
+
 /** Starts Google OAuth2 Device Authorization Flow (scope: drive.file) and polls in the background. */
 bool start_device_auth(std::string &out_json, std::string &out_err);
 

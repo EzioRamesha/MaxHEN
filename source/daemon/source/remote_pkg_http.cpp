@@ -713,11 +713,16 @@ const char kIndexHtmlBody2[] = R"HTML(
       <div class="sub" style="margin-bottom:10px">
         1-click Google Sign-In using restricted <code>drive.file</code> scope (MaxHEN can only access files it creates in <code>MaxHEN_Saves/</code>, never your personal Drive). Tokens stay locally on your PS5.
       </div>
-      <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
+      <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center">
         <button class="btn" style="padding:8px 16px;font-size:13px;font-weight:700" id="gdConnectBtn">G &nbsp;Sign in with Google</button>
         <button class="btn hidden" style="padding:7px 13px;font-size:12px" id="gdBackupAllBtn">☁️ Backup All Saves → Drive</button>
+        <button class="btn sec hidden" style="padding:7px 13px;font-size:12px" id="gdLoadFilesBtn">☁️↓ Refresh / Restore from Drive</button>
+        <label id="gdAutoSyncLbl" class="hidden" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+          <input type="checkbox" id="gdAutoSyncChk"> Auto-Sync All Saves Every 10 Min
+        </label>
         <button class="btn danger hidden" style="padding:7px 13px;font-size:12px" id="gdDisconnectBtn">Sign Out</button>
       </div>
+      <div id="gdCloudHeader" class="hidden" style="font-size:12px;font-weight:700;margin-bottom:6px;color:var(--accent)">☁️ Google Drive Cloud Backups (Click 📥 Restore to restore any save to PS5)</div>
       <details id="gdSetupDetails" style="margin-bottom:10px;font-size:12px;color:var(--muted)">
         <summary style="cursor:pointer;color:var(--accent);font-weight:600">⚙️ OAuth Credentials (Optional — Use Your Own Google Cloud App)</summary>
         <div style="margin-top:6px;line-height:1.5;margin-bottom:8px">
@@ -4140,6 +4145,10 @@ async function gdLoadStatus(){
       $("gdConnectBtn").classList.add("hidden");
       $("gdDisconnectBtn").classList.remove("hidden");
       $("gdBackupAllBtn").classList.remove("hidden");
+      $("gdLoadFilesBtn").classList.remove("hidden");
+      $("gdAutoSyncLbl").classList.remove("hidden");
+      $("gdCloudHeader").classList.remove("hidden");
+      $("gdAutoSyncChk").checked=!!d.auto_sync;
       $("gdAuthBox").classList.add("hidden");
       if(gdPollTimer){clearInterval(gdPollTimer);gdPollTimer=null;}
       gdLoadFiles();
@@ -4156,6 +4165,9 @@ async function gdLoadStatus(){
       $("gdConnectBtn").classList.remove("hidden");
       $("gdDisconnectBtn").classList.add("hidden");
       $("gdBackupAllBtn").classList.add("hidden");
+      $("gdLoadFilesBtn").classList.add("hidden");
+      $("gdAutoSyncLbl").classList.add("hidden");
+      $("gdCloudHeader").classList.add("hidden");
       $("gdAuthBox").classList.add("hidden");
       if(gdPollTimer){clearInterval(gdPollTimer);gdPollTimer=null;}
       $("gdFilesList").innerHTML=d.error?(`<div class="sub">${escHtml(d.error)}</div>`):'<div class="sub">Connect your Google Drive to view and restore cloud save backups.</div>';
@@ -4190,6 +4202,12 @@ async function gdLoadFiles(){
   }catch(e){fl.innerHTML='<div class="sub">Error loading Drive backups</div>';}
 }
 $("gdRefreshBtn").onclick=gdLoadStatus;
+$("gdLoadFilesBtn").onclick=gdLoadFiles;
+$("gdAutoSyncChk").onchange=async()=>{
+  const enabled=$("gdAutoSyncChk").checked;
+  const r=await fetch("/api/gdrive/auto_sync",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled,interval_min:10})});
+  const d=await r.json();toast(d.message||(enabled?"Auto-sync ON":"Auto-sync OFF"));
+};
 $("gdSaveCfgBtn").onclick=async()=>{
   const client_id=$("gdClientId").value.trim();
   const client_secret=$("gdClientSecret").value.trim();
@@ -7808,6 +7826,18 @@ void handle_client(int fd) {
                   ",\"message\":\"" + json_escape(msg) + "\"}");
     return;
   }
+  if (method == "POST" && path == "/api/gdrive/auto_sync") {
+    bool enabled = false;
+    int interval_min = 10;
+    std::string msg;
+    (void)extract_json_bool(body, "enabled", enabled);
+    (void)extract_json_int(body, "interval_min", interval_min);
+    const bool ok = max::daemon::gdrive::set_auto_sync(enabled, interval_min, msg);
+    send_json(fd, ok ? 200 : 400,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  }
   if (method == "POST" && path == "/api/gdrive/auth") {
     std::string out_json, err;
     if (max::daemon::gdrive::start_device_auth(out_json, err)) {
@@ -10064,6 +10094,18 @@ void handle_client(int fd) {
     (void)extract_json_string(body, "client_id", cid);
     (void)extract_json_string(body, "client_secret", csec);
     const bool ok = max::daemon::gdrive::save_config(cid, csec, msg);
+    send_json(fd, ok ? 200 : 400,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  }
+  if (method == "POST" && path == "/api/gdrive/auto_sync") {
+    bool enabled = false;
+    int interval_min = 10;
+    std::string msg;
+    (void)extract_json_bool(body, "enabled", enabled);
+    (void)extract_json_int(body, "interval_min", interval_min);
+    const bool ok = max::daemon::gdrive::set_auto_sync(enabled, interval_min, msg);
     send_json(fd, ok ? 200 : 400,
               std::string("{\"ok\":") + (ok ? "true" : "false") +
                   ",\"message\":\"" + json_escape(msg) + "\"}");
