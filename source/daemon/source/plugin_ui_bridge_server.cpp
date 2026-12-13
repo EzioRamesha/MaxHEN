@@ -489,7 +489,7 @@ bool is_client_connected() {
 
 #if defined(__ORBIS__) || defined(PS4)
 extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path);
-#else
+#elif !defined(MAX_HOST_TEST)
 extern "C" int sceKernelLoadStartModule(const char *name, size_t argc,
                                         const void *argv, uint32_t flags,
                                         uint32_t opt, int *result);
@@ -587,8 +587,10 @@ bool install_pkg(const std::string &system_pkg_path) {
 #if defined(__ORBIS__) || defined(PS4)
   return max_ps4_bgft_install_pkg(system_pkg_path.c_str());
 #else
+#ifndef MAX_HOST_TEST
   if (daemon_ps5_appinst_install(system_pkg_path))
     return true;
+#endif
   std::lock_guard<std::mutex> send_lock(g_send_mutex);
   const int client = g_client.load(std::memory_order_acquire);
   if (client < 0)
