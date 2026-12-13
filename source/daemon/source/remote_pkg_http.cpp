@@ -8083,7 +8083,7 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing PKG name or size\"}");
       return;
     }
-    const std::string clean_name = sanitize_name(name);
+    const std::string clean_name = sanitize_pkg_name(name);
     if (clean_name.size() < 5) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PKG filename\"}");
       return;
