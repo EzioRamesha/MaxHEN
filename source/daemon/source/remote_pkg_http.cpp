@@ -4197,10 +4197,15 @@ $("gdSaveCfgBtn").onclick=async()=>{
   const d=await r.json();toast(d.message||(d.ok?"Saved":"Failed"));gdLoadStatus();
 };
 $("gdConnectBtn").onclick=async()=>{
+  const cid=$("gdClientId").value.trim();
+  const csec=$("gdClientSecret").value.trim();
+  if(cid&&csec){
+    await fetch("/api/gdrive/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({client_id:cid,client_secret:csec})});
+  }
   const r=await fetch("/api/gdrive/auth",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
   const d=await r.json();
   if(!d.ok){
-    toast(d.message||"Configure OAuth Client ID once below");
+    toast(d.message||"Enter your Google OAuth Client ID & Secret below");
     const det=$("gdSetupDetails");if(det)det.open=true;
   }else if(d.user_code){
     const base=d.verification_url||"https://www.google.com/device";
