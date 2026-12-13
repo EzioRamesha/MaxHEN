@@ -4202,6 +4202,10 @@ $("gdConnectBtn").onclick=async()=>{
   if(!d.ok){
     toast(d.message||"Configure OAuth Client ID once below");
     const det=$("gdSetupDetails");if(det)det.open=true;
+  }else if(d.user_code){
+    const base=d.verification_url||"https://www.google.com/device";
+    const popUrl=base+(base.includes("?")?"&":"?")+"user_code="+encodeURIComponent(d.user_code);
+    window.open(popUrl,"MaxHEN_Google_SignIn","width=520,height=680");
   }
   gdLoadStatus();
 };
