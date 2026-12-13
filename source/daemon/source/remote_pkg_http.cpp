@@ -7827,7 +7827,11 @@ void handle_client(int fd) {
     std::string uid, tid, msg;
     (void)extract_json_string(body, "uid", uid);
     (void)extract_json_string(body, "tid", tid);
-    if (!is_safe_token(uid) || !is_safe_token(tid)) {
+    auto valid_tok = [](const std::string &s) {
+      return !s.empty() && s.find('/') == std::string::npos &&
+             s.find("..") == std::string::npos;
+    };
+    if (!valid_tok(uid) || !valid_tok(tid)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid or tid\"}");
       return;
     }
@@ -7845,7 +7849,11 @@ void handle_client(int fd) {
     (void)extract_json_string(body, "file_id", file_id);
     (void)extract_json_string(body, "uid", uid);
     (void)extract_json_string(body, "tid", tid);
-    if (file_id.empty() || !is_safe_token(uid) || !is_safe_token(tid)) {
+    auto valid_tok = [](const std::string &s) {
+      return !s.empty() && s.find('/') == std::string::npos &&
+             s.find("..") == std::string::npos;
+    };
+    if (file_id.empty() || !valid_tok(uid) || !valid_tok(tid)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid file_id, uid, or tid\"}");
       return;
     }
@@ -10070,7 +10078,11 @@ void handle_client(int fd) {
     std::string uid, tid, msg;
     (void)extract_json_string(body, "uid", uid);
     (void)extract_json_string(body, "tid", tid);
-    if (!is_safe_token(uid) || !is_safe_token(tid)) {
+    auto valid_tok = [](const std::string &s) {
+      return !s.empty() && s.find('/') == std::string::npos &&
+             s.find("..") == std::string::npos;
+    };
+    if (!valid_tok(uid) || !valid_tok(tid)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid or tid\"}");
       return;
     }
@@ -10088,7 +10100,11 @@ void handle_client(int fd) {
     (void)extract_json_string(body, "file_id", file_id);
     (void)extract_json_string(body, "uid", uid);
     (void)extract_json_string(body, "tid", tid);
-    if (file_id.empty() || !is_safe_token(uid) || !is_safe_token(tid)) {
+    auto valid_tok = [](const std::string &s) {
+      return !s.empty() && s.find('/') == std::string::npos &&
+             s.find("..") == std::string::npos;
+    };
+    if (file_id.empty() || !valid_tok(uid) || !valid_tok(tid)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid file_id, uid, or tid\"}");
       return;
     }
