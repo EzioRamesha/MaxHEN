@@ -7835,7 +7835,13 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid or tid\"}");
       return;
     }
-    const std::string src_dir = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string p_prospero = "/user/home/" + uid + "/savedata_prospero/" + tid;
+    const std::string p_ps4 = "/user/home/" + uid + "/savedata/" + tid;
+    struct stat pst {};
+    const std::string src_dir =
+        (::stat(p_prospero.c_str(), &pst) == 0 && S_ISDIR(pst.st_mode))
+            ? p_prospero
+            : p_ps4;
     const std::string archive =
         tid + "_" + uid + "_" + std::to_string(static_cast<long long>(std::time(nullptr))) + ".tar";
     const bool ok = max::daemon::gdrive::backup_dir(src_dir, archive, msg);
@@ -7857,7 +7863,10 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid file_id, uid, or tid\"}");
       return;
     }
-    const std::string dest_dir = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string dest_dir =
+        (tid.rfind("PPSA", 0) == 0)
+            ? ("/user/home/" + uid + "/savedata_prospero/" + tid)
+            : ("/user/home/" + uid + "/savedata/" + tid);
     const bool ok = max::daemon::gdrive::restore_backup(file_id, dest_dir, msg);
     send_json(fd, ok ? 200 : 400,
               std::string("{\"ok\":") + (ok ? "true" : "false") +
@@ -9028,26 +9037,24 @@ void handle_client(int fd) {
           continue;
         const std::string ud = dest_root + "/" + de->d_name;
         if (tid.empty()) {
-          const std::string sd = std::string("/user/home/") + de->d_name + "/savedata";
-          struct stat st {};
-          if (::stat(sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
-            mkdirs_for_parent(ud + "/x");
-            (void)::mkdir(ud.c_str(), 0777);
-            items.push_back({sd, ud + "/savedata"});
+          for (const char *sub : {"savedata_prospero", "savedata_prospero_meta", "savedata", "savedata_meta"}) {
+            const std::string sd = std::string("/user/home/") + de->d_name + "/" + sub;
+            struct stat st {};
+            if (::stat(sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+              mkdirs_for_parent(ud + "/x");
+              (void)::mkdir(ud.c_str(), 0777);
+              items.push_back({sd, ud + "/" + sub});
+            }
           }
         } else {
-          const std::string sd = std::string("/user/home/") + de->d_name + "/savedata/" + tid;
-          const std::string md = std::string("/user/home/") + de->d_name + "/savedata_meta/" + tid;
-          struct stat st {};
-          if (::stat(sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
-            mkdirs_for_parent(ud + "/savedata/x");
-            (void)::mkdir((ud + "/savedata").c_str(), 0777);
-            items.push_back({sd, ud + "/savedata/" + tid});
-          }
-          if (::stat(md.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
-            mkdirs_for_parent(ud + "/savedata_meta/x");
-            (void)::mkdir((ud + "/savedata_meta").c_str(), 0777);
-            items.push_back({md, ud + "/savedata_meta/" + tid});
+          for (const char *sub : {"savedata_prospero", "savedata_prospero_meta", "savedata", "savedata_meta"}) {
+            const std::string sd = std::string("/user/home/") + de->d_name + "/" + sub + "/" + tid;
+            struct stat st {};
+            if (::stat(sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+              mkdirs_for_parent(ud + "/" + sub + "/x");
+              (void)::mkdir((ud + "/" + sub).c_str(), 0777);
+              items.push_back({sd, ud + "/" + sub + "/" + tid});
+            }
           }
         }
       }
@@ -10086,7 +10093,13 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid or tid\"}");
       return;
     }
-    const std::string src_dir = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string p_prospero = "/user/home/" + uid + "/savedata_prospero/" + tid;
+    const std::string p_ps4 = "/user/home/" + uid + "/savedata/" + tid;
+    struct stat pst {};
+    const std::string src_dir =
+        (::stat(p_prospero.c_str(), &pst) == 0 && S_ISDIR(pst.st_mode))
+            ? p_prospero
+            : p_ps4;
     const std::string archive =
         tid + "_" + uid + "_" + std::to_string(static_cast<long long>(std::time(nullptr))) + ".tar";
     const bool ok = max::daemon::gdrive::backup_dir(src_dir, archive, msg);
@@ -10108,7 +10121,10 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid file_id, uid, or tid\"}");
       return;
     }
-    const std::string dest_dir = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string dest_dir =
+        (tid.rfind("PPSA", 0) == 0)
+            ? ("/user/home/" + uid + "/savedata_prospero/" + tid)
+            : ("/user/home/" + uid + "/savedata/" + tid);
     const bool ok = max::daemon::gdrive::restore_backup(file_id, dest_dir, msg);
     send_json(fd, ok ? 200 : 400,
               std::string("{\"ok\":") + (ok ? "true" : "false") +
@@ -10931,28 +10947,33 @@ void handle_client(int fd) {
       while ((ude = ::readdir(hd)) != nullptr) {
         if (ude->d_name[0] == '.') continue;
         const std::string uid = ude->d_name;
-        const std::string sd_root = "/user/home/" + uid + "/savedata";
-        DIR *sd = ::opendir(sd_root.c_str());
-        if (!sd) continue;
-        struct dirent *tde = nullptr;
-        while ((tde = ::readdir(sd)) != nullptr) {
-          const std::string tid = tde->d_name;
-          if (!is_valid_tid(tid)) continue;
-          const std::string full = sd_root + "/" + tid;
-          struct stat st {};
-          if (::stat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
-          const std::string vpath = "/data/MaxHEN/save_vault/" + uid + "/" + tid + "/savedata";
-          struct stat vst {};
-          const bool in_vault = (::stat(vpath.c_str(), &vst) == 0 && S_ISDIR(vst.st_mode));
-          const char *plat = (tid.rfind("CUSA", 0) == 0) ? "PS4" : "PS5";
-          if (!first) j += ",";
-          first = false;
-          j += "{\"uid\":\"" + json_escape(uid) + "\",\"tid\":\"" + json_escape(tid) +
-               "\",\"platform\":\"" + plat + "\",\"path\":\"" + json_escape(full) +
-               "\",\"in_vault\":" + (in_vault ? "true" : "false") +
-               ",\"mtime\":" + std::to_string(static_cast<long long>(st.st_mtime)) + "}";
+        for (const char *sub : {"savedata_prospero", "savedata"}) {
+          const std::string sd_root = "/user/home/" + uid + "/" + sub;
+          DIR *sd = ::opendir(sd_root.c_str());
+          if (!sd) continue;
+          struct dirent *tde = nullptr;
+          while ((tde = ::readdir(sd)) != nullptr) {
+            const std::string tid = tde->d_name;
+            if (!is_valid_tid(tid)) continue;
+            const std::string full = sd_root + "/" + tid;
+            struct stat st {};
+            if (::stat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+            const std::string vpath = "/data/MaxHEN/save_vault/" + uid + "/" + tid + "/" + sub;
+            const std::string vpath_legacy = "/data/MaxHEN/save_vault/" + uid + "/" + tid + "/savedata";
+            struct stat vst {};
+            const bool in_vault =
+                (::stat(vpath.c_str(), &vst) == 0 && S_ISDIR(vst.st_mode)) ||
+                (::stat(vpath_legacy.c_str(), &vst) == 0 && S_ISDIR(vst.st_mode));
+            const char *plat = (std::strcmp(sub, "savedata_prospero") == 0 || tid.rfind("PPSA", 0) == 0) ? "PS5" : "PS4";
+            if (!first) j += ",";
+            first = false;
+            j += "{\"uid\":\"" + json_escape(uid) + "\",\"tid\":\"" + json_escape(tid) +
+                 "\",\"platform\":\"" + plat + "\",\"path\":\"" + json_escape(full) +
+                 "\",\"in_vault\":" + (in_vault ? "true" : "false") +
+                 ",\"mtime\":" + std::to_string(static_cast<long long>(st.st_mtime)) + "}";
+          }
+          ::closedir(sd);
         }
-        ::closedir(sd);
       }
       ::closedir(hd);
     }
