@@ -8373,15 +8373,18 @@ void handle_client(int fd) {
     }
     const std::string url = "http://127.0.0.1:" + std::to_string(kDefaultPort) +
                             "/api/pkg/stream/" + sess->id + "/" + url_encode(clean_name);
-    const bool ok = plugin_ui_bridge::install_pkg_ex(url, content_id, sz);
-    if (!ok) {
-      std::lock_guard<std::mutex> lk(sess->mu);
-      sess->active = false;
-      sess->cv.notify_all();
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"Install failed or ShellUI bridge offline\"}");
-      return;
-    }
+    // Return stream session ID immediately so the browser starts polling
+    // /api/pkg/stream_next before AppInstUtil issues its synchronous HEAD/GET.
     send_json(fd, 200, "{\"ok\":true,\"id\":\"" + json_escape(sess->id) + "\"}");
+    std::thread([url, content_id, sz, sess]() {
+      usleep(120000);
+      const bool ok = plugin_ui_bridge::install_pkg_ex(url, content_id, sz);
+      if (!ok) {
+        std::lock_guard<std::mutex> lk(sess->mu);
+        sess->active = false;
+        sess->cv.notify_all();
+      }
+    }).detach();
     return;
   }
 
