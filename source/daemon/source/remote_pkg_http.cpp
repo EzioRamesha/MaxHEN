@@ -8389,6 +8389,36 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PKG filename\"}");
       return;
     }
+    {
+      std::string upper = clean_name;
+      for (char &c : upper)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      if (upper.find("PATCH") == std::string::npos &&
+          upper.find("UPDATE") == std::string::npos &&
+          upper.find("DLC") == std::string::npos) {
+        std::string tid;
+        for (const char *pfx : {"PPSA", "CUSA"}) {
+          const size_t p = upper.find(pfx);
+          if (p != std::string::npos && p + 9 <= upper.size()) {
+            const std::string cand = upper.substr(p, 9);
+            if (is_valid_tid(cand)) { tid = cand; break; }
+          }
+        }
+        if (!tid.empty()) {
+          for (const char *base : {"/user/app/", "/mnt/ext0/user/app/", "/mnt/ext1/user/app/"}) {
+            struct stat ast {};
+            if (::stat((std::string(base) + tid).c_str(), &ast) == 0 && S_ISDIR(ast.st_mode)) {
+              send_json(fd, 409,
+                        "{\"ok\":false,\"already_installed\":true,\"tid\":\"" +
+                            json_escape(tid) +
+                            "\",\"message\":\"Already installed (" +
+                            json_escape(tid) + ")\"}");
+              return;
+            }
+          }
+        }
+      }
+    }
     auto sess = std::make_shared<PkgStreamSession>();
     sess->id = "s" + std::to_string(g_pkg_stream_seq.fetch_add(1, std::memory_order_relaxed)) +
                "_" + std::to_string(static_cast<long long>(std::time(nullptr)));
@@ -8616,6 +8646,59 @@ void handle_client(int fd) {
       send_json(fd, 404,
                 "{\"ok\":false,\"message\":\"PKG file not found: " +
                     json_escape(pkg_path) + "\"}");
+      return;
+    }
+    auto find_installed_tid = [](const std::string &fpath, const std::string &name_hint) -> std::string {
+      std::string upper_name = name_hint;
+      for (char &c : upper_name)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      if (upper_name.find("PATCH") != std::string::npos ||
+          upper_name.find("UPDATE") != std::string::npos ||
+          upper_name.find("DLC") != std::string::npos)
+        return {};
+      std::string tid;
+      if (!fpath.empty()) {
+        const int pfd = ::open(fpath.c_str(), O_RDONLY);
+        if (pfd >= 0) {
+          char cid[40]{};
+          if (::pread(pfd, cid, 36, 0x40) == 36) {
+            std::string scid(cid, strnlen(cid, 36));
+            for (const char *pfx : {"PPSA", "CUSA"}) {
+              const size_t p = scid.find(pfx);
+              if (p != std::string::npos && p + 9 <= scid.size()) {
+                const std::string cand = scid.substr(p, 9);
+                if (is_valid_tid(cand)) { tid = cand; break; }
+              }
+            }
+          }
+          ::close(pfd);
+        }
+      }
+      if (tid.empty()) {
+        for (const char *pfx : {"PPSA", "CUSA"}) {
+          const size_t p = upper_name.find(pfx);
+          if (p != std::string::npos && p + 9 <= upper_name.size()) {
+            const std::string cand = upper_name.substr(p, 9);
+            if (is_valid_tid(cand)) { tid = cand; break; }
+          }
+        }
+      }
+      if (tid.empty())
+        return {};
+      for (const char *base : {"/user/app/", "/mnt/ext0/user/app/", "/mnt/ext1/user/app/"}) {
+        struct stat ast {};
+        if (::stat((std::string(base) + tid).c_str(), &ast) == 0 && S_ISDIR(ast.st_mode))
+          return tid;
+      }
+      return {};
+    };
+    const std::string inst_tid = find_installed_tid(pkg_path, pkg_path);
+    if (!inst_tid.empty()) {
+      send_json(fd, 409,
+                "{\"ok\":false,\"already_installed\":true,\"tid\":\"" +
+                    json_escape(inst_tid) +
+                    "\",\"message\":\"Already installed (" +
+                    json_escape(inst_tid) + ")\"}");
       return;
     }
 #if !defined(__ORBIS__) && !defined(PS4)

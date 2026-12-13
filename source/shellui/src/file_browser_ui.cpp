@@ -619,7 +619,8 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
   }
 
   if (entry.kind == FileKind::Pkg) {
-    auto daemon_install_pkg = [](const std::string &sys_path) -> bool {
+    auto daemon_install_pkg = [](const std::string &sys_path, bool &out_already) -> bool {
+      out_already = false;
       const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
       if (fd < 0)
         return false;
@@ -666,14 +667,24 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
           break;
       }
       ::close(fd);
+      if (resp.find("\"already_installed\":true") != std::string::npos) {
+        out_already = true;
+        return false;
+      }
       return resp.find("\"ok\":true") != std::string::npos;
     };
 
-    if (daemon_install_pkg(system_file)) {
+    bool already_installed = false;
+    if (daemon_install_pkg(system_file, already_installed)) {
       if (!entry.name.empty())
         notify("notify.pkg.install_started_fmt", entry.name.c_str());
       else
         notify("notify.pkg.install_started");
+      return;
+    }
+    if (already_installed) {
+      notify("notify.file_browser.import_failed_fmt",
+             (entry.name + " (Already installed)").c_str());
       return;
     }
 
