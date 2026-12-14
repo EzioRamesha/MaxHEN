@@ -54,6 +54,7 @@
 #include <string>
 #include <string_view>
 #include <strings.h>
+#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/socket.h>
@@ -1140,7 +1141,6 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
   (void)api.register_route("POST", "/api/tools/store_install", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string &body = rq.body;
-  [[maybe_unused]] const std::string &req = *rq.raw_req;
     std::string repo, asset;
     if (!extract_json_string(body, "repo", repo) ||
         !extract_json_string(body, "asset", asset) ||

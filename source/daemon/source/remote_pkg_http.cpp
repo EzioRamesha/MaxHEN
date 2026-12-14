@@ -1077,13 +1077,6 @@ bool read_at(int fd, uint64_t offset, void *buf, size_t len) {
   return true;
 }
 
-struct SfoFields {
-  std::string title;
-  std::string title_id;
-  std::string category;
-  std::string version;
-};
-
 void parse_sfo_bytes(const uint8_t *sfo, size_t sfo_sz, SfoFields &out) {
   const max::daemon::SfoMetadata parsed = max::daemon::parse_sfo_bytes(sfo, sfo_sz);
   if (!parsed.valid)
@@ -1114,30 +1107,6 @@ const char *pkg_entry_name(uint32_t id) {
     default: return nullptr;
   }
 }
-
-struct PkgEntryInfo {
-  uint32_t id = 0;
-  std::string name;
-  uint32_t offset = 0;
-  uint32_t size = 0;
-};
-
-struct PkgMeta {
-  bool valid = false;
-  uint64_t file_size = 0;
-  std::string content_id;
-  std::string title_id;
-  std::string title;
-  std::string category;
-  std::string version;
-  bool has_sfo = false;
-  uint32_t sfo_off = 0;
-  uint32_t sfo_size = 0;
-  bool has_icon = false;
-  uint32_t icon_off = 0;
-  uint32_t icon_size = 0;
-  std::vector<PkgEntryInfo> entries;
-};
 
 PkgMeta inspect_pkg_file(const std::string &file_path) {
   PkgMeta meta;

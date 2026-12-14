@@ -86,8 +86,6 @@ using max::daemon::http::is_safe_abs_path;
 using max::daemon::http::is_valid_tid;
 using max::daemon::http::json_escape;
 using max::daemon::http::parse_fs_task_op;
-using max::daemon::http::inspect_pkg_file;
-using max::daemon::http::PkgMeta;
 using max::daemon::http::PkgStreamManager;
 using max::daemon::http::PkgStreamReq;
 using max::daemon::http::query_param;
