@@ -146,7 +146,7 @@ jobs:
             -DMAXHEN_PLATFORM=PS4 \
             -DPS4_PAYLOAD_SDK="$PS4_PAYLOAD_SDK"
           cmake --build build-ps4 -- -j"$(nproc)"
-          llvm-objcopy -O binary build-ps4/bin/MaxHEN-PS4.elf build-ps4/bin/MaxHEN-PS4.bin
+          python3 scripts/elf_to_ps4_bin.py build-ps4/bin/MaxHEN-PS4.elf build-ps4/bin/MaxHEN-PS4.bin
           ls -lh build-ps4/bin/MaxHEN-PS4.elf build-ps4/bin/MaxHEN-PS4.bin
 
       - uses: actions/upload-artifact@v7
@@ -209,7 +209,7 @@ jobs:
                 "url": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/MaxHEN-PS4.elf",
                 "source": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY",
                 "author": "EzioRamesha",
-                "description": "PS4 Homebrew Enabler bootstrapper with embedded ShellUI Toolbox, Quick Menu hooks, and in-process ptrace ELF64 injector (FW 5.05-13.00).",
+                "description": "PS4 Homebrew Enabler bootstrapper with embedded ShellUI Toolbox, Quick Menu hooks, and in-process ptrace ELF64 injector (FW 5.05-14.04).",
                 "version": "$tag",
                 "category": "HEN",
                 "checksum": "$sha_ps4",
@@ -222,7 +222,7 @@ jobs:
                 "url": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/MaxHEN-PS4.bin",
                 "source": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY",
                 "author": "EzioRamesha",
-                "description": "PS4 raw flat BIN payload for BinLoader (:9090) / WebKit / PPPwn / ESP hosts (FW 5.05-13.00).",
+                "description": "PS4 raw flat BIN payload for BinLoader (:9090) / WebKit / Vue / PPPwn / ESP hosts (FW 5.05-14.04).",
                 "version": "$tag",
                 "category": "HEN",
                 "checksum": "$sha_ps4_bin",

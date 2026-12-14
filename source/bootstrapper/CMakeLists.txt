@@ -2,12 +2,19 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
   set(_ps4_shellui_elf "${MAXHEN_OUT_BIN}/shellui.elf")
   set(_ps4_daemon_elf "${MAXHEN_OUT_BIN}/daemon.elf")
   add_executable(MaxHEN-PS4
+    "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_bin_entry.S"
     "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_bootstrapper.cpp"
   )
   max_configure_executable(MaxHEN-PS4
     C_STANDARD 11
     CXX_STANDARD 20
     OUTPUT_NAME "MaxHEN-PS4.elf"
+  )
+  # Ensure _bin_entry stays at VMA 0x0 and is never discarded by --gc-sections,
+  # so raw flat-BIN loaders (WebKit/Vue/BinLoader :9090) and elfldr (:9021)
+  # both enter via _bin_entry -> _start.
+  target_link_options(MaxHEN-PS4 PRIVATE
+    "-Wl,-e,_bin_entry"
   )
   set_source_files_properties(
     "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_bootstrapper.cpp"

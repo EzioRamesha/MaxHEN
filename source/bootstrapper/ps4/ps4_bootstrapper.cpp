@@ -67,15 +67,112 @@ extern const uint8_t ps4_shellui_elf_start[];
 extern const int ps4_shellui_elf_size;
 extern const uint8_t ps4_daemon_elf_start[];
 extern const int ps4_daemon_elf_size;
+int32_t sceKernelSendNotificationRequest(int32_t device, void *req, size_t size,
+                                         int32_t blocking);
 }
 
 namespace {
 
 constexpr uint16_t kGuardPort = 9088;
 constexpr size_t kPs4PageSize = 0x4000;
+constexpr uint64_t kPs4PtraceAuthId = 0x3801000000000013ULL;
+constexpr const char *kBaseDir = "/data/MaxHEN";
 constexpr const char *kStageDir = "/data/MaxHEN/bin";
+constexpr const char *kLogDir = "/data/MaxHEN/logs";
+constexpr const char *kBootstrapLog = "/data/MaxHEN/logs/bootstrapper.log";
 constexpr const char *kStageShellui = "/data/MaxHEN/bin/shellui.elf";
 constexpr const char *kStageDaemon = "/data/MaxHEN/bin/daemon.elf";
+
+// Temporarily escapes the host process sandbox (WebKit / Vue / BinLoader) and
+// raises privileges to root + PS4 debugger authid for staging and ptrace
+// injection, restoring the host's credentials on scope exit.
+struct ScopedPs4Privilege {
+  intptr_t rootdir = 0;
+  intptr_t jaildir = 0;
+  intptr_t currdir = 0;
+  intptr_t prison = 0;
+  uid_t uid = 0;
+  uid_t ruid = 0;
+  uid_t svuid = 0;
+  gid_t rgid = 0;
+  gid_t svgid = 0;
+  uint64_t authid = 0;
+  uint64_t attrs = 0;
+  uint8_t caps[16]{};
+  bool has_caps = false;
+  bool elevated = false;
+
+  ScopedPs4Privilege() {
+    rootdir = kernel_get_proc_rootdir(-1);
+    jaildir = kernel_get_proc_jaildir(-1);
+    currdir = kernel_get_proc_currdir(-1);
+    prison = kernel_get_ucred_prison(-1);
+    uid = kernel_get_ucred_uid(-1);
+    ruid = kernel_get_ucred_ruid(-1);
+    svuid = kernel_get_ucred_svuid(-1);
+    rgid = kernel_get_ucred_rgid(-1);
+    svgid = kernel_get_ucred_svgid(-1);
+    authid = kernel_get_ucred_authid(-1);
+    attrs = kernel_get_ucred_attrs(-1);
+    has_caps = (kernel_get_ucred_caps(-1, caps) == 0);
+
+    if (KERNEL_ADDRESS_ROOTVNODE != 0) {
+      (void)kernel_set_proc_rootdir(-1, KERNEL_ADDRESS_ROOTVNODE);
+      (void)kernel_set_proc_jaildir(-1, KERNEL_ADDRESS_ROOTVNODE);
+    }
+    if (KERNEL_ADDRESS_PRISON0 != 0) {
+      (void)kernel_set_ucred_prison(-1, KERNEL_ADDRESS_PRISON0);
+    }
+    (void)kernel_set_ucred_uid(-1, 0);
+    (void)kernel_set_ucred_ruid(-1, 0);
+    (void)kernel_set_ucred_svuid(-1, 0);
+    (void)kernel_set_ucred_rgid(-1, 0);
+    (void)kernel_set_ucred_svgid(-1, 0);
+    uint8_t full_caps[16];
+    std::memset(full_caps, 0xff, sizeof(full_caps));
+    (void)kernel_set_ucred_caps(-1, full_caps);
+    (void)kernel_set_ucred_authid(-1, kPs4PtraceAuthId);
+    (void)kernel_set_ucred_attrs(-1, 0x80ULL);
+    elevated = true;
+  }
+
+  ~ScopedPs4Privilege() {
+    if (!elevated)
+      return;
+    (void)kernel_set_ucred_attrs(-1, attrs);
+    if (authid != 0)
+      (void)kernel_set_ucred_authid(-1, authid);
+    if (has_caps)
+      (void)kernel_set_ucred_caps(-1, caps);
+    (void)kernel_set_ucred_svgid(-1, svgid);
+    (void)kernel_set_ucred_rgid(-1, rgid);
+    (void)kernel_set_ucred_svuid(-1, svuid);
+    (void)kernel_set_ucred_ruid(-1, ruid);
+    (void)kernel_set_ucred_uid(-1, uid);
+    if (prison != 0)
+      (void)kernel_set_ucred_prison(-1, prison);
+    if (jaildir != 0)
+      (void)kernel_set_proc_jaildir(-1, jaildir);
+    if (rootdir != 0)
+      (void)kernel_set_proc_rootdir(-1, rootdir);
+    if (currdir != 0)
+      (void)kernel_set_proc_currdir(-1, currdir);
+  }
+};
+
+void append_boot_log(const char *msg) {
+  (void)::mkdir(kBaseDir, 0777);
+  (void)::mkdir(kLogDir, 0777);
+  const int fd =
+      ::open(kBootstrapLog, O_WRONLY | O_CREAT | O_APPEND, 0666);
+  if (fd < 0)
+    return;
+  const size_t len = std::strlen(msg);
+  if (len > 0)
+    (void)::write(fd, msg, len);
+  (void)::write(fd, "\n", 1);
+  ::close(fd);
+}
 
 size_t align_up(size_t v, size_t a) { return (v + a - 1) & ~(a - 1); }
 
@@ -148,8 +245,8 @@ bool stage_daemon_elf() {
 
 pid_t find_shellui_pid() {
   for (pid_t pid = 1; pid < 4096; ++pid) {
-    if (get_module_handle(pid, "libmonosgen-2.0.sprx") >= 0 &&
-        get_module_handle(pid, "libSceSystemService.sprx") >= 0) {
+    if (get_module_handle(pid, "libmonosgen-2.0.sprx") > 0 &&
+        get_module_handle(pid, "libSceSystemService.sprx") > 0) {
       return pid;
     }
   }
@@ -159,13 +256,14 @@ pid_t find_shellui_pid() {
 uintptr_t resolve_remote_symbol(pid_t pid, const char *sym_name) {
   static constexpr const char *kLibs[] = {
       "libkernel_sys.sprx",
+      "libkernel.sprx",
       "libSceLibcInternal.sprx",
       "libmonosgen-2.0.sprx",
       "libSceSystemService.sprx",
   };
   for (const char *lib : kLibs) {
     const int h = get_module_handle(pid, lib);
-    if (h < 0)
+    if (h <= 0)
       continue;
     const uintptr_t addr = static_cast<uintptr_t>(
         kernel_dynlib_dlsym(pid, static_cast<uint32_t>(h), sym_name));
@@ -233,11 +331,15 @@ bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
     }
   }
 
-  const int klib = get_module_handle(pid, "libkernel_sys.sprx");
-  const uintptr_t pthread_create =
-      (klib >= 0) ? static_cast<uintptr_t>(kernel_dynlib_dlsym(
-                        pid, static_cast<uint32_t>(klib), "scePthreadCreate"))
-                  : 0;
+  uintptr_t pthread_create = resolve_remote_symbol(pid, "scePthreadCreate");
+  if (!pthread_create) {
+    pthread_create = static_cast<uintptr_t>(
+        kernel_dynlib_dlsym(pid, 0x1, "scePthreadCreate"));
+  }
+  if (!pthread_create) {
+    pthread_create = static_cast<uintptr_t>(
+        kernel_dynlib_dlsym(pid, 0x2001, "scePthreadCreate"));
+  }
   if (!pthread_create) {
     klog_printf("[MaxHEN-PS4] scePthreadCreate not found in SceShellUI\n");
     return false;
@@ -406,36 +508,53 @@ bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
 } // namespace
 
 int main(void) {
+  ScopedPs4Privilege priv;
+  max_notify_set_send(sceKernelSendNotificationRequest);
+
   const uint16_t fw = max::ps4::detect_fw_hex();
   const auto *fw_info = max::ps4::lookup_fw(fw);
+  const char *fw_label = fw_info ? fw_info->label : "generic";
   klog_printf("[MaxHEN-PS4] Starting %s %s on FW 0x%04x (%s) — Made by Ezio/Ramesh\n",
-              MAX_CONSOLE_NAME, MAXHEN_VERSION, fw,
-              fw_info ? fw_info->label : "generic");
+              MAX_CONSOLE_NAME, MAXHEN_VERSION, fw, fw_label);
+
+  char line[256];
+  std::snprintf(line, sizeof(line), "Starting %s %s on FW 0x%04x (%s)",
+                MAX_CONSOLE_NAME, MAXHEN_VERSION, fw, fw_label);
+  append_boot_log(line);
 
   if (!stage_shellui_elf() || !stage_daemon_elf()) {
     klog_printf("[MaxHEN-PS4] ERROR: failed to stage PS4 binaries\n");
+    append_boot_log("ERROR: failed to stage PS4 binaries");
+    max_notify(1, "PS4 staging failed (/data/MaxHEN)");
     return 1;
   }
   klog_printf("[MaxHEN-PS4] Staged shellui.elf (%d B) + daemon.elf (%d B)\n",
               ps4_shellui_elf_size, ps4_daemon_elf_size);
+  append_boot_log("Staged shellui.elf + daemon.elf");
 
   if (elfldr_remote_send_bytes_to(9021, ps4_daemon_elf_start,
                                   static_cast<size_t>(ps4_daemon_elf_size))) {
     klog_printf("[MaxHEN-PS4] Launched daemon.elf (WebUI :9080, FTP, PKG, Fan, Music)\n");
+    append_boot_log("Launched daemon.elf via :9021");
   } else {
     klog_printf("[MaxHEN-PS4] Note: :9021 elfldr unavailable; daemon.elf staged at %s\n",
                 kStageDaemon);
+    append_boot_log("Note: :9021 elfldr unavailable; daemon.elf staged");
   }
 
   if (probe_shellui_guard()) {
     klog_printf("[MaxHEN-PS4] ShellUI toolbox already active on :%u\n",
                 kGuardPort);
+    append_boot_log("ShellUI toolbox already active");
+    max_notify(1, "Already running (FW %s)", fw_label);
     return 0;
   }
 
   const pid_t ui_pid = find_shellui_pid();
   if (ui_pid < 0) {
     klog_printf("[MaxHEN-PS4] SceShellUI PID not found yet\n");
+    append_boot_log("ERROR: SceShellUI PID not found");
+    max_notify(1, "SceShellUI PID not found (FW %s)", fw_label);
     return 1;
   }
 
@@ -445,9 +564,13 @@ int main(void) {
                                static_cast<size_t>(ps4_shellui_elf_size))) {
     klog_printf("[MaxHEN-PS4] Injection failed for pid=%d\n",
                 static_cast<int>(ui_pid));
+    append_boot_log("ERROR: SceShellUI injection failed");
+    max_notify(1, "ShellUI injection failed (pid %d)", static_cast<int>(ui_pid));
     return 1;
   }
 
   klog_printf("[MaxHEN-PS4] Toolbox injected successfully!\n");
+  append_boot_log("Toolbox injected successfully");
+  max_notify(1, "%s loaded (FW %s)", MAXHEN_VERSION, fw_label);
   return 0;
 }
