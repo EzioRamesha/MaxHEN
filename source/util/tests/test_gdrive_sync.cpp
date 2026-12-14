@@ -95,6 +95,41 @@ public:
     out_code = 200;
     return true;
   }
+
+  bool upload_resumable(const std::string &init_url, const std::string &bearer,
+                        const std::string &metadata_json,
+                        const std::string &file_content_type,
+                        const std::string &file_path, long &out_code,
+                        std::string &out_resp, std::string &out_err) override {
+    (void)init_url;
+    (void)bearer;
+    (void)metadata_json;
+    (void)file_content_type;
+    ++upload_calls;
+    FILE *f = std::fopen(file_path.c_str(), "rb");
+    if (!f) {
+      out_err = "cannot open tar";
+      return false;
+    }
+    std::fseek(f, 0, SEEK_END);
+    const long sz = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    if (sz <= 0) {
+      std::fclose(f);
+      out_err = "empty tar";
+      return false;
+    }
+    uploaded_tar.resize(static_cast<size_t>(sz));
+    const size_t nr = std::fread(uploaded_tar.data(), 1, uploaded_tar.size(), f);
+    std::fclose(f);
+    if (nr != uploaded_tar.size()) {
+      out_err = "short read";
+      return false;
+    }
+    out_code = 200;
+    out_resp = "{\"id\":\"f1\",\"name\":\"save.tar\"}";
+    return true;
+  }
 };
 
 static int test_gdrive_oauth_backup_and_restore(void) {
@@ -167,6 +202,16 @@ static int test_gdrive_oauth_backup_and_restore(void) {
   std::fclose(f);
   TEST_ASSERT_EQ_U64(14u, nr);
   TEST_ASSERT_STREQ("SAVE_DATA_9999", buf);
+
+  // Verify >4 MB save archive (regression for old 4 MB read_file_str cap).
+  const std::string big_dir = root + "/big_save";
+  TEST_ASSERT_EQ_INT(0, ::mkdir(big_dir.c_str(), 0777));
+  const std::string big_file = big_dir + "/huge.bin";
+  std::string big_data(5u * 1024u * 1024u, 'Z');
+  TEST_ASSERT_TRUE(
+      write_file_atomic(big_file.c_str(), big_data.data(), big_data.size()));
+  TEST_ASSERT_TRUE(backup_dir(big_dir, "PPSA38500_big.tar", msg));
+  TEST_ASSERT_TRUE(fake.uploaded_tar.size() > 5u * 1024u * 1024u);
 
   set_http_client(nullptr);
   (void)rmtree(root.c_str());

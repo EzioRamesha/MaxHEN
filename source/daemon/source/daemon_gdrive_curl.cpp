@@ -4,9 +4,12 @@
 
 #include <curl/curl.h>
 
+#include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <string>
+#include <sys/stat.h>
 
 __asm__(
     ".pushsection .rodata\n"
@@ -42,6 +45,33 @@ size_t curl_write_str(char *ptr, size_t size, size_t nmemb, void *userdata) {
 size_t curl_write_file(char *ptr, size_t size, size_t nmemb, void *userdata) {
   auto *f = static_cast<FILE *>(userdata);
   return std::fwrite(ptr, size, nmemb, f);
+}
+
+size_t curl_read_file(char *ptr, size_t size, size_t nmemb, void *userdata) {
+  auto *f = static_cast<FILE *>(userdata);
+  return std::fread(ptr, size, nmemb, f);
+}
+
+size_t curl_capture_location(char *buffer, size_t size, size_t nitems,
+                             void *userdata) {
+  const size_t total = size * nitems;
+  std::string line(buffer, total);
+  if (line.size() >= 9) {
+    std::string prefix = line.substr(0, 9);
+    for (char &c : prefix)
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (prefix == "location:") {
+      std::string val = line.substr(9);
+      while (!val.empty() && (val.front() == ' ' || val.front() == '\t'))
+        val.erase(val.begin());
+      while (!val.empty() &&
+             (val.back() == '\r' || val.back() == '\n' || val.back() == ' '))
+        val.pop_back();
+      if (!val.empty())
+        *static_cast<std::string *>(userdata) = val;
+    }
+  }
+  return total;
 }
 
 void setup_curl_common(CURL *curl) {
@@ -152,6 +182,116 @@ public:
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out_code);
     if (headers)
       curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+    std::fclose(f);
+
+    if (rc != CURLE_OK) {
+      out_err = curl_easy_strerror(rc);
+      return false;
+    }
+    return true;
+  }
+
+  bool upload_resumable(const std::string &init_url, const std::string &bearer,
+                        const std::string &metadata_json,
+                        const std::string &file_content_type,
+                        const std::string &file_path, long &out_code,
+                        std::string &out_resp, std::string &out_err) override {
+    out_code = 0;
+    out_resp.clear();
+    if (!ensure_curl_ready()) {
+      out_err = "libcurl init failed";
+      return false;
+    }
+
+    struct stat st {};
+    if (::stat(file_path.c_str(), &st) != 0 || st.st_size <= 0) {
+      out_err = "Save archive is empty or unreadable";
+      return false;
+    }
+    const auto file_size = static_cast<curl_off_t>(st.st_size);
+
+    // Step 1: Initiate Google Drive resumable upload session.
+    std::string session_uri;
+    {
+      CURL *curl = curl_easy_init();
+      if (!curl) {
+        out_err = "curl_easy_init failed";
+        return false;
+      }
+      setup_curl_common(curl);
+      curl_easy_setopt(curl, CURLOPT_URL, init_url.c_str());
+      curl_easy_setopt(curl, CURLOPT_POST, 1L);
+      curl_easy_setopt(curl, CURLOPT_POSTFIELDS, metadata_json.data());
+      curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE,
+                       static_cast<curl_off_t>(metadata_json.size()));
+      curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_str);
+      curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out_resp);
+      curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, curl_capture_location);
+      curl_easy_setopt(curl, CURLOPT_HEADERDATA, &session_uri);
+
+      struct curl_slist *headers = nullptr;
+      if (!bearer.empty()) {
+        std::string auth = "Authorization: Bearer " + bearer;
+        headers = curl_slist_append(headers, auth.c_str());
+      }
+      headers = curl_slist_append(
+          headers, "Content-Type: application/json; charset=UTF-8");
+      std::string x_ct = "X-Upload-Content-Type: " + file_content_type;
+      headers = curl_slist_append(headers, x_ct.c_str());
+      std::string x_len =
+          "X-Upload-Content-Length: " + std::to_string(st.st_size);
+      headers = curl_slist_append(headers, x_len.c_str());
+      curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+
+      const CURLcode rc = curl_easy_perform(curl);
+      curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out_code);
+      curl_slist_free_all(headers);
+      curl_easy_cleanup(curl);
+
+      if (rc != CURLE_OK) {
+        out_err = curl_easy_strerror(rc);
+        return false;
+      }
+      if (out_code != 200 || session_uri.empty()) {
+        if (session_uri.empty() && out_code == 200)
+          out_err = "Missing resumable upload Location header";
+        return out_code != 200; // Let caller format HTTP error response
+      }
+    }
+
+    // Step 2: Stream file directly from disk via PUT (zero full-file RAM copy).
+    FILE *f = std::fopen(file_path.c_str(), "rb");
+    if (!f) {
+      out_err = "Failed to open archive for streaming upload";
+      return false;
+    }
+    CURL *curl = curl_easy_init();
+    if (!curl) {
+      std::fclose(f);
+      out_err = "curl_easy_init failed";
+      return false;
+    }
+    out_resp.clear();
+    setup_curl_common(curl);
+    curl_easy_setopt(curl, CURLOPT_URL, session_uri.c_str());
+    curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 1800L);
+    curl_easy_setopt(curl, CURLOPT_READFUNCTION, curl_read_file);
+    curl_easy_setopt(curl, CURLOPT_READDATA, f);
+    curl_easy_setopt(curl, CURLOPT_INFILESIZE_LARGE, file_size);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_str);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out_resp);
+
+    struct curl_slist *headers = nullptr;
+    std::string ct = "Content-Type: " + file_content_type;
+    headers = curl_slist_append(headers, ct.c_str());
+    headers = curl_slist_append(headers, "Expect:");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+
+    const CURLcode rc = curl_easy_perform(curl);
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out_code);
+    curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
     std::fclose(f);
 

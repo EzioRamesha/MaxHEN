@@ -24,6 +24,13 @@ public:
                                 const std::string &bearer,
                                 const std::string &dest_path, long &out_code,
                                 std::string &out_err) = 0;
+  virtual bool upload_resumable(const std::string &init_url,
+                                const std::string &bearer,
+                                const std::string &metadata_json,
+                                const std::string &file_content_type,
+                                const std::string &file_path, long &out_code,
+                                std::string &out_resp,
+                                std::string &out_err) = 0;
 };
 
 /** Production CurlHttpAdapter (returns nullptr when built without libcurl). */

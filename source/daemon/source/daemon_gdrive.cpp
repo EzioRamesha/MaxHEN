@@ -110,6 +110,24 @@ bool http_download_to_file(const std::string &url, const std::string &bearer,
   return client->download_to_file(url, bearer, dest_path, out_code, out_err);
 }
 
+bool http_upload_resumable(const std::string &init_url,
+                           const std::string &bearer,
+                           const std::string &metadata_json,
+                           const std::string &file_content_type,
+                           const std::string &file_path, long &out_code,
+                           std::string &out_resp, std::string &out_err) {
+  HttpClient *client = active_http_client();
+  if (!client) {
+    out_code = 0;
+    out_resp.clear();
+    out_err = "Google Drive HTTP transport unavailable";
+    return false;
+  }
+  return client->upload_resumable(init_url, bearer, metadata_json,
+                                  file_content_type, file_path, out_code,
+                                  out_resp, out_err);
+}
+
 bool read_file_str(const std::string &path, std::string &out) {
   FILE *f = std::fopen(path.c_str(), "rb");
   if (!f)
@@ -708,55 +726,51 @@ bool backup_dir(const std::string &src_dir, const std::string &archive_name,
     return false;
   }
 
+  static std::atomic<uint64_t> s_upload_seq{0};
   std::string data_root, tmp_root, tmp_tar;
   {
     std::lock_guard<std::mutex> lk(g_drive.mu);
     data_root = g_drive.data_root;
     tmp_root = g_drive.tmp_root;
-    tmp_tar = tmp_dir_locked() + "/gd_upload.tar";
+    tmp_tar = tmp_dir_locked() + "/gd_upload_" +
+              std::to_string(s_upload_seq.fetch_add(1, std::memory_order_relaxed)) +
+              ".tar";
   }
 
-  std::string tar_bytes;
+  uint64_t tar_size = 0;
   {
     std::lock_guard<std::mutex> tar_lk(g_tar_io_mu);
     ensure_parent_dirs_for(data_root, tmp_root);
     if (!SaveDataStore::archive_tar(src_dir, tmp_tar)) {
+      (void)::unlink(tmp_tar.c_str());
       out_msg = "Failed to package save directory";
       return false;
     }
-    const bool read_ok = read_file_str(tmp_tar, tar_bytes);
-    (void)::unlink(tmp_tar.c_str());
-    if (!read_ok || tar_bytes.empty()) {
+    struct stat tst {};
+    if (::stat(tmp_tar.c_str(), &tst) != 0 || tst.st_size <= 0) {
+      (void)::unlink(tmp_tar.c_str());
       out_msg = "Save archive is empty or unreadable";
       return false;
     }
+    tar_size = static_cast<uint64_t>(tst.st_size);
   }
 
-  const std::string boundary = "maxhen_gdrive_boundary_9080";
   const std::string meta = "{\"name\":\"" + http::json_escape(archive_name) +
                            "\",\"parents\":[\"" + http::json_escape(folder_id) +
                            "\"]}";
-  std::string body;
-  body.reserve(meta.size() + tar_bytes.size() + 256);
-  body += "--" + boundary +
-          "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n";
-  body += meta + "\r\n";
-  body += "--" + boundary + "\r\nContent-Type: application/x-tar\r\n\r\n";
-  body += tar_bytes;
-  body += "\r\n--" + boundary + "--\r\n";
 
   long code = 0;
   std::string resp;
-  if (!http_request(
-          "POST",
-          "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size",
-          token, "multipart/related; boundary=" + boundary, body, code, resp,
-          out_msg)) {
+  const bool req_ok = http_upload_resumable(
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size",
+      token, meta, "application/x-tar", tmp_tar, code, resp, out_msg);
+  (void)::unlink(tmp_tar.c_str());
+  if (!req_ok) {
     LOG_ERROR("[gdrive] upload %s failed: %s", archive_name.c_str(),
               out_msg.c_str());
     return false;
   }
-  if (code != 200) {
+  if (code != 200 && code != 201) {
     std::string detail;
     if (!resp.empty()) {
       cJSON *err_root = cJSON_Parse(resp.c_str());
@@ -773,10 +787,11 @@ bool backup_dir(const std::string &src_dir, const std::string &archive_name,
               (detail.empty() ? ")" : (": " + detail + ")"));
     return false;
   }
-  LOG_INFO("[gdrive] uploaded %s (%zu bytes) to folder %s",
-           archive_name.c_str(), tar_bytes.size(), folder_id.c_str());
+  LOG_INFO("[gdrive] uploaded %s (%llu bytes) to folder %s",
+           archive_name.c_str(), static_cast<unsigned long long>(tar_size),
+           folder_id.c_str());
   out_msg = "Uploaded " + archive_name + " to Google Drive (" +
-            std::to_string(tar_bytes.size()) + " bytes)";
+            std::to_string(tar_size) + " bytes)";
   return true;
 }
 
