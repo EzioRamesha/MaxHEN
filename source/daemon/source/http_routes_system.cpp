@@ -1226,9 +1226,12 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     }
     max::daemon::game_profiles::sync_save_vault_for_tid(tid, true);
     const int rc = launch_app_by_tid(tid.c_str());
+    char rbuf[32]{};
+    std::snprintf(rbuf, sizeof(rbuf), "0x%08x", static_cast<unsigned>(rc));
     send_json(fd, rc >= 0 ? 200 : 500,
               rc >= 0 ? "{\"ok\":true,\"message\":\"Launched\"}"
-                      : "{\"ok\":false,\"message\":\"Launch failed\"}");
+                      : (std::string("{\"ok\":false,\"message\":\"Launch failed (") +
+                         rbuf + ")\"}"));
     return;
   });
   (void)api.register_route("POST", "/api/tools/sprx", [](const HttpRequest &rq) {

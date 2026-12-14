@@ -87,18 +87,42 @@ struct WebUiLncAppParam {
   uint64_t crash_report;
   uint32_t check_flag;
 };
+#if !defined(__ORBIS__) && !defined(PS4)
+extern "C" int sceSystemServiceLaunchApp(const char *tid, const char *argv[],
+                                         WebUiLncAppParam *param);
+#else
 extern "C" int sceLncUtilLaunchApp(const char *tid, const char *argv[],
                                    WebUiLncAppParam *param);
+#endif
 
 namespace max::daemon::remote_pkg_http {
 namespace detail {
 
 int launch_app_by_tid(const char *tid) {
   int uid = 0;
-  if (sceUserServiceGetForegroundUser(&uid) != 0)
-    return -1;
+  const int urc = sceUserServiceGetForegroundUser(&uid);
+  if (urc != 0) {
+    LOG_WARN("[remote-pkg] launch %s: sceUserServiceGetForegroundUser failed rc=0x%08x",
+             tid ? tid : "", static_cast<unsigned>(urc));
+    return urc < 0 ? urc : -1;
+  }
   WebUiLncAppParam param{sizeof(WebUiLncAppParam), uid, 0, 0, 0};
-  return sceLncUtilLaunchApp(tid, nullptr, &param);
+  const char *noargs[] = {nullptr};
+#if !defined(__ORBIS__) && !defined(PS4)
+  const int rc = sceSystemServiceLaunchApp(tid, noargs, &param);
+#else
+  const int rc = sceLncUtilLaunchApp(tid, noargs, &param);
+#endif
+  if (rc < 0) {
+    LOG_WARN("[remote-pkg] launch %s failed rc=0x%08x user=0x%x",
+             tid ? tid : "", static_cast<unsigned>(rc),
+             static_cast<unsigned>(uid));
+  } else {
+    LOG_INFO("[remote-pkg] launched %s rc=0x%08x user=0x%x",
+             tid ? tid : "", static_cast<unsigned>(rc),
+             static_cast<unsigned>(uid));
+  }
+  return rc;
 }
 
 constexpr size_t kMaxHeaderBytes = 16 * 1024;
