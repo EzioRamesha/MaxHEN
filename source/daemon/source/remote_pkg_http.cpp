@@ -2488,7 +2488,8 @@ void handle_client(int fd) {
                            });
     return r;
   }();
-  if (router.dispatch({fd, method, path, query, ""}))
+  if (router.dispatch(
+          {fd, std::string(method), std::string(path), std::string(query), {}}))
     return;
   if (method == "GET" && path == "/api/audio/status") {
     const auto st = max::daemon::remote_audio::status();
