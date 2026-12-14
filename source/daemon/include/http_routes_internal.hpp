@@ -47,6 +47,7 @@ bool download_http_pkg(const std::string &url, const std::string &dest_path,
 bool is_port_open_local(uint16_t port);
 void handle_info(int fd);
 bool sha256_file_hex(const std::string &path, std::string &out_hex);
+bool read_at(int fd, uint64_t offset, void *buf, size_t len);
 void mkdirs_for_parent(const std::string &file_path);
 bool unzip_archive(const std::string &zip_path_in, const std::string &dest_dir,
                    int &out_files, std::string &err, bool track_task = false);

@@ -95,13 +95,13 @@ using max::daemon::http::url_encode;
 
 void register_gdrive_routes(HttpRouter &api) {
   (void)api.register_route("GET", "/api/gdrive/status", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     send_json(fd, 200, max::daemon::gdrive::status_json());
     return;
   });
   (void)api.register_route("POST", "/api/gdrive/config", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string cid, csec, msg;
     (void)extract_json_string(body, "client_id", cid);
     (void)extract_json_string(body, "client_secret", csec);
@@ -112,8 +112,8 @@ void register_gdrive_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/gdrive/auto_sync", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     bool enabled = false;
     int interval_min = 10;
     std::string msg;
@@ -126,7 +126,7 @@ void register_gdrive_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/gdrive/auth", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     std::string out_json, err;
     if (max::daemon::gdrive::start_device_auth(out_json, err)) {
       send_json(fd, 200, out_json);
@@ -136,7 +136,7 @@ void register_gdrive_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/gdrive/disconnect", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     std::string msg;
     const bool ok = max::daemon::gdrive::disconnect(msg);
     send_json(fd, 200,
@@ -145,7 +145,7 @@ void register_gdrive_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("GET", "/api/gdrive/files", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     std::string files_json, err;
     if (max::daemon::gdrive::list_backups_json(files_json, err)) {
       if (!files_json.empty() && files_json.front() == '{') {
@@ -159,8 +159,8 @@ void register_gdrive_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/gdrive/backup", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string uid, tid, msg;
     (void)extract_json_string(body, "uid", uid);
     (void)extract_json_string(body, "tid", tid);
@@ -191,8 +191,8 @@ void register_gdrive_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/gdrive/restore", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string file_id, uid, tid, msg;
     (void)extract_json_string(body, "file_id", file_id);
     (void)extract_json_string(body, "uid", uid);

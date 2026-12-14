@@ -95,7 +95,7 @@ using max::daemon::http::url_encode;
 
 void register_mem_routes(HttpRouter &api) {
   (void)api.register_route("GET", "/api/mem/status", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     std::string tid;
     int appid = 0;
     const bool has_game = get_running_app_tid(tid, appid);
@@ -117,8 +117,8 @@ void register_mem_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/mem/scan", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string tstr, val;
     max::daemon::mem_scan::ValueType vt{};
     if (!extract_json_string(body, "type", tstr) ||
@@ -161,8 +161,8 @@ void register_mem_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/mem/next", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string cstr, val;
     max::daemon::mem_scan::NextCmp cmp{};
     if (!extract_json_string(body, "cmp", cstr) ||
@@ -200,8 +200,8 @@ void register_mem_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/mem/write", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string addr_s, tstr, val;
     max::daemon::mem_scan::ValueType vt{};
     if (!extract_json_string(body, "addr", addr_s) ||
@@ -228,8 +228,8 @@ void register_mem_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/mem/freeze", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string addr_s, tstr, val;
     bool en = false;
     max::daemon::mem_scan::ValueType vt{};
@@ -250,9 +250,9 @@ void register_mem_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/mem/export", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string addr_s, tstr, val, cname;
     max::daemon::mem_scan::ValueType vt{};
     if (!extract_json_string(body, "addr", addr_s) ||
@@ -279,8 +279,8 @@ void register_mem_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/mem/aob", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string pat;
     bool exec_only = true;
     if (!extract_json_string(body, "pattern", pat) || pat.empty()) {
@@ -317,9 +317,9 @@ void register_mem_routes(HttpRouter &api) {
     return;
   });
   (void)api.register_route("POST", "/api/cheats/auto_adopt", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string cpath, tid;
     if (!extract_json_string(body, "path", cpath) || !is_safe_abs_path(cpath)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid cheat file path\"}");

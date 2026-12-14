@@ -86,6 +86,8 @@ using max::daemon::http::is_safe_abs_path;
 using max::daemon::http::is_valid_tid;
 using max::daemon::http::json_escape;
 using max::daemon::http::parse_fs_task_op;
+using max::daemon::http::inspect_pkg_file;
+using max::daemon::http::PkgMeta;
 using max::daemon::http::PkgStreamManager;
 using max::daemon::http::PkgStreamReq;
 using max::daemon::http::query_param;
@@ -95,32 +97,32 @@ using max::daemon::http::url_encode;
 
 void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
   (void)api.register_route("GET", "/api/pkg/preview", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
     handle_pkg_preview(fd, query_param(query, "path"));
     return;
   });
   (void)api.register_route("GET", "/api/pkg/icon", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
     handle_pkg_icon(fd, query_param(query, "path"));
     return;
   });
   (void)api.register_route("GET", "/api/pkg/entry", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
     handle_pkg_entry(fd, query_param(query, "path"), query_param(query, "id"));
     return;
   });
   (void)stream.register_route("POST", "/api/upload", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
-  const std::string &req = *rq.raw_req;
-  const size_t body_off = rq.body_off;
-  const uint64_t content_len = rq.content_len;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
+  [[maybe_unused]] const std::string &req = *rq.raw_req;
+  [[maybe_unused]] const size_t body_off = rq.body_off;
+  [[maybe_unused]] const uint64_t content_len = rq.content_len;
     const std::string name = sanitize_pkg_name(query_param(query, "name"));
     const bool do_install = query_param(query, "install") != "0";
     std::string target_dir = query_param(query, "dir");
@@ -156,8 +158,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/remote/list", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string url;
     if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// LAN share URLs are supported\"}");
@@ -222,8 +224,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/install-url", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string url;
     if (!extract_json_string(body, "url", url)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing url\"}");
@@ -258,8 +260,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/pkg/stream_init", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string name, content_id;
     uint64_t sz = 0;
     if (!extract_json_string(body, "name", name) || name.empty() ||
@@ -300,9 +302,9 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/pkg/stream_data", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
+  [[maybe_unused]] const std::string &body = rq.body;
     const std::string sid = query_param(query, "id");
     const uint64_t rid = std::strtoull(query_param(query, "req_id").c_str(), nullptr, 10);
     if (!pkg_stream_mgr().supply_data(sid, rid, body)) {
@@ -314,10 +316,10 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
   });
   {
     auto handler = [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view method = rq.method;
-  const std::string_view path = rq.path;
-  const std::string_view hdr_view = rq.headers;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view method = rq.method;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view hdr_view = rq.headers;
     const std::string_view rest = path.substr(16);
     const size_t sl = rest.find('/');
     const std::string sid(sl == std::string_view::npos ? rest : rest.substr(0, sl));
@@ -372,9 +374,9 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     (void)api.register_prefix("GET", "/api/pkg/stream/", handler);
   }
   (void)api.register_route("POST", "/api/pkgs/install", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string pkg_path;
     if (!extract_json_string(body, "path", pkg_path)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing path\"}");
@@ -420,9 +422,9 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/pkgs/delete", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string pkg_path;
     if (!extract_json_string(body, "path", pkg_path) ||
         pkg_path.rfind(std::string(kPkgStageDir) + "/", 0) != 0 ||
@@ -436,8 +438,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/dlqueue/add", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string urls_txt;
     if (!extract_json_string(body, "urls", urls_txt) || urls_txt.empty()) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing urls\"}");
@@ -477,8 +479,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/dlqueue/remove", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string id_s;
     if (!extract_json_string(body, "id", id_s)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing id\"}");
@@ -490,8 +492,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/pkgs/auto_rename", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string dir = kPkgStageDir;
     (void)extract_json_string(body, "dir", dir);
     if (!is_safe_abs_path(dir)) dir = kPkgStageDir;
@@ -534,7 +536,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/dlqueue/list", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
 
                              const auto items = dl_queue().list();
                              std::string j = "{\"ok\":true,\"items\":[";
@@ -557,14 +559,14 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
                              send_json(fd, 200, j);
                              });
   (void)api.register_route("POST", "/api/dlqueue/clear", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
 
                              dl_queue().clear_finished();
                              send_json(fd, 200, "{\"ok\":true}");
                              });
   (void)api.register_route("GET", "/api/pkg/stream_next", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
 
                              const std::string sid = query_param(query, "id");
                              std::shared_ptr<PkgStreamReq> req_obj;
@@ -587,8 +589,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
                                            ",\"length\":" + std::to_string(req_obj->length) + "}");
                              });
   (void)api.register_route("POST", "/api/pkg/stream_stop", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
 
                              pkg_stream_mgr().stop_session(query_param(query, "id"));
                              send_json(fd, 200, "{\"ok\":true}");

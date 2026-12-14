@@ -95,7 +95,7 @@ using max::daemon::http::url_encode;
 
 void register_system_routes(HttpRouter &api, HttpRouter &stream) {
   (void)api.register_route("GET", "/manifest.json", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     send_json(fd, 200,
               "{\"name\":\"MaxHEN Studio\",\"short_name\":\"MaxHEN\","
               "\"start_url\":\"/\",\"display\":\"standalone\","
@@ -104,7 +104,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/qr.png", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     struct stat qst {};
     if (::stat("/data/MaxHEN/webui_qr.png", &qst) != 0) {
       char ip[64] = {};
@@ -118,7 +118,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/screen/latest", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     std::string newest_path;
     time_t newest_mtime = 0;
     auto scan_latest = [&](auto &self, const std::string &dir, int depth) -> void {
@@ -161,12 +161,12 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/icon.png", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     handle_fs_download(fd, "/data/MaxHEN/maxhen.png", true, "");
     return;
   });
   (void)api.register_route("GET", "/api/audio/status", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     const auto st = max::daemon::remote_audio::status();
     std::string j = "{\"ok\":true,\"ready\":";
     j += st.ready ? "true" : "false";
@@ -185,8 +185,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/games/list", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     std::vector<std::string> tids;
     DIR *d = ::opendir("/user/appmeta");
     if (d) {
@@ -289,13 +289,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/config/raw", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     handle_fs_read(fd, "/data/MaxHEN/config.ini");
     return;
   });
   (void)api.register_route("GET", "/api/logs/list", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     std::vector<std::string> logs;
     const char *dirs[] = {"/data/MaxHEN/logs", "/data/MaxHEN"};
     for (const char *ld : dirs) {
@@ -337,9 +337,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/logs/tail", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
     const std::string lpath = query_param(query, "path");
     if (!is_safe_abs_path(lpath)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
@@ -372,8 +372,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/cheats/list", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     std::string files_json = "[";
     bool ffirst = true;
     DIR *cd = ::opendir("/data/MaxHEN/cheats");
@@ -416,8 +416,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/tools/status", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     const auto plugins = max::daemon::plugins::inventory();
     std::vector<std::string> payloads;
     const char *pdirs[] = {"/data/MaxHEN/payloads", "/data/payloads"};
@@ -486,11 +486,11 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)stream.register_route("POST", "/api/audio/push", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
-  const std::string &req = *rq.raw_req;
-  const size_t body_off = rq.body_off;
-  const uint64_t content_len = rq.content_len;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
+  [[maybe_unused]] const std::string &req = *rq.raw_req;
+  [[maybe_unused]] const size_t body_off = rq.body_off;
+  [[maybe_unused]] const uint64_t content_len = rq.content_len;
     const uint64_t gen = std::strtoull(query_param(query, "gen").c_str(), nullptr, 10);
     if (content_len == 0 || content_len > 2ULL * 1024ULL * 1024ULL) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PCM size\"}");
@@ -514,10 +514,10 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)stream.register_route("POST", "/api/audio/cover", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &req = *rq.raw_req;
-  const size_t body_off = rq.body_off;
-  const uint64_t content_len = rq.content_len;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &req = *rq.raw_req;
+  [[maybe_unused]] const size_t body_off = rq.body_off;
+  [[maybe_unused]] const uint64_t content_len = rq.content_len;
     constexpr size_t kMaxCoverBytes = 2u * 1024u * 1024u;
     if (content_len > kMaxCoverBytes) {
       send_json(fd, 413, "{\"ok\":false,\"error\":\"Cover too large\"}");
@@ -544,10 +544,10 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)stream.register_route("POST", "/api/system/speedtest_ul", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &req = *rq.raw_req;
-  const size_t body_off = rq.body_off;
-  const uint64_t content_len = rq.content_len;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &req = *rq.raw_req;
+  [[maybe_unused]] const size_t body_off = rq.body_off;
+  [[maybe_unused]] const uint64_t content_len = rq.content_len;
     if (content_len == 0 || content_len > 64ULL * 1024ULL * 1024ULL) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid upload size\"}");
       return;
@@ -568,11 +568,11 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)stream.register_route("POST", "/api/games/set_art", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
-  const std::string &req = *rq.raw_req;
-  const size_t body_off = rq.body_off;
-  const uint64_t content_len = rq.content_len;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
+  [[maybe_unused]] const std::string &req = *rq.raw_req;
+  [[maybe_unused]] const size_t body_off = rq.body_off;
+  [[maybe_unused]] const uint64_t content_len = rq.content_len;
     const std::string tid = query_param(query, "tid");
     const std::string kind = query_param(query, "kind");
     if (!is_valid_tid(tid) || (kind != "icon0" && kind != "pic1")) {
@@ -602,8 +602,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/klog/tail", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
     uint64_t since = 0;
     const std::string sq = query_param(query, "since");
     if (!sq.empty())
@@ -620,8 +620,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/klog/tcp", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     bool en = false;
     if (!extract_json_bool(body, "enabled", en)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing enabled\"}");
@@ -633,7 +633,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/saves/profiles", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     std::string j = "{\"ok\":true,\"profiles\":[";
     bool first = true;
     DIR *d = ::opendir("/user/home");
@@ -657,8 +657,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/saves/copy_profile", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string src_uid, dst_uid, tid;
     if (!extract_json_string(body, "src_uid", src_uid) ||
         !extract_json_string(body, "dst_uid", dst_uid) ||
@@ -699,7 +699,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/system/check_update", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     std::string out;
     if (!IPC_Client::get_instance(true).check_update(out)) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Update check failed\"}");
@@ -709,7 +709,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/sync_clock", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     static constexpr const char *kNtpServers[] = {"216.239.35.0", "216.239.35.4"};
     int64_t unix_sec = 0;
     for (const char *srv : kNtpServers) {
@@ -763,7 +763,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/eject_disc", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     const int cfd = ::open("/dev/cd0", O_RDONLY | O_NONBLOCK);
     if (cfd < 0) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Could not open /dev/cd0\"}");
@@ -780,7 +780,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/apply_update", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     const char *kUpdPath = "/data/MaxHEN/updates/MaxHEN.elf";
     struct stat st {};
     if (::stat(kUpdPath, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
@@ -812,8 +812,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/download_update", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string url;
     if (!extract_json_string(body, "url", url) || url.empty()) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing url\"}");
@@ -828,8 +828,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/audio/control", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string cmd;
     (void)extract_json_string(body, "cmd", cmd);
     if (cmd == "start") {
@@ -891,8 +891,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/config", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     bool fan_en = false;
     int fan_t = 65;
     bool fan_ok = true;
@@ -997,8 +997,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/tools/plugin", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string pid_str, action;
     if (!extract_json_string(body, "id", pid_str) ||
         !extract_json_string(body, "action", action)) {
@@ -1014,9 +1014,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/tools/payload", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string ppath;
     if (!extract_json_string(body, "path", ppath) || !is_safe_abs_path(ppath)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid payload path\"}");
@@ -1029,7 +1029,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/tools/kill_game", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     const int pid = get_game_pid();
     if (pid <= 1) {
       send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
@@ -1040,7 +1040,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/tools/restart_shellui", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     const int pid = get_shellui_pid();
     if (pid > 1)
       force_kill_proc(pid);
@@ -1048,8 +1048,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/cheats/toggle", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string sid, key;
     bool en = false;
     if (!extract_json_string(body, "session_id", sid) ||
@@ -1066,8 +1066,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/patches/toggle", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string tid, key;
     bool en = false;
     if (!extract_json_string(body, "tid", tid) ||
@@ -1088,7 +1088,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/cheats/sync", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     std::string out;
     const bool ok = IPC_Client::get_instance(true).download_cheats(nullptr, nullptr, out);
     send_json(fd, ok ? 200 : 500,
@@ -1097,8 +1097,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/profiles", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string tid;
     if (!extract_json_string(body, "tid", tid) || tid.empty()) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing tid\"}");
@@ -1120,8 +1120,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/hero-theme", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string accent;
     if (!extract_json_string(body, "accent", accent) || accent.empty()) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing accent\"}");
@@ -1138,9 +1138,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/tools/store_install", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
-  const std::string &req = *rq.raw_req;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
+  [[maybe_unused]] const std::string &req = *rq.raw_req;
     std::string repo, asset;
     if (!extract_json_string(body, "repo", repo) ||
         !extract_json_string(body, "asset", asset) ||
@@ -1164,7 +1164,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/patches/sync", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     std::string out;
     const bool ok = IPC_Client::get_instance(true).ipc_send_command(
         BREW_UTIL_SYNC_PATCHES, out, "", 60000);
@@ -1174,9 +1174,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/games/dump", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string tid;
     if (!extract_json_string(body, "tid", tid) || !is_valid_tid(tid)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid Title ID\"}");
@@ -1217,8 +1217,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/games/launch", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string tid;
     if (!extract_json_string(body, "tid", tid) || !is_valid_tid(tid)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid Title ID\"}");
@@ -1232,8 +1232,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/tools/sprx", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string id, action;
     bool val = true;
     if (!extract_json_string(body, "id", id) ||
@@ -1255,8 +1255,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/config/raw", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string content;
     if (!extract_json_string(body, "content", content)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing content\"}");
@@ -1271,8 +1271,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/saves/backups", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     std::string json = "{\"ok\":true,\"backups\":[";
     bool first = true;
     struct BackupRoot { const char *root; const char *source; };
@@ -1318,9 +1318,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/saves/restore", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string uid, tid, src_path, meta_path;
     if (!extract_json_string(body, "uid", uid) ||
         !extract_json_string(body, "tid", tid) ||
@@ -1355,7 +1355,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/ps4mount/games", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     int st_code = 200;
     std::string resp;
     if (!proxy_local_http(8770, "GET", "/api/games", "", st_code, resp)) {
@@ -1366,8 +1366,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/ps4mount/action", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string endpoint;
     if (!extract_json_string(body, "endpoint", endpoint) ||
         (endpoint.rfind("/api/mount", 0) != 0 &&
@@ -1397,8 +1397,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/backup_db", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string dest_root;
     if (!extract_json_string(body, "dest", dest_root) || !is_safe_abs_path(dest_root))
       dest_root = "/data/MaxHEN/backups/db";
@@ -1427,13 +1427,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/system/diag_zip", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     handle_system_diag_zip(fd);
     return;
   });
   (void)api.register_route("POST", "/api/cheats/import_url", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string url;
     if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// LAN URLs are supported\"}");
@@ -1468,9 +1468,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/cheats/import_file", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string src_path;
     if (!extract_json_string(body, "path", src_path) || !is_safe_abs_path(src_path)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
@@ -1503,8 +1503,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/restore_db", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string src_dir;
     if (!extract_json_string(body, "src", src_dir) || !is_safe_abs_path(src_dir))
       src_dir = "/data/MaxHEN/backups/db";
@@ -1531,7 +1531,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/clean_tmp", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     uint64_t freed = 0;
     const char *dirs[] = {"/data/MaxHEN/tmp"};
     for (const char *dpath : dirs) {
@@ -1554,8 +1554,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/tools/notify", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string msg;
     if (!extract_json_string(body, "message", msg) || msg.empty()) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing message\"}");
@@ -1566,8 +1566,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/media/list", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     struct MediaItem {
       std::string name;
       std::string path;
@@ -1623,9 +1623,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/media/zip", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     cJSON *root = cJSON_Parse(body.c_str());
     const cJSON *paths = root ? cJSON_GetObjectItemCaseSensitive(root, "paths") : nullptr;
     if (!paths || !cJSON_IsArray(paths) || cJSON_GetArraySize(paths) <= 0) {
@@ -1667,8 +1667,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/trophies/list", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     std::string json = "{\"ok\":true,\"trophies\":[";
     bool first = true;
     DIR *hd = ::opendir("/user/home");
@@ -1705,8 +1705,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/trophies/backup", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string dest_root;
     if (!extract_json_string(body, "dest", dest_root) || !is_safe_abs_path(dest_root))
       dest_root = "/data/MaxHEN/backups/trophies";
@@ -1743,13 +1743,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/shutdown_stack", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     send_json(fd, 200, "{\"ok\":true,\"message\":\"Stopping MaxHEN stack...\"}");
     daemon_request_stack_shutdown();
     return;
   });
   (void)api.register_route("POST", "/api/system/emergency_poweroff", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     const int saved = max::daemon::game_profiles::sync_all_save_vault();
     const int usb = max::daemon::game_profiles::mirror_vault_to_usb();
     ::sync();
@@ -1764,7 +1764,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/emergency_reboot", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     const int saved = max::daemon::game_profiles::sync_all_save_vault();
     const int usb = max::daemon::game_profiles::mirror_vault_to_usb();
     ::sync();
@@ -1789,12 +1789,12 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/stats.json", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     handle_info(fd);
     return;
   });
   (void)api.register_route("GET", "/metrics", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     int cpu_t = 0, soc_t = 0;
     (void)sceKernelGetCpuTemperature(&cpu_t);
     (void)sceKernelGetSocSensorTemperature(0, &soc_t);
@@ -1822,8 +1822,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/system/speedtest_dl", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
     const std::string mb_s = query_param(query, "mb");
     uint64_t mb = mb_s.empty() ? 16ULL : std::strtoull(mb_s.c_str(), nullptr, 10);
     if (mb < 1ULL) mb = 1ULL;
@@ -1853,8 +1853,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/system/mounts", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     const char *cands[] = {"/", "/data", "/user", "/system", "/system_ex",
                            "/mnt/usb0", "/mnt/usb1", "/mnt/ext0", "/mnt/ext1"};
     struct stat st_mnt {};
@@ -1882,8 +1882,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/store/fetch", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string url;
     if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// LAN feed URLs are supported\"}");
@@ -1919,8 +1919,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/klog/crashes", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     std::string j = "{\"ok\":true,\"crashes\":[";
     bool first = true;
     DIR *d = ::opendir("/data/MaxHEN/crashes");
@@ -1944,8 +1944,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/klog/snapshot", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     const std::string p = max::daemon::klog::capture_crash_snapshot("manual snapshot");
     if (p.empty()) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write crash snapshot\"}");
@@ -1955,8 +1955,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/trophies/restore", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string src_root;
     if (!extract_json_string(body, "src", src_root) || !is_safe_abs_path(src_root))
       src_root = "/data/MaxHEN/backups/trophies";
@@ -1993,9 +1993,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/trophies/delete", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string tpath;
     if (!extract_json_string(body, "path", tpath) || !is_safe_abs_path(tpath) ||
         tpath.rfind("/user/home/", 0) != 0 ||
@@ -2012,8 +2012,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/saves/live", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     std::string j = "{\"ok\":true,\"saves\":[";
     bool first = true;
     DIR *hd = ::opendir("/user/home");
@@ -2057,8 +2057,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/saves/delete_live", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string uid, tid;
     bool keep_vault = true;
     if (!extract_json_string(body, "uid", uid) ||
@@ -2078,8 +2078,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/saves/scan_usb_ps4", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     std::string j = "{\"ok\":true,\"items\":[";
     bool first = true;
     auto emit_save = [&](const std::string &tid, const std::string &src_path,
@@ -2152,9 +2152,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/saves/import_ps4", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string uid, tid, src_path, meta_path;
     if (!extract_json_string(body, "uid", uid) ||
         !extract_json_string(body, "tid", tid) ||
@@ -2180,13 +2180,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/saves/vault", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     send_json(fd, 200, max::daemon::game_profiles::get_save_vault_json());
     return;
   });
   (void)api.register_route("POST", "/api/saves/vault_sync", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string tid;
     if (extract_json_string(body, "tid", tid) && is_valid_tid(tid)) {
       max::daemon::game_profiles::sync_save_vault_for_tid(tid, true);
@@ -2198,7 +2198,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/open_browser", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     using LaunchWebBrowserFn = int (*)(const char *, const void *);
     LaunchWebBrowserFn launch_wb = reinterpret_cast<LaunchWebBrowserFn>(
         ::dlsym(RTLD_DEFAULT, "sceSystemServiceLaunchWebBrowser"));
@@ -2222,8 +2222,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/browser/fetch", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string url;
     bool shields = true;
     if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
@@ -2309,8 +2309,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/system/after_task_power", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string mode_s;
     (void)extract_json_string(body, "mode", mode_s);
     int mode = 0;
@@ -2321,7 +2321,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/saves/vault_mirror_usb", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     const int n = max::daemon::game_profiles::mirror_vault_to_usb();
     if (n < 0) {
       send_json(fd, 404, "{\"ok\":false,\"message\":\"No /mnt/usb0 drive detected\"}");
@@ -2331,8 +2331,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/saves/resign_param", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string uid, tid, acct_hex;
     if (!extract_json_string(body, "uid", uid) ||
         !extract_json_string(body, "tid", tid) ||
@@ -2411,7 +2411,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/bridge/scan", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     char my_ip[64]{};
     if (max_net_get_ip_address(my_ip, sizeof(my_ip)) != 0 || !my_ip[0]) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Local IP unavailable\"}");
@@ -2479,9 +2479,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/bridge/list", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
     const std::string ip = query_param(query, "ip");
     std::string bpath = query_param(query, "path");
     if (ip.empty()) {
@@ -2501,9 +2501,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/bridge/pull", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string ip, rpath, ldir;
     bool is_dir = false;
     if (!extract_json_string(body, "ip", ip) ||
@@ -2573,9 +2573,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/bridge/push", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
-  const std::string &req = *rq.raw_req;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
+  [[maybe_unused]] const std::string &req = *rq.raw_req;
     std::string ip, lpath, rdir;
     bool is_dir = false;
     if (!extract_json_string(body, "ip", ip) ||
@@ -2677,9 +2677,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/sync/peer", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string ip, action;
     if (!extract_json_string(body, "ip", ip) || ip.empty()) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing peer IP\"}");
@@ -2741,21 +2741,21 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/playtime", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
 
                              send_json(fd, 200,
                                        max::daemon::game_profiles::get_playtime_json());
                              });
   (void)api.register_route("GET", "/api/profiles", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
 
                              const std::string tid = query_param(query, "tid");
                              send_json(fd, 200,
                                        max::daemon::game_profiles::get_profile_json(tid));
                              });
   (void)api.register_route("GET", "/api/hero-theme", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
 
                              std::string accent = "cyan";
                              if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
@@ -2775,7 +2775,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                                            json_escape(accent) + "\"}");
                              });
   (void)api.register_route("GET", "/", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
 
                              const size_t html_len = static_cast<size_t>(
                                  max_web_studio_html_end - max_web_studio_html_start);
@@ -2784,7 +2784,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                                            max_web_studio_html_start, html_len);
                              });
   (void)api.register_route("GET", "/api/info", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
 
                              handle_info(fd);
                              });

@@ -95,8 +95,8 @@ using max::daemon::http::url_encode;
 
 void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
   (void)api.register_route("GET", "/api/fs/stat_size", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
     std::string dir = query_param(query, "dir");
     const std::string rel = query_param(query, "rel");
     while (dir.size() > 1 && dir.back() == '/')
@@ -116,17 +116,17 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/fs/list", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
     handle_fs_list(fd, query_param(query, "path"));
     return;
   });
   (void)api.register_route("GET", "/api/fs/download", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
-  const std::string_view hdr_view = rq.headers;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
+  [[maybe_unused]] const std::string_view hdr_view = rq.headers;
     std::string range_hdr;
     size_t rp = hdr_view.find("\r\nRange:");
     if (rp == std::string_view::npos) rp = hdr_view.find("\r\nrange:");
@@ -141,16 +141,16 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/fs/read", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
     handle_fs_read(fd, query_param(query, "path"));
     return;
   });
   (void)api.register_route("GET", "/api/fs/info", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
     const std::string fpath = query_param(query, "path");
     const bool want_sha = query_param(query, "sha256") == "1";
     if (!is_safe_abs_path(fpath)) {
@@ -184,12 +184,12 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)stream.register_route("POST", "/api/fs/upload_chunk", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
-  const std::string &req = *rq.raw_req;
-  const size_t body_off = rq.body_off;
-  const uint64_t content_len = rq.content_len;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
+  [[maybe_unused]] const std::string &req = *rq.raw_req;
+  [[maybe_unused]] const size_t body_off = rq.body_off;
+  [[maybe_unused]] const uint64_t content_len = rq.content_len;
     std::string dir = query_param(query, "dir");
     const std::string rel = query_param(query, "rel");
     while (dir.size() > 1 && dir.back() == '/')
@@ -273,11 +273,11 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)stream.register_route("POST", "/api/fs/upload", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view query = rq.query;
-  const std::string &req = *rq.raw_req;
-  const size_t body_off = rq.body_off;
-  const uint64_t content_len = rq.content_len;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view query = rq.query;
+  [[maybe_unused]] const std::string &req = *rq.raw_req;
+  [[maybe_unused]] const size_t body_off = rq.body_off;
+  [[maybe_unused]] const uint64_t content_len = rq.content_len;
     std::string dir = query_param(query, "dir");
     while (dir.size() > 1 && dir.back() == '/')
       dir.pop_back();
@@ -295,9 +295,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/fs/write", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string fpath, content;
     if (!extract_json_string(body, "path", fpath) ||
         !extract_json_string(body, "content", content) ||
@@ -313,9 +313,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/fs/mkdir", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string dpath;
     if (!extract_json_string(body, "path", dpath) || !is_safe_abs_path(dpath)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
@@ -326,9 +326,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/fs/batch", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     cJSON *root = cJSON_Parse(body.c_str());
     if (!root) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid JSON\"}");
@@ -401,9 +401,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/fs/rename", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string from, to;
     if (!extract_json_string(body, "from", from) ||
         !extract_json_string(body, "to", to) || !is_safe_abs_path(from) ||
@@ -443,9 +443,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/fs/copy", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string from, to;
     if (!extract_json_string(body, "from", from) ||
         !extract_json_string(body, "to", to) || !is_safe_abs_path(from) ||
@@ -465,9 +465,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/fs/delete", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string fpath;
     if (!extract_json_string(body, "path", fpath) ||
         !is_safe_abs_path(fpath) || is_protected_root(fpath)) {
@@ -479,9 +479,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/fs/unzip", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string zpath, dest;
     if (!extract_json_string(body, "path", zpath) ||
         !extract_json_string(body, "dest", dest) ||
@@ -499,9 +499,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/fs/zip", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string spath, dzip;
     if (!extract_json_string(body, "path", spath) ||
         !extract_json_string(body, "dest", dzip) ||
@@ -519,8 +519,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/fs/backup_saves", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string dest_root, tid;
     if (!extract_json_string(body, "dest", dest_root) || !is_safe_abs_path(dest_root))
       dest_root = "/data/MaxHEN/backups/savedata";
@@ -575,9 +575,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/fs/hex", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
     const std::string fpath = query_param(query, "path");
     const std::string off_s = query_param(query, "offset");
     if (!is_safe_abs_path(fpath)) {
@@ -616,9 +616,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/fs/search", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
     const std::string root = query_param(query, "root");
     const std::string q_raw = query_param(query, "q");
     const std::string min_mb_s = query_param(query, "min_mb");
@@ -668,8 +668,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/storage/analyze", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
     std::string j = "{\"ok\":true,\"mounts\":[";
     const char *mpaths[] = {"/data", "/user", "/mnt/usb0", "/mnt/usb1"};
     bool first_m = true;
@@ -711,7 +711,7 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/storage/clean_orphans", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     uint64_t freed = 0;
     int removed = 0;
     const char *clean_dirs[] = {"/data/MaxHEN/tmp", "/data/MaxHEN/crashes"};
@@ -738,8 +738,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/storage/bench", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string target_dir = "/data/MaxHEN";
     (void)extract_json_string(body, "dir", target_dir);
     if (!is_safe_abs_path(target_dir))
@@ -788,7 +788,7 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/ntfs/rescan", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
     (void)max::daemon::ntfs_mgr::rescan(true);
     const auto vols = max::daemon::ntfs_mgr::list_volumes();
     std::string j = "{\"ok\":true,\"volumes\":[";
@@ -806,10 +806,10 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/ntfs/stream", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string_view query = rq.query;
-  const std::string_view hdr_view = rq.headers;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string_view query = rq.query;
+  [[maybe_unused]] const std::string_view hdr_view = rq.headers;
     std::string range_hdr;
     size_t rp = hdr_view.find("\r\nRange:");
     if (rp == std::string_view::npos) rp = hdr_view.find("\r\nrange:");
@@ -828,9 +828,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/ntfs/install", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string vol, npath;
     if (!extract_json_string(body, "vol", vol) ||
         !extract_json_string(body, "path", npath) || vol.empty() || npath.empty()) {
@@ -848,8 +848,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/ntfs/copy", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string src, dst;
     bool is_dir = false, do_move = false;
     if (!extract_json_string(body, "src", src) ||
@@ -883,9 +883,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/ntfs/delete", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string_view path = rq.path;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string_view path = rq.path;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string vol, npath;
     if (!extract_json_string(body, "vol", vol) ||
         !extract_json_string(body, "path", npath)) {
@@ -899,8 +899,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/ntfs/eject", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
-  const std::string &body = rq.body;
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
     std::string vol;
     if (!extract_json_string(body, "vol", vol)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing vol\"}");
@@ -911,7 +911,7 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/fs/task", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
 
                              const FsTaskSnapshot snap = fs_task_queue().snapshot();
                              uint64_t speed_bps = 0;
@@ -939,7 +939,7 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
                              send_json(fd, 200, json);
                              });
   (void)api.register_route("POST", "/api/fs/task/cancel", [](const HttpRequest &rq) {
-  const int fd = rq.fd;
+  [[maybe_unused]] const int fd = rq.fd;
 
                              fs_task_queue().cancel();
                              send_json(fd, 200, "{\"ok\":true}");
