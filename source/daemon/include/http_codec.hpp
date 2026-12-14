@@ -7,23 +7,26 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace max::daemon::http {
 
-std::string json_escape(const std::string &s);
-std::string url_encode(const std::string &s);
-std::string url_decode(const std::string &s);
-std::string query_param(const std::string &query, const std::string &key);
+std::string json_escape(std::string_view s);
+std::string url_encode(std::string_view s);
+std::string url_decode(std::string_view s);
+std::string query_param(std::string_view query, std::string_view key);
 
-bool extract_json_string(const std::string &json, const std::string &key,
+bool extract_json_string(std::string_view json, std::string_view key,
                          std::string &out);
-bool extract_json_int(const std::string &json, const std::string &key,
+bool extract_json_int(std::string_view json, std::string_view key,
                       int64_t &out);
-bool extract_json_bool(const std::string &json, const std::string &key,
-                       bool &out);
+bool extract_json_int(std::string_view json, std::string_view key, int &out);
+bool extract_json_u64(std::string_view json, std::string_view key,
+                      uint64_t &out);
+bool extract_json_bool(std::string_view json, std::string_view key, bool &out);
 
-bool is_safe_abs_path(const std::string &path);
-std::string sanitize_pkg_name(const std::string &raw);
-bool is_valid_tid(const std::string &tid);
+bool is_safe_abs_path(std::string_view path);
+std::string sanitize_pkg_name(std::string_view raw);
+bool is_valid_tid(std::string_view tid);
 
 } // namespace max::daemon::http

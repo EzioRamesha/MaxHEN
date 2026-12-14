@@ -16,6 +16,9 @@
 #include "miniz.h"
 #include "max_cjson.hpp"
 #include "daemon_pkg_installer.hpp"
+#include "http_codec.hpp"
+#include "http_router.hpp"
+#include "pkg_meta_reader.hpp"
 #include "plugin_manager_runtime.hpp"
 #include "plugin_ui_bridge_server.hpp"
 #include "remote_audio.hpp"
@@ -165,73 +168,17 @@ void send_json(int fd, int status, const std::string &json) {
                 "application/json", json.data(), json.size());
 }
 
-std::string json_escape(std::string_view s) {
-  std::string out;
-  out.reserve(s.size() + 8);
-  for (char c : s) {
-    if (c == '"' || c == '\\') {
-      out.push_back('\\');
-      out.push_back(c);
-    } else if (c == '\n') {
-      out += "\\n";
-    } else if (static_cast<unsigned char>(c) >= 0x20) {
-      out.push_back(c);
-    }
-  }
-  return out;
-}
-
-std::string url_encode(std::string_view s) {
-  std::string out;
-  out.reserve(s.size() * 2);
-  char hex[4]{};
-  for (unsigned char c : s) {
-    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/') {
-      out.push_back(static_cast<char>(c));
-    } else {
-      std::snprintf(hex, sizeof(hex), "%%%02X", c);
-      out += hex;
-    }
-  }
-  return out;
-}
-
-std::string url_decode(std::string_view s) {
-  std::string out;
-  out.reserve(s.size());
-  for (size_t i = 0; i < s.size(); ++i) {
-    if (s[i] == '%' && i + 2 < s.size() &&
-        std::isxdigit(static_cast<unsigned char>(s[i + 1])) &&
-        std::isxdigit(static_cast<unsigned char>(s[i + 2]))) {
-      char hex[3] = {s[i + 1], s[i + 2], '\0'};
-      out.push_back(static_cast<char>(std::strtol(hex, nullptr, 16)));
-      i += 2;
-    } else if (s[i] == '+') {
-      out.push_back(' ');
-    } else {
-      out.push_back(s[i]);
-    }
-  }
-  return out;
-}
-
-std::string query_param(std::string_view query, std::string_view key) {
-  size_t pos = 0;
-  while (pos < query.size()) {
-    const size_t amp = query.find('&', pos);
-    const std::string_view pair =
-        query.substr(pos, amp == std::string_view::npos ? query.size() - pos
-                                                        : amp - pos);
-    const size_t eq = pair.find('=');
-    if (eq != std::string_view::npos && pair.substr(0, eq) == key) {
-      return url_decode(pair.substr(eq + 1));
-    }
-    if (amp == std::string_view::npos)
-      break;
-    pos = amp + 1;
-  }
-  return {};
-}
+using max::daemon::http::extract_json_bool;
+using max::daemon::http::extract_json_int;
+using max::daemon::http::extract_json_string;
+using max::daemon::http::extract_json_u64;
+using max::daemon::http::is_safe_abs_path;
+using max::daemon::http::is_valid_tid;
+using max::daemon::http::json_escape;
+using max::daemon::http::query_param;
+using max::daemon::http::sanitize_pkg_name;
+using max::daemon::http::url_decode;
+using max::daemon::http::url_encode;
 
 std::string sanitize_file_name(std::string raw) {
   const size_t slash = raw.find_last_of("/\\");
@@ -251,48 +198,11 @@ std::string sanitize_file_name(std::string raw) {
   return out;
 }
 
-std::string sanitize_pkg_name(std::string raw) {
-  std::string out = sanitize_file_name(std::move(raw));
-  if (out.size() < 5 || out.substr(out.size() - 4) != ".pkg") {
-    out += ".pkg";
-  }
-  return out;
-}
-
-bool is_valid_tid(std::string_view tid) {
-  if (tid.size() != 9)
-    return false;
-  for (unsigned char c : tid) {
-    if (!std::isalnum(c))
-      return false;
-  }
-  return true;
-}
-
 bool is_safe_segment(std::string_view s) {
   return !s.empty() && s != "." && s != ".." &&
          s.find('/') == std::string_view::npos &&
          s.find('\\') == std::string_view::npos &&
          s.find("..") == std::string_view::npos;
-}
-
-bool is_safe_abs_path(const std::string &p) {
-  if (p.empty() || p.front() != '/' || p.size() >= 1024)
-    return false;
-  if (p.find("..") != std::string::npos) {
-    size_t i = 0;
-    while (i < p.size()) {
-      const size_t sl = p.find('/', i);
-      const std::string_view seg(
-          p.data() + i, (sl == std::string::npos ? p.size() : sl) - i);
-      if (seg == "." || seg == "..")
-        return false;
-      if (sl == std::string::npos)
-        break;
-      i = sl + 1;
-    }
-  }
-  return true;
 }
 
 bool is_protected_root(const std::string &p) {
@@ -886,94 +796,7 @@ bool write_all_fd(int fd, const void *buf, size_t len) {
   return true;
 }
 
-bool extract_json_string(std::string_view json, std::string_view key,
-                         std::string &out) {
-  const std::string pat = "\"" + std::string(key) + "\"";
-  const size_t p = json.find(pat);
-  if (p == std::string_view::npos)
-    return false;
-  const size_t colon = json.find(':', p + pat.size());
-  if (colon == std::string_view::npos)
-    return false;
-  const size_t q1 = json.find('"', colon + 1);
-  if (q1 == std::string_view::npos)
-    return false;
-  out.clear();
-  for (size_t i = q1 + 1; i < json.size(); ++i) {
-    const char c = json[i];
-    if (c == '"')
-      return true;
-    if (c == '\\' && i + 1 < json.size()) {
-      const char esc = json[++i];
-      if (esc == 'n')
-        out.push_back('\n');
-      else if (esc == 'r')
-        out.push_back('\r');
-      else if (esc == 't')
-        out.push_back('\t');
-      else
-        out.push_back(esc);
-    } else {
-      out.push_back(c);
-    }
-  }
-  return false;
-}
 
-bool extract_json_bool(std::string_view json, std::string_view key, bool &out) {
-  const std::string pat = "\"" + std::string(key) + "\"";
-  const size_t p = json.find(pat);
-  if (p == std::string_view::npos)
-    return false;
-  const size_t colon = json.find(':', p + pat.size());
-  if (colon == std::string_view::npos)
-    return false;
-  const std::string_view rest = json.substr(colon + 1);
-  const size_t t = rest.find("true");
-  const size_t f = rest.find("false");
-  const size_t comma = rest.find_first_of(",}");
-  if (t != std::string_view::npos && (comma == std::string_view::npos || t < comma)) {
-    out = true;
-    return true;
-  }
-  if (f != std::string_view::npos && (comma == std::string_view::npos || f < comma)) {
-    out = false;
-    return true;
-  }
-  return false;
-}
-
-bool extract_json_int(std::string_view json, std::string_view key, int &out) {
-  const std::string pat = "\"" + std::string(key) + "\"";
-  const size_t p = json.find(pat);
-  if (p == std::string_view::npos)
-    return false;
-  const size_t colon = json.find(':', p + pat.size());
-  if (colon == std::string_view::npos)
-    return false;
-  char *end = nullptr;
-  const long v = std::strtol(json.data() + colon + 1, &end, 10);
-  if (end == json.data() + colon + 1)
-    return false;
-  out = static_cast<int>(v);
-  return true;
-}
-
-bool extract_json_u64(std::string_view json, std::string_view key, uint64_t &out) {
-  const std::string pat = "\"" + std::string(key) + "\"";
-  const size_t p = json.find(pat);
-  if (p == std::string_view::npos)
-    return false;
-  const size_t colon = json.find(':', p + pat.size());
-  if (colon == std::string_view::npos)
-    return false;
-  char *end = nullptr;
-  const unsigned long long v = std::strtoull(json.data() + colon + 1, &end, 10);
-  if (end == json.data() + colon + 1)
-    return false;
-  out = static_cast<uint64_t>(v);
-  return true;
-}
 
 struct PkgStreamReq {
   uint64_t id = 0;
@@ -1864,16 +1687,6 @@ inline uint32_t read_be32(const uint8_t *p) {
          static_cast<uint32_t>(p[3]);
 }
 
-inline uint16_t read_le16(const uint8_t *p) {
-  return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
-}
-
-inline uint32_t read_le32(const uint8_t *p) {
-  return static_cast<uint32_t>(p[0]) |
-         (static_cast<uint32_t>(p[1]) << 8) |
-         (static_cast<uint32_t>(p[2]) << 16) |
-         (static_cast<uint32_t>(p[3]) << 24);
-}
 
 bool read_at(int fd, uint64_t offset, void *buf, size_t len) {
   if (::lseek(fd, static_cast<off_t>(offset), SEEK_SET) < 0)
@@ -1897,47 +1710,14 @@ struct SfoFields {
 };
 
 void parse_sfo_bytes(const uint8_t *sfo, size_t sfo_sz, SfoFields &out) {
-  if (!sfo || sfo_sz < 20u || read_le32(sfo) != 0x46535000u)
+  const max::daemon::SfoMetadata parsed = max::daemon::parse_sfo_bytes(sfo, sfo_sz);
+  if (!parsed.valid)
     return;
-  const uint32_t key_tbl = read_le32(sfo + 8);
-  const uint32_t data_tbl = read_le32(sfo + 12);
-  const uint32_t cnt = read_le32(sfo + 16);
-  std::string app_ver;
-  std::string pkg_ver;
-  for (uint32_t i = 0; i < cnt; ++i) {
-    const size_t idx_off = 20u + static_cast<size_t>(i) * 16u;
-    if (idx_off + 16u > sfo_sz)
-      break;
-    const uint16_t k_off = read_le16(sfo + idx_off);
-    const uint16_t fmt = read_le16(sfo + idx_off + 2);
-    const uint32_t d_len = read_le32(sfo + idx_off + 4);
-    const uint32_t d_off = read_le32(sfo + idx_off + 12);
-    const size_t k_abs = static_cast<size_t>(key_tbl) + k_off;
-    const size_t d_abs = static_cast<size_t>(data_tbl) + d_off;
-    if (k_abs >= sfo_sz || d_abs >= sfo_sz)
-      continue;
-    size_t k_end = k_abs;
-    while (k_end < sfo_sz && sfo[k_end] != 0)
-      ++k_end;
-    const std::string key(reinterpret_cast<const char *>(sfo + k_abs), k_end - k_abs);
-    if (fmt == 0x0204u && d_abs + d_len <= sfo_sz) {
-      size_t v_len = d_len;
-      while (v_len > 0 && sfo[d_abs + v_len - 1] == 0)
-        --v_len;
-      const std::string val(reinterpret_cast<const char *>(sfo + d_abs), v_len);
-      if (key == "TITLE")
-        out.title = val;
-      else if (key == "TITLE_ID" && !val.empty())
-        out.title_id = val;
-      else if (key == "CATEGORY")
-        out.category = val;
-      else if (key == "APP_VER")
-        app_ver = val;
-      else if (key == "VERSION")
-        pkg_ver = val;
-    }
-  }
-  out.version = !app_ver.empty() ? app_ver : pkg_ver;
+  out.title = parsed.title;
+  if (!parsed.title_id.empty())
+    out.title_id = parsed.title_id;
+  out.category = parsed.category;
+  out.version = parsed.version;
 }
 
 const char *pkg_entry_name(uint32_t id) {
@@ -2661,65 +2441,78 @@ void handle_client(int fd) {
     handle_fs_download(fd, "/data/MaxHEN/maxhen.png", true, "");
     return;
   }
-  if (method == "GET" && path == "/api/playtime") {
-    send_json(fd, 200, max::daemon::game_profiles::get_playtime_json());
+  static const max::daemon::http::HttpRouter &router = []() -> const max::daemon::http::HttpRouter & {
+    static max::daemon::http::HttpRouter r;
+    (void)r.register_route("GET", "/api/playtime",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             send_json(rq.fd, 200,
+                                       max::daemon::game_profiles::get_playtime_json());
+                           });
+    (void)r.register_route("GET", "/api/profiles",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             const std::string tid = query_param(rq.query, "tid");
+                             send_json(rq.fd, 200,
+                                       max::daemon::game_profiles::get_profile_json(tid));
+                           });
+    (void)r.register_route("GET", "/api/hero-theme",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             std::string accent = "cyan";
+                             if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
+                               char buf[128];
+                               while (std::fgets(buf, sizeof(buf), fp)) {
+                                 std::string line(buf);
+                                 while (!line.empty() &&
+                                        (line.back() == '\n' || line.back() == '\r'))
+                                   line.pop_back();
+                                 if (line.rfind("accent=", 0) == 0)
+                                   accent = line.substr(7);
+                               }
+                               std::fclose(fp);
+                             }
+                             send_json(rq.fd, 200,
+                                       "{\"ok\":true,\"accent\":\"" +
+                                           json_escape(accent) + "\"}");
+                           });
+    (void)r.register_route("GET", "/",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             const size_t html_len = static_cast<size_t>(
+                                 max_web_studio_html_end - max_web_studio_html_start);
+                             const std::string hdr =
+                                 "HTTP/1.1 200 OK\r\n"
+                                 "Content-Type: text/html; charset=utf-8\r\n"
+                                 "Cache-Control: no-store\r\n"
+                                 "Connection: close\r\n"
+                                 "Content-Length: " + std::to_string(html_len) + "\r\n\r\n";
+                             auto send_buf = [sfd = rq.fd](const char *data, size_t len) -> bool {
+                               size_t sent = 0;
+                               while (sent < len) {
+                                 const ssize_t n =
+                                     ::send(sfd, data + sent, len - sent, MSG_NOSIGNAL);
+                                 if (n <= 0)
+                                   return false;
+                                 sent += static_cast<size_t>(n);
+                               }
+                               return true;
+                             };
+                             if (send_buf(hdr.data(), hdr.size()) && html_len > 0) {
+                               size_t off = 0;
+                               while (off < html_len) {
+                                 const size_t chunk =
+                                     (html_len - off) > 32768 ? 32768 : (html_len - off);
+                                 if (!send_buf(max_web_studio_html_start + off, chunk))
+                                   break;
+                                 off += chunk;
+                               }
+                             }
+                           });
+    (void)r.register_route("GET", "/api/info",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             handle_info(rq.fd);
+                           });
+    return r;
+  }();
+  if (router.dispatch({fd, method, path, query, body}))
     return;
-  }
-  if (method == "GET" && path == "/api/profiles") {
-    const std::string tid = query_param(query, "tid");
-    send_json(fd, 200, max::daemon::game_profiles::get_profile_json(tid));
-    return;
-  }
-  if (method == "GET" && path == "/api/hero-theme") {
-    std::string accent = "cyan";
-    if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
-      char buf[128];
-      while (std::fgets(buf, sizeof(buf), fp)) {
-        std::string line(buf);
-        while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
-          line.pop_back();
-        if (line.rfind("accent=", 0) == 0)
-          accent = line.substr(7);
-      }
-      std::fclose(fp);
-    }
-    send_json(fd, 200, "{\"ok\":true,\"accent\":\"" + json_escape(accent) + "\"}");
-    return;
-  }
-  if (method == "GET" && path == "/") {
-    const size_t html_len =
-        static_cast<size_t>(max_web_studio_html_end - max_web_studio_html_start);
-    const std::string hdr =
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Type: text/html; charset=utf-8\r\n"
-        "Cache-Control: no-store\r\n"
-        "Connection: close\r\n"
-        "Content-Length: " + std::to_string(html_len) + "\r\n\r\n";
-    auto send_buf = [fd](const char *data, size_t len) -> bool {
-      size_t sent = 0;
-      while (sent < len) {
-        const ssize_t n = ::send(fd, data + sent, len - sent, MSG_NOSIGNAL);
-        if (n <= 0)
-          return false;
-        sent += static_cast<size_t>(n);
-      }
-      return true;
-    };
-    if (send_buf(hdr.data(), hdr.size()) && html_len > 0) {
-      size_t off = 0;
-      while (off < html_len) {
-        const size_t chunk = (html_len - off) > 32768 ? 32768 : (html_len - off);
-        if (!send_buf(max_web_studio_html_start + off, chunk))
-          break;
-        off += chunk;
-      }
-    }
-    return;
-  }
-  if (method == "GET" && path == "/api/info") {
-    handle_info(fd);
-    return;
-  }
   if (method == "GET" && path == "/api/audio/status") {
     const auto st = max::daemon::remote_audio::status();
     std::string j = "{\"ok\":true,\"ready\":";

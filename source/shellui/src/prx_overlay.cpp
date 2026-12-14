@@ -361,18 +361,11 @@ void update_overlay_metrics(const max::Settings &cfg) {
   }
 
   if (cfg.overlay_gpu) {
-    int soc_temp = 0;
-    if (sceKernelGetSocSensorTemperature(0, &soc_temp) == 0) {
-      if (cfg.overlay_fahrenheit) {
-        const int f = (soc_temp * 9) / 5 + 32;
-        std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "%dF", f);
-      } else {
-        std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "%dC",
-                      soc_temp);
-      }
-    } else {
-      std::snprintf(g_overlay.gpu_temp, sizeof(g_overlay.gpu_temp), "--");
-    }
+    int soc_temp = -1;
+    const bool has_soc = (sceKernelGetSocSensorTemperature(0, &soc_temp) == 0);
+    max::shellui::format_temp_value(has_soc ? soc_temp : -1,
+                                    cfg.overlay_fahrenheit, g_overlay.gpu_temp,
+                                    sizeof(g_overlay.gpu_temp));
     PageTableMemory vram{};
     uint32_t gpu_mhz = 0;
     if (sceKernelGetSocClock) {
@@ -395,8 +388,9 @@ void update_overlay_metrics(const max::Settings &cfg) {
                       pct);
       }
     } else if (gpu_mhz > 0) {
-      std::snprintf(g_overlay.gpu_usage, sizeof(g_overlay.gpu_usage), "%uMHz",
-                    gpu_mhz);
+      max::shellui::format_clock_mhz(static_cast<int>(gpu_mhz),
+                                     g_overlay.gpu_usage,
+                                     sizeof(g_overlay.gpu_usage));
     }
   }
 
@@ -405,17 +399,11 @@ void update_overlay_metrics(const max::Settings &cfg) {
                                    sizeof(g_overlay.ip_address));
 
   if (cfg.overlay_cpu || cfg.all_cpu_usage) {
-    int cpu_t = 0;
-    if (sceKernelGetCpuTemperature(&cpu_t) == 0) {
-      if (cfg.overlay_fahrenheit) {
-        const int f = (cpu_t * 9) / 5 + 32;
-        std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "%dF", f);
-      } else {
-        std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "%dC", cpu_t);
-      }
-    } else {
-      std::snprintf(g_overlay.cpu_temp, sizeof(g_overlay.cpu_temp), "--");
-    }
+    int cpu_t = -1;
+    const bool has_cpu = (sceKernelGetCpuTemperature(&cpu_t) == 0);
+    max::shellui::format_temp_value(has_cpu ? cpu_t : -1,
+                                    cfg.overlay_fahrenheit, g_overlay.cpu_temp,
+                                    sizeof(g_overlay.cpu_temp));
   }
 
   if (cfg.overlay_fan) {
@@ -427,7 +415,7 @@ void update_overlay_metrics(const max::Settings &cfg) {
       std::snprintf(base, sizeof(base), "%.0f%%",
                     static_cast<double>(duty) * 100.0 / 1024.0);
     }
-    float power_w = 0.0f;
+    float power_w = -1.0f;
     if (sceKernelGetSocPowerConsumption) {
       struct {
         uint32_t u32[28];
@@ -444,17 +432,22 @@ void update_overlay_metrics(const max::Settings &cfg) {
     const bool has_ssd =
         sceKernelGetSocSensorTemperature(2, &ssd_temp) == 0 &&
         ssd_temp >= 20 && ssd_temp <= 130;
+    char pwr_buf[16]{};
+    char ssd_buf[16]{};
+    if (power_w > 0.1f)
+      max::shellui::format_power_watts(power_w, pwr_buf, sizeof(pwr_buf));
+    if (has_ssd)
+      max::shellui::format_temp_value(ssd_temp, cfg.overlay_fahrenheit, ssd_buf,
+                                      sizeof(ssd_buf));
     if (power_w > 0.1f && has_ssd) {
-      const int ssd_disp = cfg.overlay_fahrenheit ? ((ssd_temp * 9) / 5 + 32) : ssd_temp;
-      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s %.0fW SSD:%d%c",
-                    base, power_w, ssd_disp, cfg.overlay_fahrenheit ? 'F' : 'C');
+      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s %s SSD:%s",
+                    base, pwr_buf, ssd_buf);
     } else if (power_w > 0.1f) {
-      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s %.0fW",
-                    base, power_w);
+      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s %s", base,
+                    pwr_buf);
     } else if (has_ssd) {
-      const int ssd_disp = cfg.overlay_fahrenheit ? ((ssd_temp * 9) / 5 + 32) : ssd_temp;
-      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s SSD:%d%c",
-                    base, ssd_disp, cfg.overlay_fahrenheit ? 'F' : 'C');
+      std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s SSD:%s",
+                    base, ssd_buf);
     } else {
       std::snprintf(g_overlay.fan_str, sizeof(g_overlay.fan_str), "%s", base);
     }
