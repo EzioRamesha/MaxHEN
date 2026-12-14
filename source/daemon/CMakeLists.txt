@@ -10,7 +10,8 @@ if(NOT MAXHEN_PLATFORM STREQUAL "PS4")
 endif()
 
 set(_miniz_c "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/cheat_support/miniz.c")
-set_source_files_properties("${_miniz_c}" PROPERTIES COMPILE_FLAGS "-w")
+set(_sha256_c "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/cheat_support/sha256.c")
+set_source_files_properties("${_miniz_c}" "${_sha256_c}" PROPERTIES COMPILE_FLAGS "-w")
 
 set(_ntfs_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ntfs")
 set(_ntfs_sources
@@ -22,7 +23,7 @@ set(_ntfs_sources
 )
 set_source_files_properties(${_ntfs_sources} PROPERTIES COMPILE_FLAGS "-w")
 
-add_executable(daemon ${_daemon_sources} "${_miniz_c}" ${_ntfs_sources})
+add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources})
 max_configure_executable(daemon C_STANDARD 11 CXX_STANDARD 20)
 set(MAX_WEB_STUDIO_HTML "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/web_studio/index.html")
 target_compile_definitions(daemon PRIVATE

@@ -22,6 +22,7 @@ along with this program; see the file COPYING. If not, see
 #include <max/platform.h>
 #include "daemon_headset.hpp"
 #include "daemon_klog.hpp"
+#include "daemon_ntfs.hpp"
 #include "daemon_services.hpp"
 #include "daemon_ops.hpp"
 #include "game_profiles.hpp"
@@ -333,6 +334,8 @@ int main() {
   max::daemon::apply_startup_destination(boot_settings);
 
   daemon_wait_for_stack_shutdown();
+  max::daemon::ntfs_mgr::unmount_all();
+  ::sync();
   cmd_shutdown_max_stack();
   return 0;
 }
@@ -350,13 +353,20 @@ bool get_auto_poweroff_on_freeze() noexcept {
 }
 
 void perform_clean_poweroff() noexcept {
+  // Flush and cleanly unmount any raw-block NTFS volumes first.
+  max::daemon::ntfs_mgr::unmount_all();
   ::sync();
+  ::sleep(1);
   using PowerOffFn = int (*)();
   PowerOffFn fn = reinterpret_cast<PowerOffFn>(
       ::dlsym(RTLD_DEFAULT, "sceKernelPowerOff"));
   if (fn) {
     (void)fn();
+    // Give SceSysCore up to 10s to flush SQLite DBs and cleanly unmount PFS
+    // before falling back to raw kernel halt on a truly hung system.
+    ::sleep(10);
   }
   // FreeBSD RB_POWEROFF (0x4000) | RB_HALT (0x08) via SYS_reboot (55).
+  ::sync();
   (void)::syscall(55, 0x4008);
 }

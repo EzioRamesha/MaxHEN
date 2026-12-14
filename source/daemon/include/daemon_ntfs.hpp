@@ -44,5 +44,7 @@ bool remove_path(const std::string &vol_id, const std::string &ntfs_path,
                  std::string &err);
 bool enable_write(const std::string &vol_id, std::string &err);
 bool eject_volume(const std::string &vol_id);
+/** Flush and cleanly unmount all open NTFS volumes (shutdown, Rest Mode, emergency poweroff). */
+void unmount_all();
 
 } // namespace max::daemon::ntfs_mgr

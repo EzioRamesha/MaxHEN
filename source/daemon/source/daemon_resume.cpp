@@ -6,6 +6,7 @@
  */
 
 #include "daemon_housekeeping.hpp"
+#include "daemon_ntfs.hpp"
 #include "daemon_ops.hpp"
 #include "daemon_power_state.hpp"
 #include "plugin_ipc_server.hpp"
@@ -36,6 +37,7 @@ struct ResumeCoordinator {
   max::lifecycle::KqueueReactor *reactor = nullptr;
   ResumePhase phase = ResumePhase::Monitoring;
   int listener_wait_ticks = 0;
+  bool was_sleeping = false;
 };
 
 ResumeCoordinator g_resume;
@@ -74,6 +76,12 @@ void on_resume_timer(uintptr_t, void *opaque) {
   case ResumePhase::Monitoring: {
     const DaemonPowerState power_state = daemon_power_state_get();
     const bool sleeping = daemon_power_state_is_sleeping(power_state);
+    if (sleeping && !self->was_sleeping) {
+      LOG_INFO("rest: entering standby; flushing NTFS volumes and syncing FS");
+      max::daemon::ntfs_mgr::unmount_all();
+      ::sync();
+    }
+    self->was_sleeping = sleeping;
     if (toolbox_poll_resume_recovery(
             sleeping, power_state == DaemonPowerState::Working)) {
       LOG_INFO("rest: WORKING transition; starting recovery transaction");

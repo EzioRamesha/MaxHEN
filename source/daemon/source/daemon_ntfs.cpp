@@ -147,7 +147,8 @@ bool copy_ntfs_to_local_locked(ntfs_vol_t *v, const std::string &ntfs_path,
   const size_t sl = local_dest.find_last_of('/');
   if (sl != std::string::npos && sl > 0)
     mkdir_p_local(local_dest.substr(0, sl));
-  const int wfd = ::open(local_dest.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  const std::string tmp_local = local_dest + ".maxtmp";
+  const int wfd = ::open(tmp_local.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
   if (wfd < 0) {
     ntfs_close(nf);
     err = "Failed to open local destination";
@@ -170,10 +171,17 @@ bool copy_ntfs_to_local_locked(ntfs_vol_t *v, const std::string &ntfs_path,
     }
     off += static_cast<uint64_t>(nr);
   }
-  ::close(wfd);
+  if (ok && ::fsync(wfd) != 0)
+    ok = false;
+  if (::close(wfd) != 0)
+    ok = false;
   ntfs_close(nf);
-  if (!ok)
+  if (ok && ::rename(tmp_local.c_str(), local_dest.c_str()) != 0)
+    ok = false;
+  if (!ok) {
+    (void)::unlink(tmp_local.c_str());
     err = "Copy from NTFS interrupted";
+  }
   return ok;
 }
 
@@ -549,8 +557,10 @@ bool make_dir(const std::string &vol_id, const std::string &ntfs_path,
   }
   uint64_t ino = 0;
   const bool ok = ensure_ntfs_dir_locked(v, ntfs_path, ino, err);
-  if (ok)
-    (void)ntfs_sync(v);
+  if (ok && ntfs_sync(v) != 0) {
+    err = "NTFS sync failed after mkdir";
+    return false;
+  }
   return ok;
 }
 
@@ -592,7 +602,8 @@ bool eject_volume(const std::string &vol_id) {
   for (auto it = g_vols.begin(); it != g_vols.end(); ++it) {
     if (it->id == vol_id) {
       if (it->vol) {
-        (void)ntfs_sync(it->vol);
+        if (ntfs_sync(it->vol) != 0)
+          LOG_WARN("[ntfs] ntfs_sync failed while ejecting %s", vol_id.c_str());
         ntfs_umount(it->vol);
       }
       g_vols.erase(it);
@@ -600,6 +611,24 @@ bool eject_volume(const std::string &vol_id) {
     }
   }
   return false;
+}
+
+void unmount_all() {
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (g_vols.empty())
+    return;
+  LOG_INFO("[ntfs] Flushing and unmounting %zu NTFS volume(s)", g_vols.size());
+  for (auto &entry : g_vols) {
+    if (entry.vol) {
+      if (ntfs_sync(entry.vol) != 0) {
+        LOG_WARN("[ntfs] ntfs_sync failed on %s during unmount_all",
+                 entry.id.c_str());
+      }
+      ntfs_umount(entry.vol);
+      entry.vol = nullptr;
+    }
+  }
+  g_vols.clear();
 }
 
 } // namespace max::daemon::ntfs_mgr
