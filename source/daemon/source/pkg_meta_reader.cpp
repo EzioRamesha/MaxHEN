@@ -5,6 +5,7 @@
 #include "pkg_meta_reader.hpp"
 
 #include <cstring>
+#include <string.h>
 
 namespace max::daemon {
 namespace {

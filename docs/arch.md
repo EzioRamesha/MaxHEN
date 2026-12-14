@@ -586,3 +586,15 @@ cmake --build build/ps5-debug
 "$PS5_PAYLOAD_SDK/bin/prospero-cmake" -S source -B build -G Ninja
 cmake --build build
 ```
+
+---
+
+## Deepened Daemon & ShellUI Modules (v1.0.128+)
+
+See [GLOSSARY.md](../GLOSSARY.md) for the canonical domain vocabulary.
+
+- **PKG Installer (`source/daemon/include/daemon_pkg_installer.hpp`, `source/daemon/source/pkg_installer.cpp`)**: Single daemon-owned PKG installation module behind a `PkgInstallBackend` seam (`Ps5AppInstBgftAdapter`, `Ps4BgftAdapter`, `ShellUiFallbackAdapter`). Exposed to ShellUI via `BREW_INSTALL_PKG` (`0x9000130u`) in `ipc_routes_fs.cpp` / `libmax_ipc`, replacing ShellUI's raw `:9080` HTTP client and removing AppInstUtil/BGFT code from `plugin_ui_bridge_server.cpp`.
+- **SaveDataStore & GDriveSync (`source/daemon/include/save_data_store.hpp`, `source/daemon/source/save_data_store.cpp`, `source/daemon/include/daemon_gdrive.hpp`)**: Root-parameterized PS4/PS5 4-directory save discovery (`savedata_prospero`, `savedata_prospero_meta`, `savedata`, `savedata_meta`), fingerprinting, safe TAR archive/extract, Save Vault sync/restore, and USB mirroring, shared by `game_profiles.cpp` and `daemon_gdrive.cpp` (with an injectable `HttpClient` seam).
+- **Web Studio Assets & HTTP Modules (`assets/web_studio/index.html`, `http_codec.cpp`, `http_router.cpp`, `pkg_meta_reader.cpp`)**: Embedded `:9080` SPA extracted out of `remote_pkg_http.cpp` via `.incbin` (`MAX_WEB_STUDIO_HTML`), with host-tested codec, duplicate-rejecting router, and PSF/SFO binary parser modules.
+- **Shared DCE Sampler & Overlay Telemetry (`source/libmax_fps/source/fps_dce.cpp`, `source/shellui/src/overlay_telemetry.cpp`)**: `libmax_fps::DceSource` accepts an injected `IoctlFn` seam and is compiled into `shellui` so `daemon_fps` and `prx_overlay` share one `/dev/dce` implementation.
+- **KlogRingAnalyzer (`source/daemon/include/klog_ring_analyzer.hpp`, `source/daemon/source/klog_ring_analyzer.cpp`)**: Pure clock-injected kernel log ring buffer, `tail()` pagination, SIGSEGV `"normal"` filtering, and PFS unmount sliding-window deadlock detector fed by a thin `daemon_klog.cpp` I/O adapter.

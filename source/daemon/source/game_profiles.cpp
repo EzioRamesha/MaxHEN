@@ -188,91 +188,6 @@ void restore_locked() {
 
 constexpr const char *kSaveVaultDir = "/data/MaxHEN/save_vault";
 
-void mkdir_p_vault(const std::string &dir) {
-  std::string cur;
-  for (size_t i = 0; i < dir.size(); ++i) {
-    cur.push_back(dir[i]);
-    if (dir[i] == '/' && cur.size() > 1)
-      (void)::mkdir(cur.c_str(), 0777);
-  }
-  if (!cur.empty())
-    (void)::mkdir(cur.c_str(), 0777);
-}
-
-bool dir_has_files(const std::string &dir) {
-  DIR *d = ::opendir(dir.c_str());
-  if (!d) return false;
-  bool any = false;
-  struct dirent *de = nullptr;
-  while ((de = ::readdir(d)) != nullptr) {
-    if (de->d_name[0] == '.' &&
-        (de->d_name[1] == '\0' || (de->d_name[1] == '.' && de->d_name[2] == '\0')))
-      continue;
-    any = true;
-    break;
-  }
-  ::closedir(d);
-  return any;
-}
-
-bool copy_dir_vault(const std::string &src, const std::string &dst) {
-  DIR *d = ::opendir(src.c_str());
-  if (!d) return false;
-  mkdir_p_vault(dst);
-  bool ok = true;
-  struct dirent *de = nullptr;
-  while ((de = ::readdir(d)) != nullptr) {
-    if (de->d_name[0] == '.' &&
-        (de->d_name[1] == '\0' || (de->d_name[1] == '.' && de->d_name[2] == '\0')))
-      continue;
-    const std::string sp = src + "/" + de->d_name;
-    const std::string dp = dst + "/" + de->d_name;
-    struct stat st {};
-    if (::stat(sp.c_str(), &st) != 0) continue;
-    if (S_ISDIR(st.st_mode)) {
-      if (!copy_dir_vault(sp, dp)) ok = false;
-    } else if (S_ISREG(st.st_mode)) {
-      const int rfd = ::open(sp.c_str(), O_RDONLY);
-      if (rfd < 0) { ok = false; continue; }
-      const int wfd = ::open(dp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-      if (wfd < 0) { ::close(rfd); ok = false; continue; }
-      char buf[32768];
-      ssize_t nr = 0;
-      while ((nr = ::read(rfd, buf, sizeof(buf))) > 0) {
-        ssize_t off = 0;
-        while (off < nr) {
-          const ssize_t nw = ::write(wfd, buf + off, static_cast<size_t>(nr - off));
-          if (nw <= 0) { ok = false; break; }
-          off += nw;
-        }
-        if (!ok) break;
-      }
-      ::close(wfd);
-      ::close(rfd);
-    }
-  }
-  ::closedir(d);
-  return ok;
-}
-
-uint64_t dir_size_bytes(const std::string &dir) {
-  DIR *d = ::opendir(dir.c_str());
-  if (!d) return 0;
-  uint64_t tot = 0;
-  struct dirent *de = nullptr;
-  while ((de = ::readdir(d)) != nullptr) {
-    if (de->d_name[0] == '.' &&
-        (de->d_name[1] == '\0' || (de->d_name[1] == '.' && de->d_name[2] == '\0')))
-      continue;
-    const std::string p = dir + "/" + de->d_name;
-    struct stat st {};
-    if (::stat(p.c_str(), &st) != 0) continue;
-    if (S_ISDIR(st.st_mode)) tot += dir_size_bytes(p);
-    else if (S_ISREG(st.st_mode)) tot += static_cast<uint64_t>(st.st_size);
-  }
-  ::closedir(d);
-  return tot;
-}
 
 void sync_save_vault_tid_impl(const std::string &title_id, bool allow_restore) {
   std::string usb_vault;
@@ -414,11 +329,12 @@ std::string get_save_vault_json() {
         const std::string tid = tde->d_name;
         const std::string vsd_ps5 = upath + "/" + tid + "/savedata_prospero";
         const std::string vsd_ps4 = upath + "/" + tid + "/savedata";
-        const std::string &vsd = dir_has_files(vsd_ps5) ? vsd_ps5 : vsd_ps4;
-        if (!dir_has_files(vsd)) continue;
+        const std::string &vsd =
+            SaveDataStore::dir_has_files(vsd_ps5) ? vsd_ps5 : vsd_ps4;
+        if (!SaveDataStore::dir_has_files(vsd)) continue;
         const bool live =
             !default_save_store().resolve_primary_save_dir(uid, tid).empty();
-        const uint64_t bytes = dir_size_bytes(vsd);
+        const uint64_t bytes = SaveDataStore::dir_size_bytes(vsd);
         if (!first) j += ",";
         first = false;
         j += "{\"uid\":\"" + uid + "\",\"tid\":\"" + tid +

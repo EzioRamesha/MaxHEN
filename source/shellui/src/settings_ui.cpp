@@ -42,7 +42,7 @@ float safe_area_ratio() {
   next_read = now + std::chrono::seconds(1);
 
   float ratio = 1.0f;
-  MonoImage *pui = max::shellui::runtime().pui_img;
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (pui && mono_class_from_name) {
     MonoClass *sys_cls =
         mono_class_from_name(pui, "Sce.PlayStation.HighLevel.UI2", "UISystem");

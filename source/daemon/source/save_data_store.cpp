@@ -11,6 +11,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -146,7 +147,7 @@ bool write_tar_header(int out_fd, const std::string &rel_name, char typeflag,
 }
 
 bool tar_walk_dir(int out_fd, const std::string &abs_dir,
-                  const std::string &rel_prefix) {
+                  const std::string &rel_prefix, std::vector<char> &buf) {
   DIR *d = ::opendir(abs_dir.c_str());
   if (!d)
     return false;
@@ -160,7 +161,6 @@ bool tar_walk_dir(int out_fd, const std::string &abs_dir,
   ::closedir(d);
   std::sort(names.begin(), names.end());
 
-  char buf[32768];
   for (const auto &name : names) {
     const std::string full = abs_dir + "/" + name;
     const std::string rel = rel_prefix.empty() ? name : (rel_prefix + "/" + name);
@@ -170,7 +170,7 @@ bool tar_walk_dir(int out_fd, const std::string &abs_dir,
     if (S_ISDIR(st.st_mode)) {
       if (!write_tar_header(out_fd, rel + "/", '5', 0, st.st_mode, st.st_mtime))
         return false;
-      if (!tar_walk_dir(out_fd, full, rel))
+      if (!tar_walk_dir(out_fd, full, rel, buf))
         return false;
     } else if (S_ISREG(st.st_mode)) {
       const uint64_t sz = static_cast<uint64_t>(st.st_size);
@@ -181,8 +181,8 @@ bool tar_walk_dir(int out_fd, const std::string &abs_dir,
         return false;
       uint64_t rem = sz;
       while (rem > 0) {
-        const size_t want = rem > sizeof(buf) ? sizeof(buf) : static_cast<size_t>(rem);
-        if (!read_all(in_fd, buf, want) || !write_all(out_fd, buf, want)) {
+        const size_t want = rem > buf.size() ? buf.size() : static_cast<size_t>(rem);
+        if (!read_all(in_fd, buf.data(), want) || !write_all(out_fd, buf.data(), want)) {
           ::close(in_fd);
           return false;
         }
@@ -198,6 +198,52 @@ bool tar_walk_dir(int out_fd, const std::string &abs_dir,
     }
   }
   return true;
+}
+
+bool copy_dir_recursive_buf(const std::string &src, const std::string &dst,
+                            std::vector<char> &buf) {
+  DIR *d = ::opendir(src.c_str());
+  if (!d)
+    return false;
+  mkdir_p(dst);
+  bool ok = true;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    const std::string sp = src + "/" + de->d_name;
+    const std::string dp = dst + "/" + de->d_name;
+    struct stat st {};
+    if (::stat(sp.c_str(), &st) != 0)
+      continue;
+    if (S_ISDIR(st.st_mode)) {
+      if (!copy_dir_recursive_buf(sp, dp, buf))
+        ok = false;
+    } else if (S_ISREG(st.st_mode)) {
+      const int rfd = ::open(sp.c_str(), O_RDONLY);
+      if (rfd < 0) {
+        ok = false;
+        continue;
+      }
+      const int wfd = ::open(dp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+      if (wfd < 0) {
+        ::close(rfd);
+        ok = false;
+        continue;
+      }
+      ssize_t n = 0;
+      while ((n = ::read(rfd, buf.data(), buf.size())) > 0) {
+        if (!write_all(wfd, buf.data(), static_cast<size_t>(n))) {
+          ok = false;
+          break;
+        }
+      }
+      ::close(wfd);
+      ::close(rfd);
+    }
+  }
+  ::closedir(d);
+  return ok;
 }
 
 } // namespace
@@ -305,49 +351,8 @@ uint64_t SaveDataStore::fingerprint(const std::string &dir_path) {
 
 bool SaveDataStore::copy_dir_recursive(const std::string &src,
                                        const std::string &dst) {
-  DIR *d = ::opendir(src.c_str());
-  if (!d)
-    return false;
-  mkdir_p(dst);
-  bool ok = true;
-  struct dirent *de = nullptr;
-  char buf[32768];
-  while ((de = ::readdir(d)) != nullptr) {
-    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
-      continue;
-    const std::string sp = src + "/" + de->d_name;
-    const std::string dp = dst + "/" + de->d_name;
-    struct stat st {};
-    if (::stat(sp.c_str(), &st) != 0)
-      continue;
-    if (S_ISDIR(st.st_mode)) {
-      if (!copy_dir_recursive(sp, dp))
-        ok = false;
-    } else if (S_ISREG(st.st_mode)) {
-      const int rfd = ::open(sp.c_str(), O_RDONLY);
-      if (rfd < 0) {
-        ok = false;
-        continue;
-      }
-      const int wfd = ::open(dp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-      if (wfd < 0) {
-        ::close(rfd);
-        ok = false;
-        continue;
-      }
-      ssize_t n = 0;
-      while ((n = ::read(rfd, buf, sizeof(buf))) > 0) {
-        if (!write_all(wfd, buf, static_cast<size_t>(n))) {
-          ok = false;
-          break;
-        }
-      }
-      ::close(wfd);
-      ::close(rfd);
-    }
-  }
-  ::closedir(d);
-  return ok;
+  std::vector<char> buf(32768);
+  return copy_dir_recursive_buf(src, dst, buf);
 }
 
 std::vector<std::string> SaveDataStore::list_profiles() const {
@@ -547,7 +552,8 @@ bool SaveDataStore::archive_tar(const std::string &src_dir,
   const int out_fd = ::open(tar_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
   if (out_fd < 0)
     return false;
-  bool ok = tar_walk_dir(out_fd, src_dir, "");
+  std::vector<char> buf(32768);
+  bool ok = tar_walk_dir(out_fd, src_dir, "", buf);
   if (ok) {
     char trailer[1024]{};
     ok = write_all(out_fd, trailer, sizeof(trailer));

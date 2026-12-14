@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#070b14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="MaxHEN Studio">
@@ -12,10 +12,11 @@
 <title>MaxHEN Studio • Remote PKG &amp; Control</title>
 <style>
 :root{
-  --bg:#070b14;--panel:rgba(16,22,36,.84);--panel2:rgba(24,33,54,.72);--input:rgba(8,12,20,.8);
-  --border:rgba(255,255,255,.10);--text:#eef2ff;--muted:#94a3b8;
-  --accent:#38bdf8;--accent2:#818cf8;--glow1:rgba(56,189,248,.18);--glow2:rgba(129,140,248,.15);
-  --ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--pad:18px;--gap:16px;--rad:16px;
+  color-scheme:dark;
+  --bg:#070b14;--panel:rgba(15,21,34,.92);--panel2:rgba(21,29,46,.82);--input:rgba(8,12,20,.9);
+  --border:rgba(255,255,255,.10);--border-strong:rgba(255,255,255,.18);--text:#eef2ff;--muted:#94a3b8;
+  --accent:#38bdf8;--accent2:#818cf8;--glow1:rgba(56,189,248,.16);--glow2:rgba(129,140,248,.12);
+  --ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--pad:18px;--gap:16px;--rad:12px;
 }
 [data-theme="ps5"]{--bg:#040919;--panel:rgba(10,20,46,.86);--panel2:rgba(17,32,68,.75);--accent:#0099ff;--accent2:#60a5fa;--glow1:rgba(0,153,255,.22);--glow2:rgba(96,165,250,.18);}
 [data-theme="crimson"]{--bg:#12070d;--panel:rgba(32,14,24,.86);--panel2:rgba(48,20,36,.74);--accent:#fb7185;--accent2:#f43f5e;--glow1:rgba(251,113,133,.20);--glow2:rgba(244,63,94,.16);}
@@ -23,111 +24,128 @@
 [data-theme="amber"]{--bg:#120d05;--panel:rgba(32,22,10,.86);--panel2:rgba(46,32,14,.74);--accent:#fbbf24;--accent2:#f97316;--glow1:rgba(251,191,36,.20);--glow2:rgba(249,115,22,.16);}
 [data-theme="violet"]{--bg:#0d0816;--panel:rgba(24,16,42,.86);--panel2:rgba(36,24,62,.74);--accent:#c084fc;--accent2:#8b5cf6;--glow1:rgba(192,132,252,.20);--glow2:rgba(139,92,246,.16);}
 [data-theme="light"]{
-  --bg:#f1f5f9;--panel:rgba(255,255,255,.92);--panel2:rgba(241,245,249,.9);--input:#ffffff;
-  --border:rgba(15,23,42,.12);--text:#0f172a;--muted:#475569;
-  --accent:#0284c7;--accent2:#6366f1;--glow1:rgba(2,132,199,.12);--glow2:rgba(99,102,241,.10);
+  color-scheme:light;
+  --bg:#f1f5f9;--panel:rgba(255,255,255,.96);--panel2:rgba(241,245,249,.95);--input:#ffffff;
+  --border:rgba(15,23,42,.12);--border-strong:rgba(15,23,42,.22);--text:#0f172a;--muted:#475569;
+  --accent:#0284c7;--accent2:#6366f1;--glow1:rgba(2,132,199,.10);--glow2:rgba(99,102,241,.08);
 }
-[data-density="compact"]{--pad:12px;--gap:10px;--rad:12px;}
+[data-density="compact"]{--pad:12px;--gap:10px;--rad:10px;}
 *{box-sizing:border-box}
+html{overflow-x:hidden}
+.skip-link{
+  position:absolute;left:-9999px;top:8px;z-index:100;padding:8px 14px;border-radius:8px;
+  background:var(--accent);color:#06101c;font-weight:700;font-size:13px;text-decoration:none;
+}
+.skip-link:focus{left:12px}
+button,a,select,input,.drop,.chip,.crumb,.theme-card,.mcard{touch-action:manipulation}
+:is(button,a,input,select,textarea,.drop,.chip,.crumb,.theme-card,.mcard):focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px;
+}
 ::-webkit-scrollbar{width:7px;height:7px}
 ::-webkit-scrollbar-thumb{background:rgba(148,163,184,.28);border-radius:999px}
-@keyframes fadeSlideUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes fadeSlideUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @keyframes shimmer{0%{background-position:0% 0%}100%{background-position:200% 0%}}
-@keyframes pulseGlow{0%,100%{box-shadow:0 0 14px var(--glow1)}50%{box-shadow:0 0 26px var(--glow1),0 0 10px var(--glow2)}}
 body{
-  margin:0;min-height:100vh;color:var(--text);transition:background .3s ease,color .25s ease;
+  margin:0;min-height:100vh;color:var(--text);
+  transition:background-color .25s ease,color .2s ease;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-  background:radial-gradient(1200px 600px at 10% -10%,var(--glow1),transparent 60%),
-             radial-gradient(900px 500px at 95% 0%,var(--glow2),transparent 55%),
-             linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),
-             linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px),
-             var(--bg);
-  background-size:auto,auto,36px 36px,36px 36px,auto;
+  background:radial-gradient(900px 420px at 12% -12%,var(--glow1),transparent 62%),var(--bg);
 }
-.wrap{max-width:1200px;margin:0 auto;padding:20px 16px 52px}
-.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+.wrap{
+  max-width:1220px;margin:0 auto;
+  padding:20px max(16px,env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+}
+.top{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+  margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--border);
+}
 .brand{display:flex;align-items:center;gap:12px}
 .logo{
-  width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-weight:800;
-  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#06101c;font-size:20px;
-  animation:pulseGlow 3.2s ease-in-out infinite;transition:transform .25s ease;
+  width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-weight:800;
+  background:var(--accent);color:#06101c;font-size:18px;letter-spacing:-.03em;
+  border:1px solid rgba(255,255,255,.18);
+  transition:transform .18s ease;
 }
-.logo:hover{transform:rotate(-6deg) scale(1.06)}
-.title{font-size:20px;font-weight:700;letter-spacing:-.2px}
+.logo:hover{transform:scale(1.04)}
+.title{margin:0;font-size:19px;font-weight:700;letter-spacing:-.02em;text-wrap:balance}
 .sub{font-size:12px;color:var(--muted)}
-.pills{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pills{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .pill{
-  font-size:12px;padding:6px 11px;border-radius:999px;background:var(--panel);
-  border:1px solid var(--border);color:var(--muted);backdrop-filter:blur(10px);
-  font-variant-numeric:tabular-nums;transition:.2s;
+  font-size:12px;padding:5px 10px;border-radius:8px;background:var(--panel);
+  border:1px solid var(--border);color:var(--muted);
+  font-variant-numeric:tabular-nums;
+  transition:border-color .16s ease,color .16s ease,background-color .16s ease;
 }
 .pill b{color:var(--text)}
-.tabs{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap}
+.tabs{display:flex;gap:6px;margin-bottom:18px;flex-wrap:wrap}
 .tab{
   border:1px solid var(--border);background:var(--panel);color:var(--muted);
-  padding:9px 14px;border-radius:12px;cursor:pointer;font-weight:600;font-size:13px;
-  transition:transform .16s ease,background .2s ease,color .2s ease,box-shadow .2s ease;
+  padding:8px 13px;border-radius:9px;cursor:pointer;font-weight:600;font-size:13px;
+  transition:border-color .16s ease,background-color .16s ease,color .16s ease;
 }
-.tab:hover{transform:translateY(-1px);border-color:var(--accent);color:var(--text)}
+.tab:hover{border-color:var(--accent);color:var(--text)}
 .tab.active{
-  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#07111e;border-color:transparent;
-  box-shadow:0 6px 20px var(--glow1);
+  background:var(--accent);color:#06101c;border-color:transparent;font-weight:700;
 }
-.grid{display:grid;grid-template-columns:1fr;gap:var(--gap);animation:fadeSlideUp .22s ease}
+.grid{display:grid;grid-template-columns:1fr;gap:var(--gap);animation:fadeSlideUp .18s ease}
 @media(min-width:760px){.grid.two{grid-template-columns:1.15fr .85fr}}
 .card{
-  background:var(--panel);backdrop-filter:blur(16px);border:1px solid var(--border);
+  background:var(--panel);border:1px solid var(--border);
   border-radius:var(--rad);padding:var(--pad);
-  box-shadow:0 12px 32px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.07);
-  transition:border-color .2s ease,box-shadow .2s ease;
+  box-shadow:0 4px 18px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.05);
+  transition:border-color .18s ease;
 }
-.card:hover{border-color:rgba(56,189,248,.24)}
-.card h2{margin:0 0 12px;font-size:15px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.card:hover{border-color:var(--border-strong)}
+.card h2{margin:0 0 12px;font-size:15px;font-weight:700;letter-spacing:-.01em;text-wrap:balance;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .drop{
-  border:2px dashed var(--border);border-radius:14px;padding:28px 16px;text-align:center;
-  cursor:pointer;transition:.2s ease;background:var(--panel2);
+  border:1.5px dashed var(--border-strong);border-radius:10px;padding:26px 16px;text-align:center;
+  cursor:pointer;background:var(--panel2);
+  transition:border-color .18s ease,background-color .18s ease;
 }
-.drop:hover,.drop.over{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 8px 24px var(--glow1)}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--panel)}
 .drop p{margin:6px 0 0;font-size:12px;color:var(--muted)}
 .btn{
-  border:0;border-radius:10px;padding:10px 14px;font-weight:600;font-size:13px;cursor:pointer;
-  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#07111e;
-  transition:transform .14s ease,filter .18s ease,box-shadow .18s ease;
+  border:1px solid transparent;border-radius:8px;padding:9px 14px;font-weight:600;font-size:13px;cursor:pointer;
+  background:var(--accent);color:#06101c;
+  transition:transform .12s ease,filter .15s ease,border-color .15s ease,background-color .15s ease;
 }
-.btn:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.06);box-shadow:0 4px 14px var(--glow1)}
-.btn:active:not(:disabled){transform:scale(.97)}
+.btn:hover:not(:disabled){filter:brightness(1.08)}
+.btn:active:not(:disabled){transform:scale(.98)}
 .btn:disabled{opacity:.42;cursor:not-allowed}
-.btn.sec{background:rgba(148,163,184,.14);color:var(--text);border:1px solid var(--border)}
-.btn.danger{background:rgba(239,68,68,.16);color:#fca5a5;border:1px solid rgba(239,68,68,.35)}
+.btn.sec{background:rgba(148,163,184,.12);color:var(--text);border:1px solid var(--border)}
+.btn.sec:hover:not(:disabled){border-color:var(--border-strong);background:rgba(148,163,184,.18)}
+.btn.danger{background:rgba(239,68,68,.15);color:#fca5a5;border:1px solid rgba(239,68,68,.35)}
 [data-theme="light"] .btn.danger{color:#dc2626}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 input[type=text],input[type=url],select,textarea{
-  background:var(--input);color:var(--text);border:1px solid var(--border);border-radius:10px;
+  background-color:var(--input);color:var(--text);border:1px solid var(--border);border-radius:8px;
 }
-input[type=text],input[type=url]{width:100%;padding:10px 12px;font-size:13px;outline:none;transition:border-color .18s}
-input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--glow1)}
-.bar{height:10px;border-radius:999px;background:rgba(148,163,184,.16);overflow:hidden;margin:10px 0 6px}
+input[type=text],input[type=url]{width:100%;padding:9px 12px;font-size:13px;transition:border-color .16s ease,box-shadow .16s ease}
+input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--glow1);outline:none}
+.bar{height:8px;border-radius:999px;background:rgba(148,163,184,.16);overflow:hidden;margin:10px 0 6px}
 .bar>i{
   display:block;height:100%;width:0%;transition:width .2s ease;
   background:linear-gradient(90deg,var(--accent),var(--accent2),var(--accent));background-size:200% 100%;
   animation:shimmer 1.8s linear infinite;
 }
-.list{display:flex;flex-direction:column;gap:8px;max-height:380px;overflow:auto}
+.list{display:flex;flex-direction:column;gap:8px;max-height:380px;overflow:auto;overscroll-behavior:contain}
 .item{
-  display:flex;align-items:center;justify-content:space-between;gap:10px;
-  padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid var(--border);
-  transition:transform .14s ease,border-color .16s ease,background .16s ease;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;
+  padding:10px 12px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);
+  transition:border-color .16s ease,background-color .16s ease;
 }
-.item:hover{border-color:var(--accent);transform:translateX(2px)}
-.item .name{font-size:13px;font-weight:600;word-break:break-all}
-.item .meta{font-size:11px;color:var(--muted)}
+.item>div{min-width:0}
+.item:hover{border-color:var(--accent)}
+.item .name{font-size:13px;font-weight:600;word-break:break-word}
+.item .meta{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:8px;width:100%}
 .theme-card{
-  padding:10px 12px;border-radius:12px;border:2px solid var(--border);background:var(--panel2);
-  cursor:pointer;display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;transition:.18s ease;
+  padding:10px 12px;border-radius:10px;border:1.5px solid var(--border);background:var(--panel2);
+  cursor:pointer;display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;
+  transition:border-color .16s ease,background-color .16s ease;
 }
-.theme-card:hover{transform:translateY(-2px);border-color:var(--accent)}
-.theme-card.active{border-color:var(--accent);box-shadow:0 4px 16px var(--glow1)}
+.theme-card:hover{border-color:var(--accent)}
+.theme-card.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--glow1)}
 .theme-dot{width:22px;height:22px;border-radius:999px;flex-shrink:0}
 .switch{display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px}
 .switch:last-child{border-bottom:0}
@@ -168,40 +186,48 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
 .mcard{background:var(--panel2);border:1px solid var(--border);border-radius:12px;overflow:hidden;cursor:pointer;transition:transform .15s,border-color .15s}
 .mcard:hover{transform:translateY(-2px);border-color:var(--accent)}
-.mob-bar{display:none;position:fixed;bottom:0;left:0;right:0;z-index:75;background:var(--panel);backdrop-filter:blur(16px);border-top:1px solid var(--border);padding:6px 8px;justify-content:space-around}
+.mob-bar{
+  display:none;position:fixed;bottom:0;left:0;right:0;z-index:75;
+  background:var(--panel);border-top:1px solid var(--border);
+  padding:6px 8px calc(6px + env(safe-area-inset-bottom));justify-content:space-around;
+}
 .mob-bar button{background:none;border:none;color:var(--muted);font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
 .mob-bar button.active{color:var(--accent);font-weight:700}
-@media(max-width:720px){.mob-bar{display:flex}body{padding-bottom:66px}}
+@media(max-width:720px){.mob-bar{display:flex}body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
 </style>
 </head>
 <body>
+<a class="skip-link" href="#mainContent">Skip to content</a>
 <div class="wrap">
-  <div class="top">
+  <header class="top">
     <div class="brand">
-      <div class="logo">M</div>
+      <div class="logo" aria-hidden="true">M</div>
       <div>
-        <div class="title">MaxHEN Studio</div>
+        <h1 class="title" translate="no">MaxHEN Studio</h1>
         <div class="sub" id="subInfo">PS5 Remote PKG Installer &amp; Live Customizer</div>
       </div>
     </div>
     <div class="pills">
-      <div class="pill">🎮 <b id="gameState">Home</b></div>
-      <div class="pill">🌡️ <b id="tempState">--</b></div>
-      <div class="pill">💾 <b id="freeSpace">--</b></div>
-      <div class="pill">🧩 <b id="bridgeState">--</b></div>
-      <a id="ps4mPill" class="pill hidden" href="#" target="_blank" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">🔗 PS4Mount :8770</a>
-      <a id="pldMgrPill" class="pill hidden" href="#" target="_blank" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">🚀 Payload Manager :8084</a>
-      <a id="cheatRunPill" class="pill hidden" href="#" target="_blank" style="text-decoration:none;border-color:var(--accent2);color:var(--accent2)">🎯 CheatRunner :9999</a>
-      <button id="safetyPill" class="pill hidden" style="cursor:pointer;border-color:#ef4444;color:#fca5a5"></button>
-      <button id="qrBtn" class="pill" style="cursor:pointer" title="Mobile QR Quick Connect">📱 QR</button>
-      <button id="guideBtn" class="pill" style="cursor:pointer" title="1-Minute Quick Start Guide">❓ Guide</button>
-      <button id="cmdBtn" class="pill" style="cursor:pointer" title="Command Palette (Ctrl+K)">⌘</button>
-      <select id="langSel" title="Language" style="padding:5px 8px;font-size:12px;border-radius:999px;cursor:pointer">
+      <div class="pill"><span aria-hidden="true">🎮</span> <b id="gameState">Home</b></div>
+      <div class="pill"><span aria-hidden="true">🌡️</span> <b id="tempState">--</b></div>
+      <div class="pill"><span aria-hidden="true">💾</span> <b id="freeSpace">--</b></div>
+      <div class="pill"><span aria-hidden="true">🧩</span> <b id="bridgeState">--</b></div>
+      <a id="ps4mPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">🔗 PS4Mount :8770</a>
+      <a id="pldMgrPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">🚀 Payload Manager :8084</a>
+      <a id="cheatRunPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent2);color:var(--accent2)">🎯 CheatRunner :9999</a>
+      <button id="safetyPill" class="pill hidden" aria-label="Safety status" style="cursor:pointer;border-color:#ef4444;color:#fca5a5"></button>
+      <button id="qrBtn" class="pill" aria-label="Open Mobile QR Quick Connect" style="cursor:pointer" title="Mobile QR Quick Connect">📱 QR</button>
+      <button id="guideBtn" class="pill" aria-label="Open Quick Start Guide" style="cursor:pointer" title="1-Minute Quick Start Guide">❓ Guide</button>
+      <button id="cmdBtn" class="pill" aria-label="Open Command Palette" style="cursor:pointer" title="Command Palette (Ctrl+K)">⌘</button>
+      <select id="langSel" aria-label="Language" title="Language" style="padding:5px 8px;font-size:12px;border-radius:8px;cursor:pointer">
         <option value="en">🌐 EN</option>
         <option value="zh">🌐 中文</option>
         <option value="es">🌐 ES</option>
       </select>
-      <select id="quickTheme" title="Switch Theme" style="padding:5px 9px;font-size:12px;border-radius:999px;cursor:pointer">
+      <select id="quickTheme" aria-label="Theme" title="Switch Theme" style="padding:5px 9px;font-size:12px;border-radius:8px;cursor:pointer">
         <option value="cyan">🎨 Cyber Cyan</option>
         <option value="ps5">💙 PS5 Cobalt</option>
         <option value="crimson">❤️ Crimson</option>
@@ -210,11 +236,11 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
         <option value="violet">💜 Violet</option>
         <option value="light">☀️ Light Frost</option>
       </select>
-      <button class="btn sec" style="padding:6px 10px;font-size:12px" id="installShortcutBtn" title="Create Desktop/Phone App Shortcut">📌 Shortcut</button>
+      <button class="btn sec" style="padding:6px 10px;font-size:12px" id="installShortcutBtn" aria-label="Create App Shortcut" title="Create Desktop/Phone App Shortcut">📌 Shortcut</button>
     </div>
-  </div>
+  </header>
 
-  <div class="tabs">
+  <nav class="tabs" aria-label="Studio sections">
     <button class="tab active" data-tab="pkg">📦 Remote PKG</button>
     <button class="tab" data-tab="fm">📂 File Manager</button>
     <button class="tab" data-tab="bridge">🌉 Bridge</button>
@@ -229,8 +255,9 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
     <button class="tab" data-tab="ui">🎨 Themes &amp; UI</button>
     <button class="tab" data-tab="screen">📺 Screen</button>
     <button class="tab" data-tab="browser">🌐 Browser</button>
-  </div>
+  </nav>
 
+  <main id="mainContent">
   <div id="tab-pkg" class="grid two">
     <div class="card">
       <h2>Upload &amp; Install PKG</h2>
@@ -1074,7 +1101,7 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       </div>
       <div class="row" style="margin-top:12px;justify-content:space-between">
         <span class="sub">📱 Scan QR on phone to open MaxHEN Studio:</span>
-        <img src="/api/qr.png" alt="WebUI QR" style="width:72px;height:72px;border-radius:8px;background:#fff;padding:3px">
+        <img src="/api/qr.png" alt="WebUI QR" width="72" height="72" style="width:72px;height:72px;border-radius:8px;background:#fff;padding:3px">
       </div>
     </div>
   </div>
@@ -1083,8 +1110,8 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       <h2>
         <span>📸 PS5 Screenshots &amp; Captures <span class="sub" id="mediaCount"></span></span>
         <span class="row">
-          <input id="mediaSearch" type="text" placeholder="Filter filename..." style="width:140px;padding:5px 9px;font-size:12px">
-          <select id="mediaTypeSel" style="padding:5px 8px;border-radius:8px;font-size:12px">
+          <input id="mediaSearch" type="text" aria-label="Filter media filename" placeholder="Filter filename…" style="width:140px;padding:5px 9px;font-size:12px">
+          <select id="mediaTypeSel" aria-label="Filter media type" style="padding:5px 8px;border-radius:8px;font-size:12px">
             <option value="all">All</option>
             <option value="photo">🖼️ Photos</option>
             <option value="video">🎬 Videos</option>
@@ -1098,8 +1125,9 @@ input[type=text]:focus,input[type=url]:focus{border-color:var(--accent);box-shad
       <div class="mgrid" id="mediaGrid"></div>
     </div>
   </div>
+  </main>
 </div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="imgModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.88);display:grid;place-items:center;z-index:80;padding:18px" onclick="if(event.target===this)closeMediaModal()">
   <div class="card" style="max-width:92vw;max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:12px">
     <div class="row" style="justify-content:space-between">

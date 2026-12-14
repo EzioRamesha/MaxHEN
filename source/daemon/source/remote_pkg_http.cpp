@@ -4176,8 +4176,8 @@ void handle_client(int fd) {
       return;
     }
     struct stat pkg_st {};
-    const bool force_reinstall =
-        body.find("\"force\":true") != std::string::npos;
+    bool force_reinstall = false;
+    (void)extract_json_bool(body, "force", force_reinstall);
     const auto inst_res =
         max::daemon::install_pkg({pkg_path, {}, 0, force_reinstall});
     if (inst_res.status == max::daemon::PkgInstallStatus::AlreadyInstalled) {
@@ -6559,7 +6559,9 @@ void handle_client(int fd) {
     }
     const std::string url = "http://127.0.0.1:9080/api/ntfs/stream?vol=" +
                             url_encode(vol) + "&path=" + url_encode(npath);
-    const bool ok = plugin_ui_bridge::install_pkg(url);
+    const bool ok =
+        max::daemon::install_pkg({url, {}, 0, false}).status ==
+        max::daemon::PkgInstallStatus::Started;
     send_json(fd, ok ? 200 : 500,
               ok ? "{\"ok\":true,\"message\":\"Installing PKG directly from NTFS to internal!\"}"
                  : "{\"ok\":false,\"message\":\"NTFS PKG install failed or ShellUI offline\"}");
