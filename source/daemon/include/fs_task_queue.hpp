@@ -5,9 +5,23 @@
 #include <functional>
 #include <pthread.h>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace max::daemon::http {
+
+enum class FsTaskOp : uint8_t {
+  None = 0,
+  Copy = 1,
+  Move = 2,
+  Delete = 3,
+  Zip = 4,
+  Unzip = 5,
+  UrlDl = 6,
+};
+
+bool parse_fs_task_op(std::string_view s, FsTaskOp &out);
+const char *fs_task_op_name(FsTaskOp op);
 
 struct FsTaskItem {
   std::string from;
@@ -16,7 +30,7 @@ struct FsTaskItem {
 
 struct FsTaskSnapshot {
   bool active = false;
-  std::string op;
+  FsTaskOp op = FsTaskOp::None;
   uint64_t total_bytes = 0;
   uint64_t done_bytes = 0;
   uint64_t total_files = 0;
@@ -46,7 +60,7 @@ public:
   explicit FsTaskQueue(FsTaskHooks hooks = {});
   ~FsTaskQueue();
 
-  bool start(const std::string &op, bool overwrite,
+  bool start(FsTaskOp op, bool overwrite,
              std::vector<FsTaskItem> items, bool auto_install, int &http_status,
              std::string &err_out);
 
@@ -78,7 +92,7 @@ private:
   mutable pthread_mutex_t mu_ = PTHREAD_MUTEX_INITIALIZER;
   bool active_ = false;
   std::atomic<bool> cancel_{false};
-  std::string op_;
+  FsTaskOp op_ = FsTaskOp::None;
   bool overwrite_ = false;
   bool auto_install_ = false;
   std::vector<FsTaskItem> items_;

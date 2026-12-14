@@ -146,8 +146,8 @@ bool va_mapped_range(pid_t pid, uintptr_t va, size_t len) {
   struct max_proc_dmap_ctx ctx {};
   if (max_proc_dmap_init(pid, &ctx) != 0)
     return false;
-  const uintptr_t first_page = page_align_down(va);
-  const uintptr_t last_page = page_align_down(va + len - 1);
+  const uintptr_t first_page = Force120HzPlanner::page_align_down(va);
+  const uintptr_t last_page = Force120HzPlanner::page_align_down(va + len - 1);
   for (uintptr_t page = first_page;; page += kPageSize) {
     uint64_t phys = 0;
     if (max_proc_translate(&ctx, page, &phys, nullptr) != 0)
@@ -175,8 +175,8 @@ bool write_proc_mem(pid_t pid, uintptr_t va, const void *src, size_t len) {
 }
 
 int mprotect_range(pid_t pid, uintptr_t va, size_t len, int prot) {
-  const uintptr_t base = page_align_down(va);
-  const size_t span = page_span_bytes(va, len);
+  const uintptr_t base = Force120HzPlanner::page_align_down(va);
+  const size_t span = Force120HzPlanner::page_span_bytes(va, len);
   if (span == 0)
     return -1;
   return kernel_mprotect(pid, base, span, prot);
@@ -292,7 +292,8 @@ size_t collect_got_slots_batch(
     modules_loaded = true;
   }
 
-  const Ps5DmapMdbgAdapter reader(pid);
+  Ps5DmapMdbgAdapter reader(pid);
+  Force120HzPlanner planner(reader);
   std::vector<uint8_t> buf(kScanChunkBytes);
   size_t hits = 0;
 
@@ -302,12 +303,12 @@ size_t collect_got_slots_batch(
       continue;
     for (const auto &sec : mod.sections) {
       if (sec.kind == max::rtld::SectionKind::RelRo) {
-        hits += scan_section_range_for_targets(reader, sec.start, sec.length,
-                                               active, buf, false, slots_out);
+        hits += planner.scan_got_range(sec.start, sec.length, active, buf,
+                                       false, slots_out);
       } else if (sec.kind == max::rtld::SectionKind::Data) {
         const size_t head_len = std::min(sec.length, kDataHeadScanLimit);
-        hits += scan_section_range_for_targets(reader, sec.start, head_len,
-                                               active, buf, true, slots_out);
+        hits += planner.scan_got_range(sec.start, head_len, active, buf, true,
+                                       slots_out);
       }
     }
   }
@@ -321,9 +322,9 @@ size_t collect_got_slots_batch(
     for (const auto &sec : mod.sections) {
       if (sec.kind == max::rtld::SectionKind::Data &&
           sec.length > kDataHeadScanLimit) {
-        hits += scan_section_range_for_targets(
-            reader, sec.start + kDataHeadScanLimit,
-            sec.length - kDataHeadScanLimit, active, buf, false, slots_out);
+        hits += planner.scan_got_range(sec.start + kDataHeadScanLimit,
+                                       sec.length - kDataHeadScanLimit, active,
+                                       buf, false, slots_out);
       }
     }
   }
@@ -337,8 +338,8 @@ size_t collect_got_slots_batch(
     for (const auto &sec : mod.sections) {
       if (sec.is_text() || sec.is_writable_got_candidate())
         continue;
-      hits += scan_section_range_for_targets(reader, sec.start, sec.length,
-                                             active, buf, false, slots_out);
+      hits += planner.scan_got_range(sec.start, sec.length, active, buf, false,
+                                     slots_out);
     }
   }
   return hits;
@@ -372,7 +373,8 @@ void notify_shellcore_failure_once(const char *reason) {
 }
 
 bool ensure_shellcore_patch_locked(bool enabled) {
-  const uint32_t attr3_off = shellcore_attr3_offset_for_fw(g_fw_major);
+  const uint32_t attr3_off =
+      Force120HzPlanner::shellcore_attr3_offset_for_fw(g_fw_major);
   if (attr3_off == 0) {
     LOG_WARN("[120hz] unknown fw_major=0x%X; skipping SceShellCore patch",
              g_fw_major);
@@ -471,8 +473,9 @@ bool ensure_shellcore_patch_locked(bool enabled) {
   uintptr_t call_site = 0;
   bool is_4arg = false;
   Ps5DmapMdbgAdapter mem_adapter(pid);
-  const bool found = scan_shellcore_patterns(mem_adapter, text_start, text_len,
-                                             g_fw_major, call_site, is_4arg);
+  Force120HzPlanner planner(mem_adapter);
+  const bool found = planner.scan_shellcore_patterns(
+      text_start, text_len, g_fw_major, call_site, is_4arg);
   const auto scan_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                            std::chrono::steady_clock::now() - scan_t0)
                            .count();
@@ -497,7 +500,7 @@ bool ensure_shellcore_patch_locked(bool enabled) {
   const uintptr_t orig_fn =
       static_cast<uintptr_t>(static_cast<int64_t>(call_site + 5) + orig_rel32);
 
-  ModuleSpace space(mem_adapter, layout_from_module(*eboot));
+  ModuleSpace space = planner.make_module_space(layout_from_module(*eboot));
   const uintptr_t stub_va = space.allocate(sizeof(kShellCoreStubTemplate));
   if (stub_va == 0) {
     LOG_WARN("[120hz] no executable cave available in SceShellCore");
@@ -586,7 +589,7 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
     return GamePatchAttemptResult::WaitingForModules;
   }
 
-  const bool ucc = is_nathan_drake_collection(title_id);
+  const bool ucc = Force120HzPlanner::is_nathan_drake_collection(title_id);
   uint32_t vdec2_handle = 0;
   if (ucc)
     (void)kernel_dynlib_handle(pid, "libSceVideodec2.sprx", &vdec2_handle);
@@ -631,7 +634,8 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
   }
 
   Ps5DmapMdbgAdapter vo_mem(pid);
-  ModuleSpace vo_space(vo_mem, layout_from_module(*vo_mod));
+  Force120HzPlanner vo_planner(vo_mem);
+  ModuleSpace vo_space = vo_planner.make_module_space(layout_from_module(*vo_mod));
   const uintptr_t stub_va =
       state.vo_hooked ? state.stub_va
                       : vo_space.allocate(sizeof(kVideoOutStubTemplate));
@@ -890,7 +894,8 @@ apply_game_hooks_locked(pid_t pid, const std::string &title_id,
     return max::target::Force120HzStageResult::Done;
   if (res == GamePatchAttemptResult::Failed)
     return max::target::Force120HzStageResult::Failed;
-  if (state.vo_hooked && is_nathan_drake_collection(title_id))
+  if (state.vo_hooked &&
+      Force120HzPlanner::is_nathan_drake_collection(title_id))
     return max::target::Force120HzStageResult::WaitingForLateModule;
   return max::target::Force120HzStageResult::WaitingForVideoOut;
 }

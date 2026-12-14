@@ -26,41 +26,51 @@ struct SupervisorConfig {
   unsigned max_backoff_sec = 30;
 };
 
-class SupervisorHost {
-public:
-  virtual ~SupervisorHost() = default;
+struct ProbeSnapshot {
+  bool sleeping = false;
+  pid_t loader_pid = -1;
+  bool loader_alive = false;
+  bool loader_busy = false;
+  bool loader_9020_available = false;
 
-  virtual uint64_t monotonic_seconds() const = 0;
-  virtual bool is_sleeping() const = 0;
-  virtual bool is_proc_alive(pid_t pid) const = 0;
+  pid_t util_pid = -1;
+  bool util_alive = false;
+  bool util_ready = false;
+  bool util_ipc_alive = false;
+  bool tracked_pid_alive = false;
+};
 
-  virtual pid_t private_loader_pid() const = 0;
-  virtual bool private_loader_busy(pid_t loader_pid) const = 0;
-  virtual void clear_loader_busy_marker() = 0;
-  virtual bool loader_9020_available() const = 0;
-  virtual bool send_private_loader_to_9021() = 0;
-
-  virtual pid_t owned_util_pid() const = 0;
-  virtual bool util_ready_matches(pid_t pid) const = 0;
-  virtual void clear_util_ready() = 0;
-  virtual bool probe_util_ipc_alive() = 0;
-  virtual pid_t spawn_util() = 0;
-
-  // Returns true if signal succeeded or target already exited (ESRCH).
-  virtual bool kill_process(pid_t pid, int sig) = 0;
-  virtual void notify(const char *key) = 0;
+struct SupervisorAction {
+  uint32_t next_delay_ms = 3000;
+  pid_t kill_pid = -1;
+  int kill_sig = 0;
+  bool clear_loader_busy = false;
+  bool send_loader_9021 = false;
+  bool clear_util_ready = false;
+  bool spawn_util = false;
+  const char *notify_key = nullptr;
 };
 
 class RuntimeSupervisorEngine {
 public:
-  explicit RuntimeSupervisorEngine(SupervisorHost &host,
-                                   SupervisorConfig cfg = {});
+  explicit RuntimeSupervisorEngine(SupervisorConfig cfg = {});
 
   void reset() noexcept;
-  // Executes one supervisor tick and returns the next timer delay in ms.
-  uint32_t tick();
+
+  // Returns false when loader is busy within grace period so adapter skips
+  // blocking TCP :9020 probes.
+  bool should_probe_9020(uint64_t now_sec, bool loader_busy) const noexcept;
+
+  // Pure deterministic transition: (now_sec, ProbeSnapshot) -> SupervisorAction.
+  SupervisorAction step(uint64_t now_sec, const ProbeSnapshot &snap);
+
+  // Follow-up feedback when adapter executes send_loader_9021 / spawn_util / kill.
+  SupervisorAction on_loader_send_result(bool sent);
+  SupervisorAction on_util_spawn_result(pid_t spawned_pid);
+  SupervisorAction on_kill_failed();
 
   SupervisorPhase phase() const noexcept { return phase_; }
+  pid_t tracked_pid() const noexcept { return tracked_pid_; }
   int loader_check_failures() const noexcept { return loader_check_failures_; }
   int loader_recovery_failures() const noexcept {
     return loader_recovery_failures_;
@@ -74,15 +84,17 @@ public:
   }
   bool util_outage_notified() const noexcept { return util_outage_notified_; }
 
+  // Exponential backoff: 5s, 10s, 20s, capped at max_backoff_sec (30s).
   uint32_t recovery_backoff_ms(int failures) const noexcept;
 
 private:
-  uint32_t on_loader_recovery_failed();
-  uint32_t on_util_recovery_failed();
-  uint32_t begin_util_spawn();
-  uint32_t check_util_health();
+  SupervisorAction on_loader_recovery_failed();
+  SupervisorAction on_util_recovery_failed();
+  SupervisorAction begin_util_restart(const ProbeSnapshot &snap,
+                                      pid_t stale_pid);
+  SupervisorAction request_util_spawn(const ProbeSnapshot &snap);
+  SupervisorAction check_util_health(const ProbeSnapshot &snap);
 
-  SupervisorHost &host_;
   SupervisorConfig cfg_;
   SupervisorPhase phase_ = SupervisorPhase::Monitor;
   int loader_check_failures_ = 0;

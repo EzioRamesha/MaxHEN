@@ -8,17 +8,27 @@
 
 namespace max::daemon::http {
 
+enum class DlStatus : uint8_t {
+  Queued = 0,
+  Downloading = 1,
+  Installing = 2,
+  Done = 3,
+  Error = 4,
+  Cancelled = 5,
+};
+
+const char *dl_status_name(DlStatus st);
+
 struct DlQueueItem {
   uint64_t id = 0;
   std::string url;
   std::string name;
   std::string dest;
-  std::string status =
-      "queued"; // queued, downloading, installing, done, error, cancelled
+  DlStatus status = DlStatus::Queued;
   std::string error;
   bool auto_install = true;
   bool delete_after = false;
-  bool cancelled = false;
+  bool cancel_requested = false;
 };
 
 struct DlQueueHooks {
@@ -46,6 +56,7 @@ public:
   bool process_next_sync();
 
 private:
+  template <typename Fn> bool update_item(uint64_t id, Fn &&fn);
   void ensure_worker_locked();
   static void *worker_trampoline(void *arg);
   void worker_loop();

@@ -1,0 +1,2793 @@
+#include "http_routes_internal.hpp"
+
+#include "daemon_gdrive.hpp"
+#include "daemon_klog.hpp"
+#include "daemon_mem_scan.hpp"
+#include "daemon_ntfs.hpp"
+#include "daemon_ops.hpp"
+#include "daemon_pkg_installer.hpp"
+#include "elfldr_remote.h"
+#include "game_profiles.hpp"
+#include "globalconf.hpp"
+#include "http_codec.hpp"
+#include "max_cjson.hpp"
+#include "miniz.h"
+#include "pkg_meta_reader.hpp"
+#include "plugin_manager_runtime.hpp"
+#include "plugin_ui_bridge_server.hpp"
+#include "remote_audio.hpp"
+#include "remote_pkg_http.hpp"
+#include "save_data_store.hpp"
+#include "sprx_plugin_manager_runtime.hpp"
+#include "webui_qr.hpp"
+
+#include <max/fps_sample.h>
+#include <max/fs.h>
+#include <max/ipc_client.hpp>
+#include <max/log.h>
+#include <max/net.h>
+#include <max/notify.h>
+#include <max/settings.hpp>
+#include <max/version.h>
+
+#include <algorithm>
+#include <arpa/inet.h>
+#include <atomic>
+#include <cctype>
+#include <cerrno>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <dirent.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <memory>
+#include <mutex>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <string>
+#include <string_view>
+#include <strings.h>
+#include <sys/mount.h>
+#include <sys/reboot.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+extern "C" int sceKernelGetCpuTemperature(int *cputemp);
+extern "C" int sceKernelGetSocSensorTemperature(int sensorId, int *soctime);
+extern "C" int sceUserServiceGetForegroundUser(int *userId);
+
+namespace max::daemon::remote_pkg_http::detail {
+
+using max::daemon::http::dl_status_name;
+using max::daemon::http::extract_json_bool;
+using max::daemon::http::extract_json_int;
+using max::daemon::http::extract_json_string;
+using max::daemon::http::extract_json_u64;
+using max::daemon::http::fs_task_op_name;
+using max::daemon::http::FsTaskItem;
+using max::daemon::http::FsTaskOp;
+using max::daemon::http::FsTaskQueue;
+using max::daemon::http::FsTaskSnapshot;
+using max::daemon::http::HttpRequest;
+using max::daemon::http::HttpRouter;
+using max::daemon::http::is_safe_abs_path;
+using max::daemon::http::is_valid_tid;
+using max::daemon::http::json_escape;
+using max::daemon::http::parse_fs_task_op;
+using max::daemon::http::PkgStreamManager;
+using max::daemon::http::PkgStreamReq;
+using max::daemon::http::query_param;
+using max::daemon::http::sanitize_pkg_name;
+using max::daemon::http::url_decode;
+using max::daemon::http::url_encode;
+
+void register_system_routes(HttpRouter &api, HttpRouter &stream) {
+  (void)api.register_route("GET", "/manifest.json", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    send_json(fd, 200,
+              "{\"name\":\"MaxHEN Studio\",\"short_name\":\"MaxHEN\","
+              "\"start_url\":\"/\",\"display\":\"standalone\","
+              "\"background_color\":\"#070b14\",\"theme_color\":\"#38bdf8\","
+              "\"icons\":[{\"src\":\"/icon.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"}]}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/qr.png", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    struct stat qst {};
+    if (::stat("/data/MaxHEN/webui_qr.png", &qst) != 0) {
+      char ip[64] = {};
+      if (max_net_get_ip_address(ip, sizeof(ip)) == 0 && ip[0]) {
+        (void)::mkdir("/data/MaxHEN", 0777);
+        (void)max::daemon::webui_qr::generate_qr_png(
+            std::string("http://") + ip + ":9080/", "/data/MaxHEN/webui_qr.png");
+      }
+    }
+    handle_fs_download(fd, "/data/MaxHEN/webui_qr.png", true, "");
+    return;
+  });
+  (void)api.register_route("GET", "/api/screen/latest", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    std::string newest_path;
+    time_t newest_mtime = 0;
+    auto scan_latest = [&](auto &self, const std::string &dir, int depth) -> void {
+      if (depth > 3)
+        return;
+      DIR *d = ::opendir(dir.c_str());
+      if (!d)
+        return;
+      while (const dirent *de = ::readdir(d)) {
+        if (de->d_name[0] == '.')
+          continue;
+        const std::string p = dir + "/" + de->d_name;
+        struct stat fst {};
+        if (::stat(p.c_str(), &fst) != 0)
+          continue;
+        if (S_ISDIR(fst.st_mode)) {
+          self(self, p, depth + 1);
+        } else if (S_ISREG(fst.st_mode)) {
+          const std::string nm(de->d_name);
+          const bool is_img =
+              (nm.size() > 4 &&
+               (nm.rfind(".jpg") == nm.size() - 4 ||
+                nm.rfind(".png") == nm.size() - 4 ||
+                nm.rfind(".JPG") == nm.size() - 4 ||
+                nm.rfind(".PNG") == nm.size() - 4));
+          if (is_img && fst.st_mtime >= newest_mtime) {
+            newest_mtime = fst.st_mtime;
+            newest_path = p;
+          }
+        }
+      }
+      ::closedir(d);
+    };
+    scan_latest(scan_latest, "/user/av_contents/photo", 0);
+    if (newest_path.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No capture found\"}");
+      return;
+    }
+    handle_fs_download(fd, newest_path, true, "");
+    return;
+  });
+  (void)api.register_route("GET", "/icon.png", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    handle_fs_download(fd, "/data/MaxHEN/maxhen.png", true, "");
+    return;
+  });
+  (void)api.register_route("GET", "/api/audio/status", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    const auto st = max::daemon::remote_audio::status();
+    std::string j = "{\"ok\":true,\"ready\":";
+    j += st.ready ? "true" : "false";
+    j += ",\"playing\":";
+    j += st.playing ? "true" : "false";
+    j += ",\"paused\":";
+    j += st.paused ? "true" : "false";
+    j += ",\"gen\":" + std::to_string(st.gen);
+    j += ",\"buffered_ms\":" + std::to_string(st.buffered_ms);
+    j += ",\"played_ms\":" + std::to_string(st.played_ms);
+    j += ",\"volume\":" + std::to_string(st.volume);
+    j += ",\"title\":\"" + json_escape(st.title) + "\"";
+    j += ",\"error\":\"" + json_escape(st.error) + "\"";
+    j += ",\"port\":\"" + json_escape(st.port_info) + "\"}";
+    send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("GET", "/api/games/list", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    std::vector<std::string> tids;
+    DIR *d = ::opendir("/user/appmeta");
+    if (d) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        const std::string n = de->d_name;
+        if (n.size() == 9 && (n.rfind("CUSA", 0) == 0 || n.rfind("PPSA", 0) == 0))
+          tids.push_back(n);
+      }
+      ::closedir(d);
+    }
+    std::sort(tids.begin(), tids.end());
+    std::string rtid;
+    int rappid = 0;
+    (void)get_running_app_tid(rtid, rappid);
+    std::string json = "{\"ok\":true,\"runningTid\":\"" + json_escape(rtid) + "\",\"games\":[";
+    for (size_t i = 0; i < tids.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      const std::string &tid = tids[i];
+      const std::string icon = "/user/appmeta/" + tid + "/icon0.png";
+      const bool has_icon = FsTaskQueue::path_exists(icon);
+      std::string g_title, g_ver;
+      const std::string sfo_path = "/user/appmeta/" + tid + "/param.sfo";
+      const std::string jsn_path = "/user/appmeta/" + tid + "/param.json";
+      struct stat st {};
+      if (::stat(sfo_path.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
+          st.st_size >= 20 && st.st_size <= 262144) {
+        const int sfd = ::open(sfo_path.c_str(), O_RDONLY);
+        if (sfd >= 0) {
+          std::vector<uint8_t> buf(static_cast<size_t>(st.st_size));
+          if (read_at(sfd, 0, buf.data(), buf.size())) {
+            SfoFields sf{};
+            parse_sfo_bytes(buf.data(), buf.size(), sf);
+            g_title = sf.title;
+            g_ver = sf.version;
+          }
+          ::close(sfd);
+        }
+      } else if (::stat(jsn_path.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
+                 st.st_size > 0 && st.st_size <= 262144) {
+        const int jfd = ::open(jsn_path.c_str(), O_RDONLY);
+        if (jfd >= 0) {
+          std::string raw(static_cast<size_t>(st.st_size), '\0');
+          if (read_at(jfd, 0, raw.data(), raw.size())) {
+            cJSON *root = cJSON_Parse(raw.c_str());
+            if (root) {
+              const cJSON *loc = cJSON_GetObjectItemCaseSensitive(root, "localizedParameters");
+              if (loc && cJSON_IsObject(loc)) {
+                const cJSON *en = nullptr;
+                const cJSON *def_lang = cJSON_GetObjectItemCaseSensitive(loc, "defaultLanguage");
+                if (def_lang && cJSON_IsString(def_lang) && def_lang->valuestring &&
+                    def_lang->valuestring[0]) {
+                  en = cJSON_GetObjectItemCaseSensitive(loc, def_lang->valuestring);
+                }
+                if (!en)
+                  en = cJSON_GetObjectItemCaseSensitive(loc, "en-US");
+                if (!en) {
+                  for (cJSON *ch = loc->child; ch; ch = ch->next) {
+                    if (cJSON_IsObject(ch) && cJSON_GetObjectItemCaseSensitive(ch, "titleName")) {
+                      en = ch;
+                      break;
+                    }
+                  }
+                }
+                if (en) {
+                  const cJSON *tn = cJSON_GetObjectItemCaseSensitive(en, "titleName");
+                  if (tn && cJSON_IsString(tn) && tn->valuestring)
+                    g_title = tn->valuestring;
+                }
+              }
+              const cJSON *cv = cJSON_GetObjectItemCaseSensitive(root, "contentVersion");
+              if (cv && cJSON_IsString(cv) && cv->valuestring)
+                g_ver = cv->valuestring;
+              cJSON_Delete(root);
+            }
+          }
+          ::close(jfd);
+        }
+      }
+      json += "{\"tid\":\"" + tid + "\",\"title\":\"" + json_escape(g_title) +
+              "\",\"ver\":\"" + json_escape(g_ver) + "\",\"isPs4\":" +
+              (tid.rfind("CUSA", 0) == 0 ? "true" : "false") +
+              ",\"hasIcon\":" + (has_icon ? "true" : "false") + "}";
+    }
+    json += "],\"sprx\":[";
+    const auto sprxs = max::daemon::sprx_plugins::inventory();
+    for (size_t i = 0; i < sprxs.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      json += "{\"id\":\"" + json_escape(sprxs[i].id) +
+              "\",\"path\":\"" + json_escape(sprxs[i].path) +
+              "\",\"enabled\":" + (sprxs[i].enabled ? "true" : "false") +
+              ",\"auto_start\":" + (sprxs[i].auto_start ? "true" : "false") +
+              ",\"loaded\":" + (sprxs[i].loaded_for_current_target ? "true" : "false") +
+              ",\"target\":\"" + json_escape(sprxs[i].target_summary) + "\"}";
+    }
+    json += "]}";
+    send_json(fd, 200, json);
+    return;
+  });
+  (void)api.register_route("GET", "/api/config/raw", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    handle_fs_read(fd, "/data/MaxHEN/config.ini");
+    return;
+  });
+  (void)api.register_route("GET", "/api/logs/list", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    std::vector<std::string> logs;
+    const char *dirs[] = {"/data/MaxHEN/logs", "/data/MaxHEN"};
+    for (const char *ld : dirs) {
+      DIR *d = ::opendir(ld);
+      if (!d)
+        continue;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        const std::string n = de->d_name;
+        if (n.size() > 4 && n.rfind(".log") == n.size() - 4)
+          logs.push_back(std::string(ld) + "/" + n);
+      }
+      ::closedir(d);
+    }
+    std::sort(logs.begin(), logs.end());
+    std::string json = "{\"ok\":true,\"logs\":[";
+    for (size_t i = 0; i < logs.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      struct stat st {};
+      const uint64_t sz =
+          (::stat(logs[i].c_str(), &st) == 0) ? static_cast<uint64_t>(st.st_size) : 0;
+      json += "{\"path\":\"" + json_escape(logs[i]) + "\",\"size\":" + std::to_string(sz) + "}";
+    }
+    json += "],\"sprx\":[";
+    const auto sprxs = max::daemon::sprx_plugins::inventory();
+    for (size_t i = 0; i < sprxs.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      json += "{\"id\":\"" + json_escape(sprxs[i].id) +
+              "\",\"path\":\"" + json_escape(sprxs[i].path) +
+              "\",\"enabled\":" + (sprxs[i].enabled ? "true" : "false") +
+              ",\"auto_start\":" + (sprxs[i].auto_start ? "true" : "false") +
+              ",\"loaded\":" + (sprxs[i].loaded_for_current_target ? "true" : "false") +
+              ",\"target\":\"" + json_escape(sprxs[i].target_summary) + "\"}";
+    }
+    json += "]}";
+    send_json(fd, 200, json);
+    return;
+  });
+  (void)api.register_route("GET", "/api/logs/tail", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+    const std::string lpath = query_param(query, "path");
+    if (!is_safe_abs_path(lpath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    const int lfd = ::open(lpath.c_str(), O_RDONLY);
+    if (lfd < 0) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Cannot open log\"}");
+      return;
+    }
+    struct stat st {};
+    uint64_t sz = (::fstat(lfd, &st) == 0) ? static_cast<uint64_t>(st.st_size) : 0;
+    const uint64_t want = 65536;
+    if (sz > want)
+      (void)::lseek(lfd, static_cast<off_t>(sz - want), SEEK_SET);
+    std::string content;
+    char lbuf[8192];
+    for (;;) {
+      const ssize_t n = ::read(lfd, lbuf, sizeof(lbuf));
+      if (n <= 0)
+        break;
+      content.append(lbuf, static_cast<size_t>(n));
+      if (content.size() >= want)
+        break;
+    }
+    ::close(lfd);
+    send_json(fd, 200,
+              "{\"ok\":true,\"size\":" + std::to_string(sz) +
+                  ",\"content\":\"" + json_escape(content) + "\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/cheats/list", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    std::string files_json = "[";
+    bool ffirst = true;
+    DIR *cd = ::opendir("/data/MaxHEN/cheats");
+    if (cd) {
+      struct dirent *cde = nullptr;
+      while ((cde = ::readdir(cd)) != nullptr) {
+        if (cde->d_name[0] == '.') continue;
+        const std::string fp = std::string("/data/MaxHEN/cheats/") + cde->d_name;
+        struct stat st {};
+        if (::stat(fp.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (!ffirst) files_json += ",";
+        ffirst = false;
+        files_json += "{\"name\":\"" + json_escape(cde->d_name) +
+                      "\",\"path\":\"" + json_escape(fp) +
+                      "\",\"size\":" + std::to_string(static_cast<uint64_t>(st.st_size)) + "}";
+      }
+      ::closedir(cd);
+    }
+    files_json += "]";
+    std::string tid;
+    int app_id = 0;
+    if (!get_running_app_tid(tid, app_id)) {
+      send_json(fd, 200, "{\"ok\":true,\"running\":false,\"files\":" + files_json + "}");
+      return;
+    }
+    const int pid = get_game_pid();
+    std::string cheats_json = "{}", patches_json = "{}";
+    auto &ipc = IPC_Client::get_instance(true);
+    (void)ipc.get_game_cheats(tid, cheats_json, "runtime", pid, app_id);
+    (void)ipc.get_game_patches(tid, patches_json, "runtime", pid, app_id);
+    if (cheats_json.empty())
+      cheats_json = "{}";
+    if (patches_json.empty())
+      patches_json = "{}";
+    send_json(fd, 200,
+              "{\"ok\":true,\"running\":true,\"tid\":\"" + json_escape(tid) +
+                  "\",\"pid\":" + std::to_string(pid) + ",\"appid\":" +
+                  std::to_string(app_id) + ",\"cheats\":" + cheats_json +
+                  ",\"patches\":" + patches_json + ",\"files\":" + files_json + "}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/tools/status", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    const auto plugins = max::daemon::plugins::inventory();
+    std::vector<std::string> payloads;
+    const char *pdirs[] = {"/data/MaxHEN/payloads", "/data/payloads"};
+    auto scan_payload_dir = [&](const std::string &dir_path) {
+      DIR *d = ::opendir(dir_path.c_str());
+      if (!d)
+        return;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        const std::string n = de->d_name;
+        if (n.size() > 4 &&
+            (n.rfind(".elf") == n.size() - 4 || n.rfind(".bin") == n.size() - 4))
+          payloads.push_back(dir_path + "/" + n);
+      }
+      ::closedir(d);
+    };
+    for (const char *pd : pdirs)
+      scan_payload_dir(pd);
+    for (const char *kind : {"repo", "local"}) {
+      const std::string root = std::string("/data/pldmgr/payloads/") + kind;
+      DIR *kd = ::opendir(root.c_str());
+      if (!kd)
+        continue;
+      struct dirent *kde = nullptr;
+      while ((kde = ::readdir(kd)) != nullptr) {
+        const std::string slot = kde->d_name;
+        if (slot.empty() || slot[0] == '.')
+          continue;
+        scan_payload_dir(root + "/" + slot);
+      }
+      ::closedir(kd);
+    }
+    std::sort(payloads.begin(), payloads.end());
+    payloads.erase(std::unique(payloads.begin(), payloads.end()), payloads.end());
+    std::string json = "{\"ok\":true,\"plugins\":[";
+    for (size_t i = 0; i < plugins.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      json += "{\"id\":\"" + json_escape(plugins[i].descriptor.plugin_id) +
+              "\",\"name\":\"" + json_escape(plugins[i].descriptor.name) +
+              "\",\"running\":" + (plugins[i].running() ? "true" : "false") +
+              ",\"enabled\":" + (plugins[i].auto_start() ? "true" : "false") + "}";
+    }
+    json += "],\"payloads\":[";
+    for (size_t i = 0; i < payloads.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      const size_t sl = payloads[i].find_last_of('/');
+      const std::string nm = sl == std::string::npos ? payloads[i] : payloads[i].substr(sl + 1);
+      json += "{\"path\":\"" + json_escape(payloads[i]) + "\",\"name\":\"" + json_escape(nm) + "\"}";
+    }
+    json += "],\"sprx\":[";
+    const auto sprxs = max::daemon::sprx_plugins::inventory();
+    for (size_t i = 0; i < sprxs.size(); ++i) {
+      if (i > 0)
+        json += ",";
+      json += "{\"id\":\"" + json_escape(sprxs[i].id) +
+              "\",\"path\":\"" + json_escape(sprxs[i].path) +
+              "\",\"enabled\":" + (sprxs[i].enabled ? "true" : "false") +
+              ",\"auto_start\":" + (sprxs[i].auto_start ? "true" : "false") +
+              ",\"loaded\":" + (sprxs[i].loaded_for_current_target ? "true" : "false") +
+              ",\"target\":\"" + json_escape(sprxs[i].target_summary) + "\"}";
+    }
+    json += "]}";
+    send_json(fd, 200, json);
+    return;
+  });
+  (void)stream.register_route("POST", "/api/audio/push", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+  const std::string &req = *rq.raw_req;
+  const size_t body_off = rq.body_off;
+  const uint64_t content_len = rq.content_len;
+    const uint64_t gen = std::strtoull(query_param(query, "gen").c_str(), nullptr, 10);
+    if (content_len == 0 || content_len > 2ULL * 1024ULL * 1024ULL) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PCM size\"}");
+      return;
+    }
+    std::vector<uint8_t> pcm(static_cast<size_t>(content_len));
+    size_t got = 0;
+    if (req.size() > body_off) {
+      got = std::min<size_t>(req.size() - body_off, pcm.size());
+      std::memcpy(pcm.data(), req.data() + body_off, got);
+    }
+    while (got < pcm.size()) {
+      const ssize_t n = recv(fd, pcm.data() + got, pcm.size() - got, 0);
+      if (n <= 0)
+        break;
+      got += static_cast<size_t>(n);
+    }
+    const bool ok = (got == pcm.size()) &&
+                    max::daemon::remote_audio::push_pcm(gen, pcm.data(), pcm.size());
+    send_json(fd, 200, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)stream.register_route("POST", "/api/audio/cover", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &req = *rq.raw_req;
+  const size_t body_off = rq.body_off;
+  const uint64_t content_len = rq.content_len;
+    constexpr size_t kMaxCoverBytes = 2u * 1024u * 1024u;
+    if (content_len > kMaxCoverBytes) {
+      send_json(fd, 413, "{\"ok\":false,\"error\":\"Cover too large\"}");
+      return;
+    }
+    std::vector<uint8_t> img(static_cast<size_t>(content_len));
+    size_t got = 0;
+    if (req.size() > body_off) {
+      got = std::min<size_t>(req.size() - body_off, img.size());
+      std::memcpy(img.data(), req.data() + body_off, got);
+    }
+    while (got < img.size()) {
+      const ssize_t n = recv(fd, img.data() + got, img.size() - got, 0);
+      if (n <= 0)
+        break;
+      got += static_cast<size_t>(n);
+    }
+    if (got != img.size()) {
+      send_json(fd, 400, "{\"ok\":false}");
+      return;
+    }
+    now_playing_set_cover(img);
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)stream.register_route("POST", "/api/system/speedtest_ul", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &req = *rq.raw_req;
+  const size_t body_off = rq.body_off;
+  const uint64_t content_len = rq.content_len;
+    if (content_len == 0 || content_len > 64ULL * 1024ULL * 1024ULL) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid upload size\"}");
+      return;
+    }
+    uint64_t got = 0;
+    if (req.size() > body_off) {
+      const size_t avail = req.size() - body_off;
+      got += std::min<uint64_t>(avail, content_len);
+    }
+    std::vector<char> discard(kIoBufBytes);
+    while (got < content_len) {
+      const size_t want = static_cast<size_t>(std::min<uint64_t>(discard.size(), content_len - got));
+      const ssize_t n = recv(fd, discard.data(), want, 0);
+      if (n <= 0) break;
+      got += static_cast<uint64_t>(n);
+    }
+    send_json(fd, 200, "{\"ok\":true,\"bytes\":" + std::to_string(got) + "}");
+    return;
+  });
+  (void)stream.register_route("POST", "/api/games/set_art", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+  const std::string &req = *rq.raw_req;
+  const size_t body_off = rq.body_off;
+  const uint64_t content_len = rq.content_len;
+    const std::string tid = query_param(query, "tid");
+    const std::string kind = query_param(query, "kind");
+    if (!is_valid_tid(tid) || (kind != "icon0" && kind != "pic1")) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid tid or kind\"}");
+      return;
+    }
+    if (content_len == 0 || content_len > 16ULL * 1024ULL * 1024ULL) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid image size (1 B - 16 MB)\"}");
+      return;
+    }
+    const std::string dir = "/user/appmeta/" + tid;
+    struct stat st {};
+    if (::stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Game appmeta not found\"}");
+      return;
+    }
+    const std::string dst = dir + "/" + kind + ".png";
+    const std::string bak = dst + ".bak";
+    if (::stat(dst.c_str(), &st) == 0 && ::stat(bak.c_str(), &st) != 0) {
+      (void)fs_task_queue().copy_recursive(dst, bak, false, false);
+    }
+    if (!stream_upload_to_file(fd, req, body_off, content_len, dst)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to save art\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"message\":\"Updated " + kind + ".png\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/klog/tail", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+    uint64_t since = 0;
+    const std::string sq = query_param(query, "since");
+    if (!sq.empty())
+      since = std::strtoull(sq.c_str(), nullptr, 10);
+    uint64_t out_seq = since;
+    const std::string txt = max::daemon::klog::tail(since, 65536, out_seq);
+    std::string j = "{\"ok\":true,\"klog_open\":";
+    j += max::daemon::klog::is_klog_open() ? "true" : "false";
+    j += ",\"tcp_enabled\":";
+    j += max::daemon::klog::is_tcp_enabled() ? "true" : "false";
+    j += ",\"seq\":" + std::to_string(out_seq) + ",\"text\":\"" +
+         json_escape(txt) + "\"}";
+    send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("POST", "/api/klog/tcp", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    bool en = false;
+    if (!extract_json_bool(body, "enabled", en)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing enabled\"}");
+      return;
+    }
+    max::daemon::klog::set_tcp_enabled(en);
+    (void)update_settings_kv({{"logging.klog_server_enabled", en ? "1" : "0"}});
+    send_json(fd, 200, en ? "{\"ok\":true,\"tcp_enabled\":true}" : "{\"ok\":true,\"tcp_enabled\":false}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/saves/profiles", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    std::string j = "{\"ok\":true,\"profiles\":[";
+    bool first = true;
+    DIR *d = ::opendir("/user/home");
+    if (d) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] == '.')
+          continue;
+        const std::string full = std::string("/user/home/") + de->d_name;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+          if (!first) j += ",";
+          first = false;
+          j += "\"" + json_escape(de->d_name) + "\"";
+        }
+      }
+      ::closedir(d);
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("POST", "/api/saves/copy_profile", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string src_uid, dst_uid, tid;
+    if (!extract_json_string(body, "src_uid", src_uid) ||
+        !extract_json_string(body, "dst_uid", dst_uid) ||
+        !extract_json_string(body, "tid", tid) ||
+        !is_safe_segment(src_uid) || !is_safe_segment(dst_uid) ||
+        !is_valid_tid(tid) || src_uid == dst_uid) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid profile copy parameters\"}");
+      return;
+    }
+    const std::string src_sd = "/user/home/" + src_uid + "/savedata/" + tid;
+    const std::string src_md = "/user/home/" + src_uid + "/savedata_meta/" + tid;
+    struct stat st {};
+    if (::stat(src_sd.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Source savedata not found\"}");
+      return;
+    }
+    const std::string dst_sd = "/user/home/" + dst_uid + "/savedata/" + tid;
+    const std::string dst_md = "/user/home/" + dst_uid + "/savedata_meta/" + tid;
+    if (::stat(dst_sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+      const std::string snap = "/data/MaxHEN/backups/savedata/.pre_copy/" + dst_uid + "/savedata/" + tid;
+      mkdirs_for_parent(snap);
+      (void)fs_task_queue().copy_recursive(dst_sd, snap, true, false);
+    }
+    mkdirs_for_parent(dst_sd);
+    std::vector<FsTaskItem> items;
+    items.push_back({src_sd, dst_sd});
+    if (::stat(src_md.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+      mkdirs_for_parent(dst_md);
+      items.push_back({src_md, dst_md});
+    }
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::Copy, true, std::move(items), false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/system/check_update", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    std::string out;
+    if (!IPC_Client::get_instance(true).check_update(out)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Update check failed\"}");
+      return;
+    }
+    send_json(fd, 200, out.empty() ? "{\"ok\":false}" : out);
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/sync_clock", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    static constexpr const char *kNtpServers[] = {"216.239.35.0", "216.239.35.4"};
+    int64_t unix_sec = 0;
+    for (const char *srv : kNtpServers) {
+      const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+      if (s < 0)
+        continue;
+      sockaddr_in addr{};
+      addr.sin_family = AF_INET;
+      addr.sin_port = htons(123);
+      uint8_t pkt[48]{};
+      pkt[0] = 0x1b;
+      bool ok = (::inet_pton(AF_INET, srv, &addr.sin_addr) == 1) &&
+                (::sendto(s, pkt, sizeof(pkt), 0,
+                          reinterpret_cast<const sockaddr *>(&addr),
+                          sizeof(addr)) == static_cast<ssize_t>(sizeof(pkt)));
+      struct pollfd pfd{s, POLLIN, 0};
+      ok = ok && (::poll(&pfd, 1, 2000) == 1) &&
+           (::recv(s, pkt, sizeof(pkt), 0) == static_cast<ssize_t>(sizeof(pkt)));
+      ::close(s);
+      if (ok && (pkt[0] & 7) == 4 && pkt[1] != 0) {
+        const uint32_t stamp = (static_cast<uint32_t>(pkt[40]) << 24) |
+                               (static_cast<uint32_t>(pkt[41]) << 16) |
+                               (static_cast<uint32_t>(pkt[42]) << 8) |
+                               static_cast<uint32_t>(pkt[43]);
+        const int64_t sec = static_cast<int64_t>(stamp) - 2208988800LL;
+        if (sec > 1700000000LL) {
+          unix_sec = sec;
+          break;
+        }
+      }
+    }
+    if (unix_sec <= 0) {
+      send_json(fd, 502, "{\"ok\":false,\"message\":\"NTP time server unreachable\"}");
+      return;
+    }
+    struct timeval tv {};
+    tv.tv_sec = static_cast<time_t>(unix_sec);
+    tv.tv_usec = 0;
+    if (::settimeofday(&tv, nullptr) != 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"settimeofday failed\"}");
+      return;
+    }
+    char utc[64]{};
+    const time_t t = static_cast<time_t>(unix_sec);
+    struct tm tm_utc {};
+    (void)::gmtime_r(&t, &tm_utc);
+    std::snprintf(utc, sizeof(utc), "%04d-%02d-%02d %02d:%02d:%02d UTC",
+                  tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday,
+                  tm_utc.tm_hour, tm_utc.tm_min, tm_utc.tm_sec);
+    send_json(fd, 200, "{\"ok\":true,\"unix\":" + std::to_string(unix_sec) + ",\"utc\":\"" + std::string(utc) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/eject_disc", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    const int cfd = ::open("/dev/cd0", O_RDONLY | O_NONBLOCK);
+    if (cfd < 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Could not open /dev/cd0\"}");
+      return;
+    }
+    constexpr unsigned long kCdIocEject = 0x20006318UL;
+    const int rc = ::ioctl(cfd, kCdIocEject);
+    ::close(cfd);
+    if (rc != 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Disc eject ioctl failed\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/apply_update", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    const char *kUpdPath = "/data/MaxHEN/updates/MaxHEN.elf";
+    struct stat st {};
+    if (::stat(kUpdPath, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        st.st_size > 64 * 1024 * 1024) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No staged MaxHEN.elf update found\"}");
+      return;
+    }
+    const int ufd = ::open(kUpdPath, O_RDONLY);
+    if (ufd < 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Cannot open staged update\"}");
+      return;
+    }
+    std::vector<uint8_t> elf(static_cast<size_t>(st.st_size));
+    const bool read_ok = read_at(ufd, 0, elf.data(), elf.size());
+    ::close(ufd);
+    if (!read_ok) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to read staged update\"}");
+      return;
+    }
+    if (!elfldr_remote_available()) {
+      send_json(fd, 503, "{\"ok\":false,\"message\":\"ELF loader on :9021 is not available\"}");
+      return;
+    }
+    if (!elfldr_remote_send_bytes_to(ELFLDR_REMOTE_PORT, elf.data(), elf.size())) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to send update ELF to :9021\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/download_update", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string url;
+    if (!extract_json_string(body, "url", url) || url.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing url\"}");
+      return;
+    }
+    std::string out;
+    if (!IPC_Client::get_instance(true).download_update(url, out)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Update download failed\"}");
+      return;
+    }
+    send_json(fd, 200, out.empty() ? "{\"ok\":false}" : out);
+    return;
+  });
+  (void)api.register_route("POST", "/api/audio/control", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string cmd;
+    (void)extract_json_string(body, "cmd", cmd);
+    if (cmd == "start") {
+      std::string title, artist, album;
+      (void)extract_json_string(body, "title", title);
+      (void)extract_json_string(body, "artist", artist);
+      (void)extract_json_string(body, "album", album);
+      uint64_t gen = 1;
+      if (const size_t gp = body.find("\"gen\":"); gp != std::string::npos)
+        gen = std::strtoull(body.c_str() + gp + 6, nullptr, 10);
+      auto clean_line = [](std::string s) {
+        for (char &c : s) {
+          if (c == '\n' || c == '\r')
+            c = ' ';
+        }
+        return s;
+      };
+      now_playing_set_meta(clean_line(title), clean_line(artist),
+                           clean_line(album));
+      max::daemon::remote_audio::start(gen, title);
+    } else if (cmd == "pause") {
+      max::daemon::remote_audio::pause();
+    } else if (cmd == "resume") {
+      max::daemon::remote_audio::resume();
+    } else if (cmd == "stop") {
+      now_playing_clear();
+      max::daemon::remote_audio::stop();
+    } else if (cmd == "bgm_mute") {
+      bool muted = false;
+      (void)extract_json_bool(body, "muted", muted);
+      const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+      if (s >= 0) {
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        a.sin_port = htons(9081);
+        if (::connect(s, reinterpret_cast<const sockaddr *>(&a), sizeof(a)) ==
+            0) {
+          struct {
+            uint32_t magic;
+            uint32_t cmd;
+            uint32_t len;
+            int32_t val;
+          } pkt{0x4D584155u, 4u, 4u, muted ? 1 : 0};
+          (void)::send(s, &pkt, sizeof(pkt), 0);
+        }
+        ::close(s);
+      }
+    } else if (cmd == "volume") {
+      int vol = 85;
+      if (const size_t vp = body.find("\"volume\":"); vp != std::string::npos)
+        vol = std::atoi(body.c_str() + vp + 9);
+      max::daemon::remote_audio::set_volume(vol);
+    }
+    const auto st = max::daemon::remote_audio::status();
+    send_json(fd, 200,
+              std::string("{\"ok\":") + (st.ready ? "true" : "false") +
+                  ",\"error\":\"" + json_escape(st.error) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/config", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    bool fan_en = false;
+    int fan_t = 65;
+    bool fan_ok = true;
+    if (extract_json_bool(body, "enable_fan_speed", fan_en) &&
+        extract_json_int(body, "fan_threshold", fan_t)) {
+      fan_ok = commit_fan_settings(fan_en, fan_t);
+    }
+    std::vector<max::SettingsKeyValue> kvs;
+    bool b = false;
+    if (extract_json_bool(body, "force_120hz", b))
+      kvs.push_back({"display.force_120hz", b ? "1" : "0"});
+    if (extract_json_bool(body, "unlock_hfr_vrr", b))
+      kvs.push_back({"display.unlock_hfr_vrr", b ? "1" : "0"});
+    if (extract_json_bool(body, "display_tids", b))
+      kvs.push_back({"home_screen.show_title_ids", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_enabled", b))
+      kvs.push_back({"overlay.enabled", b ? "1" : "0"});
+    int iv = 0;
+    if (extract_json_int(body, "overlay_offset_x", iv))
+      kvs.push_back({"overlay.offset_x", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_offset_y", iv))
+      kvs.push_back({"overlay.offset_y", std::to_string(iv)});
+    if (extract_json_bool(body, "app_jailbreak_enabled", b))
+      kvs.push_back({"app_jailbreak.enabled", b ? "1" : "0"});
+    if (extract_json_bool(body, "fan_curve_enabled", b))
+      kvs.push_back({"cooling.fan_curve_enabled", b ? "1" : "0"});
+    std::string sv;
+    if (extract_json_string(body, "fan_curve", sv) && !sv.empty())
+      kvs.push_back({"cooling.fan_curve", sv});
+    if (extract_json_bool(body, "klog_server_enabled", b)) {
+      kvs.push_back({"logging.klog_server_enabled", b ? "1" : "0"});
+      max::daemon::klog::set_tcp_enabled(b);
+    }
+    if (extract_json_int(body, "quick_menu_shortcut_opt", iv))
+      kvs.push_back({"shortcuts.quick_menu", std::to_string(iv)});
+    if (extract_json_bool(body, "overlay_fps", b))
+      kvs.push_back({"overlay.show_fps", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_cpu", b))
+      kvs.push_back({"overlay.show_cpu", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_gpu", b))
+      kvs.push_back({"overlay.show_gpu", b ? "1" : "0"});
+    if (extract_json_bool(body, "auto_poweroff_on_freeze", b))
+      set_auto_poweroff_on_freeze(b);
+    if (extract_json_bool(body, "overlay_ram", b))
+      kvs.push_back({"overlay.show_memory", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_fan", b))
+      kvs.push_back({"overlay.show_fan_duty", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_ip", b))
+      kvs.push_back({"overlay.show_ip_address", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_uptime", b))
+      kvs.push_back({"overlay.show_uptime", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_fahrenheit", b))
+      kvs.push_back({"overlay.fahrenheit", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_background", b))
+      kvs.push_back({"overlay.background", b ? "1" : "0"});
+    if (extract_json_int(body, "overlay_font_size", iv))
+      kvs.push_back({"overlay.font_size", max::overlay_font_size_name(iv)});
+    if (extract_json_int(body, "overlay_pos", iv))
+      kvs.push_back({"overlay.edge", (iv >= 2) ? "bottom" : "top"});
+    if (extract_json_int(body, "overlay_align", iv))
+      kvs.push_back({"overlay.align", (iv == 0) ? "left" : (iv == 2 ? "right" : "center")});
+    if (extract_json_int(body, "overlay_label_r", iv))
+      kvs.push_back({"overlay.label_r", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_label_g", iv))
+      kvs.push_back({"overlay.label_g", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_label_b", iv))
+      kvs.push_back({"overlay.label_b", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_value_r", iv))
+      kvs.push_back({"overlay.value_r", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_value_g", iv))
+      kvs.push_back({"overlay.value_g", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_value_b", iv))
+      kvs.push_back({"overlay.value_b", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_bg_r", iv))
+      kvs.push_back({"overlay.bg_r", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_bg_g", iv))
+      kvs.push_back({"overlay.bg_g", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_bg_b", iv))
+      kvs.push_back({"overlay.bg_b", std::to_string(iv)});
+    if (extract_json_int(body, "overlay_bg_a", iv))
+      kvs.push_back({"overlay.bg_a", std::to_string(iv)});
+    if (extract_json_bool(body, "pkg_delete_after", b))
+      kvs.push_back({"general.pkg_delete_after", b ? "1" : "0"});
+    if (extract_json_bool(body, "disc_close_player", b))
+      kvs.push_back({"general.disc_close_player", b ? "1" : "0"});
+    if (extract_json_bool(body, "disc_eject", b))
+      kvs.push_back({"general.disc_eject", b ? "1" : "0"});
+    if (extract_json_bool(body, "ntp_auto_sync", b))
+      kvs.push_back({"general.ntp_auto_sync", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_binsrv", b))
+      kvs.push_back({"services.binsrv", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_ftpsrv", b))
+      kvs.push_back({"services.ftpsrv", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_shsrv", b))
+      kvs.push_back({"services.shsrv", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_gdbsrv", b))
+      kvs.push_back({"services.gdbsrv", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_rpcsrv", b))
+      kvs.push_back({"services.rpcsrv", b ? "1" : "0"});
+    const bool ok = fan_ok && (kvs.empty() || update_settings_kv(kvs));
+    send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/tools/plugin", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string pid_str, action;
+    if (!extract_json_string(body, "id", pid_str) ||
+        !extract_json_string(body, "action", action)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing id or action\"}");
+      return;
+    }
+    const auto res = (action == "stop")
+                         ? max::daemon::plugins::stop_plugin(pid_str)
+                         : max::daemon::plugins::start_plugin(pid_str);
+    send_json(fd, res.success ? 200 : 500,
+              res.success ? "{\"ok\":true}"
+                          : ("{\"ok\":false,\"message\":\"" + json_escape(res.error) + "\"}"));
+    return;
+  });
+  (void)api.register_route("POST", "/api/tools/payload", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string ppath;
+    if (!extract_json_string(body, "path", ppath) || !is_safe_abs_path(ppath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid payload path\"}");
+      return;
+    }
+    const pid_t pid = elfldr_remote_max_launch_file_get_pid(ppath.c_str(), nullptr);
+    send_json(fd, pid > 0 ? 200 : 500,
+              pid > 0 ? ("{\"ok\":true,\"pid\":" + std::to_string(pid) + "}")
+                      : "{\"ok\":false,\"message\":\"Failed to launch payload\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/tools/kill_game", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    const int pid = get_game_pid();
+    if (pid <= 1) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No running game\"}");
+      return;
+    }
+    force_kill_proc(pid);
+    send_json(fd, 200, "{\"ok\":true,\"pid\":" + std::to_string(pid) + "}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/tools/restart_shellui", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    const int pid = get_shellui_pid();
+    if (pid > 1)
+      force_kill_proc(pid);
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/cheats/toggle", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string sid, key;
+    bool en = false;
+    if (!extract_json_string(body, "session_id", sid) ||
+        !extract_json_string(body, "cheat_key", key) ||
+        !extract_json_bool(body, "enabled", en)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid cheat toggle\"}");
+      return;
+    }
+    std::string st;
+    const bool ok = IPC_Client::get_instance(true).toggle_game_cheat(sid, key, en, st);
+    send_json(fd, ok ? 200 : 500,
+              ok ? ("{\"ok\":true,\"message\":\"" + json_escape(st) + "\"}")
+                 : ("{\"ok\":false,\"message\":\"" + json_escape(st) + "\"}"));
+    return;
+  });
+  (void)api.register_route("POST", "/api/patches/toggle", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string tid, key;
+    bool en = false;
+    if (!extract_json_string(body, "tid", tid) ||
+        !extract_json_string(body, "patch_key", key) ||
+        !extract_json_bool(body, "enabled", en)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid patch toggle\"}");
+      return;
+    }
+    int app_id = 0;
+    std::string rtid;
+    (void)get_running_app_tid(rtid, app_id);
+    const int pid = get_game_pid();
+    std::string st;
+    const bool ok = IPC_Client::get_instance(true).set_game_patch(tid, key, en, st, pid, app_id);
+    send_json(fd, ok ? 200 : 500,
+              ok ? ("{\"ok\":true,\"message\":\"" + json_escape(st) + "\"}")
+                 : ("{\"ok\":false,\"message\":\"" + json_escape(st) + "\"}"));
+    return;
+  });
+  (void)api.register_route("POST", "/api/cheats/sync", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    std::string out;
+    const bool ok = IPC_Client::get_instance(true).download_cheats(nullptr, nullptr, out);
+    send_json(fd, ok ? 200 : 500,
+              ok ? "{\"ok\":true,\"message\":\"Cheat sync started\"}"
+                 : "{\"ok\":false,\"message\":\"Cheat sync failed\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/profiles", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string tid;
+    if (!extract_json_string(body, "tid", tid) || tid.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing tid\"}");
+      return;
+    }
+    bool en = true, ov = false, fps = false, hz120 = false, fan = false;
+    int temp = 70;
+    (void)extract_json_bool(body, "enabled", en);
+    (void)extract_json_bool(body, "overlay_enabled", ov);
+    (void)extract_json_bool(body, "overlay_fps", fps);
+    (void)extract_json_bool(body, "force_120hz", hz120);
+    (void)extract_json_bool(body, "enable_fan_speed", fan);
+    (void)extract_json_int(body, "fan_threshold", temp);
+    const bool ok = max::daemon::game_profiles::save_profile(
+        tid, en, ov, fps, hz120, fan, temp);
+    send_json(fd, ok ? 200 : 400,
+              ok ? "{\"ok\":true,\"message\":\"Profile saved\"}"
+                 : "{\"ok\":false,\"message\":\"Invalid title ID\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/hero-theme", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string accent;
+    if (!extract_json_string(body, "accent", accent) || accent.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing accent\"}");
+      return;
+    }
+    (void)::mkdir("/data/MaxHEN", 0777);
+    if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "w")) {
+      std::fprintf(fp, "accent=%s\n", accent.c_str());
+      std::fclose(fp);
+      send_json(fd, 200, "{\"ok\":true,\"accent\":\"" + json_escape(accent) + "\"}");
+    } else {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write hero_theme.cfg\"}");
+    }
+    return;
+  });
+  (void)api.register_route("POST", "/api/tools/store_install", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+  const std::string &req = *rq.raw_req;
+    std::string repo, asset;
+    if (!extract_json_string(body, "repo", repo) ||
+        !extract_json_string(body, "asset", asset) ||
+        repo.empty() || asset.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing repo or asset\"}");
+      return;
+    }
+    cJSON *req = cJSON_CreateObject();
+    cJSON_AddStringToObject(req, "repo", repo.c_str());
+    cJSON_AddStringToObject(req, "asset", asset.c_str());
+    char *printed = cJSON_PrintUnformatted(req);
+    std::string io_buf = printed ? printed : "";
+    cJSON_free(printed);
+    cJSON_Delete(req);
+    const bool ok = IPC_Client::get_instance(true).ipc_send_command(
+        BREW_UTIL_INSTALL_PAYLOAD_URL, io_buf, "", 60000);
+    send_json(fd, ok ? 200 : 500,
+              ok && !io_buf.empty()
+                  ? io_buf
+                  : "{\"ok\":false,\"message\":\"Store install failed\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/patches/sync", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    std::string out;
+    const bool ok = IPC_Client::get_instance(true).ipc_send_command(
+        BREW_UTIL_SYNC_PATCHES, out, "", 60000);
+    send_json(fd, ok ? 200 : 500,
+              ok && !out.empty() ? out
+                                 : "{\"ok\":false,\"message\":\"Patch sync failed\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/games/dump", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string tid;
+    if (!extract_json_string(body, "tid", tid) || !is_valid_tid(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid Title ID\"}");
+      return;
+    }
+    std::string src;
+    const std::string cands[] = {
+        "/mnt/sandbox/pfsmnt/" + tid + "-app0-patch0-union",
+        "/mnt/sandbox/pfsmnt/" + tid + "-app0-nest",
+        "/user/app/" + tid,
+        "/mnt/ext0/user/app/" + tid,
+    };
+    struct stat st {};
+    for (const auto &c : cands) {
+      if (::stat(c.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+        src = c;
+        break;
+      }
+    }
+    if (src.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Game path not found (launch game first for decrypted dump)\"}");
+      return;
+    }
+    std::string dest_root = "/data/MaxHEN/dumps";
+    if (::stat("/mnt/usb0", &st) == 0 && S_ISDIR(st.st_mode))
+      dest_root = "/mnt/usb0/MaxHEN_dumps";
+    (void)::mkdir(dest_root.c_str(), 0777);
+    const std::string dest = dest_root + "/" + tid;
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::Copy, false, {{src, dest}}, false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200,
+              "{\"ok\":true,\"async\":true,\"dest\":\"" + json_escape(dest) +
+                  "\",\"message\":\"Dumping " + json_escape(tid) + " in background\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/games/launch", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string tid;
+    if (!extract_json_string(body, "tid", tid) || !is_valid_tid(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid Title ID\"}");
+      return;
+    }
+    max::daemon::game_profiles::sync_save_vault_for_tid(tid, true);
+    const int rc = launch_app_by_tid(tid.c_str());
+    send_json(fd, rc >= 0 ? 200 : 500,
+              rc >= 0 ? "{\"ok\":true,\"message\":\"Launched\"}"
+                      : "{\"ok\":false,\"message\":\"Launch failed\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/tools/sprx", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string id, action;
+    bool val = true;
+    if (!extract_json_string(body, "id", id) ||
+        !extract_json_string(body, "action", action)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing id or action\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "value", val);
+    max::sprx::SprxOperationResult res{};
+    if (action == "enable")
+      res = max::daemon::sprx_plugins::set_enabled(id, val);
+    else if (action == "auto")
+      res = max::daemon::sprx_plugins::set_auto_start(id, val);
+    else
+      res = max::daemon::sprx_plugins::load_now(id);
+    send_json(fd, res.success ? 200 : 500,
+              res.success ? "{\"ok\":true}"
+                          : ("{\"ok\":false,\"message\":\"" + json_escape(res.error) + "\"}"));
+    return;
+  });
+  (void)api.register_route("POST", "/api/config/raw", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string content;
+    if (!extract_json_string(body, "content", content)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing content\"}");
+      return;
+    }
+    (void)::mkdir("/data/MaxHEN", 0777);
+    const bool ok = write_file_atomic("/data/MaxHEN/config.ini", content.data(),
+                                      content.size());
+    if (ok)
+      (void)load_settings(true);
+    send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/saves/backups", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    std::string json = "{\"ok\":true,\"backups\":[";
+    bool first = true;
+    struct BackupRoot { const char *root; const char *source; };
+    const BackupRoot roots[] = {
+      {"/mnt/usb0/MaxHEN/backups/savedata", "usb"},
+      {"/mnt/usb0/ps5_savedata_backup", "usb"},
+      {"/data/MaxHEN/backups/savedata", "local"},
+    };
+    for (const auto &br : roots) {
+      DIR *ud = ::opendir(br.root);
+      if (!ud) continue;
+      struct dirent *ude = nullptr;
+      while ((ude = ::readdir(ud)) != nullptr) {
+        if (ude->d_name[0] == '.') continue;
+        const std::string uid = ude->d_name;
+        const std::string sd_dir = std::string(br.root) + "/" + uid + "/savedata";
+        DIR *td = ::opendir(sd_dir.c_str());
+        if (!td) continue;
+        struct dirent *tde = nullptr;
+        while ((tde = ::readdir(td)) != nullptr) {
+          const std::string tid = tde->d_name;
+          if (tid.size() != 9 || tid[0] == '.') continue;
+          const std::string full = sd_dir + "/" + tid;
+          struct stat st {};
+          if (::stat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+          const std::string meta_full = std::string(br.root) + "/" + uid + "/savedata_meta/" + tid;
+          struct stat mst {};
+          const bool has_meta = (::stat(meta_full.c_str(), &mst) == 0 && S_ISDIR(mst.st_mode));
+          if (!first) json += ",";
+          first = false;
+          json += "{\"tid\":\"" + json_escape(tid) + "\",\"uid\":\"" + json_escape(uid) +
+                  "\",\"source\":\"" + std::string(br.source) + "\",\"path\":\"" +
+                  json_escape(full) + "\",\"meta_path\":\"" +
+                  (has_meta ? json_escape(meta_full) : "") + "\",\"mtime\":" +
+                  std::to_string(static_cast<long long>(st.st_mtime)) + "}";
+        }
+        ::closedir(td);
+      }
+      ::closedir(ud);
+    }
+    json += "]}";
+    send_json(fd, 200, json);
+    return;
+  });
+  (void)api.register_route("POST", "/api/saves/restore", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string uid, tid, src_path, meta_path;
+    if (!extract_json_string(body, "uid", uid) ||
+        !extract_json_string(body, "tid", tid) ||
+        !extract_json_string(body, "path", src_path) ||
+        !is_safe_segment(uid) || !is_valid_tid(tid) || !is_safe_abs_path(src_path)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid save restore parameters\"}");
+      return;
+    }
+    (void)extract_json_string(body, "meta_path", meta_path);
+    const std::string dst_sd = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string dst_md = "/user/home/" + uid + "/savedata_meta/" + tid;
+    struct stat st {};
+    if (::stat(dst_sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+      const std::string snap = "/data/MaxHEN/backups/savedata/.pre_restore/" + uid + "/savedata/" + tid;
+      mkdirs_for_parent(snap);
+      (void)fs_task_queue().copy_recursive(dst_sd, snap, true, false);
+    }
+    mkdirs_for_parent(dst_sd);
+    std::vector<FsTaskItem> items;
+    items.push_back({src_path, dst_sd});
+    if (!meta_path.empty() && is_safe_abs_path(meta_path)) {
+      mkdirs_for_parent(dst_md);
+      items.push_back({meta_path, dst_md});
+    }
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::Copy, true, std::move(items), false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/ps4mount/games", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    int st_code = 200;
+    std::string resp;
+    if (!proxy_local_http(8770, "GET", "/api/games", "", st_code, resp)) {
+      send_json(fd, 200, "{\"ok\":false,\"offline\":true,\"message\":\"ps4mount not running on :8770\"}");
+      return;
+    }
+    send_json(fd, st_code, resp);
+    return;
+  });
+  (void)api.register_route("POST", "/api/ps4mount/action", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string endpoint;
+    if (!extract_json_string(body, "endpoint", endpoint) ||
+        (endpoint.rfind("/api/mount", 0) != 0 &&
+         endpoint.rfind("/api/unmount", 0) != 0 &&
+         endpoint.rfind("/api/rescan", 0) != 0 &&
+         endpoint.rfind("/api/launch", 0) != 0 &&
+         endpoint.rfind("/api/exclude", 0) != 0 &&
+         endpoint.rfind("/api/include", 0) != 0)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid ps4mount endpoint\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string resp;
+    if (!proxy_local_http(8770, "POST", endpoint, "", st_code, resp)) {
+      send_json(fd, 502, "{\"ok\":false,\"offline\":true,\"message\":\"ps4mount not reachable\"}");
+      return;
+    }
+    if (endpoint.rfind("/api/unmount", 0) == 0) {
+      (void)max::daemon::game_profiles::sync_all_save_vault();
+    } else if (endpoint.rfind("/api/mount", 0) == 0 ||
+               endpoint.rfind("/api/launch", 0) == 0) {
+      const size_t q = endpoint.find("tid=");
+      if (q != std::string::npos && q + 13 <= endpoint.size())
+        max::daemon::game_profiles::sync_save_vault_for_tid(endpoint.substr(q + 4, 9), true);
+    }
+    send_json(fd, st_code, resp.empty() ? "{\"ok\":true}" : resp);
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/backup_db", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string dest_root;
+    if (!extract_json_string(body, "dest", dest_root) || !is_safe_abs_path(dest_root))
+      dest_root = "/data/MaxHEN/backups/db";
+    std::vector<FsTaskItem> items;
+    const char *dbs[] = {"/system_data/priv/mms/app.db", "/system_data/priv/mms/addcont.db"};
+    for (const char *dbp : dbs) {
+      struct stat st {};
+      if (::stat(dbp, &st) == 0 && S_ISREG(st.st_mode)) {
+        const char *bn = std::strrchr(dbp, '/');
+        const std::string dst = dest_root + "/" + (bn ? bn + 1 : "db.bin");
+        mkdirs_for_parent(dst);
+        items.push_back({dbp, dst});
+      }
+    }
+    if (items.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No system DB files found\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::Copy, true, std::move(items), false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"dest\":\"" + json_escape(dest_root) + "\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/system/diag_zip", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    handle_system_diag_zip(fd);
+    return;
+  });
+  (void)api.register_route("POST", "/api/cheats/import_url", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string url;
+    if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// LAN URLs are supported\"}");
+      return;
+    }
+    const size_t sl = url.find_last_of('/');
+    std::string fname = (sl == std::string::npos) ? "cheat_pack.zip" : url.substr(sl + 1);
+    const size_t qm = fname.find('?');
+    if (qm != std::string::npos) fname.resize(qm);
+    if (fname.empty() || !is_safe_segment(fname)) fname = "cheat_pack.zip";
+    const bool is_zip = (fname.size() > 4 && fname.substr(fname.size() - 4) == ".zip");
+    (void)::mkdir("/data/MaxHEN/cheats", 0777);
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string dl_path = is_zip ? "/data/MaxHEN/tmp/cheat_pack.zip" : ("/data/MaxHEN/cheats/" + fname);
+    std::string err;
+    if (!download_http_pkg(url, dl_path, err, false)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    if (is_zip) {
+      int cnt = 0;
+      const bool uok = unzip_archive(dl_path, "/data/MaxHEN/cheats", cnt, err, false);
+      (void)::unlink(dl_path.c_str());
+      if (!uok) {
+        send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+        return;
+      }
+      send_json(fd, 200, "{\"ok\":true,\"extracted\":" + std::to_string(cnt) + "}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"saved\":\"" + json_escape(dl_path) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/cheats/import_file", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string src_path;
+    if (!extract_json_string(body, "path", src_path) || !is_safe_abs_path(src_path)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    (void)::mkdir("/data/MaxHEN/cheats", 0777);
+    const bool is_zip = (src_path.size() > 4 && src_path.substr(src_path.size() - 4) == ".zip");
+    std::string err;
+    if (is_zip) {
+      int cnt = 0;
+      if (!unzip_archive(src_path, "/data/MaxHEN/cheats", cnt, err, false)) {
+        send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+        return;
+      }
+      send_json(fd, 200, "{\"ok\":true,\"extracted\":" + std::to_string(cnt) + "}");
+      return;
+    }
+    const size_t sl = src_path.find_last_of('/');
+    const std::string fname = (sl == std::string::npos) ? "cheat.json" : src_path.substr(sl + 1);
+    if (!is_safe_segment(fname)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid filename\"}");
+      return;
+    }
+    const std::string dst = "/data/MaxHEN/cheats/" + fname;
+    if (!fs_task_queue().copy_recursive(src_path, dst, true, false)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to copy cheat file\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"saved\":\"" + json_escape(dst) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/restore_db", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string src_dir;
+    if (!extract_json_string(body, "src", src_dir) || !is_safe_abs_path(src_dir))
+      src_dir = "/data/MaxHEN/backups/db";
+    std::vector<FsTaskItem> items;
+    const char *dbs[] = {"app.db", "addcont.db"};
+    for (const char *name : dbs) {
+      const std::string sp = src_dir + "/" + name;
+      struct stat st {};
+      if (::stat(sp.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+        items.push_back({sp, std::string("/system_data/priv/mms/") + name});
+      }
+    }
+    if (items.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No DB backup found in " + json_escape(src_dir) + "\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::Copy, true, std::move(items), false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/clean_tmp", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    uint64_t freed = 0;
+    const char *dirs[] = {"/data/MaxHEN/tmp"};
+    for (const char *dpath : dirs) {
+      DIR *d = ::opendir(dpath);
+      if (!d) continue;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+          continue;
+        const std::string fp = std::string(dpath) + "/" + de->d_name;
+        struct stat st {};
+        if (::lstat(fp.c_str(), &st) == 0) {
+          freed += static_cast<uint64_t>(st.st_size);
+          (void)fs_task_queue().remove_recursive(fp, false);
+        }
+      }
+      ::closedir(d);
+    }
+    send_json(fd, 200, "{\"ok\":true,\"freed\":" + std::to_string(freed) + "}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/tools/notify", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string msg;
+    if (!extract_json_string(body, "message", msg) || msg.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing message\"}");
+      return;
+    }
+    max_notify(true, "%s", msg.c_str());
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/media/list", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    struct MediaItem {
+      std::string name;
+      std::string path;
+      std::string type;
+      uint64_t size = 0;
+      long long mtime = 0;
+    };
+    std::vector<MediaItem> list;
+    auto scan_media = [&](auto &self, const std::string &dir_path, const char *kind, int depth) -> void {
+      if (depth > 4 || list.size() >= 300) return;
+      DIR *d = ::opendir(dir_path.c_str());
+      if (!d) return;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr && list.size() < 300) {
+        if (de->d_name[0] == '.') continue;
+        const std::string full = dir_path + "/" + de->d_name;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+          self(self, full, kind, depth + 1);
+        } else if (S_ISREG(st.st_mode)) {
+          const std::string nm = de->d_name;
+          const size_t dot = nm.find_last_of('.');
+          if (dot == std::string::npos) continue;
+          std::string ext = nm.substr(dot);
+          for (char &c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+          const bool ok_ext = (std::strcmp(kind, "photo") == 0)
+              ? (ext == ".jpg" || ext == ".jpeg" || ext == ".png")
+              : (ext == ".mp4" || ext == ".webm");
+          if (ok_ext) {
+            list.push_back({nm, full, kind, static_cast<uint64_t>(st.st_size),
+                            static_cast<long long>(st.st_mtime)});
+          }
+        }
+      }
+      ::closedir(d);
+    };
+    scan_media(scan_media, "/user/av_contents/photo", "photo", 0);
+    scan_media(scan_media, "/user/av_contents/video", "video", 0);
+    std::sort(list.begin(), list.end(), [](const MediaItem &a, const MediaItem &b) {
+      return a.mtime > b.mtime;
+    });
+    std::string json = "{\"ok\":true,\"items\":[";
+    for (size_t i = 0; i < list.size(); ++i) {
+      if (i > 0) json += ",";
+      json += "{\"name\":\"" + json_escape(list[i].name) + "\",\"path\":\"" +
+              json_escape(list[i].path) + "\",\"type\":\"" + list[i].type +
+              "\",\"size\":" + std::to_string(list[i].size) +
+              ",\"mtime\":" + std::to_string(list[i].mtime) + "}";
+    }
+    json += "]}";
+    send_json(fd, 200, json);
+    return;
+  });
+  (void)api.register_route("POST", "/api/media/zip", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    cJSON *root = cJSON_Parse(body.c_str());
+    const cJSON *paths = root ? cJSON_GetObjectItemCaseSensitive(root, "paths") : nullptr;
+    if (!paths || !cJSON_IsArray(paths) || cJSON_GetArraySize(paths) <= 0) {
+      if (root) cJSON_Delete(root);
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"No media paths selected\"}");
+      return;
+    }
+    static std::atomic<uint64_t> g_mzip_seq{0};
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string zpath = "/data/MaxHEN/tmp/media_" +
+                              std::to_string(g_mzip_seq.fetch_add(1, std::memory_order_relaxed)) + ".zip";
+    mz_zip_archive za{};
+    if (!mz_zip_writer_init_file(&za, zpath.c_str(), 0)) {
+      cJSON_Delete(root);
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Cannot create zip\"}");
+      return;
+    }
+    int added = 0;
+    const int n = cJSON_GetArraySize(paths);
+    for (int i = 0; i < n; ++i) {
+      const cJSON *it = cJSON_GetArrayItem(paths, i);
+      if (!it || !cJSON_IsString(it) || !it->valuestring) continue;
+      const std::string fp = it->valuestring;
+      if (!is_safe_abs_path(fp)) continue;
+      const size_t sl = fp.find_last_of('/');
+      const std::string bn = (sl == std::string::npos) ? fp : fp.substr(sl + 1);
+      if (mz_zip_writer_add_file(&za, bn.c_str(), fp.c_str(), nullptr, 0, MZ_NO_COMPRESSION))
+        ++added;
+    }
+    const bool ok = added > 0 && mz_zip_writer_finalize_archive(&za);
+    mz_zip_writer_end(&za);
+    cJSON_Delete(root);
+    if (!ok) {
+      (void)::unlink(zpath.c_str());
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to pack media zip\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"path\":\"" + json_escape(zpath) + "\",\"count\":" + std::to_string(added) + "}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/trophies/list", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    std::string json = "{\"ok\":true,\"trophies\":[";
+    bool first = true;
+    DIR *hd = ::opendir("/user/home");
+    if (hd) {
+      struct dirent *hde = nullptr;
+      while ((hde = ::readdir(hd)) != nullptr) {
+        if (hde->d_name[0] == '.') continue;
+        const std::string uid = hde->d_name;
+        const char *sub_names[] = {"trophy2", "trophy"};
+        for (const char *sn : sub_names) {
+          const std::string base = "/user/home/" + uid + "/" + sn;
+          DIR *td = ::opendir(base.c_str());
+          if (!td) continue;
+          struct dirent *tde = nullptr;
+          while ((tde = ::readdir(td)) != nullptr) {
+            if (tde->d_name[0] == '.') continue;
+            const std::string nm = tde->d_name;
+            const std::string full = base + "/" + nm;
+            struct stat st {};
+            if (::stat(full.c_str(), &st) != 0) continue;
+            if (!first) json += ",";
+            first = false;
+            json += "{\"uid\":\"" + json_escape(uid) + "\",\"kind\":\"" +
+                    std::string(sn) + "\",\"name\":\"" + json_escape(nm) +
+                    "\",\"path\":\"" + json_escape(full) + "\"}";
+          }
+          ::closedir(td);
+        }
+      }
+      ::closedir(hd);
+    }
+    json += "]}";
+    send_json(fd, 200, json);
+    return;
+  });
+  (void)api.register_route("POST", "/api/trophies/backup", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string dest_root;
+    if (!extract_json_string(body, "dest", dest_root) || !is_safe_abs_path(dest_root))
+      dest_root = "/data/MaxHEN/backups/trophies";
+    std::vector<FsTaskItem> items;
+    DIR *hd = ::opendir("/user/home");
+    if (hd) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(hd)) != nullptr) {
+        if (de->d_name[0] == '.') continue;
+        const char *sub_names[] = {"trophy2", "trophy"};
+        for (const char *sn : sub_names) {
+          const std::string src = std::string("/user/home/") + de->d_name + "/" + sn;
+          struct stat st {};
+          if (::stat(src.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+            const std::string dst = dest_root + "/" + de->d_name + "/" + sn;
+            mkdirs_for_parent(dst);
+            items.push_back({src, dst});
+          }
+        }
+      }
+      ::closedir(hd);
+    }
+    if (items.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No trophy directories found\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::Copy, true, std::move(items), false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"dest\":\"" + json_escape(dest_root) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/shutdown_stack", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    send_json(fd, 200, "{\"ok\":true,\"message\":\"Stopping MaxHEN stack...\"}");
+    daemon_request_stack_shutdown();
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/emergency_poweroff", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    const int saved = max::daemon::game_profiles::sync_all_save_vault();
+    const int usb = max::daemon::game_profiles::mirror_vault_to_usb();
+    ::sync();
+    send_json(fd, 200,
+              "{\"ok\":true,\"message\":\"Saves backed up (" +
+                  std::to_string(saved) + (usb >= 0 ? " + USB0" : "") +
+                  "), SSD synced. Powering off cleanly...\"}");
+    std::thread([]() {
+      ::usleep(300000);
+      perform_clean_poweroff();
+    }).detach();
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/emergency_reboot", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    const int saved = max::daemon::game_profiles::sync_all_save_vault();
+    const int usb = max::daemon::game_profiles::mirror_vault_to_usb();
+    ::sync();
+    send_json(fd, 200,
+              "{\"ok\":true,\"message\":\"Saves backed up (" +
+                  std::to_string(saved) + (usb >= 0 ? " + USB0" : "") +
+                  "), SSD synced. Rebooting...\"}");
+    std::thread([]() {
+      ::usleep(300000);
+      max::daemon::ntfs_mgr::unmount_all();
+      ::sync();
+      ::sleep(1);
+      using RebootFn = int (*)();
+      RebootFn fn = reinterpret_cast<RebootFn>(::dlsym(RTLD_DEFAULT, "sceKernelReboot"));
+      if (fn) {
+        (void)fn();
+        ::sleep(10);
+      }
+      ::sync();
+      (void)::syscall(55, 0);
+    }).detach();
+    return;
+  });
+  (void)api.register_route("GET", "/api/stats.json", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    handle_info(fd);
+    return;
+  });
+  (void)api.register_route("GET", "/metrics", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    int cpu_t = 0, soc_t = 0;
+    (void)sceKernelGetCpuTemperature(&cpu_t);
+    (void)sceKernelGetSocSensorTemperature(0, &soc_t);
+    std::string gtid;
+    int gappid = 0;
+    const bool has_game = get_running_app_tid(gtid, gappid);
+    MaxFpsSample fps_s{};
+    const int fps_v = (max_fps_read(&fps_s) == 0 && fps_s.valid != 0)
+                          ? static_cast<int>(fps_s.fps + 0.5f)
+                          : 0;
+    struct statvfs sv_d {}, sv_u {};
+    const uint64_t df = (::statvfs("/data", &sv_d) == 0) ? static_cast<uint64_t>(sv_d.f_bavail) * sv_d.f_frsize : 0;
+    const uint64_t uf = (::statvfs("/user", &sv_u) == 0) ? static_cast<uint64_t>(sv_u.f_bavail) * sv_u.f_frsize : 0;
+    const long long up = g_start_time > 0 ? static_cast<long long>(std::time(nullptr) - g_start_time) : 0LL;
+    std::string out =
+        "# TYPE maxhen_cpu_temp_celsius gauge\nmaxhen_cpu_temp_celsius " + std::to_string(cpu_t) + "\n"
+        "# TYPE maxhen_soc_temp_celsius gauge\nmaxhen_soc_temp_celsius " + std::to_string(soc_t) + "\n"
+        "# TYPE maxhen_fps gauge\nmaxhen_fps " + std::to_string(fps_v) + "\n"
+        "# TYPE maxhen_game_running gauge\nmaxhen_game_running " + std::string(has_game ? "1" : "0") + "\n"
+        "# TYPE maxhen_data_free_bytes gauge\nmaxhen_data_free_bytes " + std::to_string(df) + "\n"
+        "# TYPE maxhen_user_free_bytes gauge\nmaxhen_user_free_bytes " + std::to_string(uf) + "\n"
+        "# TYPE maxhen_uptime_seconds counter\nmaxhen_uptime_seconds " + std::to_string(up) + "\n"
+        "# TYPE maxhen_ps4mount_active gauge\nmaxhen_ps4mount_active " + std::string(is_port_open_local(8770) ? "1" : "0") + "\n";
+    send_response(fd, 200, "OK", "text/plain; version=0.0.4; charset=utf-8", out.data(), out.size());
+    return;
+  });
+  (void)api.register_route("GET", "/api/system/speedtest_dl", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+    const std::string mb_s = query_param(query, "mb");
+    uint64_t mb = mb_s.empty() ? 16ULL : std::strtoull(mb_s.c_str(), nullptr, 10);
+    if (mb < 1ULL) mb = 1ULL;
+    if (mb > 64ULL) mb = 64ULL;
+    const uint64_t total = mb * 1024ULL * 1024ULL;
+    char hdr[256];
+    const int hn = std::snprintf(
+        hdr, sizeof(hdr),
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+        "Content-Length: %llu\r\nCache-Control: no-store\r\n"
+        "Connection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+        static_cast<unsigned long long>(total));
+    if (hn > 0 && !FsTaskQueue::write_all_fd(fd, hdr, static_cast<size_t>(hn)))
+      return;
+    std::vector<char> buf(kIoBufBytes, 'O');
+    uint64_t rem = total;
+    while (rem > 0) {
+      const size_t chunk = rem > buf.size() ? buf.size() : static_cast<size_t>(rem);
+      size_t off = 0;
+      while (off < chunk) {
+        const ssize_t w = send(fd, buf.data() + off, chunk - off, 0);
+        if (w <= 0) return;
+        off += static_cast<size_t>(w);
+      }
+      rem -= chunk;
+    }
+    return;
+  });
+  (void)api.register_route("GET", "/api/system/mounts", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    const char *cands[] = {"/", "/data", "/user", "/system", "/system_ex",
+                           "/mnt/usb0", "/mnt/usb1", "/mnt/ext0", "/mnt/ext1"};
+    struct stat st_mnt {};
+    const bool has_mnt = (::stat("/mnt", &st_mnt) == 0);
+    std::string json = "{\"ok\":true,\"mounts\":[";
+    bool first = true;
+    for (const char *mp : cands) {
+      struct stat st {};
+      if (::stat(mp, &st) != 0 || !S_ISDIR(st.st_mode))
+        continue;
+      if (std::strncmp(mp, "/mnt/", 5) == 0 && has_mnt && st.st_dev == st_mnt.st_dev)
+        continue;
+      struct statvfs sv {};
+      if (::statvfs(mp, &sv) != 0 || sv.f_blocks == 0)
+        continue;
+      const uint64_t tot = static_cast<uint64_t>(sv.f_blocks) * sv.f_frsize;
+      const uint64_t avail = static_cast<uint64_t>(sv.f_bavail) * sv.f_frsize;
+      if (!first) json += ",";
+      first = false;
+      json += "{\"path\":\"" + std::string(mp) + "\",\"total\":" +
+              std::to_string(tot) + ",\"free\":" + std::to_string(avail) + "}";
+    }
+    json += "]}";
+    send_json(fd, 200, json);
+    return;
+  });
+  (void)api.register_route("POST", "/api/store/fetch", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string url;
+    if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// LAN feed URLs are supported\"}");
+      return;
+    }
+    static std::atomic<uint64_t> g_feed_seq{0};
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string tmp_p = "/data/MaxHEN/tmp/feed_" +
+                              std::to_string(g_feed_seq.fetch_add(1, std::memory_order_relaxed)) + ".json";
+    std::string err;
+    if (!download_http_pkg(url, tmp_p, err, false)) {
+      (void)::unlink(tmp_p.c_str());
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    struct stat st {};
+    std::string raw;
+    if (::stat(tmp_p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= 2 * 1024 * 1024) {
+      const int ffd = ::open(tmp_p.c_str(), O_RDONLY);
+      if (ffd >= 0) {
+        raw.resize(static_cast<size_t>(st.st_size));
+        if (!raw.empty() && !read_at(ffd, 0, raw.data(), raw.size()))
+          raw.clear();
+        ::close(ffd);
+      }
+    }
+    (void)::unlink(tmp_p.c_str());
+    if (raw.empty()) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Feed empty or too large\"}");
+      return;
+    }
+    send_json(fd, 200, raw);
+    return;
+  });
+  (void)api.register_route("GET", "/api/klog/crashes", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    std::string j = "{\"ok\":true,\"crashes\":[";
+    bool first = true;
+    DIR *d = ::opendir("/data/MaxHEN/crashes");
+    if (d) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] == '.') continue;
+        const std::string full = std::string("/data/MaxHEN/crashes/") + de->d_name;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (!first) j += ",";
+        first = false;
+        j += "{\"name\":\"" + json_escape(de->d_name) + "\",\"path\":\"" +
+             json_escape(full) + "\",\"size\":" + std::to_string(st.st_size) +
+             ",\"mtime\":" + std::to_string(st.st_mtime) + "}";
+      }
+      ::closedir(d);
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("POST", "/api/klog/snapshot", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    const std::string p = max::daemon::klog::capture_crash_snapshot("manual snapshot");
+    if (p.empty()) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write crash snapshot\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"path\":\"" + json_escape(p) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/trophies/restore", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string src_root;
+    if (!extract_json_string(body, "src", src_root) || !is_safe_abs_path(src_root))
+      src_root = "/data/MaxHEN/backups/trophies";
+    std::vector<FsTaskItem> items;
+    DIR *hd = ::opendir(src_root.c_str());
+    if (hd) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(hd)) != nullptr) {
+        if (de->d_name[0] == '.') continue;
+        const char *sub_names[] = {"trophy2", "trophy"};
+        for (const char *sn : sub_names) {
+          const std::string src = src_root + "/" + de->d_name + "/" + sn;
+          struct stat st {};
+          if (::stat(src.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+            const std::string dst = std::string("/user/home/") + de->d_name + "/" + sn;
+            mkdirs_for_parent(dst);
+            items.push_back({src, dst});
+          }
+        }
+      }
+      ::closedir(hd);
+    }
+    if (items.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No backed-up trophies found\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::Copy, true, std::move(items), true, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"message\":\"Restoring trophies in background\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/trophies/delete", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string tpath;
+    if (!extract_json_string(body, "path", tpath) || !is_safe_abs_path(tpath) ||
+        tpath.rfind("/user/home/", 0) != 0 ||
+        (tpath.find("/trophy2/") == std::string::npos &&
+         tpath.find("/trophy/") == std::string::npos)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid trophy path\"}");
+      return;
+    }
+    if (!fs_task_queue().remove_recursive(tpath)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to remove trophy folder\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/saves/live", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    std::string j = "{\"ok\":true,\"saves\":[";
+    bool first = true;
+    DIR *hd = ::opendir("/user/home");
+    if (hd) {
+      struct dirent *ude = nullptr;
+      while ((ude = ::readdir(hd)) != nullptr) {
+        if (ude->d_name[0] == '.') continue;
+        const std::string uid = ude->d_name;
+        for (const char *sub : {"savedata_prospero", "savedata"}) {
+          const std::string sd_root = "/user/home/" + uid + "/" + sub;
+          DIR *sd = ::opendir(sd_root.c_str());
+          if (!sd) continue;
+          struct dirent *tde = nullptr;
+          while ((tde = ::readdir(sd)) != nullptr) {
+            const std::string tid = tde->d_name;
+            if (!is_valid_tid(tid)) continue;
+            const std::string full = sd_root + "/" + tid;
+            struct stat st {};
+            if (::stat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+            const std::string vpath = "/data/MaxHEN/save_vault/" + uid + "/" + tid + "/" + sub;
+            const std::string vpath_legacy = "/data/MaxHEN/save_vault/" + uid + "/" + tid + "/savedata";
+            struct stat vst {};
+            const bool in_vault =
+                (::stat(vpath.c_str(), &vst) == 0 && S_ISDIR(vst.st_mode)) ||
+                (::stat(vpath_legacy.c_str(), &vst) == 0 && S_ISDIR(vst.st_mode));
+            const char *plat = (std::strcmp(sub, "savedata_prospero") == 0 || tid.rfind("PPSA", 0) == 0) ? "PS5" : "PS4";
+            if (!first) j += ",";
+            first = false;
+            j += "{\"uid\":\"" + json_escape(uid) + "\",\"tid\":\"" + json_escape(tid) +
+                 "\",\"platform\":\"" + plat + "\",\"path\":\"" + json_escape(full) +
+                 "\",\"in_vault\":" + (in_vault ? "true" : "false") +
+                 ",\"mtime\":" + std::to_string(static_cast<long long>(st.st_mtime)) + "}";
+          }
+          ::closedir(sd);
+        }
+      }
+      ::closedir(hd);
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("POST", "/api/saves/delete_live", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string uid, tid;
+    bool keep_vault = true;
+    if (!extract_json_string(body, "uid", uid) ||
+        !extract_json_string(body, "tid", tid) ||
+        !is_safe_segment(uid) || !is_valid_tid(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid or tid\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "keep_vault", keep_vault);
+    if (keep_vault)
+      max::daemon::game_profiles::sync_save_vault_for_tid(tid, false);
+    const std::string sd = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string md = "/user/home/" + uid + "/savedata_meta/" + tid;
+    const bool ok = fs_task_queue().remove_recursive(sd);
+    (void)fs_task_queue().remove_recursive(md);
+    send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false,\"message\":\"Delete failed\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/saves/scan_usb_ps4", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    std::string j = "{\"ok\":true,\"items\":[";
+    bool first = true;
+    auto emit_save = [&](const std::string &tid, const std::string &src_path,
+                         const std::string &meta_path, const std::string &label) {
+      if (!first) j += ",";
+      first = false;
+      j += "{\"tid\":\"" + json_escape(tid) + "\",\"path\":\"" +
+           json_escape(src_path) + "\",\"meta_path\":\"" +
+           json_escape(meta_path) + "\",\"label\":\"" +
+           json_escape(label) + "\",\"platform\":\"" +
+           std::string(tid.rfind("CUSA", 0) == 0 ? "PS4" : "PS5") + "\"}";
+    };
+    const char *usbs[] = {"/mnt/usb0", "/mnt/usb1"};
+    for (const char *usb : usbs) {
+      // Standard PS4 USB export: /mnt/usbX/PS4/SAVEDATA/<acct_id>/<CUSAxxxxx>/
+      const std::string ps4_root = std::string(usb) + "/PS4/SAVEDATA";
+      DIR *ad = ::opendir(ps4_root.c_str());
+      if (ad) {
+        struct dirent *ade = nullptr;
+        while ((ade = ::readdir(ad)) != nullptr) {
+          if (ade->d_name[0] == '.') continue;
+          const std::string ap = ps4_root + "/" + ade->d_name;
+          DIR *td = ::opendir(ap.c_str());
+          if (!td) continue;
+          struct dirent *tde = nullptr;
+          while ((tde = ::readdir(td)) != nullptr) {
+            const std::string tid = tde->d_name;
+            if (!is_valid_tid(tid)) continue;
+            const std::string sp = ap + "/" + tid;
+            struct stat st {};
+            if (::stat(sp.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
+              emit_save(tid, sp, "", std::string("PS4 USB (") + ade->d_name + ")");
+          }
+          ::closedir(td);
+        }
+        ::closedir(ad);
+      }
+      // MaxHEN / ps5_savedata_backup USB layout
+      const char *subs[] = {"/MaxHEN/backups/savedata", "/ps5_savedata_backup", "/MaxHEN/save_vault"};
+      for (const char *sub : subs) {
+        const std::string root = std::string(usb) + sub;
+        DIR *ud = ::opendir(root.c_str());
+        if (!ud) continue;
+        struct dirent *ude = nullptr;
+        while ((ude = ::readdir(ud)) != nullptr) {
+          if (ude->d_name[0] == '.') continue;
+          const std::string sd = root + "/" + ude->d_name + "/savedata";
+          DIR *td = ::opendir(sd.c_str());
+          if (!td) continue;
+          struct dirent *tde = nullptr;
+          while ((tde = ::readdir(td)) != nullptr) {
+            const std::string tid = tde->d_name;
+            if (!is_valid_tid(tid)) continue;
+            const std::string sp = sd + "/" + tid;
+            struct stat st {};
+            if (::stat(sp.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+              const std::string mp = root + "/" + ude->d_name + "/savedata_meta/" + tid;
+              struct stat mst {};
+              emit_save(tid, sp, (::stat(mp.c_str(), &mst) == 0 && S_ISDIR(mst.st_mode)) ? mp : "",
+                        std::string("USB Backup (") + ude->d_name + ")");
+            }
+          }
+          ::closedir(td);
+        }
+        ::closedir(ud);
+      }
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("POST", "/api/saves/import_ps4", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string uid, tid, src_path, meta_path;
+    if (!extract_json_string(body, "uid", uid) ||
+        !extract_json_string(body, "tid", tid) ||
+        !extract_json_string(body, "path", src_path) ||
+        !is_safe_segment(uid) || !is_valid_tid(tid) || !is_safe_abs_path(src_path)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid, tid, or source path\"}");
+      return;
+    }
+    (void)extract_json_string(body, "meta_path", meta_path);
+    const std::string dst_sd = "/user/home/" + uid + "/savedata/" + tid;
+    const std::string dst_md = "/user/home/" + uid + "/savedata_meta/" + tid;
+    mkdirs_for_parent(dst_sd);
+    if (!fs_task_queue().copy_recursive(src_path, dst_sd, true)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to copy save into PS5 savedata\"}");
+      return;
+    }
+    if (!meta_path.empty() && is_safe_abs_path(meta_path)) {
+      mkdirs_for_parent(dst_md);
+      (void)fs_task_queue().copy_recursive(meta_path, dst_md, true);
+    }
+    max::daemon::game_profiles::sync_save_vault_for_tid(tid, false);
+    send_json(fd, 200, "{\"ok\":true,\"tid\":\"" + json_escape(tid) + "\",\"uid\":\"" + json_escape(uid) + "\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/saves/vault", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    send_json(fd, 200, max::daemon::game_profiles::get_save_vault_json());
+    return;
+  });
+  (void)api.register_route("POST", "/api/saves/vault_sync", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string tid;
+    if (extract_json_string(body, "tid", tid) && is_valid_tid(tid)) {
+      max::daemon::game_profiles::sync_save_vault_for_tid(tid, true);
+      send_json(fd, 200, "{\"ok\":true,\"tid\":\"" + json_escape(tid) + "\"}");
+      return;
+    }
+    const int n = max::daemon::game_profiles::sync_all_save_vault();
+    send_json(fd, 200, "{\"ok\":true,\"synced\":" + std::to_string(n) + "}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/open_browser", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    using LaunchWebBrowserFn = int (*)(const char *, const void *);
+    LaunchWebBrowserFn launch_wb = reinterpret_cast<LaunchWebBrowserFn>(
+        ::dlsym(RTLD_DEFAULT, "sceSystemServiceLaunchWebBrowser"));
+    int rc = -1;
+    if (launch_wb) {
+      rc = launch_wb("http://127.0.0.1:9080/", nullptr);
+    }
+    if (rc < 0) {
+      const char *browser_tid =
+#ifdef PS4
+          "NPXS20102";
+#else
+          "NPXS40013";
+#endif
+      rc = launch_app_by_tid(browser_tid);
+    }
+    max_notify(1, "MaxHEN Studio: http://127.0.0.1:9080/");
+    send_json(fd, 200,
+              rc >= 0 ? "{\"ok\":true,\"launched\":true}"
+                      : "{\"ok\":true,\"launched\":false,\"message\":\"Sent URL toast to TV (open Browser or scan QR)\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/browser/fetch", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string url;
+    bool shields = true;
+    if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// URLs are supported by proxy\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "shields", shields);
+    static constexpr const char *kAdHosts[] = {
+        "doubleclick.net", "googlesyndication.com", "google-analytics.com",
+        "googletagmanager.com", "adservice.google", "taboola.com",
+        "outbrain.com", "popads.net", "propellerads.com", "adnxs.com",
+        "criteo.com", "scorecardresearch.com", "facebook.net",
+        "amazon-adsystem.com", "pubmatic.com", "rubiconproject.com",
+        "openx.net", "adsafeprotected.com", "moatads.com", "zedo.com",
+        "revcontent.com", "mgid.com", "exoclick.com", "trafficjunky.com",
+        "juicyads.com", "clickadu.com", "adsterra.com"
+    };
+    auto is_ad_str = [&](const std::string &s) -> bool {
+      for (const char *h : kAdHosts) {
+        if (s.find(h) != std::string::npos) return true;
+      }
+      return false;
+    };
+    if (shields && is_ad_str(url)) {
+      send_json(fd, 200, "{\"ok\":true,\"blocked\":true,\"blocked_count\":1,\"html\":\"<h3>🛡️ Blocked by MaxHEN Brave Shields</h3><p>Ad/tracker domain blocked.</p>\"}");
+      return;
+    }
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string tmp_p = "/data/MaxHEN/tmp/browser_page.html";
+    std::string err;
+    if (!download_http_pkg(url, tmp_p, err, false)) {
+      send_json(fd, 502, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    std::string html;
+    struct stat st {};
+    if (::stat(tmp_p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= 1024 * 1024) {
+      const int hfd = ::open(tmp_p.c_str(), O_RDONLY);
+      if (hfd >= 0) {
+        html.resize(static_cast<size_t>(st.st_size));
+        if (!html.empty() && !read_at(hfd, 0, html.data(), html.size()))
+          html.clear();
+        ::close(hfd);
+      }
+    }
+    (void)::unlink(tmp_p.c_str());
+    int blocked_count = 0;
+    if (shields && !html.empty()) {
+      auto strip_tag_with_ad = [&](const char *open_tag, const char *close_tag) {
+        size_t pos = 0;
+        const size_t olen = std::strlen(open_tag);
+        const size_t clen = std::strlen(close_tag);
+        while ((pos = html.find(open_tag, pos)) != std::string::npos) {
+          const size_t end = html.find(close_tag, pos + olen);
+          if (end == std::string::npos) break;
+          const std::string seg = html.substr(pos, end + clen - pos);
+          if (is_ad_str(seg)) {
+            html.erase(pos, end + clen - pos);
+            ++blocked_count;
+            continue;
+          }
+          pos = end + clen;
+        }
+      };
+      strip_tag_with_ad("<script", "</script>");
+      strip_tag_with_ad("<iframe", "</iframe>");
+      // Strip popup window.open hijacks
+      size_t wp = 0;
+      while ((wp = html.find("window.open(", wp)) != std::string::npos) {
+        html.replace(wp, 12, "void(0&&");
+        ++blocked_count;
+      }
+    }
+    // Inject <base href="..."> so relative assets resolve
+    const size_t hp = html.find("<head>");
+    const std::string base_tag = "<base href=\"" + url + "\">";
+    if (hp != std::string::npos) html.insert(hp + 6, base_tag);
+    else html = base_tag + html;
+    send_json(fd, 200,
+              "{\"ok\":true,\"blocked\":false,\"blocked_count\":" +
+                  std::to_string(blocked_count) + ",\"url\":\"" +
+                  json_escape(url) + "\",\"html\":\"" + json_escape(html) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/after_task_power", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string mode_s;
+    (void)extract_json_string(body, "mode", mode_s);
+    int mode = 0;
+    if (mode_s == "rest") mode = 1;
+    else if (mode_s == "shutdown") mode = 2;
+    g_post_task_power.store(mode, std::memory_order_release);
+    send_json(fd, 200, "{\"ok\":true,\"mode\":" + std::to_string(mode) + "}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/saves/vault_mirror_usb", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    const int n = max::daemon::game_profiles::mirror_vault_to_usb();
+    if (n < 0) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No /mnt/usb0 drive detected\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"mirrored\":" + std::to_string(n) + "}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/saves/resign_param", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string uid, tid, acct_hex;
+    if (!extract_json_string(body, "uid", uid) ||
+        !extract_json_string(body, "tid", tid) ||
+        !is_safe_segment(uid) || !is_valid_tid(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid uid or tid\"}");
+      return;
+    }
+    (void)extract_json_string(body, "account_id", acct_hex);
+    uint64_t acct_id = 0;
+    if (!acct_hex.empty()) {
+      acct_id = std::strtoull(acct_hex.c_str(), nullptr, 16);
+    } else {
+      using GetAcctFn = int (*)(int, uint64_t *);
+      GetAcctFn fn = reinterpret_cast<GetAcctFn>(
+          ::dlsym(RTLD_DEFAULT, "sceUserServiceGetAccountId"));
+      int fg_uid = 0;
+      if (fn && sceUserServiceGetForegroundUser(&fg_uid) == 0)
+        (void)fn(fg_uid, &acct_id);
+      if (acct_id == 0)
+        acct_id = std::strtoull(uid.c_str(), nullptr, 16);
+    }
+    if (acct_id == 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Could not determine target Account ID\"}");
+      return;
+    }
+    const std::string cands[] = {
+        "/user/home/" + uid + "/savedata/" + tid + "/sce_sys/param.sfo",
+        "/user/home/" + uid + "/savedata_meta/" + tid + "/param.sfo",
+    };
+    int patched = 0;
+    for (const auto &sp : cands) {
+      const int sfd = ::open(sp.c_str(), O_RDWR);
+      if (sfd < 0) continue;
+      struct stat st {};
+      if (::fstat(sfd, &st) == 0 && st.st_size >= 20 && st.st_size <= 262144) {
+        std::vector<uint8_t> buf(static_cast<size_t>(st.st_size));
+        if (read_at(sfd, 0, buf.data(), buf.size()) &&
+            buf[0] == 0x00 && buf[1] == 'P' && buf[2] == 'S' && buf[3] == 'F') {
+          auto u32le = [&](size_t o) -> uint32_t {
+            return static_cast<uint32_t>(buf[o]) |
+                   (static_cast<uint32_t>(buf[o + 1]) << 8) |
+                   (static_cast<uint32_t>(buf[o + 2]) << 16) |
+                   (static_cast<uint32_t>(buf[o + 3]) << 24);
+          };
+          auto u16le = [&](size_t o) -> uint16_t {
+            return static_cast<uint16_t>(buf[o]) |
+                   (static_cast<uint16_t>(buf[o + 1]) << 8);
+          };
+          const uint32_t key_off = u32le(8);
+          const uint32_t val_off = u32le(12);
+          const uint32_t cnt = u32le(16);
+          for (uint32_t i = 0; i < cnt && 20 + i * 16 + 16 <= buf.size(); ++i) {
+            const size_t e = 20 + i * 16;
+            const uint16_t k_rel = u16le(e);
+            const uint32_t d_len = u32le(e + 8);
+            const uint32_t d_rel = u32le(e + 12);
+            const size_t k_abs = key_off + k_rel;
+            const size_t d_abs = val_off + d_rel;
+            if (k_abs < buf.size() &&
+                std::strcmp(reinterpret_cast<const char *>(&buf[k_abs]), "ACCOUNT_ID") == 0 &&
+                d_len >= 8 && d_abs + 8 <= buf.size()) {
+              std::memcpy(&buf[d_abs], &acct_id, 8);
+              (void)::lseek(sfd, static_cast<off_t>(d_abs), SEEK_SET);
+              if (FsTaskQueue::write_all_fd(sfd, &acct_id, 8))
+                ++patched;
+              break;
+            }
+          }
+        }
+      }
+      ::close(sfd);
+    }
+    send_json(fd, patched > 0 ? 200 : 404,
+              patched > 0 ? ("{\"ok\":true,\"patched\":" + std::to_string(patched) + "}")
+                          : "{\"ok\":false,\"message\":\"No ACCOUNT_ID field found in param.sfo\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/bridge/scan", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    char my_ip[64]{};
+    if (max_net_get_ip_address(my_ip, sizeof(my_ip)) != 0 || !my_ip[0]) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Local IP unavailable\"}");
+      return;
+    }
+    const std::string ip_s(my_ip);
+    const size_t dot = ip_s.find_last_of('.');
+    if (dot == std::string::npos) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Invalid local IP\"}");
+      return;
+    }
+    const std::string prefix = ip_s.substr(0, dot + 1);
+    std::string j = "{\"ok\":true,\"self_ip\":\"" + json_escape(ip_s) + "\",\"peers\":[";
+    bool first = true;
+    for (int base = 1; base <= 254; base += 32) {
+      struct Probe { int s; std::string ip; bool connected; };
+      std::vector<Probe> probes;
+      for (int o = base; o < base + 32 && o <= 254; ++o) {
+        const std::string tip = prefix + std::to_string(o);
+        if (tip == ip_s) continue;
+        const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (s < 0) continue;
+        const int fl = ::fcntl(s, F_GETFL, 0);
+        if (fl >= 0) (void)::fcntl(s, F_SETFL, fl | O_NONBLOCK);
+        sockaddr_in sin{};
+        sin.sin_family = AF_INET;
+        sin.sin_port = htons(9080);
+        (void)::inet_pton(AF_INET, tip.c_str(), &sin.sin_addr);
+        (void)::connect(s, reinterpret_cast<sockaddr *>(&sin), sizeof(sin));
+        probes.push_back({s, tip, false});
+      }
+      std::vector<pollfd> pfds(probes.size());
+      for (size_t i = 0; i < probes.size(); ++i)
+        pfds[i] = {probes[i].s, POLLOUT, 0};
+      if (!pfds.empty())
+        (void)::poll(pfds.data(), static_cast<nfds_t>(pfds.size()), 160);
+      for (size_t i = 0; i < probes.size(); ++i) {
+        int err = 0;
+        socklen_t elen = sizeof(err);
+        const bool alive = (pfds[i].revents & POLLOUT) &&
+                           ::getsockopt(probes[i].s, SOL_SOCKET, SO_ERROR, &err, &elen) == 0 &&
+                           err == 0;
+        ::close(probes[i].s);
+        if (alive) {
+          int st_code = 502;
+          std::string resp;
+          if (proxy_http_host(probes[i].ip, 9080, "GET", "/api/info", "", st_code, resp) &&
+              st_code == 200) {
+            std::string plat, fw, ver;
+            (void)extract_json_string(resp, "platform", plat);
+            (void)extract_json_string(resp, "fw", fw);
+            (void)extract_json_string(resp, "version", ver);
+            if (!first) j += ",";
+            first = false;
+            j += "{\"ip\":\"" + json_escape(probes[i].ip) +
+                 "\",\"platform\":\"" + json_escape(plat.empty() ? "Console" : plat) +
+                 "\",\"fw\":\"" + json_escape(fw) +
+                 "\",\"version\":\"" + json_escape(ver) + "\"}";
+          }
+        }
+      }
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("GET", "/api/bridge/list", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+    const std::string ip = query_param(query, "ip");
+    std::string bpath = query_param(query, "path");
+    if (ip.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing peer ip\"}");
+      return;
+    }
+    if (bpath.empty()) bpath = "/data";
+    int st_code = 502;
+    std::string resp;
+    if (!proxy_http_host(ip, 9080, "GET",
+                         "/api/fs/list?path=" + url_encode(bpath), "",
+                         st_code, resp)) {
+      send_json(fd, 502, "{\"ok\":false,\"message\":\"Peer console unreachable on :9080\"}");
+      return;
+    }
+    send_json(fd, st_code, resp);
+    return;
+  });
+  (void)api.register_route("POST", "/api/bridge/pull", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string ip, rpath, ldir;
+    bool is_dir = false;
+    if (!extract_json_string(body, "ip", ip) ||
+        !extract_json_string(body, "remote_path", rpath) ||
+        !extract_json_string(body, "local_dir", ldir) ||
+        ip.empty() || !is_safe_abs_path(rpath) || !is_safe_abs_path(ldir)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid bridge pull parameters\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "is_dir", is_dir);
+    std::vector<FsTaskItem> items;
+    if (!is_dir) {
+      const size_t sl = rpath.find_last_of('/');
+      const std::string nm = (sl == std::string::npos) ? rpath : rpath.substr(sl + 1);
+      const std::string url = "http://" + ip + ":9080/api/fs/download?path=" + url_encode(rpath);
+      items.push_back({url, ldir + "/" + nm});
+    } else {
+      const size_t sl = rpath.find_last_of('/');
+      const std::string base_nm = (sl == std::string::npos) ? "folder" : rpath.substr(sl + 1);
+      struct DirWalk { std::string remote; std::string local; };
+      std::vector<DirWalk> stack{{rpath, ldir + "/" + base_nm}};
+      while (!stack.empty() && items.size() < 500) {
+        const DirWalk cur = std::move(stack.back());
+        stack.pop_back();
+        mkdirs_for_parent(cur.local + "/x");
+        int st_code = 502;
+        std::string resp;
+        if (!proxy_http_host(ip, 9080, "GET",
+                             "/api/fs/list?path=" + url_encode(cur.remote), "",
+                             st_code, resp) || st_code != 200)
+          continue;
+        size_t pos = 0;
+        while ((pos = resp.find("\"name\":\"", pos)) != std::string::npos &&
+               items.size() < 500) {
+          pos += 8;
+          const size_t q2 = resp.find('"', pos);
+          if (q2 == std::string::npos) break;
+          const std::string nm = resp.substr(pos, q2 - pos);
+          const size_t dir_k = resp.find("\"dir\":", q2);
+          const bool sub_dir = (dir_k != std::string::npos &&
+                                dir_k < resp.find('}', q2) &&
+                                resp.compare(dir_k + 6, 4, "true") == 0);
+          pos = q2 + 1;
+          if (nm.empty() || nm == "." || nm == ".." || nm.find('/') != std::string::npos)
+            continue;
+          if (sub_dir) {
+            stack.push_back({cur.remote + "/" + nm, cur.local + "/" + nm});
+          } else {
+            const std::string url = "http://" + ip + ":9080/api/fs/download?path=" +
+                                    url_encode(cur.remote + "/" + nm);
+            items.push_back({url, cur.local + "/" + nm});
+          }
+        }
+      }
+    }
+    if (items.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No files found to pull\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::UrlDl, true, std::move(items), false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"async\":true}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/bridge/push", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+  const std::string &req = *rq.raw_req;
+    std::string ip, lpath, rdir;
+    bool is_dir = false;
+    if (!extract_json_string(body, "ip", ip) ||
+        !extract_json_string(body, "local_path", lpath) ||
+        !extract_json_string(body, "remote_dir", rdir) ||
+        ip.empty() || !is_safe_abs_path(lpath) || !is_safe_abs_path(rdir)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid bridge push parameters\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "is_dir", is_dir);
+    struct PushArgs { std::string ip; std::string lpath; std::string rdir; bool is_dir; };
+    auto *args = new PushArgs{ip, lpath, rdir, is_dir};
+    pthread_t th{};
+    pthread_attr_t attr{};
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    auto worker = [](void *vp) -> void * {
+      PushArgs *a = static_cast<PushArgs *>(vp);
+      std::vector<std::pair<std::string, std::string>> files;
+      const size_t sl = a->lpath.find_last_of('/');
+      const std::string base_nm = (sl == std::string::npos) ? "file" : a->lpath.substr(sl + 1);
+      if (!a->is_dir) {
+        files.push_back({a->lpath, base_nm});
+      } else {
+        std::vector<std::pair<std::string, std::string>> stack{{a->lpath, base_nm}};
+        while (!stack.empty() && files.size() < 500) {
+          auto cur = std::move(stack.back());
+          stack.pop_back();
+          DIR *d = ::opendir(cur.first.c_str());
+          if (!d) continue;
+          struct dirent *de = nullptr;
+          while ((de = ::readdir(d)) != nullptr && files.size() < 500) {
+            if (de->d_name[0] == '.' &&
+                (de->d_name[1] == '\0' || (de->d_name[1] == '.' && de->d_name[2] == '\0')))
+              continue;
+            const std::string sp = cur.first + "/" + de->d_name;
+            const std::string rp = cur.second + "/" + de->d_name;
+            struct stat st {};
+            if (::stat(sp.c_str(), &st) != 0) continue;
+            if (S_ISDIR(st.st_mode)) stack.push_back({sp, rp});
+            else if (S_ISREG(st.st_mode)) files.push_back({sp, rp});
+          }
+          ::closedir(d);
+        }
+      }
+      constexpr size_t kChunk = 2u * 1024u * 1024u;
+      std::vector<char> buf(kChunk);
+      for (const auto &[src, rel] : files) {
+        struct stat st {};
+        if (::stat(src.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        const uint64_t total = static_cast<uint64_t>(st.st_size);
+        const int rfd = ::open(src.c_str(), O_RDONLY);
+        if (rfd < 0) continue;
+        uint64_t off = 0;
+        do {
+          const ssize_t nr = total == 0 ? 0 : ::read(rfd, buf.data(), buf.size());
+          if (nr < 0) break;
+          const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+          if (s >= 0) {
+            struct sockaddr_in sin {};
+            sin.sin_family = AF_INET;
+            sin.sin_port = htons(9080);
+            if (::inet_pton(AF_INET, a->ip.c_str(), &sin.sin_addr) == 1 &&
+                ::connect(s, reinterpret_cast<struct sockaddr *>(&sin), sizeof(sin)) == 0) {
+              const std::string req =
+                  "POST /api/fs/upload_chunk?dir=" + url_encode(a->rdir) +
+                  "&rel=" + url_encode(rel) +
+                  "&offset=" + std::to_string(off) +
+                  "&total=" + std::to_string(total) +
+                  " HTTP/1.0\r\nHost: " + a->ip + "\r\nContent-Length: " +
+                  std::to_string(nr) + "\r\nConnection: close\r\n\r\n";
+              (void)::send(s, req.data(), req.size(), 0);
+              size_t soff = 0;
+              while (soff < static_cast<size_t>(nr)) {
+                const ssize_t w = ::send(s, buf.data() + soff, static_cast<size_t>(nr) - soff, 0);
+                if (w <= 0) break;
+                soff += static_cast<size_t>(w);
+              }
+              char rbuf[512];
+              while (::recv(s, rbuf, sizeof(rbuf), 0) > 0) {}
+            }
+            ::close(s);
+          }
+          off += static_cast<uint64_t>(nr);
+        } while (off < total);
+        ::close(rfd);
+      }
+      delete a;
+      return nullptr;
+    };
+    if (pthread_create(&th, &attr, worker, args) != 0) {
+      delete args;
+      pthread_attr_destroy(&attr);
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to start bridge push\"}");
+      return;
+    }
+    pthread_attr_destroy(&attr);
+    send_json(fd, 200, "{\"ok\":true,\"message\":\"Pushing to peer console in background\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/sync/peer", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string ip, action;
+    if (!extract_json_string(body, "ip", ip) || ip.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing peer IP\"}");
+      return;
+    }
+    if (!extract_json_string(body, "action", action))
+      action = "ping";
+    int st_code = 502;
+    std::string resp;
+    if (action == "ping") {
+      if (!proxy_http_host(ip, 9080, "GET", "/api/info", "", st_code, resp)) {
+        send_json(fd, 502, "{\"ok\":false,\"message\":\"Peer MaxHEN unreachable on :9080\"}");
+        return;
+      }
+      send_json(fd, st_code, resp);
+      return;
+    }
+    if (action == "profiles") {
+      std::string err;
+      (void)::mkdir("/data/MaxHEN", 0777);
+      const std::string url = "http://" + ip + ":9080/api/fs/download?path=%2Fdata%2FMaxHEN%2Fprofiles.json";
+      if (!download_http_pkg(url, "/data/MaxHEN/profiles.json", err, false)) {
+        send_json(fd, 502, "{\"ok\":false,\"message\":\"Failed to pull peer profiles.json\"}");
+        return;
+      }
+      send_json(fd, 200, "{\"ok\":true,\"message\":\"Synced profiles.json from peer\"}");
+      return;
+    }
+    if (action == "cheats") {
+      if (!proxy_http_host(ip, 9080, "GET", "/api/fs/list?path=%2Fdata%2FMaxHEN%2Fcheats", "", st_code, resp) ||
+          st_code != 200) {
+        send_json(fd, 502, "{\"ok\":false,\"message\":\"Failed to list peer cheats\"}");
+        return;
+      }
+      (void)::mkdir("/data/MaxHEN/cheats", 0777);
+      int synced = 0;
+      size_t pos = 0;
+      while ((pos = resp.find("\"name\":\"", pos)) != std::string::npos) {
+        pos += 8;
+        const size_t q2 = resp.find('"', pos);
+        if (q2 == std::string::npos) break;
+        const std::string fname = resp.substr(pos, q2 - pos);
+        pos = q2 + 1;
+        if (fname.empty() || fname.find('/') != std::string::npos || fname == "..")
+          continue;
+        const std::string dst = "/data/MaxHEN/cheats/" + fname;
+        struct stat st {};
+        if (::stat(dst.c_str(), &st) == 0)
+          continue;
+        std::string err;
+        const std::string url = "http://" + ip + ":9080/api/fs/download?path=%2Fdata%2FMaxHEN%2Fcheats%2F" + fname;
+        if (download_http_pkg(url, dst, err, false))
+          ++synced;
+      }
+      send_json(fd, 200, "{\"ok\":true,\"synced\":" + std::to_string(synced) + "}");
+      return;
+    }
+    send_json(fd, 400, "{\"ok\":false,\"message\":\"Unknown sync action\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/playtime", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+
+                             send_json(fd, 200,
+                                       max::daemon::game_profiles::get_playtime_json());
+                             });
+  (void)api.register_route("GET", "/api/profiles", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+
+                             const std::string tid = query_param(query, "tid");
+                             send_json(fd, 200,
+                                       max::daemon::game_profiles::get_profile_json(tid));
+                             });
+  (void)api.register_route("GET", "/api/hero-theme", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+
+                             std::string accent = "cyan";
+                             if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
+                               char buf[128];
+                               while (std::fgets(buf, sizeof(buf), fp)) {
+                                 std::string line(buf);
+                                 while (!line.empty() &&
+                                        (line.back() == '\n' || line.back() == '\r'))
+                                   line.pop_back();
+                                 if (line.rfind("accent=", 0) == 0)
+                                   accent = line.substr(7);
+                               }
+                               std::fclose(fp);
+                             }
+                             send_json(fd, 200,
+                                       "{\"ok\":true,\"accent\":\"" +
+                                           json_escape(accent) + "\"}");
+                             });
+  (void)api.register_route("GET", "/", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+
+                             const size_t html_len = static_cast<size_t>(
+                                 max_web_studio_html_end - max_web_studio_html_start);
+                             send_response(fd, 200, "OK",
+                                           "text/html; charset=utf-8",
+                                           max_web_studio_html_start, html_len);
+                             });
+  (void)api.register_route("GET", "/api/info", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+
+                             handle_info(fd);
+                             });
+}
+
+} // namespace max::daemon::remote_pkg_http::detail

@@ -1,0 +1,598 @@
+#include "http_routes_internal.hpp"
+
+#include "daemon_gdrive.hpp"
+#include "daemon_klog.hpp"
+#include "daemon_mem_scan.hpp"
+#include "daemon_ntfs.hpp"
+#include "daemon_ops.hpp"
+#include "daemon_pkg_installer.hpp"
+#include "elfldr_remote.h"
+#include "game_profiles.hpp"
+#include "globalconf.hpp"
+#include "http_codec.hpp"
+#include "max_cjson.hpp"
+#include "miniz.h"
+#include "pkg_meta_reader.hpp"
+#include "plugin_manager_runtime.hpp"
+#include "plugin_ui_bridge_server.hpp"
+#include "remote_audio.hpp"
+#include "remote_pkg_http.hpp"
+#include "save_data_store.hpp"
+#include "sprx_plugin_manager_runtime.hpp"
+#include "webui_qr.hpp"
+
+#include <max/fps_sample.h>
+#include <max/fs.h>
+#include <max/ipc_client.hpp>
+#include <max/log.h>
+#include <max/net.h>
+#include <max/notify.h>
+#include <max/settings.hpp>
+#include <max/version.h>
+
+#include <algorithm>
+#include <arpa/inet.h>
+#include <atomic>
+#include <cctype>
+#include <cerrno>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <dirent.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <memory>
+#include <mutex>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <string>
+#include <string_view>
+#include <strings.h>
+#include <sys/mount.h>
+#include <sys/reboot.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+extern "C" int sceKernelGetCpuTemperature(int *cputemp);
+extern "C" int sceKernelGetSocSensorTemperature(int sensorId, int *soctime);
+extern "C" int sceUserServiceGetForegroundUser(int *userId);
+
+namespace max::daemon::remote_pkg_http::detail {
+
+using max::daemon::http::dl_status_name;
+using max::daemon::http::extract_json_bool;
+using max::daemon::http::extract_json_int;
+using max::daemon::http::extract_json_string;
+using max::daemon::http::extract_json_u64;
+using max::daemon::http::fs_task_op_name;
+using max::daemon::http::FsTaskItem;
+using max::daemon::http::FsTaskOp;
+using max::daemon::http::FsTaskQueue;
+using max::daemon::http::FsTaskSnapshot;
+using max::daemon::http::HttpRequest;
+using max::daemon::http::HttpRouter;
+using max::daemon::http::is_safe_abs_path;
+using max::daemon::http::is_valid_tid;
+using max::daemon::http::json_escape;
+using max::daemon::http::parse_fs_task_op;
+using max::daemon::http::PkgStreamManager;
+using max::daemon::http::PkgStreamReq;
+using max::daemon::http::query_param;
+using max::daemon::http::sanitize_pkg_name;
+using max::daemon::http::url_decode;
+using max::daemon::http::url_encode;
+
+void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
+  (void)api.register_route("GET", "/api/pkg/preview", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+    handle_pkg_preview(fd, query_param(query, "path"));
+    return;
+  });
+  (void)api.register_route("GET", "/api/pkg/icon", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+    handle_pkg_icon(fd, query_param(query, "path"));
+    return;
+  });
+  (void)api.register_route("GET", "/api/pkg/entry", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+    handle_pkg_entry(fd, query_param(query, "path"), query_param(query, "id"));
+    return;
+  });
+  (void)stream.register_route("POST", "/api/upload", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+  const std::string &req = *rq.raw_req;
+  const size_t body_off = rq.body_off;
+  const uint64_t content_len = rq.content_len;
+    const std::string name = sanitize_pkg_name(query_param(query, "name"));
+    const bool do_install = query_param(query, "install") != "0";
+    std::string target_dir = query_param(query, "dir");
+    while (target_dir.size() > 1 && target_dir.back() == '/')
+      target_dir.pop_back();
+    if (target_dir.empty() || !is_safe_abs_path(target_dir))
+      target_dir = kPkgStageDir;
+    if (target_dir == kPkgStageDir)
+      (void)mkdir(kPkgStageDir, 0777);
+    if (content_len > 0) {
+      struct statvfs sv {};
+      if (statvfs(target_dir.c_str(), &sv) == 0) {
+        const uint64_t avail = static_cast<uint64_t>(sv.f_bavail) * sv.f_frsize;
+        if (content_len > avail) {
+          send_json(fd, 507, "{\"ok\":false,\"message\":\"Not enough free space in target drive\"}");
+          return;
+        }
+      }
+    }
+    const std::string dest = (target_dir == "/" ? "/" : target_dir + "/") + name;
+    if (!stream_upload_to_file(fd, req, body_off, content_len, dest)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Upload incomplete\"}");
+      return;
+    }
+    bool installed = false;
+    if (do_install) {
+      installed = max::daemon::install_pkg({dest, {}, 0, false}).status ==
+                  max::daemon::PkgInstallStatus::Started;
+    }
+    send_json(fd, 200,
+              installed ? "{\"ok\":true,\"message\":\"Uploaded & install started!\"}"
+                        : ("{\"ok\":true,\"message\":\"Uploaded to " + json_escape(target_dir) + "\"}"));
+    return;
+  });
+  (void)api.register_route("POST", "/api/remote/list", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string url;
+    if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// LAN share URLs are supported\"}");
+      return;
+    }
+    if (url.back() != '/') {
+      const size_t sl = url.find_last_of('/');
+      if (sl == std::string::npos || url.find('.', sl) == std::string::npos)
+        url += '/';
+    }
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string tmp_p = "/data/MaxHEN/tmp/remote_dir.html";
+    std::string err;
+    if (!download_http_pkg(url, tmp_p, err, false)) {
+      send_json(fd, 502, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    std::string html;
+    struct stat st {};
+    if (::stat(tmp_p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= 512 * 1024) {
+      const int hfd = ::open(tmp_p.c_str(), O_RDONLY);
+      if (hfd >= 0) {
+        html.resize(static_cast<size_t>(st.st_size));
+        if (!html.empty() && !read_at(hfd, 0, html.data(), html.size()))
+          html.clear();
+        ::close(hfd);
+      }
+    }
+    (void)::unlink(tmp_p.c_str());
+    std::string j = "{\"ok\":true,\"url\":\"" + json_escape(url) + "\",\"entries\":[";
+    bool first = true;
+    size_t pos = 0;
+    int count = 0;
+    while (count < 300) {
+      const size_t hp = html.find("href=\"", pos);
+      if (hp == std::string::npos) break;
+      const size_t q2 = html.find('"', hp + 6);
+      if (q2 == std::string::npos) break;
+      std::string href = html.substr(hp + 6, q2 - (hp + 6));
+      pos = q2 + 1;
+      if (href.empty() || href[0] == '?' || href[0] == '#' || href == "../" || href == "./" || href == "/")
+        continue;
+      const bool is_dir = (href.back() == '/');
+      std::string full_url = href;
+      if (href.rfind("http://", 0) != 0) {
+        if (href[0] == '/') {
+          const size_t host_end = url.find('/', 7);
+          full_url = (host_end == std::string::npos ? url : url.substr(0, host_end)) + href;
+        } else {
+          full_url = url + href;
+        }
+      }
+      if (!first) j += ",";
+      first = false;
+      ++count;
+      j += "{\"name\":\"" + json_escape(href) + "\",\"url\":\"" +
+           json_escape(full_url) + "\",\"is_dir\":" +
+           (is_dir ? "true" : "false") + "}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("POST", "/api/install-url", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string url;
+    if (!extract_json_string(body, "url", url)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing url\"}");
+      return;
+    }
+    if (url.rfind("http://", 0) != 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// local network URLs are supported\"}");
+      return;
+    }
+    bool do_install = true;
+    (void)extract_json_bool(body, "install", do_install);
+    if (do_install) {
+      const bool ok = max::daemon::install_pkg({url, {}, 0, false}).status ==
+                      max::daemon::PkgInstallStatus::Started;
+      send_json(fd, ok ? 200 : 500,
+                ok ? "{\"ok\":true,\"async\":false,\"message\":\"Background install started (check Notifications)\"}"
+                   : "{\"ok\":false,\"message\":\"Install failed or ShellUI bridge offline\"}");
+      return;
+    }
+    const size_t sl = url.find_last_of('/');
+    const std::string name = sanitize_pkg_name(
+        sl == std::string::npos ? "remote.pkg" : url.substr(sl + 1));
+    const std::string dest = std::string(kPkgStageDir) + "/" + name;
+    (void)mkdir(kPkgStageDir, 0777);
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::UrlDl, true, {{url, dest}}, false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"async\":true,\"message\":\"Downloading in background\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/pkg/stream_init", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string name, content_id;
+    uint64_t sz = 0;
+    if (!extract_json_string(body, "name", name) || name.empty() ||
+        !extract_json_u64(body, "size", sz) || sz == 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing PKG name or size\"}");
+      return;
+    }
+    (void)extract_json_string(body, "content_id", content_id);
+    const std::string clean_name = sanitize_pkg_name(name);
+    if (clean_name.size() < 5) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PKG filename\"}");
+      return;
+    }
+    std::string installed_tid;
+    if (pkg_stream_mgr().is_base_game_installed(clean_name, installed_tid)) {
+      send_json(fd, 409,
+                "{\"ok\":false,\"already_installed\":true,\"tid\":\"" +
+                    json_escape(installed_tid) +
+                    "\",\"message\":\"Already installed (" +
+                    json_escape(installed_tid) + ")\"}");
+      return;
+    }
+    auto sess = pkg_stream_mgr().create_session(clean_name, sz);
+    const std::string url = "http://127.0.0.1:" + std::to_string(kDefaultPort) +
+                            "/api/pkg/stream/" + sess->id + "/" + url_encode(clean_name);
+    // Return stream session ID immediately so the browser starts polling
+    // /api/pkg/stream_next before AppInstUtil issues its synchronous HEAD/GET.
+    send_json(fd, 200, "{\"ok\":true,\"id\":\"" + json_escape(sess->id) + "\"}");
+    std::thread([url, content_id, sz, sess]() {
+      usleep(120000);
+      const bool ok =
+          max::daemon::install_pkg({url, content_id, sz, false}).status ==
+          max::daemon::PkgInstallStatus::Started;
+      if (!ok) {
+        pkg_stream_mgr().stop_session(sess->id);
+      }
+    }).detach();
+    return;
+  });
+  (void)api.register_route("POST", "/api/pkg/stream_data", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+  const std::string &body = rq.body;
+    const std::string sid = query_param(query, "id");
+    const uint64_t rid = std::strtoull(query_param(query, "req_id").c_str(), nullptr, 10);
+    if (!pkg_stream_mgr().supply_data(sid, rid, body)) {
+      send_json(fd, 404, "{\"ok\":false}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  {
+    auto handler = [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view method = rq.method;
+  const std::string_view path = rq.path;
+  const std::string_view hdr_view = rq.headers;
+    const std::string_view rest = path.substr(16);
+    const size_t sl = rest.find('/');
+    const std::string sid(sl == std::string_view::npos ? rest : rest.substr(0, sl));
+    auto sess = pkg_stream_mgr().find_session(sid);
+    if (!sess) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Stream session not found\"}");
+      return;
+    }
+    const uint64_t total = sess->size;
+    const auto range = PkgStreamManager::parse_byte_range(hdr_view, total);
+    if (!range.valid) {
+      const char resp416[] = "HTTP/1.1 416 Range Not Satisfiable\r\nConnection: close\r\n\r\n";
+      (void)FsTaskQueue::write_all_fd(fd, resp416, sizeof(resp416) - 1);
+      return;
+    }
+    const uint64_t span = (range.end - range.start) + 1;
+    char hbuf[512]{};
+    const int hlen = range.has_range
+        ? std::snprintf(
+              hbuf, sizeof(hbuf),
+              "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\n"
+              "Accept-Ranges: bytes\r\nContent-Range: bytes %llu-%llu/%llu\r\n"
+              "Content-Length: %llu\r\nConnection: close\r\n\r\n",
+              static_cast<unsigned long long>(range.start),
+              static_cast<unsigned long long>(range.end),
+              static_cast<unsigned long long>(total),
+              static_cast<unsigned long long>(span))
+        : std::snprintf(
+              hbuf, sizeof(hbuf),
+              "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+              "Accept-Ranges: bytes\r\nContent-Length: %llu\r\nConnection: close\r\n\r\n",
+              static_cast<unsigned long long>(span));
+    if (hlen <= 0 || !FsTaskQueue::write_all_fd(fd, hbuf, static_cast<size_t>(hlen)))
+      return;
+    if (method == "HEAD")
+      return;
+
+    constexpr uint64_t kStreamChunk = 1024ULL * 1024ULL;
+    uint64_t cur = range.start;
+    while (cur <= range.end) {
+      const uint64_t want = std::min<uint64_t>(kStreamChunk, (range.end - cur) + 1);
+      std::string chunk;
+      if (!pkg_stream_mgr().request_chunk(sess, cur, want, 25, chunk) ||
+          !FsTaskQueue::write_all_fd(fd, chunk.data(), chunk.size())) {
+        return;
+      }
+      cur += want;
+    }
+    return;
+    };
+    (void)api.register_prefix("HEAD", "/api/pkg/stream/", handler);
+    (void)api.register_prefix("GET", "/api/pkg/stream/", handler);
+  }
+  (void)api.register_route("POST", "/api/pkgs/install", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string pkg_path;
+    if (!extract_json_string(body, "path", pkg_path)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing path\"}");
+      return;
+    }
+    if (pkg_path.rfind("/user/data/", 0) == 0) {
+      pkg_path = "/data/" + pkg_path.substr(11);
+    }
+    if (pkg_path.find("..") != std::string::npos ||
+        (pkg_path.rfind("/data/", 0) != 0 && pkg_path.rfind("/mnt/", 0) != 0)) {
+      send_json(fd, 400,
+                "{\"ok\":false,\"message\":\"PKG must be in /data, /user/data, or /mnt/*\"}");
+      return;
+    }
+    bool force_reinstall = false;
+    (void)extract_json_bool(body, "force", force_reinstall);
+    const auto inst_res =
+        max::daemon::install_pkg({pkg_path, {}, 0, force_reinstall});
+    if (inst_res.status == max::daemon::PkgInstallStatus::AlreadyInstalled) {
+      send_json(fd, 409,
+                "{\"ok\":false,\"already_installed\":true,\"tid\":\"" +
+                    json_escape(inst_res.title_id) +
+                    "\",\"message\":\"Already installed (" +
+                    json_escape(inst_res.title_id) + ")\"}");
+      return;
+    }
+    if (inst_res.status == max::daemon::PkgInstallStatus::NotFound) {
+      send_json(fd, 404,
+                "{\"ok\":false,\"message\":\"PKG file not found: " +
+                    json_escape(pkg_path) + "\"}");
+      return;
+    }
+    const bool ok = (inst_res.status == max::daemon::PkgInstallStatus::Started);
+    if (ok && g_settings.snapshot().pkg_delete_after &&
+        pkg_path.rfind(std::string(kPkgStageDir) + "/", 0) == 0 &&
+        pkg_path.find("..") == std::string::npos) {
+      (void)::unlink(pkg_path.c_str());
+    }
+    send_json(fd, ok ? 200 : 500,
+              ok ? "{\"ok\":true,\"message\":\"Install started\"}"
+                 : "{\"ok\":false,\"message\":\"" +
+                       json_escape(inst_res.message) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/pkgs/delete", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string pkg_path;
+    if (!extract_json_string(body, "path", pkg_path) ||
+        pkg_path.rfind(std::string(kPkgStageDir) + "/", 0) != 0 ||
+        pkg_path.find("..") != std::string::npos) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    const bool ok = (::unlink(pkg_path.c_str()) == 0);
+    send_json(fd, ok ? 200 : 500,
+              ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/dlqueue/add", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string urls_txt;
+    if (!extract_json_string(body, "urls", urls_txt) || urls_txt.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing urls\"}");
+      return;
+    }
+    bool auto_install = true;
+    bool delete_after = false;
+    (void)extract_json_bool(body, "auto_install", auto_install);
+    (void)extract_json_bool(body, "delete_after", delete_after);
+
+    int added = 0;
+    size_t p = 0;
+    while (p < urls_txt.size()) {
+      size_t e = urls_txt.find('\n', p);
+      if (e == std::string::npos) e = urls_txt.size();
+      std::string u = urls_txt.substr(p, e - p);
+      while (!u.empty() && (u.back() == '\r' || u.back() == ' ' || u.back() == '\t'))
+        u.pop_back();
+      size_t s = 0;
+      while (s < u.size() && (u[s] == ' ' || u[s] == '\t')) ++s;
+      if (s > 0) u = u.substr(s);
+      if (u.rfind("http://", 0) == 0) {
+        const size_t sl = u.find_last_of('/');
+        const std::string nm = sanitize_pkg_name(
+            sl == std::string::npos ? "remote.pkg" : u.substr(sl + 1));
+        (void)dl_queue().enqueue(u, nm, std::string(kPkgStageDir) + "/" + nm,
+                                 auto_install, delete_after);
+        ++added;
+      }
+      p = e + 1;
+    }
+    if (added == 0) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"No valid http:// URLs found\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"added\":" + std::to_string(added) + "}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/dlqueue/remove", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string id_s;
+    if (!extract_json_string(body, "id", id_s)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing id\"}");
+      return;
+    }
+    const uint64_t tid_n = std::strtoull(id_s.c_str(), nullptr, 10);
+    (void)dl_queue().remove(tid_n);
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/pkgs/auto_rename", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string dir = kPkgStageDir;
+    (void)extract_json_string(body, "dir", dir);
+    if (!is_safe_abs_path(dir)) dir = kPkgStageDir;
+    DIR *d = ::opendir(dir.c_str());
+    if (!d) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Directory not found\"}");
+      return;
+    }
+    int renamed = 0;
+    struct dirent *de = nullptr;
+    while ((de = ::readdir(d)) != nullptr) {
+      const std::string nm = de->d_name;
+      if (nm.size() < 5 || strcasecmp(nm.c_str() + nm.size() - 4, ".pkg") != 0)
+        continue;
+      const std::string full = dir + "/" + nm;
+      const PkgMeta meta = inspect_pkg_file(full);
+      if (meta.title.empty() && meta.title_id.empty())
+        continue;
+      std::string clean;
+      for (char c : meta.title) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '-' || c == '_')
+          clean.push_back(c);
+      }
+      while (!clean.empty() && clean.back() == ' ') clean.pop_back();
+      if (clean.empty()) clean = meta.title_id;
+      std::string new_nm = clean;
+      if (!meta.title_id.empty()) {
+        new_nm += " [" + meta.title_id;
+        if (!meta.version.empty()) new_nm += " v" + meta.version;
+        new_nm += "]";
+      }
+      new_nm += ".pkg";
+      if (new_nm == nm) continue;
+      const std::string dst = dir + "/" + new_nm;
+      if (::rename(full.c_str(), dst.c_str()) == 0)
+        ++renamed;
+    }
+    ::closedir(d);
+    send_json(fd, 200, "{\"ok\":true,\"renamed\":" + std::to_string(renamed) + "}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/dlqueue/list", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+
+                             const auto items = dl_queue().list();
+                             std::string j = "{\"ok\":true,\"items\":[";
+                             for (size_t i = 0; i < items.size(); ++i) {
+                               if (i > 0) j += ",";
+                               const auto &it = items[i];
+                               uint64_t cur_sz = 0;
+                               struct stat st {};
+                               if (::stat(it.dest.c_str(), &st) == 0 && st.st_size > 0)
+                                 cur_sz = static_cast<uint64_t>(st.st_size);
+                               j += "{\"id\":" + std::to_string(it.id) +
+                                    ",\"name\":\"" + json_escape(it.name) +
+                                    "\",\"url\":\"" + json_escape(it.url) +
+                                    "\",\"status\":\"" + json_escape(dl_status_name(it.status)) +
+                                    "\",\"error\":\"" + json_escape(it.error) +
+                                    "\",\"bytes\":" + std::to_string(cur_sz) +
+                                    ",\"auto_install\":" + (it.auto_install ? "true" : "false") + "}";
+                             }
+                             j += "]}";
+                             send_json(fd, 200, j);
+                             });
+  (void)api.register_route("POST", "/api/dlqueue/clear", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+
+                             dl_queue().clear_finished();
+                             send_json(fd, 200, "{\"ok\":true}");
+                             });
+  (void)api.register_route("GET", "/api/pkg/stream_next", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+
+                             const std::string sid = query_param(query, "id");
+                             std::shared_ptr<PkgStreamReq> req_obj;
+                             const auto res = pkg_stream_mgr().poll_next(sid, 1500, req_obj);
+                             if (res == PkgStreamManager::PollResult::NotFound) {
+                               send_json(fd, 404, "{\"ok\":false,\"stopped\":true}");
+                               return;
+                             }
+                             if (res == PkgStreamManager::PollResult::Stopped) {
+                               send_json(fd, 200, "{\"ok\":false,\"stopped\":true}");
+                               return;
+                             }
+                             if (res == PkgStreamManager::PollResult::Idle || !req_obj) {
+                               send_json(fd, 200, "{\"ok\":true,\"idle\":true}");
+                               return;
+                             }
+                             send_json(fd, 200,
+                                       "{\"ok\":true,\"req_id\":" + std::to_string(req_obj->id) +
+                                           ",\"offset\":" + std::to_string(req_obj->offset) +
+                                           ",\"length\":" + std::to_string(req_obj->length) + "}");
+                             });
+  (void)api.register_route("POST", "/api/pkg/stream_stop", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+
+                             pkg_stream_mgr().stop_session(query_param(query, "id"));
+                             send_json(fd, 200, "{\"ok\":true}");
+                             });
+}
+
+} // namespace max::daemon::remote_pkg_http::detail

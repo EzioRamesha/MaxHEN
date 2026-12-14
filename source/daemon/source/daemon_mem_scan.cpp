@@ -17,7 +17,7 @@ namespace {
 
 class Ps5ProcMemoryAdapter final : public ProcessMemory {
 public:
-  bool find_eboot(pid_t pid, ProcessEbootInfo &out) const override {
+  bool enumerate_sections(pid_t pid, ProcessEbootInfo &out) const override {
     const auto eboot = max::rtld::find_eboot_module(pid);
     if (!eboot || eboot->image_base == 0)
       return false;
@@ -81,20 +81,32 @@ void ensure_freeze_thread() {
   }
 }
 
+void unpack_result(ScanResult &sr, std::vector<ScanHit> &out_hits,
+                   size_t &out_total, uint64_t &out_base, std::string &err) {
+  out_hits = std::move(sr.hits);
+  out_total = sr.total;
+  out_base = sr.base;
+  err = std::move(sr.err);
+}
+
 } // namespace
 
 bool initial_scan(pid_t pid, ValueType type, const std::string &val_str,
                   std::vector<ScanHit> &out_hits, size_t &out_total,
                   uint64_t &out_base, std::string &err) {
-  return scanner().initial_scan(pid, type, val_str, out_hits, out_total,
-                                out_base, err);
+  ScanResult sr;
+  const bool ok = scanner().initial_scan(pid, type, val_str, sr);
+  unpack_result(sr, out_hits, out_total, out_base, err);
+  return ok;
 }
 
 bool next_scan(pid_t pid, NextCmp cmp, const std::string &val_str,
                std::vector<ScanHit> &out_hits, size_t &out_total,
                uint64_t &out_base, std::string &err) {
-  return scanner().next_scan(pid, cmp, val_str, out_hits, out_total, out_base,
-                             err);
+  ScanResult sr;
+  const bool ok = scanner().next_scan(pid, cmp, val_str, sr);
+  unpack_result(sr, out_hits, out_total, out_base, err);
+  return ok;
 }
 
 bool write_value(pid_t pid, uint64_t addr, ValueType type,
@@ -123,8 +135,10 @@ bool export_cheat_json(const std::string &title_id, const std::string &version,
 bool aob_scan(pid_t pid, const std::string &pattern_str, bool exec_only,
               std::vector<ScanHit> &out_hits, size_t &out_total,
               uint64_t &out_base, std::string &err) {
-  return scanner().aob_scan(pid, pattern_str, exec_only, out_hits, out_total,
-                            out_base, err);
+  ScanResult sr;
+  const bool ok = scanner().aob_scan(pid, pattern_str, exec_only, sr);
+  unpack_result(sr, out_hits, out_total, out_base, err);
+  return ok;
 }
 
 bool adopt_cheat_json(pid_t pid, const std::string &title_id,

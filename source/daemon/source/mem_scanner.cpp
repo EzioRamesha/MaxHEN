@@ -38,6 +38,17 @@ size_t type_size(ValueType t) {
   return 4;
 }
 
+template <typename FloatT> FloatT bits_to_float(uint64_t bits) {
+  FloatT v = 0;
+  if constexpr (sizeof(FloatT) == 4) {
+    const uint32_t b32 = static_cast<uint32_t>(bits);
+    std::memcpy(&v, &b32, 4);
+  } else {
+    std::memcpy(&v, &bits, 8);
+  }
+  return v;
+}
+
 bool encode_value(ValueType t, const std::string &s, uint8_t raw[8],
                   uint64_t &bits_out) {
   std::memset(raw, 0, 8);
@@ -130,19 +141,13 @@ std::string format_bits(uint64_t bits, ValueType t) {
     std::snprintf(buf, sizeof(buf), "%llu",
                   static_cast<unsigned long long>(bits));
     break;
-  case ValueType::F32: {
-    float f = 0.0f;
-    uint32_t b32 = static_cast<uint32_t>(bits);
-    std::memcpy(&f, &b32, 4);
-    std::snprintf(buf, sizeof(buf), "%.4g", static_cast<double>(f));
+  case ValueType::F32:
+    std::snprintf(buf, sizeof(buf), "%.4g",
+                  static_cast<double>(bits_to_float<float>(bits)));
     break;
-  }
-  case ValueType::F64: {
-    double d = 0.0;
-    std::memcpy(&d, &bits, 8);
-    std::snprintf(buf, sizeof(buf), "%.6g", d);
+  case ValueType::F64:
+    std::snprintf(buf, sizeof(buf), "%.6g", bits_to_float<double>(bits));
     break;
-  }
   }
   return buf;
 }
@@ -151,56 +156,28 @@ bool match_cmp(uint64_t cur, uint64_t prev, uint64_t target, ValueType t,
                NextCmp cmp) {
   switch (cmp) {
   case NextCmp::Exact:
-    if (t == ValueType::F32) {
-      float a = 0.0f, b = 0.0f;
-      uint32_t ca = static_cast<uint32_t>(cur),
-               tb = static_cast<uint32_t>(target);
-      std::memcpy(&a, &ca, 4);
-      std::memcpy(&b, &tb, 4);
-      return std::fabs(a - b) < 1e-4f;
-    }
-    if (t == ValueType::F64) {
-      double a = 0.0, b = 0.0;
-      std::memcpy(&a, &cur, 8);
-      std::memcpy(&b, &target, 8);
-      return std::fabs(a - b) < 1e-6;
-    }
+    if (t == ValueType::F32)
+      return std::fabs(bits_to_float<float>(cur) -
+                       bits_to_float<float>(target)) < 1e-4f;
+    if (t == ValueType::F64)
+      return std::fabs(bits_to_float<double>(cur) -
+                       bits_to_float<double>(target)) < 1e-6;
     return cur == target;
   case NextCmp::Changed:
     return cur != prev;
   case NextCmp::Unchanged:
     return cur == prev;
   case NextCmp::Increased:
-    if (t == ValueType::F32) {
-      float a = 0.0f, b = 0.0f;
-      uint32_t ca = static_cast<uint32_t>(cur),
-               pb = static_cast<uint32_t>(prev);
-      std::memcpy(&a, &ca, 4);
-      std::memcpy(&b, &pb, 4);
-      return a > b;
-    }
-    if (t == ValueType::F64) {
-      double a = 0.0, b = 0.0;
-      std::memcpy(&a, &cur, 8);
-      std::memcpy(&b, &prev, 8);
-      return a > b;
-    }
+    if (t == ValueType::F32)
+      return bits_to_float<float>(cur) > bits_to_float<float>(prev);
+    if (t == ValueType::F64)
+      return bits_to_float<double>(cur) > bits_to_float<double>(prev);
     return cur > prev;
   case NextCmp::Decreased:
-    if (t == ValueType::F32) {
-      float a = 0.0f, b = 0.0f;
-      uint32_t ca = static_cast<uint32_t>(cur),
-               pb = static_cast<uint32_t>(prev);
-      std::memcpy(&a, &ca, 4);
-      std::memcpy(&b, &pb, 4);
-      return a < b;
-    }
-    if (t == ValueType::F64) {
-      double a = 0.0, b = 0.0;
-      std::memcpy(&a, &cur, 8);
-      std::memcpy(&b, &prev, 8);
-      return a < b;
-    }
+    if (t == ValueType::F32)
+      return bits_to_float<float>(cur) < bits_to_float<float>(prev);
+    if (t == ValueType::F64)
+      return bits_to_float<double>(cur) < bits_to_float<double>(prev);
     return cur < prev;
   }
   return false;
@@ -255,21 +232,32 @@ bool parse_next_cmp(const std::string &s, NextCmp &out) {
 MemScanner::MemScanner(ProcessMemory &mem, std::string cheats_dir)
     : mem_(mem), cheats_dir_(std::move(cheats_dir)) {}
 
+void MemScanner::populate_hits(const std::vector<Candidate> &cands,
+                               uint64_t base, ValueType type, ScanResult &out) {
+  out.total = cands.size();
+  out.base = base;
+  out.hits.clear();
+  const size_t n = std::min(cands.size(), kMaxDisplayHits);
+  out.hits.reserve(n);
+  for (size_t i = 0; i < n; ++i) {
+    const uint64_t addr = cands[i].addr;
+    const uint64_t off = (base != 0 && addr >= base) ? (addr - base) : addr;
+    out.hits.push_back({addr, off, format_bits(cands[i].prev_bits, type)});
+  }
+}
+
 bool MemScanner::initial_scan(pid_t pid, ValueType type,
-                              const std::string &val_str,
-                              std::vector<ScanHit> &out_hits,
-                              size_t &out_total, uint64_t &out_base,
-                              std::string &err) {
+                              const std::string &val_str, ScanResult &out) {
   uint8_t target_raw[8]{};
   uint64_t target_bits = 0;
   if (!encode_value(type, val_str, target_raw, target_bits)) {
-    err = "Invalid target value";
+    out.err = "Invalid target value";
     return false;
   }
 
   ProcessEbootInfo eboot;
-  if (!mem_.find_eboot(pid, eboot) || eboot.image_base == 0) {
-    err = "Could not inspect running game eboot";
+  if (!mem_.enumerate_sections(pid, eboot) || eboot.image_base == 0) {
+    out.err = "Could not inspect running game eboot";
     return false;
   }
 
@@ -307,26 +295,15 @@ bool MemScanner::initial_scan(pid_t pid, ValueType type,
   scan_base_ = eboot.image_base;
   scan_type_ = type;
   candidates_ = std::move(found);
-  out_total = candidates_.size();
-  out_base = scan_base_;
-  out_hits.clear();
-  const size_t n = std::min(candidates_.size(), kMaxDisplayHits);
-  out_hits.reserve(n);
-  for (size_t i = 0; i < n; ++i) {
-    const uint64_t addr = candidates_[i].addr;
-    const uint64_t off =
-        (scan_base_ != 0 && addr >= scan_base_) ? (addr - scan_base_) : addr;
-    out_hits.push_back({addr, off, format_bits(candidates_[i].prev_bits, type)});
-  }
+  populate_hits(candidates_, scan_base_, scan_type_, out);
   return true;
 }
 
 bool MemScanner::next_scan(pid_t pid, NextCmp cmp, const std::string &val_str,
-                           std::vector<ScanHit> &out_hits, size_t &out_total,
-                           uint64_t &out_base, std::string &err) {
+                           ScanResult &out) {
   std::lock_guard<std::mutex> lock(scan_mu_);
   if (scan_pid_ != pid || candidates_.empty()) {
-    err = "No active scan for this game; run Initial Scan first";
+    out.err = "No active scan for this game; run Initial Scan first";
     return false;
   }
 
@@ -334,7 +311,7 @@ bool MemScanner::next_scan(pid_t pid, NextCmp cmp, const std::string &val_str,
   uint64_t target_bits = 0;
   if (cmp == NextCmp::Exact &&
       !encode_value(scan_type_, val_str, target_raw, target_bits)) {
-    err = "Invalid target value";
+    out.err = "Invalid target value";
     return false;
   }
 
@@ -346,24 +323,12 @@ bool MemScanner::next_scan(pid_t pid, NextCmp cmp, const std::string &val_str,
     if (!mem_.read(pid, c.addr, buf, vsize))
       continue;
     const uint64_t cur = read_bits(buf, scan_type_);
-    if (match_cmp(cur, c.prev_bits, target_bits, scan_type_, cmp)) {
+    if (match_cmp(cur, c.prev_bits, target_bits, scan_type_, cmp))
       next.push_back({c.addr, cur});
-    }
   }
 
   candidates_ = std::move(next);
-  out_total = candidates_.size();
-  out_base = scan_base_;
-  out_hits.clear();
-  const size_t n = std::min(candidates_.size(), kMaxDisplayHits);
-  out_hits.reserve(n);
-  for (size_t i = 0; i < n; ++i) {
-    const uint64_t addr = candidates_[i].addr;
-    const uint64_t off =
-        (scan_base_ != 0 && addr >= scan_base_) ? (addr - scan_base_) : addr;
-    out_hits.push_back(
-        {addr, off, format_bits(candidates_[i].prev_bits, scan_type_)});
-  }
+  populate_hits(candidates_, scan_base_, scan_type_, out);
   return true;
 }
 
@@ -500,25 +465,23 @@ bool MemScanner::export_cheat_json(const std::string &title_id,
 }
 
 bool MemScanner::aob_scan(pid_t pid, const std::string &pattern_str,
-                          bool exec_only, std::vector<ScanHit> &out_hits,
-                          size_t &out_total, uint64_t &out_base,
-                          std::string &err) const {
-  out_hits.clear();
-  out_total = 0;
-  out_base = 0;
+                          bool exec_only, ScanResult &out) const {
+  out.hits.clear();
+  out.total = 0;
+  out.base = 0;
 
   aob::CompiledAob pat;
   if (!aob::parse_pattern(pattern_str, pat) || pat.size() > 256) {
-    err = "Invalid AOB pattern (use hex pairs and ?? wildcards)";
+    out.err = "Invalid AOB pattern (use hex pairs and ?? wildcards)";
     return false;
   }
 
   ProcessEbootInfo eboot;
-  if (!mem_.find_eboot(pid, eboot) || eboot.image_base == 0) {
-    err = "Could not inspect running game eboot";
+  if (!mem_.enumerate_sections(pid, eboot) || eboot.image_base == 0) {
+    out.err = "Could not inspect running game eboot";
     return false;
   }
-  out_base = eboot.image_base;
+  out.base = eboot.image_base;
 
   const size_t plen = pat.size();
   const size_t overlap = plen > 1 ? plen - 1 : 0;
@@ -539,16 +502,16 @@ bool MemScanner::aob_scan(pid_t pid, const std::string &pattern_str,
         continue;
       std::vector<size_t> local_hits;
       aob::find_all(pat, chunk.data(), to_read, local_hits,
-                    kMaxCandidates - out_total);
+                    kMaxCandidates - out.total);
       for (size_t i : local_hits) {
-        ++out_total;
-        if (out_hits.size() < kMaxDisplayHits) {
+        ++out.total;
+        if (out.hits.size() < kMaxDisplayHits) {
           const uint64_t addr = sec.start + off + i;
-          out_hits.push_back(
-              {addr, addr >= out_base ? addr - out_base : 0,
+          out.hits.push_back(
+              {addr, addr >= out.base ? addr - out.base : 0,
                format_hex_bytes(chunk.data() + i, std::min<size_t>(plen, 16))});
         }
-        if (out_total >= kMaxCandidates)
+        if (out.total >= kMaxCandidates)
           return true;
       }
     }
@@ -629,14 +592,11 @@ bool MemScanner::adopt_cheat_json(pid_t pid, const std::string &title_id,
     }
 
     if (!pat.empty()) {
-      std::vector<ScanHit> hits;
-      size_t total = 0;
-      uint64_t base = 0;
-      std::string serr;
-      if (aob_scan(pid, pat, true, hits, total, base, serr) && !hits.empty()) {
+      ScanResult sr;
+      if (aob_scan(pid, pat, true, sr) && !sr.hits.empty()) {
         char obuf[32]{};
         std::snprintf(obuf, sizeof(obuf), "%llX",
-                      static_cast<unsigned long long>(hits[0].offset));
+                      static_cast<unsigned long long>(sr.hits[0].offset));
         const size_t ok_pos = updated.find("\"offset\"", obj_start);
         const size_t colon = updated.find(':', ok_pos + 8);
         const size_t q1 = updated.find('"', colon + 1);

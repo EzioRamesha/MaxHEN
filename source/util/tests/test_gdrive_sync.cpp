@@ -102,35 +102,53 @@ static int test_gdrive_oauth_backup_and_restore(void) {
   char *dir = ::mkdtemp(tmpl);
   TEST_ASSERT_TRUE(dir != nullptr);
   const std::string root(dir);
+  const std::string data_root = root + "/data";
+  const std::string tmp_root = root + "/custom_tmp";
 
   FakeHttpClient fake;
   set_http_client(&fake);
-  set_data_root(root);
+  set_roots(data_root, tmp_root);
 
   std::string msg;
   TEST_ASSERT_TRUE(save_config("cid_1", "csec_1", msg));
 
   // Seed a refresh token with expired access_token so ensure_access_token
   // exercises the OAuth refresh path.
-  const std::string tok_path = root + "/gdrive_token.json";
+  const std::string tok_path = data_root + "/gdrive_token.json";
   const std::string tok_json =
       "{\"access_token\":\"old\",\"refresh_token\":\"rtok_1\",\"expires_at\":1}";
   TEST_ASSERT_TRUE(
       write_file_atomic(tok_path.c_str(), tok_json.data(), tok_json.size()));
-  set_data_root(root);
+  set_roots(data_root, tmp_root);
 
-  // Create a sample save directory.
-  const std::string src_save = root + "/save_src";
-  TEST_ASSERT_EQ_INT(0, ::mkdir(src_save.c_str(), 0777));
-  const std::string save_file = src_save + "/slot0.bin";
+  // Create a sample save directory under a SaveDataStore home_root for delta-sync.
+  const std::string home_root = root + "/home";
+  const std::string vault_root = root + "/vault";
+  const std::string save_dir = home_root + "/10000000/savedata_prospero/PPSA00001";
+  TEST_ASSERT_EQ_INT(0, ::mkdir(home_root.c_str(), 0777));
+  TEST_ASSERT_EQ_INT(0, ::mkdir((home_root + "/10000000").c_str(), 0777));
+  TEST_ASSERT_EQ_INT(0, ::mkdir((home_root + "/10000000/savedata_prospero").c_str(), 0777));
+  TEST_ASSERT_EQ_INT(0, ::mkdir(save_dir.c_str(), 0777));
+  const std::string save_file = save_dir + "/slot0.bin";
   TEST_ASSERT_TRUE(write_file_atomic(save_file.c_str(), "SAVE_DATA_42", 12));
 
-  // Backup -> refreshes token, creates folder, uploads TAR.
-  TEST_ASSERT_TRUE(backup_dir(src_save, "PPSA00001.tar", msg));
+  max::daemon::SaveDataStore store(home_root, vault_root);
+
+  // Delta-sync pass 1: refreshes token, creates folder, uploads 1 save.
+  TEST_ASSERT_EQ_INT(1, run_delta_sync_pass(store));
   TEST_ASSERT_EQ_INT(1, fake.token_refresh_calls);
   TEST_ASSERT_EQ_INT(1, fake.folder_create_calls);
   TEST_ASSERT_EQ_INT(1, fake.upload_calls);
   TEST_ASSERT_TRUE(!fake.uploaded_tar.empty());
+
+  // Delta-sync pass 2 (unchanged): skips upload!
+  TEST_ASSERT_EQ_INT(0, run_delta_sync_pass(store));
+  TEST_ASSERT_EQ_INT(1, fake.upload_calls);
+
+  // Mutate save (different size so fingerprint changes deterministically) -> pass 3 uploads again.
+  TEST_ASSERT_TRUE(write_file_atomic(save_file.c_str(), "SAVE_DATA_9999", 14));
+  TEST_ASSERT_EQ_INT(1, run_delta_sync_pass(store));
+  TEST_ASSERT_EQ_INT(2, fake.upload_calls);
 
   // List backups reuses cached folder + fresh token.
   std::string list_json;
@@ -147,8 +165,8 @@ static int test_gdrive_oauth_backup_and_restore(void) {
   char buf[32]{};
   const size_t nr = std::fread(buf, 1, sizeof(buf) - 1, f);
   std::fclose(f);
-  TEST_ASSERT_EQ_U64(12u, nr);
-  TEST_ASSERT_STREQ("SAVE_DATA_42", buf);
+  TEST_ASSERT_EQ_U64(14u, nr);
+  TEST_ASSERT_STREQ("SAVE_DATA_9999", buf);
 
   set_http_client(nullptr);
   (void)rmtree(root.c_str());

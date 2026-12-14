@@ -2,6 +2,10 @@
 
 #include <string>
 
+namespace max::daemon {
+class SaveDataStore;
+}
+
 namespace max::daemon::gdrive {
 
 /**
@@ -30,6 +34,12 @@ void set_http_client(HttpClient *client);
 
 /** Overrides the root directory for gdrive_config.json, gdrive_token.json, and tmp/. */
 void set_data_root(const std::string &data_root);
+
+/** Overrides config/token root and temp archive root independently. */
+void set_roots(const std::string &data_root, const std::string &tmp_root);
+
+/** Runs one delta-sync pass against `store`, returning the number of uploaded saves. */
+int run_delta_sync_pass(const SaveDataStore &store);
 
 /** Returns JSON describing Google Drive configuration, auth state, and active device-flow prompt. */
 std::string status_json();

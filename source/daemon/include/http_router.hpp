@@ -19,6 +19,10 @@ struct HttpRequest {
   std::string path;
   std::string query;
   std::string body;
+  std::string headers;
+  const std::string *raw_req = nullptr;
+  size_t body_off = 0;
+  uint64_t content_len = 0;
 };
 
 using RouteHandler = std::function<void(const HttpRequest &)>;

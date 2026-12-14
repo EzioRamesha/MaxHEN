@@ -8,7 +8,30 @@
 
 namespace max::daemon::http {
 
+const char *dl_status_name(DlStatus st) {
+  switch (st) {
+  case DlStatus::Queued: return "queued";
+  case DlStatus::Downloading: return "downloading";
+  case DlStatus::Installing: return "installing";
+  case DlStatus::Done: return "done";
+  case DlStatus::Error: return "error";
+  case DlStatus::Cancelled: return "cancelled";
+  }
+  return "queued";
+}
+
 DlQueue::DlQueue(DlQueueHooks hooks) : hooks_(std::move(hooks)) {}
+
+template <typename Fn> bool DlQueue::update_item(uint64_t id, Fn &&fn) {
+  std::lock_guard<std::mutex> lock(mu_);
+  for (auto &it : items_) {
+    if (it.id == id) {
+      fn(it);
+      return true;
+    }
+  }
+  return false;
+}
 
 uint64_t DlQueue::enqueue(const std::string &url, const std::string &name,
                           const std::string &dest, bool auto_install,
@@ -19,7 +42,7 @@ uint64_t DlQueue::enqueue(const std::string &url, const std::string &name,
   item.url = url;
   item.name = name;
   item.dest = dest;
-  item.status = "queued";
+  item.status = DlStatus::Queued;
   item.auto_install = auto_install;
   item.delete_after = delete_after;
   const uint64_t id = item.id;
@@ -29,24 +52,19 @@ uint64_t DlQueue::enqueue(const std::string &url, const std::string &name,
 }
 
 bool DlQueue::cancel(uint64_t id) {
-  std::lock_guard<std::mutex> lock(mu_);
-  for (auto &it : items_) {
-    if (it.id == id) {
-      it.cancelled = true;
-      if (it.status == "queued")
-        it.status = "cancelled";
-      return true;
-    }
-  }
-  return false;
+  return update_item(id, [](DlQueueItem &it) {
+    it.cancel_requested = true;
+    if (it.status == DlStatus::Queued)
+      it.status = DlStatus::Cancelled;
+  });
 }
 
 bool DlQueue::remove(uint64_t id) {
   std::lock_guard<std::mutex> lock(mu_);
   for (auto it = items_.begin(); it != items_.end(); ++it) {
     if (it->id == id) {
-      if (it->status == "downloading")
-        it->cancelled = true;
+      if (it->status == DlStatus::Downloading)
+        it->cancel_requested = true;
       else
         items_.erase(it);
       return true;
@@ -60,8 +78,9 @@ void DlQueue::clear_finished() {
   items_.erase(
       std::remove_if(items_.begin(), items_.end(),
                      [](const DlQueueItem &it) {
-                       return it.status == "done" || it.status == "error" ||
-                              it.status == "cancelled";
+                       return it.status == DlStatus::Done ||
+                              it.status == DlStatus::Error ||
+                              it.status == DlStatus::Cancelled;
                      }),
       items_.end());
 }
@@ -77,8 +96,8 @@ bool DlQueue::process_next_sync() {
     std::lock_guard<std::mutex> lock(mu_);
     bool found = false;
     for (auto &it : items_) {
-      if (it.status == "queued" && !it.cancelled) {
-        it.status = "downloading";
+      if (it.status == DlStatus::Queued && !it.cancel_requested) {
+        it.status = DlStatus::Downloading;
         cur = it;
         found = true;
         break;
@@ -96,65 +115,41 @@ bool DlQueue::process_next_sync() {
       hooks_.download ? hooks_.download(cur.url, cur.dest, err) : false;
 
   bool was_cancelled = false;
-  {
-    std::lock_guard<std::mutex> lock(mu_);
-    for (auto &it : items_) {
-      if (it.id == cur.id) {
-        was_cancelled = it.cancelled;
-        break;
-      }
-    }
-  }
+  (void)update_item(cur.id, [&](const DlQueueItem &it) {
+    was_cancelled = it.cancel_requested;
+  });
   if (was_cancelled) {
     (void)::unlink(cur.dest.c_str());
-    std::lock_guard<std::mutex> lock(mu_);
-    for (auto &it : items_) {
-      if (it.id == cur.id) {
-        it.status = "cancelled";
-        break;
-      }
-    }
+    (void)update_item(cur.id, [](DlQueueItem &it) {
+      it.status = DlStatus::Cancelled;
+    });
     return true;
   }
   if (!ok) {
     (void)::unlink(cur.dest.c_str());
-    std::lock_guard<std::mutex> lock(mu_);
-    for (auto &it : items_) {
-      if (it.id == cur.id) {
-        it.status = "error";
-        it.error = err.empty() ? "Download failed" : err;
-        break;
-      }
-    }
+    (void)update_item(cur.id, [&](DlQueueItem &it) {
+      it.status = DlStatus::Error;
+      it.error = err.empty() ? "Download failed" : err;
+    });
     return true;
   }
 
   bool installed_ok = true;
   if (cur.auto_install && cur.dest.size() >= 4 &&
       strcasecmp(cur.dest.c_str() + cur.dest.size() - 4, ".pkg") == 0) {
-    {
-      std::lock_guard<std::mutex> lock(mu_);
-      for (auto &it : items_) {
-        if (it.id == cur.id) {
-          it.status = "installing";
-          break;
-        }
-      }
-    }
+    (void)update_item(cur.id, [](DlQueueItem &it) {
+      it.status = DlStatus::Installing;
+    });
     installed_ok = hooks_.install_pkg ? hooks_.install_pkg(cur.dest) : false;
     if (installed_ok && cur.delete_after)
       (void)::unlink(cur.dest.c_str());
   }
 
-  std::lock_guard<std::mutex> lock(mu_);
-  for (auto &it : items_) {
-    if (it.id == cur.id) {
-      it.status = installed_ok ? "done" : "error";
-      if (!installed_ok)
-        it.error = "ShellUI install failed";
-      break;
-    }
-  }
+  (void)update_item(cur.id, [&](DlQueueItem &it) {
+    it.status = installed_ok ? DlStatus::Done : DlStatus::Error;
+    if (!installed_ok)
+      it.error = "ShellUI install failed";
+  });
   return true;
 }
 

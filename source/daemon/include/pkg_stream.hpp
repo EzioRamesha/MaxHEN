@@ -1,5 +1,7 @@
 #pragma once
 
+#include "daemon_pkg_installer.hpp"
+
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -10,7 +12,6 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <vector>
 
 namespace max::daemon::http {
 
@@ -45,12 +46,9 @@ struct ByteRange {
 class PkgStreamManager {
 public:
   explicit PkgStreamManager(
-      std::vector<std::string> app_roots = {"/user/app/",
-                                            "/mnt/ext0/user/app/",
-                                            "/mnt/ext1/user/app/"});
+      const PkgInstaller &installer = default_pkg_installer());
 
-  // Returns true if clean_name looks like a base-game PKG whose TitleID
-  // directory already exists under app_roots_.
+  // Delegates already-installed base-game guard to PkgInstaller.
   bool is_base_game_installed(std::string_view clean_name,
                               std::string &installed_tid_out) const;
 
@@ -74,7 +72,7 @@ public:
                                     uint64_t total_size);
 
 private:
-  std::vector<std::string> app_roots_;
+  const PkgInstaller &installer_;
   std::mutex mu_;
   std::unordered_map<std::string, std::shared_ptr<PkgStreamSession>> sessions_;
   std::atomic<uint64_t> seq_{1};

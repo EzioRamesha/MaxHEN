@@ -1,0 +1,949 @@
+#include "http_routes_internal.hpp"
+
+#include "daemon_gdrive.hpp"
+#include "daemon_klog.hpp"
+#include "daemon_mem_scan.hpp"
+#include "daemon_ntfs.hpp"
+#include "daemon_ops.hpp"
+#include "daemon_pkg_installer.hpp"
+#include "elfldr_remote.h"
+#include "game_profiles.hpp"
+#include "globalconf.hpp"
+#include "http_codec.hpp"
+#include "max_cjson.hpp"
+#include "miniz.h"
+#include "pkg_meta_reader.hpp"
+#include "plugin_manager_runtime.hpp"
+#include "plugin_ui_bridge_server.hpp"
+#include "remote_audio.hpp"
+#include "remote_pkg_http.hpp"
+#include "save_data_store.hpp"
+#include "sprx_plugin_manager_runtime.hpp"
+#include "webui_qr.hpp"
+
+#include <max/fps_sample.h>
+#include <max/fs.h>
+#include <max/ipc_client.hpp>
+#include <max/log.h>
+#include <max/net.h>
+#include <max/notify.h>
+#include <max/settings.hpp>
+#include <max/version.h>
+
+#include <algorithm>
+#include <arpa/inet.h>
+#include <atomic>
+#include <cctype>
+#include <cerrno>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <dirent.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <memory>
+#include <mutex>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <string>
+#include <string_view>
+#include <strings.h>
+#include <sys/mount.h>
+#include <sys/reboot.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+extern "C" int sceKernelGetCpuTemperature(int *cputemp);
+extern "C" int sceKernelGetSocSensorTemperature(int sensorId, int *soctime);
+extern "C" int sceUserServiceGetForegroundUser(int *userId);
+
+namespace max::daemon::remote_pkg_http::detail {
+
+using max::daemon::http::dl_status_name;
+using max::daemon::http::extract_json_bool;
+using max::daemon::http::extract_json_int;
+using max::daemon::http::extract_json_string;
+using max::daemon::http::extract_json_u64;
+using max::daemon::http::fs_task_op_name;
+using max::daemon::http::FsTaskItem;
+using max::daemon::http::FsTaskOp;
+using max::daemon::http::FsTaskQueue;
+using max::daemon::http::FsTaskSnapshot;
+using max::daemon::http::HttpRequest;
+using max::daemon::http::HttpRouter;
+using max::daemon::http::is_safe_abs_path;
+using max::daemon::http::is_valid_tid;
+using max::daemon::http::json_escape;
+using max::daemon::http::parse_fs_task_op;
+using max::daemon::http::PkgStreamManager;
+using max::daemon::http::PkgStreamReq;
+using max::daemon::http::query_param;
+using max::daemon::http::sanitize_pkg_name;
+using max::daemon::http::url_decode;
+using max::daemon::http::url_encode;
+
+void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
+  (void)api.register_route("GET", "/api/fs/stat_size", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+    std::string dir = query_param(query, "dir");
+    const std::string rel = query_param(query, "rel");
+    while (dir.size() > 1 && dir.back() == '/')
+      dir.pop_back();
+    if (!is_safe_abs_path(dir) || rel.empty() ||
+        rel.find("..") != std::string::npos || rel.front() == '/') {
+      send_json(fd, 400, "{\"ok\":false,\"size\":0}");
+      return;
+    }
+    const std::string dest = (dir == "/" ? "/" : dir + "/") + rel;
+    struct stat st {};
+    const uint64_t sz =
+        (::stat(dest.c_str(), &st) == 0 && S_ISREG(st.st_mode))
+            ? static_cast<uint64_t>(st.st_size)
+            : 0;
+    send_json(fd, 200, "{\"ok\":true,\"size\":" + std::to_string(sz) + "}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/fs/list", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+    handle_fs_list(fd, query_param(query, "path"));
+    return;
+  });
+  (void)api.register_route("GET", "/api/fs/download", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+  const std::string_view hdr_view = rq.headers;
+    std::string range_hdr;
+    size_t rp = hdr_view.find("\r\nRange:");
+    if (rp == std::string_view::npos) rp = hdr_view.find("\r\nrange:");
+    if (rp != std::string_view::npos) {
+      size_t vs = rp + 8;
+      while (vs < hdr_view.size() && hdr_view[vs] == ' ') ++vs;
+      const size_t ve = hdr_view.find("\r\n", vs);
+      if (ve != std::string_view::npos)
+        range_hdr.assign(hdr_view.data() + vs, ve - vs);
+    }
+    handle_fs_download(fd, query_param(query, "path"), query_param(query, "inline") == "1", range_hdr);
+    return;
+  });
+  (void)api.register_route("GET", "/api/fs/read", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+    handle_fs_read(fd, query_param(query, "path"));
+    return;
+  });
+  (void)api.register_route("GET", "/api/fs/info", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+    const std::string fpath = query_param(query, "path");
+    const bool want_sha = query_param(query, "sha256") == "1";
+    if (!is_safe_abs_path(fpath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    struct stat st {};
+    if (::lstat(fpath.c_str(), &st) != 0) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"Not found\"}");
+      return;
+    }
+    const bool is_dir = S_ISDIR(st.st_mode);
+    uint64_t sz = is_dir ? 0 : static_cast<uint64_t>(st.st_size);
+    uint64_t files = is_dir ? 0 : 1;
+    if (is_dir)
+      FsTaskQueue::scan_size_recursive(fpath, sz, files);
+    std::string sha;
+    if (want_sha && !is_dir)
+      (void)sha256_file_hex(fpath, sha);
+    char mode_buf[16];
+    std::snprintf(mode_buf, sizeof(mode_buf), "%04o",
+                  static_cast<unsigned>(st.st_mode & 07777));
+    std::string json = "{\"ok\":true,\"path\":\"" + json_escape(fpath) +
+                       "\",\"dir\":" + (is_dir ? "true" : "false") +
+                       ",\"size\":" + std::to_string(sz) +
+                       ",\"files\":" + std::to_string(files) +
+                       ",\"mtime\":" + std::to_string(static_cast<long long>(st.st_mtime)) +
+                       ",\"mode\":\"" + mode_buf +
+                       "\",\"sha256\":\"" + sha + "\"}";
+    send_json(fd, 200, json);
+    return;
+  });
+  (void)stream.register_route("POST", "/api/fs/upload_chunk", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+  const std::string &req = *rq.raw_req;
+  const size_t body_off = rq.body_off;
+  const uint64_t content_len = rq.content_len;
+    std::string dir = query_param(query, "dir");
+    const std::string rel = query_param(query, "rel");
+    while (dir.size() > 1 && dir.back() == '/')
+      dir.pop_back();
+    if (!is_safe_abs_path(dir) || rel.empty() ||
+        rel.find("..") != std::string::npos || rel.front() == '/') {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    const uint64_t offset =
+        std::strtoull(query_param(query, "offset").c_str(), nullptr, 10);
+    const uint64_t total =
+        std::strtoull(query_param(query, "total").c_str(), nullptr, 10);
+    if (offset == 0 && total > 0) {
+      struct statvfs sv {};
+      if (::statvfs(dir.c_str(), &sv) == 0) {
+        const uint64_t avail =
+            static_cast<uint64_t>(sv.f_bavail) * static_cast<uint64_t>(sv.f_frsize);
+        if (avail < total) {
+          send_json(fd, 507,
+                    "{\"ok\":false,\"message\":\"Insufficient storage space on target drive\"}");
+          return;
+        }
+      }
+    }
+    const std::string dest = (dir == "/" ? "/" : dir + "/") + rel;
+    const std::string part = dest + ".part";
+    for (size_t i = dir.size() + 1; i < dest.size(); ++i) {
+      if (dest[i] == '/')
+        (void)::mkdir(dest.substr(0, i).c_str(), 0777);
+    }
+    const int ufd = ::open(part.c_str(), O_RDWR | O_CREAT, 0666);
+    if (ufd < 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to open staging file\"}");
+      return;
+    }
+    if (offset == 0 && ::ftruncate(ufd, 0) != 0) {
+      ::close(ufd);
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Truncate failed\"}");
+      return;
+    }
+    if (::lseek(ufd, static_cast<off_t>(offset), SEEK_SET) < 0) {
+      ::close(ufd);
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Seek failed\"}");
+      return;
+    }
+    uint64_t got = 0;
+    if (req.size() > body_off) {
+      const size_t avail = std::min<size_t>(req.size() - body_off, content_len);
+      if (!FsTaskQueue::write_all_fd(ufd, req.data() + body_off, avail)) {
+        ::close(ufd);
+        send_json(fd, 500, "{\"ok\":false,\"message\":\"Write failed\"}");
+        return;
+      }
+      got += avail;
+    }
+    std::vector<char> buf(kIoBufBytes);
+    while (got < content_len) {
+      const size_t want = static_cast<size_t>(
+          std::min<uint64_t>(buf.size(), content_len - got));
+      const ssize_t n = recv(fd, buf.data(), want, 0);
+      if (n <= 0 || !FsTaskQueue::write_all_fd(ufd, buf.data(), static_cast<size_t>(n))) {
+        ::close(ufd);
+        send_json(fd, 500, "{\"ok\":false,\"message\":\"Chunk stream failed\"}");
+        return;
+      }
+      got += static_cast<uint64_t>(n);
+    }
+    const bool is_final_chunk = (total > 0 && offset + got >= total);
+    if (is_final_chunk)
+      (void)::fsync(ufd);
+    if (::close(ufd) != 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Close/flush failed\"}");
+      return;
+    }
+    if (is_final_chunk && ::rename(part.c_str(), dest.c_str()) != 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Finalize upload rename failed\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"written\":" + std::to_string(got) + "}");
+    return;
+  });
+  (void)stream.register_route("POST", "/api/fs/upload", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view query = rq.query;
+  const std::string &req = *rq.raw_req;
+  const size_t body_off = rq.body_off;
+  const uint64_t content_len = rq.content_len;
+    std::string dir = query_param(query, "dir");
+    while (dir.size() > 1 && dir.back() == '/')
+      dir.pop_back();
+    const std::string name = sanitize_file_name(query_param(query, "name"));
+    if (!is_safe_abs_path(dir)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid directory\"}");
+      return;
+    }
+    const std::string dest = (dir == "/" ? "/" : dir + "/") + name;
+    if (!stream_upload_to_file(fd, req, body_off, content_len, dest)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Upload failed\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"message\":\"Uploaded " + json_escape(name) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/fs/write", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string fpath, content;
+    if (!extract_json_string(body, "path", fpath) ||
+        !extract_json_string(body, "content", content) ||
+        !is_safe_abs_path(fpath) || is_protected_root(fpath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path or payload\"}");
+      return;
+    }
+    const int out_fd = ::open(fpath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    bool ok = out_fd >= 0 && FsTaskQueue::write_all_fd(out_fd, content.data(), content.size());
+    if (out_fd >= 0 && ::close(out_fd) != 0)
+      ok = false;
+    send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/fs/mkdir", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string dpath;
+    if (!extract_json_string(body, "path", dpath) || !is_safe_abs_path(dpath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    const bool ok = (::mkdir(dpath.c_str(), 0777) == 0);
+    send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/fs/batch", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (!root) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid JSON\"}");
+      return;
+    }
+    const char *op_c = max_cjson::string_item(root, "op");
+    const char *conf_c = max_cjson::string_item(root, "conflict");
+    const std::string op = op_c ? op_c : "";
+    const std::string conflict = conf_c ? conf_c : "ask";
+    const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "items");
+    if ((op != "copy" && op != "move" && op != "delete") ||
+        !cJSON_IsArray(arr) || cJSON_GetArraySize(arr) == 0) {
+      cJSON_Delete(root);
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid batch request\"}");
+      return;
+    }
+    std::vector<FsTaskItem> items;
+    std::vector<std::string> conflicts;
+    const cJSON *el = nullptr;
+    cJSON_ArrayForEach(el, arr) {
+      const char *fc = max_cjson::string_item(el, "from");
+      const char *tc = max_cjson::string_item(el, "to");
+      const std::string from = fc ? fc : "";
+      const std::string to = tc ? tc : "";
+      if (!is_safe_abs_path(from) ||
+          ((op == "delete" || op == "move") && is_protected_root(from))) {
+        cJSON_Delete(root);
+        send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid source path\"}");
+        return;
+      }
+      if (op != "delete") {
+        if (!is_safe_abs_path(to) || FsTaskQueue::is_same_or_subpath(from, to)) {
+          cJSON_Delete(root);
+          send_json(fd, 400,
+                    "{\"ok\":false,\"message\":\"Invalid destination path\"}");
+          return;
+        }
+        if (conflict == "ask" && FsTaskQueue::path_exists(to)) {
+          const size_t sl = to.find_last_of('/');
+          conflicts.push_back(sl == std::string::npos ? to : to.substr(sl + 1));
+        }
+      }
+      items.push_back({from, to});
+    }
+    cJSON_Delete(root);
+
+    if (!conflicts.empty()) {
+      std::string cj = "{\"ok\":false,\"exists\":true,\"conflicts\":[";
+      for (size_t i = 0; i < conflicts.size(); ++i) {
+        if (i > 0)
+          cj += ",";
+        cj += "\"" + json_escape(conflicts[i]) + "\"";
+      }
+      cj += "]}";
+      send_json(fd, 409, cj);
+      return;
+    }
+
+    int http_st = 500;
+    std::string start_err;
+    FsTaskOp task_op = FsTaskOp::None;
+    if (!parse_fs_task_op(op, task_op) ||
+        !fs_task_queue().start(task_op, conflict == "overwrite", std::move(items), false,
+                               http_st, start_err)) {
+      send_json(fd, http_st,
+                "{\"ok\":false,\"message\":\"" + json_escape(start_err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/fs/rename", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string from, to;
+    if (!extract_json_string(body, "from", from) ||
+        !extract_json_string(body, "to", to) || !is_safe_abs_path(from) ||
+        !is_safe_abs_path(to) || is_protected_root(from) ||
+        FsTaskQueue::is_same_or_subpath(from, to)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    bool overwrite = true;
+    (void)extract_json_bool(body, "overwrite", overwrite);
+    if (!overwrite && FsTaskQueue::path_exists(to)) {
+      send_json(fd, 409,
+                "{\"ok\":false,\"exists\":true,\"message\":\"Destination exists\"}");
+      return;
+    }
+    std::string bak;
+    if (overwrite && FsTaskQueue::path_exists(to) && from != to) {
+      bak = to + ".maxbak";
+      (void)fs_task_queue().remove_recursive(bak);
+      if (::rename(to.c_str(), bak.c_str()) != 0) {
+        send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to stage destination\"}");
+        return;
+      }
+    }
+    bool ok = (::rename(from.c_str(), to.c_str()) == 0);
+    if (!ok && errno == EXDEV) {
+      ok = fs_task_queue().copy_recursive(from, to, overwrite) && fs_task_queue().remove_recursive(from);
+    }
+    if (ok) {
+      if (!bak.empty())
+        (void)fs_task_queue().remove_recursive(bak);
+    } else if (!bak.empty()) {
+      (void)fs_task_queue().remove_recursive(to);
+      (void)::rename(bak.c_str(), to.c_str());
+    }
+    send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/fs/copy", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string from, to;
+    if (!extract_json_string(body, "from", from) ||
+        !extract_json_string(body, "to", to) || !is_safe_abs_path(from) ||
+        !is_safe_abs_path(to) || FsTaskQueue::is_same_or_subpath(from, to)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    bool overwrite = true;
+    (void)extract_json_bool(body, "overwrite", overwrite);
+    if (!overwrite && FsTaskQueue::path_exists(to)) {
+      send_json(fd, 409,
+                "{\"ok\":false,\"exists\":true,\"message\":\"Destination exists\"}");
+      return;
+    }
+    const bool ok = fs_task_queue().copy_recursive(from, to, overwrite);
+    send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/fs/delete", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string fpath;
+    if (!extract_json_string(body, "path", fpath) ||
+        !is_safe_abs_path(fpath) || is_protected_root(fpath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Refused protected path\"}");
+      return;
+    }
+    const bool ok = fs_task_queue().remove_recursive(fpath);
+    send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/fs/unzip", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string zpath, dest;
+    if (!extract_json_string(body, "path", zpath) ||
+        !extract_json_string(body, "dest", dest) ||
+        !is_safe_abs_path(zpath) || !is_safe_abs_path(dest)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::Unzip, true, {{zpath, dest}}, false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"async\":true}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/fs/zip", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string spath, dzip;
+    if (!extract_json_string(body, "path", spath) ||
+        !extract_json_string(body, "dest", dzip) ||
+        !is_safe_abs_path(spath) || !is_safe_abs_path(dzip)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::Zip, true, {{spath, dzip}}, false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"async\":true}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/fs/backup_saves", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string dest_root, tid;
+    if (!extract_json_string(body, "dest", dest_root) || !is_safe_abs_path(dest_root))
+      dest_root = "/data/MaxHEN/backups/savedata";
+    (void)extract_json_string(body, "tid", tid);
+    if (!tid.empty() && !is_valid_tid(tid)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid Title ID\"}");
+      return;
+    }
+    std::vector<FsTaskItem> items;
+    DIR *hd = ::opendir("/user/home");
+    if (hd) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(hd)) != nullptr) {
+        if (de->d_name[0] == '.')
+          continue;
+        const std::string ud = dest_root + "/" + de->d_name;
+        if (tid.empty()) {
+          for (const char *sub : {"savedata_prospero", "savedata_prospero_meta", "savedata", "savedata_meta"}) {
+            const std::string sd = std::string("/user/home/") + de->d_name + "/" + sub;
+            struct stat st {};
+            if (::stat(sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+              mkdirs_for_parent(ud + "/x");
+              (void)::mkdir(ud.c_str(), 0777);
+              items.push_back({sd, ud + "/" + sub});
+            }
+          }
+        } else {
+          for (const char *sub : {"savedata_prospero", "savedata_prospero_meta", "savedata", "savedata_meta"}) {
+            const std::string sd = std::string("/user/home/") + de->d_name + "/" + sub + "/" + tid;
+            struct stat st {};
+            if (::stat(sd.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+              mkdirs_for_parent(ud + "/" + sub + "/x");
+              (void)::mkdir((ud + "/" + sub).c_str(), 0777);
+              items.push_back({sd, ud + "/" + sub + "/" + tid});
+            }
+          }
+        }
+      }
+      ::closedir(hd);
+    }
+    if (items.empty()) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"No savedata found\"}");
+      return;
+    }
+    int st_code = 200;
+    std::string err;
+    if (!fs_task_queue().start(FsTaskOp::Copy, true, std::move(items), false, st_code, err)) {
+      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"dest\":\"" + json_escape(dest_root) + "\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/fs/hex", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+    const std::string fpath = query_param(query, "path");
+    const std::string off_s = query_param(query, "offset");
+    if (!is_safe_abs_path(fpath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    struct stat st {};
+    if (::stat(fpath.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"File not found\"}");
+      return;
+    }
+    const uint64_t fsz = static_cast<uint64_t>(st.st_size);
+    const uint64_t off = off_s.empty() ? 0ULL : std::strtoull(off_s.c_str(), nullptr, 10);
+    const size_t want = (off < fsz) ? static_cast<size_t>(std::min<uint64_t>(4096ULL, fsz - off)) : 0u;
+    std::vector<uint8_t> buf(want);
+    if (want > 0) {
+      const int in_fd = ::open(fpath.c_str(), O_RDONLY);
+      if (in_fd < 0 || !read_at(in_fd, off, buf.data(), want)) {
+        if (in_fd >= 0) ::close(in_fd);
+        send_json(fd, 500, "{\"ok\":false,\"message\":\"Read failed\"}");
+        return;
+      }
+      ::close(in_fd);
+    }
+    static const char kHex[] = "0123456789abcdef";
+    std::string hex;
+    hex.reserve(want * 2);
+    for (uint8_t b : buf) {
+      hex.push_back(kHex[b >> 4]);
+      hex.push_back(kHex[b & 0xF]);
+    }
+    send_json(fd, 200,
+              "{\"ok\":true,\"size\":" + std::to_string(fsz) +
+                  ",\"offset\":" + std::to_string(off) +
+                  ",\"hex\":\"" + hex + "\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/fs/search", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+    const std::string root = query_param(query, "root");
+    const std::string q_raw = query_param(query, "q");
+    const std::string min_mb_s = query_param(query, "min_mb");
+    if (!is_safe_abs_path(root)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid root\"}");
+      return;
+    }
+    std::string q = q_raw;
+    for (char &c : q) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const uint64_t min_bytes = min_mb_s.empty() ? 0ULL : std::strtoull(min_mb_s.c_str(), nullptr, 10) * 1024ULL * 1024ULL;
+    std::string json = "{\"ok\":true,\"items\":[";
+    bool first = true;
+    size_t count = 0;
+    auto walk = [&](auto &self, const std::string &dir_p, int depth) -> void {
+      if (depth > 6 || count >= 150) return;
+      DIR *d = ::opendir(dir_p.c_str());
+      if (!d) return;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr && count < 150) {
+        if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+          continue;
+        const std::string full = (dir_p == "/" ? "/" : dir_p + "/") + de->d_name;
+        if (full == "/dev" || full == "/proc") continue;
+        struct stat st {};
+        if (::lstat(full.c_str(), &st) != 0 || S_ISLNK(st.st_mode)) continue;
+        const bool is_dir = S_ISDIR(st.st_mode);
+        const uint64_t sz = is_dir ? 0ULL : static_cast<uint64_t>(st.st_size);
+        std::string nm_l = de->d_name;
+        for (char &c : nm_l) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const bool match_q = q.empty() || (nm_l.find(q) != std::string::npos);
+        const bool match_sz = (min_bytes == 0ULL) || (!is_dir && sz >= min_bytes);
+        if (match_q && match_sz && (!q.empty() || min_bytes > 0ULL)) {
+          if (!first) json += ",";
+          first = false;
+          ++count;
+          json += "{\"name\":\"" + json_escape(de->d_name) + "\",\"path\":\"" +
+                  json_escape(full) + "\",\"size\":" + std::to_string(sz) +
+                  ",\"dir\":" + (is_dir ? "true" : "false") + "}";
+        }
+        if (is_dir) self(self, full, depth + 1);
+      }
+      ::closedir(d);
+    };
+    walk(walk, root, 0);
+    json += "]}";
+    send_json(fd, 200, json);
+    return;
+  });
+  (void)api.register_route("GET", "/api/storage/analyze", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+    std::string j = "{\"ok\":true,\"mounts\":[";
+    const char *mpaths[] = {"/data", "/user", "/mnt/usb0", "/mnt/usb1"};
+    bool first_m = true;
+    for (const char *mp : mpaths) {
+      struct statvfs sv {};
+      if (::statvfs(mp, &sv) != 0 || sv.f_blocks == 0) continue;
+      if (!first_m) j += ",";
+      first_m = false;
+      const uint64_t total_mb =
+          (static_cast<uint64_t>(sv.f_blocks) * sv.f_frsize) / (1024ULL * 1024ULL);
+      const uint64_t free_mb =
+          (static_cast<uint64_t>(sv.f_bavail) * sv.f_frsize) / (1024ULL * 1024ULL);
+      j += "{\"path\":\"" + std::string(mp) + "\",\"total_mb\":" +
+           std::to_string(total_mb) + ",\"free_mb\":" + std::to_string(free_mb) + "}";
+    }
+    j += "],\"orphans\":[";
+    bool first_o = true;
+    const char *scan_dirs[] = {"/data/pkg", "/user/download", "/data/MaxHEN/tmp", "/data/MaxHEN/crashes"};
+    for (const char *sd : scan_dirs) {
+      DIR *d = ::opendir(sd);
+      if (!d) continue;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] == '.') continue;
+        const std::string full = std::string(sd) + "/" + de->d_name;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (!first_o) j += ",";
+        first_o = false;
+        j += "{\"name\":\"" + json_escape(de->d_name) + "\",\"path\":\"" +
+             json_escape(full) + "\",\"size_mb\":" +
+             std::to_string(static_cast<uint64_t>(st.st_size) / (1024ULL * 1024ULL)) +
+             ",\"size\":" + std::to_string(st.st_size) + "}";
+      }
+      ::closedir(d);
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("POST", "/api/storage/clean_orphans", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    uint64_t freed = 0;
+    int removed = 0;
+    const char *clean_dirs[] = {"/data/MaxHEN/tmp", "/data/MaxHEN/crashes"};
+    for (const char *cd : clean_dirs) {
+      DIR *d = ::opendir(cd);
+      if (!d) continue;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] == '.') continue;
+        const std::string full = std::string(cd) + "/" + de->d_name;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+          if (::unlink(full.c_str()) == 0) {
+            freed += static_cast<uint64_t>(st.st_size);
+            ++removed;
+          }
+        }
+      }
+      ::closedir(d);
+    }
+    send_json(fd, 200,
+              "{\"ok\":true,\"removed\":" + std::to_string(removed) +
+                  ",\"freed_mb\":" + std::to_string(freed / (1024ULL * 1024ULL)) + "}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/storage/bench", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string target_dir = "/data/MaxHEN";
+    (void)extract_json_string(body, "dir", target_dir);
+    if (!is_safe_abs_path(target_dir))
+      target_dir = "/data/MaxHEN";
+    const std::string bfile = target_dir + "/.maxhen_bench.tmp";
+    constexpr size_t kBenchBytes = 16u * 1024u * 1024u;
+    std::vector<char> blk(256u * 1024u, 0x5A);
+    struct timespec t0 {}, t1 {}, t2 {};
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    const int wfd = ::open(bfile.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (wfd < 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Cannot write benchmark file\"}");
+      return;
+    }
+    size_t left = kBenchBytes;
+    bool wok = true;
+    while (left > 0) {
+      const size_t n = std::min(left, blk.size());
+      if (!FsTaskQueue::write_all_fd(wfd, blk.data(), n)) { wok = false; break; }
+      left -= n;
+    }
+    (void)::fsync(wfd);
+    ::close(wfd);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    if (!wok) {
+      (void)::unlink(bfile.c_str());
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Disk write failed\"}");
+      return;
+    }
+    const int rfd = ::open(bfile.c_str(), O_RDONLY);
+    if (rfd >= 0) {
+      while (::read(rfd, blk.data(), blk.size()) > 0) {}
+      ::close(rfd);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t2);
+    (void)::unlink(bfile.c_str());
+    const double wsec = std::max(0.001, (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9);
+    const double rsec = std::max(0.001, (t2.tv_sec - t1.tv_sec) + (t2.tv_nsec - t1.tv_nsec) / 1e9);
+    const double w_mbps = (static_cast<double>(kBenchBytes) / (1024.0 * 1024.0)) / wsec;
+    const double r_mbps = (static_cast<double>(kBenchBytes) / (1024.0 * 1024.0)) / rsec;
+    char out[160]{};
+    std::snprintf(out, sizeof(out),
+                  "{\"ok\":true,\"write_mbps\":%.1f,\"read_mbps\":%.1f}",
+                  w_mbps, r_mbps);
+    send_json(fd, 200, out);
+    return;
+  });
+  (void)api.register_route("POST", "/api/ntfs/rescan", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+    (void)max::daemon::ntfs_mgr::rescan(true);
+    const auto vols = max::daemon::ntfs_mgr::list_volumes();
+    std::string j = "{\"ok\":true,\"volumes\":[";
+    for (size_t i = 0; i < vols.size(); ++i) {
+      if (i > 0) j += ",";
+      j += "{\"id\":\"" + json_escape(vols[i].id) + "\",\"label\":\"" +
+           json_escape(vols[i].label) + "\",\"device\":\"" +
+           json_escape(vols[i].device) + "\",\"total_bytes\":" +
+           std::to_string(vols[i].total_bytes) + ",\"free_bytes\":" +
+           std::to_string(vols[i].free_bytes) + ",\"writable\":" +
+           (vols[i].writable ? "true" : "false") + "}";
+    }
+    j += "]}";
+    send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("GET", "/api/ntfs/stream", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string_view query = rq.query;
+  const std::string_view hdr_view = rq.headers;
+    std::string range_hdr;
+    size_t rp = hdr_view.find("\r\nRange:");
+    if (rp == std::string_view::npos) rp = hdr_view.find("\r\nrange:");
+    if (rp != std::string_view::npos) {
+      size_t vs = rp + 8;
+      while (vs < hdr_view.size() && hdr_view[vs] == ' ') ++vs;
+      const size_t ve = hdr_view.find("\r\n", vs);
+      if (ve != std::string_view::npos)
+        range_hdr.assign(hdr_view.data() + vs, ve - vs);
+    }
+    if (!max::daemon::ntfs_mgr::stream_to_http_fd(
+            fd, query_param(query, "vol"), query_param(query, "path"),
+            query_param(query, "dl") == "1", range_hdr)) {
+      send_json(fd, 404, "{\"ok\":false,\"message\":\"NTFS file not found\"}");
+    }
+    return;
+  });
+  (void)api.register_route("POST", "/api/ntfs/install", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string vol, npath;
+    if (!extract_json_string(body, "vol", vol) ||
+        !extract_json_string(body, "path", npath) || vol.empty() || npath.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing vol or path\"}");
+      return;
+    }
+    const std::string url = "http://127.0.0.1:9080/api/ntfs/stream?vol=" +
+                            url_encode(vol) + "&path=" + url_encode(npath);
+    const bool ok =
+        max::daemon::install_pkg({url, {}, 0, false}).status ==
+        max::daemon::PkgInstallStatus::Started;
+    send_json(fd, ok ? 200 : 500,
+              ok ? "{\"ok\":true,\"message\":\"Installing PKG directly from NTFS to internal!\"}"
+                 : "{\"ok\":false,\"message\":\"NTFS PKG install failed or ShellUI offline\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/ntfs/copy", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string src, dst;
+    bool is_dir = false, do_move = false;
+    if (!extract_json_string(body, "src", src) ||
+        !extract_json_string(body, "dst", dst) || src.empty() || dst.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing src or dst\"}");
+      return;
+    }
+    (void)extract_json_bool(body, "is_dir", is_dir);
+    (void)extract_json_bool(body, "move", do_move);
+    std::string err;
+    bool ok = false;
+    const size_t sc = src.find(":/");
+    const size_t dc = dst.find(":/");
+    if (sc != std::string::npos && dc == std::string::npos && is_safe_abs_path(dst)) {
+      const std::string vol = src.substr(0, sc);
+      const std::string sub = src.substr(sc + 1);
+      ok = max::daemon::ntfs_mgr::copy_to_local(vol, sub, dst, is_dir, err);
+      if (ok && do_move)
+        (void)max::daemon::ntfs_mgr::remove_path(vol, sub, err);
+    } else if (sc == std::string::npos && dc != std::string::npos && is_safe_abs_path(src)) {
+      const std::string vol = dst.substr(0, dc);
+      const std::string sub = dst.substr(dc + 1);
+      ok = max::daemon::ntfs_mgr::copy_from_local(src, vol, sub, is_dir, err);
+      if (ok && do_move)
+        (void)fs_task_queue().remove_recursive(src);
+    } else {
+      err = "One side must be NTFS (ntfs0:/...) and the other internal/external (/data or /mnt/usb0)";
+    }
+    send_json(fd, ok ? 200 : 500,
+              ok ? "{\"ok\":true}" : ("{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}"));
+    return;
+  });
+  (void)api.register_route("POST", "/api/ntfs/delete", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string_view path = rq.path;
+  const std::string &body = rq.body;
+    std::string vol, npath;
+    if (!extract_json_string(body, "vol", vol) ||
+        !extract_json_string(body, "path", npath)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing vol or path\"}");
+      return;
+    }
+    std::string err;
+    const bool ok = max::daemon::ntfs_mgr::remove_path(vol, npath, err);
+    send_json(fd, ok ? 200 : 500,
+              ok ? "{\"ok\":true}" : ("{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}"));
+    return;
+  });
+  (void)api.register_route("POST", "/api/ntfs/eject", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+  const std::string &body = rq.body;
+    std::string vol;
+    if (!extract_json_string(body, "vol", vol)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing vol\"}");
+      return;
+    }
+    const bool ok = max::daemon::ntfs_mgr::eject_volume(vol);
+    send_json(fd, ok ? 200 : 404, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/fs/task", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+
+                             const FsTaskSnapshot snap = fs_task_queue().snapshot();
+                             uint64_t speed_bps = 0;
+                             uint64_t eta_sec = 0;
+                             if (snap.active && snap.start_ns > 0 && snap.done_bytes > 0) {
+                               const uint64_t elapsed_ns = FsTaskQueue::mono_ns() - snap.start_ns;
+                               if (elapsed_ns > 100000000ULL) {
+                                 speed_bps = (snap.done_bytes * 1000000000ULL) / elapsed_ns;
+                                 if (speed_bps > 0 && snap.total_bytes > snap.done_bytes)
+                                   eta_sec = (snap.total_bytes - snap.done_bytes) / speed_bps;
+                               }
+                             }
+                             std::string json =
+                                 "{\"ok\":" + std::string(snap.ok ? "true" : "false") +
+                                 ",\"active\":" + (snap.active ? "true" : "false") +
+                                 ",\"op\":\"" + json_escape(fs_task_op_name(snap.op)) +
+                                 "\",\"done_bytes\":" + std::to_string(snap.done_bytes) +
+                                 ",\"total_bytes\":" + std::to_string(snap.total_bytes) +
+                                 ",\"done_files\":" + std::to_string(snap.done_files) +
+                                 ",\"total_files\":" + std::to_string(snap.total_files) +
+                                 ",\"speed_bps\":" + std::to_string(speed_bps) +
+                                 ",\"eta_sec\":" + std::to_string(eta_sec) +
+                                 ",\"current_file\":\"" + json_escape(snap.current_file) +
+                                 "\",\"error\":\"" + json_escape(snap.error) + "\"}";
+                             send_json(fd, 200, json);
+                             });
+  (void)api.register_route("POST", "/api/fs/task/cancel", [](const HttpRequest &rq) {
+  const int fd = rq.fd;
+
+                             fs_task_queue().cancel();
+                             send_json(fd, 200, "{\"ok\":true}");
+                             });
+}
+
+} // namespace max::daemon::remote_pkg_http::detail

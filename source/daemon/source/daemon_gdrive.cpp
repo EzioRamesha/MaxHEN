@@ -37,6 +37,7 @@ struct DriveState {
   std::mutex mu;
   bool loaded = false;
   std::string data_root = "/data/MaxHEN";
+  std::string tmp_root = "/data/MaxHEN/tmp";
   std::string client_id;
   std::string client_secret;
   std::string access_token;
@@ -68,12 +69,12 @@ std::string token_path_locked() {
   return g_drive.data_root + "/gdrive_token.json";
 }
 
-std::string tmp_dir_locked() { return g_drive.data_root + "/tmp"; }
+std::string tmp_dir_locked() { return g_drive.tmp_root; }
 
-void ensure_parent_dirs_for(const std::string &data_root) {
+void ensure_parent_dirs_for(const std::string &data_root,
+                            const std::string &tmp_root) {
   (void)::mkdir(data_root.c_str(), 0777);
-  const std::string tmp = data_root + "/tmp";
-  (void)::mkdir(tmp.c_str(), 0777);
+  (void)::mkdir(tmp_root.c_str(), 0777);
 }
 
 HttpClient *active_http_client() {
@@ -132,7 +133,7 @@ bool read_file_str(const std::string &path, std::string &out) {
 }
 
 bool write_file_str_locked(const std::string &path, const std::string &data) {
-  ensure_parent_dirs_for(g_drive.data_root);
+  ensure_parent_dirs_for(g_drive.data_root, g_drive.tmp_root);
   return write_file_atomic(path.c_str(), data.data(), data.size());
 }
 
@@ -209,28 +210,7 @@ bool save_tokens_locked() {
 }
 
 void run_auto_sync_pass() {
-  std::vector<std::tuple<std::string, std::string, std::string, uint64_t>> todo;
-  for (const auto &entry : default_save_store().list_saves()) {
-    const uint64_t fp = SaveDataStore::fingerprint(entry.path);
-    if (fp == 0)
-      continue;
-    std::lock_guard<std::mutex> lk(g_drive.mu);
-    const std::string key = entry.uid + "/" + entry.subdir + "/" + entry.title_id;
-    auto it = g_drive.last_dir_sig.find(key);
-    if (it == g_drive.last_dir_sig.end() || it->second != fp) {
-      todo.emplace_back(entry.path,
-                        entry.title_id + "_" + entry.uid + "_auto.tar", key, fp);
-    }
-  }
-
-  for (const auto &[src, name, key, fp] : todo) {
-    std::string msg;
-    if (backup_dir(src, name, msg)) {
-      std::lock_guard<std::mutex> lk(g_drive.mu);
-      g_drive.last_dir_sig[key] = fp;
-      g_drive.last_sync_at = static_cast<int64_t>(std::time(nullptr));
-    }
-  }
+  (void)run_delta_sync_pass(default_save_store());
 }
 
 void ensure_auto_sync_thread_locked() {
@@ -419,9 +399,11 @@ void set_http_client(HttpClient *client) {
   g_http_client.store(client, std::memory_order_release);
 }
 
-void set_data_root(const std::string &data_root) {
+void set_roots(const std::string &data_root, const std::string &tmp_root) {
   std::lock_guard<std::mutex> lk(g_drive.mu);
   g_drive.data_root = data_root.empty() ? "/data/MaxHEN" : data_root;
+  g_drive.tmp_root =
+      tmp_root.empty() ? (g_drive.data_root + "/tmp") : tmp_root;
   g_drive.loaded = false;
   g_drive.client_id.clear();
   g_drive.client_secret.clear();
@@ -437,6 +419,40 @@ void set_data_root(const std::string &data_root) {
   g_drive.auto_sync_min = 10;
   g_drive.last_sync_at = 0;
   g_drive.last_dir_sig.clear();
+}
+
+void set_data_root(const std::string &data_root) {
+  set_roots(data_root, "");
+}
+
+int run_delta_sync_pass(const SaveDataStore &store) {
+  std::vector<std::tuple<std::string, std::string, std::string, uint64_t>> todo;
+  for (const auto &entry : store.list_saves()) {
+    const uint64_t fp = SaveDataStore::fingerprint(entry.path);
+    if (fp == 0)
+      continue;
+    std::lock_guard<std::mutex> lk(g_drive.mu);
+    const std::string key =
+        entry.uid + "/" + entry.subdir + "/" + entry.title_id;
+    auto it = g_drive.last_dir_sig.find(key);
+    if (it == g_drive.last_dir_sig.end() || it->second != fp) {
+      todo.emplace_back(entry.path,
+                        entry.title_id + "_" + entry.uid + "_auto.tar", key,
+                        fp);
+    }
+  }
+
+  int uploaded = 0;
+  for (const auto &[src, name, key, fp] : todo) {
+    std::string msg;
+    if (backup_dir(src, name, msg)) {
+      std::lock_guard<std::mutex> lk(g_drive.mu);
+      g_drive.last_dir_sig[key] = fp;
+      g_drive.last_sync_at = static_cast<int64_t>(std::time(nullptr));
+      ++uploaded;
+    }
+  }
+  return uploaded;
 }
 
 std::string status_json() {
@@ -692,17 +708,18 @@ bool backup_dir(const std::string &src_dir, const std::string &archive_name,
     return false;
   }
 
-  std::string data_root, tmp_tar;
+  std::string data_root, tmp_root, tmp_tar;
   {
     std::lock_guard<std::mutex> lk(g_drive.mu);
     data_root = g_drive.data_root;
+    tmp_root = g_drive.tmp_root;
     tmp_tar = tmp_dir_locked() + "/gd_upload.tar";
   }
 
   std::string tar_bytes;
   {
     std::lock_guard<std::mutex> tar_lk(g_tar_io_mu);
-    ensure_parent_dirs_for(data_root);
+    ensure_parent_dirs_for(data_root, tmp_root);
     if (!SaveDataStore::archive_tar(src_dir, tmp_tar)) {
       out_msg = "Failed to package save directory";
       return false;
@@ -773,16 +790,17 @@ bool restore_backup(const std::string &file_id, const std::string &dest_dir,
   if (!ensure_access_token(token, out_msg))
     return false;
 
-  std::string data_root, tmp_tar, pre_restore_tar;
+  std::string data_root, tmp_root, tmp_tar, pre_restore_tar;
   {
     std::lock_guard<std::mutex> lk(g_drive.mu);
     data_root = g_drive.data_root;
+    tmp_root = g_drive.tmp_root;
     tmp_tar = tmp_dir_locked() + "/gd_restore.tar";
     pre_restore_tar = tmp_dir_locked() + "/gd_pre_restore.tar";
   }
 
   std::lock_guard<std::mutex> tar_lk(g_tar_io_mu);
-  ensure_parent_dirs_for(data_root);
+  ensure_parent_dirs_for(data_root, tmp_root);
   const std::string dl_url = "https://www.googleapis.com/drive/v3/files/" +
                              http::url_encode(file_id) + "?alt=media";
   long code = 0;

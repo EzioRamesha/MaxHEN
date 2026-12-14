@@ -25,7 +25,7 @@ public:
   uint64_t text_base = 0x100000;
   uint64_t data_base = 0x200000;
 
-  bool find_eboot(pid_t pid, ProcessEbootInfo &out) const override {
+  bool enumerate_sections(pid_t pid, ProcessEbootInfo &out) const override {
     if (pid != valid_pid)
       return false;
     out.image_base = image_base;
@@ -75,23 +75,19 @@ static int test_initial_next_write_and_freeze(void) {
   std::memcpy(mem.data_mem.data() + 0x40, &v100, 4);
 
   MemScanner sc(mem);
-  std::vector<ScanHit> hits;
-  size_t total = 0;
-  uint64_t base = 0;
+  ScanResult sr;
   std::string err;
 
-  TEST_ASSERT_TRUE(
-      sc.initial_scan(42, ValueType::U32, "100", hits, total, base, err));
-  TEST_ASSERT_EQ_U64(2u, total);
-  TEST_ASSERT_EQ_U64(0x100000u, base);
+  TEST_ASSERT_TRUE(sc.initial_scan(42, ValueType::U32, "100", sr));
+  TEST_ASSERT_EQ_U64(2u, sr.total);
+  TEST_ASSERT_EQ_U64(0x100000u, sr.base);
 
   // Mutate one candidate upward and narrow with Increased.
   uint32_t v150 = 150;
   std::memcpy(mem.data_mem.data() + 0x40, &v150, 4);
-  TEST_ASSERT_TRUE(
-      sc.next_scan(42, NextCmp::Increased, "", hits, total, base, err));
-  TEST_ASSERT_EQ_U64(1u, total);
-  TEST_ASSERT_EQ_U64(0x200040u, hits[0].addr);
+  TEST_ASSERT_TRUE(sc.next_scan(42, NextCmp::Increased, "", sr));
+  TEST_ASSERT_EQ_U64(1u, sr.total);
+  TEST_ASSERT_EQ_U64(0x200040u, sr.hits[0].addr);
 
   // Write + freeze + dead-process pruning.
   TEST_ASSERT_TRUE(sc.write_value(42, 0x200040u, ValueType::U32, "999", err));
@@ -123,15 +119,12 @@ static int test_aob_export_and_adopt(void) {
   mem.data_mem.assign(64, 0);
 
   MemScanner sc(mem, cheats_dir);
-  std::vector<ScanHit> hits;
-  size_t total = 0;
-  uint64_t base = 0;
+  ScanResult sr;
   std::string err;
 
-  TEST_ASSERT_TRUE(sc.aob_scan(42, "48 89 ?? 24 08 57 48 83", true, hits,
-                               total, base, err));
-  TEST_ASSERT_EQ_U64(1u, total);
-  TEST_ASSERT_EQ_U64(0x120u, hits[0].offset);
+  TEST_ASSERT_TRUE(sc.aob_scan(42, "48 89 ?? 24 08 57 48 83", true, sr));
+  TEST_ASSERT_EQ_U64(1u, sr.total);
+  TEST_ASSERT_EQ_U64(0x120u, sr.hits[0].offset);
 
   // Export cheat JSON and adopt a cheat JSON with an AOB signature.
   std::string exported;

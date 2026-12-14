@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace max::daemon {
@@ -72,6 +73,8 @@ public:
   static std::string normalize_local_path(const std::string &path);
   static PkgHeaderInfo inspect_pkg_header(const std::string &path);
   bool is_title_installed(const std::string &title_id) const;
+  bool is_filename_base_installed(std::string_view clean_name,
+                                  std::string &installed_tid_out) const;
 
 private:
   PkgInstallBackend *primary_ = nullptr;

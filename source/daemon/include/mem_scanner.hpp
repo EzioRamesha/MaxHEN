@@ -23,10 +23,17 @@ struct ProcessEbootInfo {
   std::vector<ProcessSection> sections;
 };
 
+struct ScanResult {
+  std::vector<ScanHit> hits;
+  size_t total = 0;
+  uint64_t base = 0;
+  std::string err;
+};
+
 class ProcessMemory {
 public:
   virtual ~ProcessMemory() = default;
-  virtual bool find_eboot(pid_t pid, ProcessEbootInfo &out) const = 0;
+  virtual bool enumerate_sections(pid_t pid, ProcessEbootInfo &out) const = 0;
   virtual bool read(pid_t pid, uint64_t addr, void *dst, size_t len) const = 0;
   virtual bool write(pid_t pid, uint64_t addr, const void *src,
                      size_t len) const = 0;
@@ -39,12 +46,10 @@ public:
                       std::string cheats_dir = "/data/MaxHEN/cheats");
 
   bool initial_scan(pid_t pid, ValueType type, const std::string &val_str,
-                    std::vector<ScanHit> &out_hits, size_t &out_total,
-                    uint64_t &out_base, std::string &err);
+                    ScanResult &out);
 
   bool next_scan(pid_t pid, NextCmp cmp, const std::string &val_str,
-                 std::vector<ScanHit> &out_hits, size_t &out_total,
-                 uint64_t &out_base, std::string &err);
+                 ScanResult &out);
 
   bool write_value(pid_t pid, uint64_t addr, ValueType type,
                    const std::string &val_str, std::string &err);
@@ -53,8 +58,6 @@ public:
                   const std::string &val_str, bool enable);
   std::vector<FreezeEntry> list_freezes() const;
   void clear_freezes();
-  // Applies all active freezes once, pruning entries whose process exited.
-  // Returns true if any freezes remain active.
   bool tick_freezes();
 
   bool export_cheat_json(const std::string &title_id,
@@ -64,8 +67,7 @@ public:
                          std::string &out_path, std::string &err) const;
 
   bool aob_scan(pid_t pid, const std::string &pattern_str, bool exec_only,
-                std::vector<ScanHit> &out_hits, size_t &out_total,
-                uint64_t &out_base, std::string &err) const;
+                ScanResult &out) const;
 
   bool adopt_cheat_json(pid_t pid, const std::string &title_id,
                         const std::string &cheat_path, std::string &out_path,
@@ -77,6 +79,9 @@ private:
     uint64_t addr = 0;
     uint64_t prev_bits = 0;
   };
+
+  static void populate_hits(const std::vector<Candidate> &cands, uint64_t base,
+                            ValueType type, ScanResult &out);
 
   ProcessMemory &mem_;
   std::string cheats_dir_;

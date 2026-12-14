@@ -442,6 +442,30 @@ bool PkgInstaller::is_title_installed(const std::string &title_id) const {
   return false;
 }
 
+bool PkgInstaller::is_filename_base_installed(
+    std::string_view clean_name, std::string &installed_tid_out) const {
+  installed_tid_out.clear();
+  std::string upper(clean_name);
+  for (char &c : upper)
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  if (upper.find("PATCH") != std::string::npos ||
+      upper.find("UPDATE") != std::string::npos ||
+      upper.find("DLC") != std::string::npos) {
+    return false;
+  }
+  for (const char *pfx : {"PPSA", "CUSA"}) {
+    const size_t p = upper.find(pfx);
+    if (p != std::string::npos && p + 9 <= upper.size()) {
+      const std::string cand = upper.substr(p, 9);
+      if (is_valid_title_id(cand) && is_title_installed(cand)) {
+        installed_tid_out = cand;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 PkgInstallResult PkgInstaller::install(const PkgInstallRequest &req) const {
   PkgInstallResult res{};
   if (req.path.empty()) {

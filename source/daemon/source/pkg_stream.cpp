@@ -1,49 +1,16 @@
 #include "pkg_stream.hpp"
 
-#include "http_codec.hpp"
-
-#include <cctype>
 #include <chrono>
 #include <cstdlib>
-#include <sys/stat.h>
 
 namespace max::daemon::http {
 
-PkgStreamManager::PkgStreamManager(std::vector<std::string> app_roots)
-    : app_roots_(std::move(app_roots)) {}
+PkgStreamManager::PkgStreamManager(const PkgInstaller &installer)
+    : installer_(installer) {}
 
 bool PkgStreamManager::is_base_game_installed(
     std::string_view clean_name, std::string &installed_tid_out) const {
-  installed_tid_out.clear();
-  std::string upper(clean_name);
-  for (char &c : upper)
-    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-  if (upper.find("PATCH") != std::string::npos ||
-      upper.find("UPDATE") != std::string::npos ||
-      upper.find("DLC") != std::string::npos) {
-    return false;
-  }
-  std::string tid;
-  for (const char *pfx : {"PPSA", "CUSA"}) {
-    const size_t p = upper.find(pfx);
-    if (p != std::string::npos && p + 9 <= upper.size()) {
-      const std::string cand = upper.substr(p, 9);
-      if (is_valid_tid(cand)) {
-        tid = cand;
-        break;
-      }
-    }
-  }
-  if (tid.empty())
-    return false;
-  for (const auto &base : app_roots_) {
-    struct stat ast {};
-    if (::stat((base + tid).c_str(), &ast) == 0 && S_ISDIR(ast.st_mode)) {
-      installed_tid_out = tid;
-      return true;
-    }
-  }
-  return false;
+  return installer_.is_filename_base_installed(clean_name, installed_tid_out);
 }
 
 std::shared_ptr<PkgStreamSession>

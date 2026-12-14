@@ -5,9 +5,8 @@
 
 namespace max::daemon::supervisor {
 
-RuntimeSupervisorEngine::RuntimeSupervisorEngine(SupervisorHost &host,
-                                                 SupervisorConfig cfg)
-    : host_(host), cfg_(cfg) {}
+RuntimeSupervisorEngine::RuntimeSupervisorEngine(SupervisorConfig cfg)
+    : cfg_(cfg) {}
 
 void RuntimeSupervisorEngine::reset() noexcept {
   phase_ = SupervisorPhase::Monitor;
@@ -24,228 +23,283 @@ void RuntimeSupervisorEngine::reset() noexcept {
 
 uint32_t RuntimeSupervisorEngine::recovery_backoff_ms(
     int failures) const noexcept {
-  const unsigned seconds =
-      std::min(static_cast<unsigned>(std::max(failures, 1) * 5),
-               cfg_.max_backoff_sec);
+  const unsigned shift =
+      static_cast<unsigned>(std::min(std::max(failures, 1) - 1, 4));
+  const unsigned seconds = std::min(5u << shift, cfg_.max_backoff_sec);
   return seconds * 1000u;
 }
 
-uint32_t RuntimeSupervisorEngine::on_loader_recovery_failed() {
+bool RuntimeSupervisorEngine::should_probe_9020(uint64_t now_sec,
+                                                bool loader_busy) const
+    noexcept {
+  if (phase_ != SupervisorPhase::Monitor)
+    return true;
+  if (!loader_busy)
+    return true;
+  if (loader_busy_since_ == 0 || now_sec == 0)
+    return false;
+  return (now_sec - loader_busy_since_) >= cfg_.loader_busy_grace_sec;
+}
+
+SupervisorAction RuntimeSupervisorEngine::on_loader_recovery_failed() {
+  SupervisorAction act{};
   phase_ = SupervisorPhase::Monitor;
   tracked_pid_ = -1;
   phase_ticks_ = 0;
   ++loader_recovery_failures_;
   if (loader_recovery_failures_ == 3)
-    host_.notify("notify.loader.recover_failed");
-  return recovery_backoff_ms(loader_recovery_failures_);
+    act.notify_key = "notify.loader.recover_failed";
+  act.next_delay_ms = recovery_backoff_ms(loader_recovery_failures_);
+  return act;
 }
 
-uint32_t RuntimeSupervisorEngine::on_util_recovery_failed() {
+SupervisorAction RuntimeSupervisorEngine::on_util_recovery_failed() {
+  SupervisorAction act{};
   phase_ = SupervisorPhase::Monitor;
   tracked_pid_ = -1;
   phase_ticks_ = 0;
   ++util_recovery_failures_;
   if (util_recovery_failures_ == 3)
-    host_.notify("notify.util.restart_failed");
-  return recovery_backoff_ms(util_recovery_failures_);
+    act.notify_key = "notify.util.restart_failed";
+  act.next_delay_ms = recovery_backoff_ms(util_recovery_failures_);
+  return act;
 }
 
-uint32_t RuntimeSupervisorEngine::begin_util_spawn() {
-  if (!host_.loader_9020_available())
-    return on_util_recovery_failed();
-  host_.clear_util_ready();
-  const pid_t spawned_pid = host_.spawn_util();
+SupervisorAction RuntimeSupervisorEngine::on_loader_send_result(bool sent) {
+  if (!sent)
+    return on_loader_recovery_failed();
+  phase_ = SupervisorPhase::WaitingLoaderReady;
+  tracked_pid_ = -1;
+  phase_ticks_ = 0;
+  SupervisorAction act{};
+  act.next_delay_ms = cfg_.poll_step_ms;
+  return act;
+}
+
+SupervisorAction RuntimeSupervisorEngine::on_util_spawn_result(
+    pid_t spawned_pid) {
   if (spawned_pid <= 1)
     return on_util_recovery_failed();
   phase_ = SupervisorPhase::WaitingUtilReady;
   tracked_pid_ = spawned_pid;
   phase_ticks_ = 0;
-  return cfg_.poll_step_ms;
+  SupervisorAction act{};
+  act.next_delay_ms = cfg_.poll_step_ms;
+  return act;
 }
 
-uint32_t RuntimeSupervisorEngine::check_util_health() {
-  const pid_t util_pid = host_.owned_util_pid();
-  const bool util_healthy = util_pid > 1;
-  if (util_healthy && !host_.is_sleeping()) {
-    if (host_.probe_util_ipc_alive()) {
+SupervisorAction RuntimeSupervisorEngine::on_kill_failed() {
+  return on_loader_recovery_failed();
+}
+
+SupervisorAction RuntimeSupervisorEngine::request_util_spawn(
+    const ProbeSnapshot &snap) {
+  if (!snap.loader_9020_available)
+    return on_util_recovery_failed();
+  SupervisorAction act{};
+  act.clear_util_ready = true;
+  act.spawn_util = true;
+  act.next_delay_ms = cfg_.poll_step_ms;
+  return act;
+}
+
+SupervisorAction RuntimeSupervisorEngine::begin_util_restart(
+    const ProbeSnapshot &snap, pid_t stale_pid) {
+  SupervisorAction act{};
+  if (!util_outage_notified_) {
+    act.notify_key = "notify.util.restarting";
+    util_outage_notified_ = true;
+  }
+  if (stale_pid > 1) {
+    act.kill_pid = stale_pid;
+    act.kill_sig = SIGKILL;
+    if (snap.util_alive) {
+      phase_ = SupervisorPhase::StoppingOldUtil;
+      tracked_pid_ = stale_pid;
+      phase_ticks_ = 0;
+      act.next_delay_ms = cfg_.poll_step_ms;
+      return act;
+    }
+  }
+  SupervisorAction spawn = request_util_spawn(snap);
+  spawn.kill_pid = act.kill_pid;
+  spawn.kill_sig = act.kill_sig;
+  if (!spawn.notify_key)
+    spawn.notify_key = act.notify_key;
+  return spawn;
+}
+
+SupervisorAction RuntimeSupervisorEngine::check_util_health(
+    const ProbeSnapshot &snap) {
+  const bool util_healthy = snap.util_pid > 1;
+  if (util_healthy && !snap.sleeping) {
+    if (snap.util_ipc_alive) {
       util_ipc_failures_ = 0;
     } else {
       ++util_ipc_failures_;
-      if (util_ipc_failures_ == 1 && util_pid > 1)
-        (void)host_.kill_process(util_pid, SIGUSR1);
       if (util_ipc_failures_ >= cfg_.util_ipc_failure_threshold) {
-        if (util_pid > 1)
-          (void)host_.kill_process(util_pid, SIGKILL);
         util_ipc_failures_ = 0;
-        if (!util_outage_notified_) {
-          host_.notify("notify.util.restarting");
-          util_outage_notified_ = true;
-        }
-        if (util_pid > 1 && host_.is_proc_alive(util_pid)) {
-          phase_ = SupervisorPhase::StoppingOldUtil;
-          tracked_pid_ = util_pid;
-          phase_ticks_ = 0;
-          return cfg_.poll_step_ms;
-        }
-        if (host_.util_ready_matches(util_pid))
-          host_.clear_util_ready();
-        return begin_util_spawn();
+        return begin_util_restart(snap, snap.util_pid);
       }
+      SupervisorAction act{};
+      if (util_ipc_failures_ == 1) {
+        act.kill_pid = snap.util_pid;
+        act.kill_sig = SIGUSR1;
+      }
+      act.next_delay_ms = cfg_.healthy_interval_ms;
+      return act;
     }
   }
 
-  if (!util_healthy) {
-    if (!util_outage_notified_) {
-      host_.notify("notify.util.restarting");
-      util_outage_notified_ = true;
-    }
-    if (util_pid > 1) {
-      (void)host_.kill_process(util_pid, SIGKILL);
-      if (host_.is_proc_alive(util_pid)) {
-        phase_ = SupervisorPhase::StoppingOldUtil;
-        tracked_pid_ = util_pid;
-        phase_ticks_ = 0;
-        return cfg_.poll_step_ms;
-      }
-      if (host_.util_ready_matches(util_pid))
-        host_.clear_util_ready();
-    }
-    return begin_util_spawn();
-  }
+  if (!util_healthy)
+    return begin_util_restart(snap, snap.util_pid);
 
   util_recovery_failures_ = 0;
   util_outage_notified_ = false;
-  return cfg_.healthy_interval_ms;
+  SupervisorAction act{};
+  act.next_delay_ms = cfg_.healthy_interval_ms;
+  return act;
 }
 
-uint32_t RuntimeSupervisorEngine::tick() {
+SupervisorAction RuntimeSupervisorEngine::step(uint64_t now_sec,
+                                               const ProbeSnapshot &snap) {
   switch (phase_) {
   case SupervisorPhase::StoppingOldLoader: {
-    if (tracked_pid_ > 1 && host_.is_proc_alive(tracked_pid_)) {
-      if (++phase_ticks_ < cfg_.process_exit_max_ticks)
-        return cfg_.poll_step_ms;
+    if (tracked_pid_ > 1 && snap.tracked_pid_alive) {
+      if (++phase_ticks_ < cfg_.process_exit_max_ticks) {
+        SupervisorAction act{};
+        act.next_delay_ms = cfg_.poll_step_ms;
+        return act;
+      }
       return on_loader_recovery_failed();
     }
-    if (!host_.send_private_loader_to_9021())
-      return on_loader_recovery_failed();
-    phase_ = SupervisorPhase::WaitingLoaderReady;
-    tracked_pid_ = -1;
-    phase_ticks_ = 0;
-    return cfg_.poll_step_ms;
+    SupervisorAction act{};
+    act.send_loader_9021 = true;
+    act.next_delay_ms = cfg_.poll_step_ms;
+    return act;
   }
 
   case SupervisorPhase::WaitingLoaderReady: {
-    if (host_.loader_9020_available()) {
-      const pid_t pid = host_.private_loader_pid();
-      if (pid > 1) {
-        host_.notify("notify.loader.recovered");
-        phase_ = SupervisorPhase::Monitor;
-        loader_check_failures_ = 0;
-        loader_recovery_failures_ = 0;
-        loader_outage_notified_ = false;
-        loader_busy_since_ = 0;
-        return check_util_health();
-      }
+    if (snap.loader_9020_available && snap.loader_pid > 1) {
+      phase_ = SupervisorPhase::Monitor;
+      loader_check_failures_ = 0;
+      loader_recovery_failures_ = 0;
+      loader_outage_notified_ = false;
+      loader_busy_since_ = 0;
+      SupervisorAction act = check_util_health(snap);
+      if (!act.notify_key)
+        act.notify_key = "notify.loader.recovered";
+      return act;
     }
-    if (++phase_ticks_ < cfg_.loader_ready_max_ticks)
-      return cfg_.poll_step_ms;
+    if (++phase_ticks_ < cfg_.loader_ready_max_ticks) {
+      SupervisorAction act{};
+      act.next_delay_ms = cfg_.poll_step_ms;
+      return act;
+    }
     return on_loader_recovery_failed();
   }
 
   case SupervisorPhase::StoppingOldUtil: {
-    if (tracked_pid_ > 1 && host_.is_proc_alive(tracked_pid_) &&
+    if (tracked_pid_ > 1 && snap.tracked_pid_alive &&
         ++phase_ticks_ < cfg_.process_exit_max_ticks) {
-      return cfg_.poll_step_ms;
+      SupervisorAction act{};
+      act.next_delay_ms = cfg_.poll_step_ms;
+      return act;
     }
-    if (tracked_pid_ > 1 && host_.util_ready_matches(tracked_pid_))
-      host_.clear_util_ready();
-    return begin_util_spawn();
+    return request_util_spawn(snap);
   }
 
   case SupervisorPhase::WaitingUtilReady: {
     const pid_t spawned_pid = tracked_pid_;
-    if (spawned_pid <= 1 || !host_.is_proc_alive(spawned_pid))
+    if (spawned_pid <= 1 || !snap.tracked_pid_alive)
       return on_util_recovery_failed();
-    if (host_.util_ready_matches(spawned_pid)) {
-      host_.notify("notify.util.restarted");
+    if (snap.util_ready) {
       phase_ = SupervisorPhase::Monitor;
       tracked_pid_ = -1;
       phase_ticks_ = 0;
       util_recovery_failures_ = 0;
       util_ipc_failures_ = 0;
       util_outage_notified_ = false;
-      return cfg_.healthy_interval_ms;
+      SupervisorAction act{};
+      act.notify_key = "notify.util.restarted";
+      act.next_delay_ms = cfg_.healthy_interval_ms;
+      return act;
     }
-    if (++phase_ticks_ < cfg_.util_ready_max_ticks)
-      return cfg_.poll_step_ms;
-    (void)host_.kill_process(spawned_pid, SIGKILL);
-    if (host_.util_ready_matches(spawned_pid))
-      host_.clear_util_ready();
-    return on_util_recovery_failed();
+    if (++phase_ticks_ < cfg_.util_ready_max_ticks) {
+      SupervisorAction act{};
+      act.next_delay_ms = cfg_.poll_step_ms;
+      return act;
+    }
+    SupervisorAction fail = on_util_recovery_failed();
+    fail.kill_pid = spawned_pid;
+    fail.kill_sig = SIGKILL;
+    fail.clear_util_ready = true;
+    return fail;
   }
 
   case SupervisorPhase::Monitor: {
-    const pid_t pid = host_.private_loader_pid();
-    const bool busy = host_.private_loader_busy(pid);
     bool busy_timed_out = false;
-    if (busy) {
-      const uint64_t now = host_.monotonic_seconds();
+    if (snap.loader_busy) {
       if (loader_busy_since_ == 0)
-        loader_busy_since_ = now;
+        loader_busy_since_ = now_sec;
       busy_timed_out =
-          now != 0 && loader_busy_since_ != 0 &&
-          now - loader_busy_since_ >= cfg_.loader_busy_grace_sec;
+          now_sec != 0 && loader_busy_since_ != 0 &&
+          (now_sec - loader_busy_since_) >= cfg_.loader_busy_grace_sec;
     } else {
       loader_busy_since_ = 0;
     }
 
-    if (busy && !busy_timed_out) {
+    if (snap.loader_busy && !busy_timed_out) {
       loader_check_failures_ = 0;
-      return cfg_.retry_interval_ms;
+      SupervisorAction act{};
+      act.next_delay_ms = cfg_.retry_interval_ms;
+      return act;
     }
 
-    if (!host_.loader_9020_available()) {
-      if (++loader_check_failures_ < cfg_.loader_failure_threshold)
-        return cfg_.retry_interval_ms;
+    if (!snap.loader_9020_available) {
+      if (++loader_check_failures_ < cfg_.loader_failure_threshold) {
+        SupervisorAction act{};
+        act.next_delay_ms = cfg_.retry_interval_ms;
+        return act;
+      }
 
+      SupervisorAction act{};
       if (!loader_outage_notified_) {
-        host_.notify("notify.loader.recovering");
+        act.notify_key = "notify.loader.recovering";
         loader_outage_notified_ = true;
       }
 
-      if (pid > 1) {
-        if (host_.private_loader_busy(pid) && !busy_timed_out) {
-          loader_check_failures_ = 0;
-          return cfg_.retry_interval_ms;
-        }
-        if (!host_.kill_process(pid, SIGKILL))
-          return on_loader_recovery_failed();
-        if (host_.is_proc_alive(pid)) {
+      if (snap.loader_pid > 1) {
+        act.kill_pid = snap.loader_pid;
+        act.kill_sig = SIGKILL;
+        if (snap.loader_alive) {
           phase_ = SupervisorPhase::StoppingOldLoader;
-          tracked_pid_ = pid;
+          tracked_pid_ = snap.loader_pid;
           phase_ticks_ = 0;
-          return cfg_.poll_step_ms;
+          act.next_delay_ms = cfg_.poll_step_ms;
+          return act;
         }
       }
 
-      if (!host_.send_private_loader_to_9021())
-        return on_loader_recovery_failed();
-      phase_ = SupervisorPhase::WaitingLoaderReady;
-      tracked_pid_ = -1;
-      phase_ticks_ = 0;
-      return cfg_.poll_step_ms;
+      act.send_loader_9021 = true;
+      act.next_delay_ms = cfg_.poll_step_ms;
+      return act;
     }
 
-    if (busy_timed_out)
-      host_.clear_loader_busy_marker();
     loader_check_failures_ = 0;
     loader_recovery_failures_ = 0;
     loader_outage_notified_ = false;
     loader_busy_since_ = 0;
-    return check_util_health();
+    SupervisorAction act = check_util_health(snap);
+    if (busy_timed_out)
+      act.clear_loader_busy = true;
+    return act;
   }
   }
-  return cfg_.healthy_interval_ms;
+
+  SupervisorAction fallback{};
+  fallback.next_delay_ms = cfg_.healthy_interval_ms;
+  return fallback;
 }
 
 } // namespace max::daemon::supervisor

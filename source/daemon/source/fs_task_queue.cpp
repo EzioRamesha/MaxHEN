@@ -101,6 +101,29 @@ void *copy_reader_thread(void *arg) {
 
 } // namespace
 
+bool parse_fs_task_op(std::string_view s, FsTaskOp &out) {
+  if (s == "copy") { out = FsTaskOp::Copy; return true; }
+  if (s == "move") { out = FsTaskOp::Move; return true; }
+  if (s == "delete") { out = FsTaskOp::Delete; return true; }
+  if (s == "zip") { out = FsTaskOp::Zip; return true; }
+  if (s == "unzip") { out = FsTaskOp::Unzip; return true; }
+  if (s == "url_dl") { out = FsTaskOp::UrlDl; return true; }
+  return false;
+}
+
+const char *fs_task_op_name(FsTaskOp op) {
+  switch (op) {
+  case FsTaskOp::None: return "";
+  case FsTaskOp::Copy: return "copy";
+  case FsTaskOp::Move: return "move";
+  case FsTaskOp::Delete: return "delete";
+  case FsTaskOp::Zip: return "zip";
+  case FsTaskOp::Unzip: return "unzip";
+  case FsTaskOp::UrlDl: return "url_dl";
+  }
+  return "";
+}
+
 FsTaskQueue::FsTaskQueue(FsTaskHooks hooks) : hooks_(std::move(hooks)) {}
 
 FsTaskQueue::~FsTaskQueue() { pthread_mutex_destroy(&mu_); }
@@ -170,7 +193,7 @@ void FsTaskQueue::scan_size_recursive(const std::string &path, uint64_t &bytes,
   files += 1;
 }
 
-bool FsTaskQueue::start(const std::string &op, bool overwrite,
+bool FsTaskQueue::start(FsTaskOp op, bool overwrite,
                         std::vector<FsTaskItem> items, bool auto_install,
                         int &http_status, std::string &err_out) {
   pthread_mutex_lock(&mu_);
@@ -480,14 +503,15 @@ void *FsTaskQueue::worker_trampoline(void *arg) {
 
 void FsTaskQueue::worker_run() {
   pthread_mutex_lock(&mu_);
-  const std::string op = op_;
+  const FsTaskOp op = op_;
   const bool overwrite = overwrite_;
   const bool auto_install = auto_install_;
   const std::vector<FsTaskItem> items = items_;
   pthread_mutex_unlock(&mu_);
 
   uint64_t tot_b = 0, tot_f = 0;
-  if (op == "copy" || op == "move" || op == "delete" || op == "zip") {
+  if (op == FsTaskOp::Copy || op == FsTaskOp::Move || op == FsTaskOp::Delete ||
+      op == FsTaskOp::Zip) {
     for (const auto &it : items)
       scan_size_recursive(it.from, tot_b, tot_f);
   }
@@ -506,26 +530,29 @@ void FsTaskQueue::worker_run() {
       err = "Cancelled";
       break;
     }
-    if (op == "delete") {
+    switch (op) {
+    case FsTaskOp::None:
+      break;
+    case FsTaskOp::Delete:
       if (!remove_recursive(it.from, true)) {
         ok = false;
         err = "Delete failed: " + it.from;
-        break;
       }
-    } else if (op == "copy") {
+      break;
+    case FsTaskOp::Copy:
       if (!copy_recursive(it.from, it.to, overwrite, true)) {
         ok = false;
         err = is_cancelled() ? "Cancelled" : ("Copy failed: " + it.from);
-        break;
       }
-    } else if (op == "move") {
+      break;
+    case FsTaskOp::Move: {
       if (!overwrite && path_exists(it.to)) {
         ok = false;
         err = "Destination exists: " + it.to;
         break;
       }
       if (it.from == it.to)
-        continue;
+        break;
       std::string bak;
       if (overwrite && path_exists(it.to)) {
         bak = it.to + ".maxbak";
@@ -558,24 +585,26 @@ void FsTaskQueue::worker_run() {
         }
         ok = false;
         err = is_cancelled() ? "Cancelled" : ("Move failed: " + it.from);
-        break;
       }
-    } else if (op == "unzip") {
+      break;
+    }
+    case FsTaskOp::Unzip: {
       int cnt = 0;
       if (!hooks_.unzip || !hooks_.unzip(it.from, it.to, cnt, err, true)) {
         ok = false;
         if (err.empty())
           err = "Unzip failed";
-        break;
       }
-    } else if (op == "zip") {
+      break;
+    }
+    case FsTaskOp::Zip:
       if (!hooks_.zip || !hooks_.zip(it.from, it.to, err, true)) {
         ok = false;
         if (err.empty())
           err = "Zip failed";
-        break;
       }
-    } else if (op == "url_dl") {
+      break;
+    case FsTaskOp::UrlDl:
       set_current_file(it.to);
       if (!hooks_.url_dl || !hooks_.url_dl(it.from, it.to, err, true)) {
         ok = false;
@@ -586,7 +615,10 @@ void FsTaskQueue::worker_run() {
       add_progress(0, 1);
       if (auto_install && hooks_.install_pkg)
         hooks_.install_pkg(it.to);
+      break;
     }
+    if (!ok)
+      break;
   }
 
   pthread_mutex_lock(&mu_);

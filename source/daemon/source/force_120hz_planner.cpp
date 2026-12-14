@@ -43,9 +43,11 @@ struct CompiledShellCorePattern {
 
 } // namespace
 
-uintptr_t page_align_down(uintptr_t va) { return va & ~kPageMask; }
+uintptr_t Force120HzPlanner::page_align_down(uintptr_t va) {
+  return va & ~kPageMask;
+}
 
-size_t page_span_bytes(uintptr_t start_va, size_t len) {
+size_t Force120HzPlanner::page_span_bytes(uintptr_t start_va, size_t len) {
   if (len == 0)
     return 0;
   const uintptr_t aligned_start = page_align_down(start_va);
@@ -54,8 +56,8 @@ size_t page_span_bytes(uintptr_t start_va, size_t len) {
   return static_cast<size_t>(aligned_end - aligned_start);
 }
 
-bool ranges_overlap(uintptr_t a_start, size_t a_len, uintptr_t b_start,
-                    size_t b_len) {
+bool Force120HzPlanner::ranges_overlap(uintptr_t a_start, size_t a_len,
+                                       uintptr_t b_start, size_t b_len) {
   if (a_len == 0 || b_len == 0)
     return false;
   const uintptr_t a_end = a_start + a_len;
@@ -63,7 +65,7 @@ bool ranges_overlap(uintptr_t a_start, size_t a_len, uintptr_t b_start,
   return a_start < b_end && b_start < a_end;
 }
 
-bool is_nathan_drake_collection(std::string_view title_id) {
+bool Force120HzPlanner::is_nathan_drake_collection(std::string_view title_id) {
   static constexpr std::array<const char *, 8> kUccTitleIds = {
       "CUSA01399", "CUSA02320", "CUSA02343", "CUSA02344",
       "CUSA02826", "CUSA03280", "CUSA03281", "CUSA03282",
@@ -75,10 +77,9 @@ bool is_nathan_drake_collection(std::string_view title_id) {
   return false;
 }
 
-uint32_t shellcore_attr3_offset_for_fw(uint32_t fw_major) {
+uint32_t Force120HzPlanner::shellcore_attr3_offset_for_fw(uint32_t fw_major) {
   if (fw_major == 0)
     return 0;
-  // PS5 ATTRIBUTE3 offset (+8 past struct attr base) from ps-patch-system.
   if (fw_major <= 0x1060u)
     return 0x26Cu + 8u;
   if (fw_major <= 0x1300u)
@@ -86,9 +87,10 @@ uint32_t shellcore_attr3_offset_for_fw(uint32_t fw_major) {
   return 0x214u + 8u;
 }
 
-bool scan_shellcore_patterns(const TargetPatchMemory &mem, uintptr_t start,
-                             size_t size, uint32_t fw_major,
-                             uintptr_t &call_site_out, bool &is_4arg_out) {
+bool Force120HzPlanner::scan_shellcore_patterns(uintptr_t start, size_t size,
+                                                uint32_t fw_major,
+                                                uintptr_t &call_site_out,
+                                                bool &is_4arg_out) const {
   call_site_out = 0;
   is_4arg_out = false;
 
@@ -126,8 +128,8 @@ bool scan_shellcore_patterns(const TargetPatchMemory &mem, uintptr_t start,
     const size_t to_read = std::min(kScanChunkBytes, size - off);
     size_t got = 0;
     size_t skip = 0;
-    if (!mem.read_contiguous(start + off, buf.data() + carry, to_read, got,
-                             skip)) {
+    if (!mem_.read_contiguous(start + off, buf.data() + carry, to_read, got,
+                              skip)) {
       carry = 0;
       off += skip > 0 ? skip : kPageSize;
       continue;
@@ -155,10 +157,10 @@ bool scan_shellcore_patterns(const TargetPatchMemory &mem, uintptr_t start,
   return false;
 }
 
-size_t scan_section_range_for_targets(
-    const TargetPatchMemory &mem, uintptr_t range_start, size_t range_len,
+size_t Force120HzPlanner::scan_got_range(
+    uintptr_t range_start, size_t range_len,
     const std::vector<GotSlotTarget> &targets, std::vector<uint8_t> &buf,
-    bool stop_on_bss_hole, std::vector<GotSlotPatch> &slots_out) {
+    bool stop_on_bss_hole, std::vector<GotSlotPatch> &slots_out) const {
   constexpr size_t kPtrSize = sizeof(uint64_t);
   if (range_start == 0 || range_len < kPtrSize)
     return 0;
@@ -171,7 +173,7 @@ size_t scan_section_range_for_targets(
     const size_t to_read = std::min(buf.size(), range_len - off);
     size_t got = 0;
     size_t skip = 0;
-    if (!mem.read_contiguous(addr, buf.data(), to_read, got, skip)) {
+    if (!mem_.read_contiguous(addr, buf.data(), to_read, got, skip)) {
       off += skip > 0 ? skip : kPageSize;
       ++unmapped_pages;
       if (stop_on_bss_hole && off >= 64u * 1024u && unmapped_pages >= 8u)
@@ -199,6 +201,11 @@ size_t scan_section_range_for_targets(
   return found;
 }
 
+ModuleSpace
+Force120HzPlanner::make_module_space(const ModuleSpaceLayout &layout) const {
+  return ModuleSpace(mem_, layout);
+}
+
 ModuleSpace::ModuleSpace(TargetPatchMemory &mem,
                          const ModuleSpaceLayout &layout)
     : mem_(mem) {
@@ -210,12 +217,9 @@ ModuleSpace::ModuleSpace(TargetPatchMemory &mem,
     eh_cursor_ = eh_base_;
   }
   if (layout.text_start != 0 && layout.text_length != 0) {
-    // SectionTailAllocator equivalent: align the end of .text up to the page
-    // boundary and carve slack space from the tail of the last mapped page.
     const uintptr_t raw_end = layout.text_start + layout.text_length;
     const uintptr_t aligned_tail = (raw_end + 15u) & ~15ull;
-    const uintptr_t page_end =
-        (raw_end + kPageMask) & ~kPageMask;
+    const uintptr_t page_end = (raw_end + kPageMask) & ~kPageMask;
     if (page_end > aligned_tail) {
       text_cursor_ = aligned_tail;
       text_avail_ = static_cast<size_t>(page_end - aligned_tail);
@@ -257,12 +261,12 @@ bool ModuleSpace::ensure_rwx_all() const {
 }
 
 bool ModuleSpace::overlaps_allocated_pages(uintptr_t va, size_t len) const {
-  const uintptr_t p_start = page_align_down(va);
-  const size_t p_len = page_span_bytes(va, len);
+  const uintptr_t p_start = Force120HzPlanner::page_align_down(va);
+  const size_t p_len = Force120HzPlanner::page_span_bytes(va, len);
   for (const auto &r : ranges_) {
-    const uintptr_t r_start = page_align_down(r.first);
-    const size_t r_len = page_span_bytes(r.first, r.second);
-    if (ranges_overlap(p_start, p_len, r_start, r_len))
+    const uintptr_t r_start = Force120HzPlanner::page_align_down(r.first);
+    const size_t r_len = Force120HzPlanner::page_span_bytes(r.first, r.second);
+    if (Force120HzPlanner::ranges_overlap(p_start, p_len, r_start, r_len))
       return true;
   }
   return false;

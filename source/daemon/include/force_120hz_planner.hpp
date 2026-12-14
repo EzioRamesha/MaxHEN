@@ -40,23 +40,6 @@ struct ModuleSpaceLayout {
   size_t text_length = 0;
 };
 
-uintptr_t page_align_down(uintptr_t va);
-size_t page_span_bytes(uintptr_t start_va, size_t len);
-bool ranges_overlap(uintptr_t a_start, size_t a_len, uintptr_t b_start,
-                    size_t b_len);
-
-bool is_nathan_drake_collection(std::string_view title_id);
-uint32_t shellcore_attr3_offset_for_fw(uint32_t fw_major);
-
-bool scan_shellcore_patterns(const TargetPatchMemory &mem, uintptr_t start,
-                             size_t size, uint32_t fw_major,
-                             uintptr_t &call_site_out, bool &is_4arg_out);
-
-size_t scan_section_range_for_targets(
-    const TargetPatchMemory &mem, uintptr_t range_start, size_t range_len,
-    const std::vector<GotSlotTarget> &targets, std::vector<uint8_t> &buf,
-    bool stop_on_bss_hole, std::vector<GotSlotPatch> &slots_out);
-
 class ModuleSpace {
 public:
   ModuleSpace(TargetPatchMemory &mem, const ModuleSpaceLayout &layout);
@@ -75,6 +58,32 @@ private:
   uintptr_t text_cursor_ = 0;
   size_t text_avail_ = 0;
   std::vector<std::pair<uintptr_t, size_t>> ranges_;
+};
+
+class Force120HzPlanner {
+public:
+  explicit Force120HzPlanner(TargetPatchMemory &mem) : mem_(mem) {}
+
+  static uintptr_t page_align_down(uintptr_t va);
+  static size_t page_span_bytes(uintptr_t start_va, size_t len);
+  static bool ranges_overlap(uintptr_t a_start, size_t a_len, uintptr_t b_start,
+                             size_t b_len);
+  static bool is_nathan_drake_collection(std::string_view title_id);
+  static uint32_t shellcore_attr3_offset_for_fw(uint32_t fw_major);
+
+  bool scan_shellcore_patterns(uintptr_t start, size_t size, uint32_t fw_major,
+                               uintptr_t &call_site_out,
+                               bool &is_4arg_out) const;
+
+  size_t scan_got_range(uintptr_t range_start, size_t range_len,
+                        const std::vector<GotSlotTarget> &targets,
+                        std::vector<uint8_t> &buf, bool stop_on_bss_hole,
+                        std::vector<GotSlotPatch> &slots_out) const;
+
+  ModuleSpace make_module_space(const ModuleSpaceLayout &layout) const;
+
+private:
+  TargetPatchMemory &mem_;
 };
 
 } // namespace max::daemon::force_120hz
