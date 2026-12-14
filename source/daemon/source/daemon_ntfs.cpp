@@ -282,13 +282,22 @@ bool copy_local_to_ntfs_locked(ntfs_vol_t *v, const std::string &local_src,
       break;
     }
   }
+  if (nr < 0)
+    ok = false;
   ::close(rfd);
   if (ntfs_wclose(wf) != 0)
     ok = false;
-  (void)ntfs_sync(v);
-  if (!ok)
+  if (!ok) {
+    (void)ntfs_unlink(v, parent_ino, nm.c_str());
+    (void)ntfs_sync(v);
     err = "Write to NTFS failed";
-  return ok;
+    return false;
+  }
+  if (ntfs_sync(v) != 0) {
+    err = "NTFS sync failed after write";
+    return false;
+  }
+  return true;
 }
 
 bool remove_ntfs_locked(ntfs_vol_t *v, const std::string &ntfs_path,
@@ -326,7 +335,10 @@ bool remove_ntfs_locked(ntfs_vol_t *v, const std::string &ntfs_path,
     err = "ntfs_unlink failed";
     return false;
   }
-  (void)ntfs_sync(v);
+  if (ntfs_sync(v) != 0) {
+    err = "NTFS sync failed after unlink";
+    return false;
+  }
   return true;
 }
 

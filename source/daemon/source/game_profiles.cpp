@@ -7,6 +7,7 @@
 #include "globalconf.hpp"
 #include "save_data_store.hpp"
 
+#include <max/fs.h>
 #include <max/log.h>
 #include <max/notify.h>
 #include <max/settings.hpp>
@@ -53,6 +54,7 @@ struct SavedGlobalState {
 };
 
 std::mutex g_mu;
+std::mutex g_vault_mu;
 SavedGlobalState g_saved;
 
 struct PlaytimeEntry {
@@ -98,8 +100,8 @@ void save_playtime_locked() {
     if (n > 0)
       out.append(line, static_cast<size_t>(n));
   }
-  (void)SaveDataStore::atomic_write_file("/data/MaxHEN/playtime.cfg",
-                                         out.data(), out.size());
+  (void)::mkdir("/data/MaxHEN", 0777);
+  (void)write_file_atomic("/data/MaxHEN/playtime.cfg", out.data(), out.size());
 }
 
 void flush_active_playtime_locked() {
@@ -284,7 +286,7 @@ void on_game_exited(const std::string &title_id) {
     auto bg = [](void *vp) -> void * {
       std::string *t = static_cast<std::string *>(vp);
       {
-        std::lock_guard<std::mutex> lk(g_mu);
+        std::lock_guard<std::mutex> lk(g_vault_mu);
         sync_save_vault_tid_impl(*t, false);
       }
       delete t;
@@ -297,17 +299,17 @@ void on_game_exited(const std::string &title_id) {
 }
 
 void sync_save_vault_for_tid(const std::string &title_id, bool allow_restore) {
-  std::lock_guard<std::mutex> lk(g_mu);
+  std::lock_guard<std::mutex> lk(g_vault_mu);
   sync_save_vault_tid_impl(title_id, allow_restore);
 }
 
 int sync_all_save_vault() {
-  std::lock_guard<std::mutex> lk(g_mu);
+  std::lock_guard<std::mutex> lk(g_vault_mu);
   return default_save_store().sync_all_to_vault();
 }
 
 int mirror_vault_to_usb() {
-  std::lock_guard<std::mutex> lk(g_mu);
+  std::lock_guard<std::mutex> lk(g_vault_mu);
   struct stat st {}, mnt_st {};
   if (::stat("/mnt/usb0", &st) != 0 || !S_ISDIR(st.st_mode) ||
       ::stat("/mnt", &mnt_st) != 0 || st.st_dev == mnt_st.st_dev)
@@ -316,7 +318,7 @@ int mirror_vault_to_usb() {
 }
 
 std::string get_save_vault_json() {
-  std::lock_guard<std::mutex> lk(g_mu);
+  std::lock_guard<std::mutex> lk(g_vault_mu);
   std::string j = "{\"ok\":true,\"entries\":[";
   bool first = true;
   DIR *vd = ::opendir(kSaveVaultDir);
@@ -400,16 +402,17 @@ bool save_profile(const std::string &title_id, bool enabled,
     return false;
   (void)::mkdir("/data/MaxHEN", 0777);
   (void)::mkdir(kProfilesDir, 0777);
-  FILE *fp = std::fopen(profile_path(title_id).c_str(), "w");
-  if (!fp)
+  char buf[256];
+  const int n = std::snprintf(
+      buf, sizeof(buf),
+      "enabled=%d\noverlay_enabled=%d\noverlay_fps=%d\n"
+      "force_120hz=%d\nenable_fan_speed=%d\nfan_threshold=%d\n",
+      enabled ? 1 : 0, overlay_enabled ? 1 : 0, overlay_fps ? 1 : 0,
+      force_120hz ? 1 : 0, enable_fan_speed ? 1 : 0, fan_threshold);
+  if (n <= 0)
     return false;
-  std::fprintf(fp,
-               "enabled=%d\noverlay_enabled=%d\noverlay_fps=%d\n"
-               "force_120hz=%d\nenable_fan_speed=%d\nfan_threshold=%d\n",
-               enabled ? 1 : 0, overlay_enabled ? 1 : 0, overlay_fps ? 1 : 0,
-               force_120hz ? 1 : 0, enable_fan_speed ? 1 : 0, fan_threshold);
-  std::fclose(fp);
-  return true;
+  return write_file_atomic(profile_path(title_id).c_str(), buf,
+                           static_cast<size_t>(n));
 }
 
 } // namespace max::daemon::game_profiles

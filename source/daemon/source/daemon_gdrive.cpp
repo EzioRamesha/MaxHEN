@@ -2,6 +2,7 @@
 
 #include "max_cjson.hpp"
 #include "save_data_store.hpp"
+#include <max/fs.h>
 #include <max/log.h>
 
 #include <algorithm>
@@ -151,8 +152,7 @@ bool read_file_str(const char *path, std::string &out) {
 
 bool write_file_str(const char *path, const std::string &data) {
   ensure_parent_dirs();
-  return SaveDataStore::atomic_write_file(path ? path : "", data.data(),
-                                          data.size());
+  return write_file_atomic(path ? path : "", data.data(), data.size());
 }
 
 void load_locked() {

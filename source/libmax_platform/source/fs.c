@@ -45,8 +45,7 @@ bool write_file_atomic(const char *path, const void *data, size_t size) {
   if (n < 0 || (size_t)n >= sizeof(temp_path))
     return false;
 
-  unlink(temp_path);
-  const int fd = open(temp_path, O_WRONLY | O_CREAT | O_TRUNC, 0777);
+  const int fd = open(temp_path, O_WRONLY | O_CREAT | O_EXCL, 0777);
   if (fd < 0) {
     LOG_ERROR("write_file_atomic: open %s failed (%s)", temp_path,
               strerror(errno));
@@ -85,6 +84,24 @@ bool write_file_atomic(const char *path, const void *data, size_t size) {
     LOG_ERROR("write_file_atomic: rename %s failed (%s)", path, strerror(errno));
     unlink(temp_path);
     return false;
+  }
+  {
+    const char *slash = strrchr(path, '/');
+    char dir_buf[1024];
+    const char *dir_path = ".";
+    if (slash) {
+      const size_t dlen = (slash == path) ? 1u : (size_t)(slash - path);
+      if (dlen < sizeof(dir_buf)) {
+        memcpy(dir_buf, path, dlen);
+        dir_buf[dlen] = '\0';
+        dir_path = dir_buf;
+      }
+    }
+    const int dfd = open(dir_path, O_RDONLY);
+    if (dfd >= 0) {
+      (void)fsync(dfd);
+      close(dfd);
+    }
   }
   return true;
 }

@@ -113,12 +113,13 @@ std::string query_param(std::string_view query, std::string_view key) {
   return {};
 }
 
-bool extract_json_string(std::string_view json, std::string_view key,
-                         std::string &out) {
+namespace {
+
+size_t find_json_value_pos(std::string_view json, std::string_view key) {
   const std::string needle = "\"" + std::string(key) + "\"";
   size_t pos = json.find(needle);
   if (pos == std::string_view::npos)
-    return false;
+    return std::string_view::npos;
   pos += needle.size();
   while (pos < json.size() &&
          (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' ||
@@ -126,14 +127,22 @@ bool extract_json_string(std::string_view json, std::string_view key,
     ++pos;
   }
   if (pos >= json.size() || json[pos] != ':')
-    return false;
+    return std::string_view::npos;
   ++pos;
   while (pos < json.size() &&
          (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' ||
           json[pos] == '\n')) {
     ++pos;
   }
-  if (pos >= json.size() || json[pos] != '"')
+  return pos < json.size() ? pos : std::string_view::npos;
+}
+
+} // namespace
+
+bool extract_json_string(std::string_view json, std::string_view key,
+                         std::string &out) {
+  size_t pos = find_json_value_pos(json, key);
+  if (pos == std::string_view::npos || json[pos] != '"')
     return false;
   ++pos;
   std::string val;
@@ -177,16 +186,8 @@ bool extract_json_string(std::string_view json, std::string_view key,
 
 bool extract_json_int(std::string_view json, std::string_view key,
                       int64_t &out) {
-  const std::string needle = "\"" + std::string(key) + "\"";
-  size_t pos = json.find(needle);
+  const size_t pos = find_json_value_pos(json, key);
   if (pos == std::string_view::npos)
-    return false;
-  pos += needle.size();
-  while (pos < json.size() &&
-         (json[pos] == ' ' || json[pos] == '\t' || json[pos] == ':')) {
-    ++pos;
-  }
-  if (pos >= json.size())
     return false;
   const std::string tail(json.substr(pos));
   char *end = nullptr;
@@ -207,16 +208,8 @@ bool extract_json_int(std::string_view json, std::string_view key, int &out) {
 
 bool extract_json_u64(std::string_view json, std::string_view key,
                       uint64_t &out) {
-  const std::string needle = "\"" + std::string(key) + "\"";
-  size_t pos = json.find(needle);
+  const size_t pos = find_json_value_pos(json, key);
   if (pos == std::string_view::npos)
-    return false;
-  pos += needle.size();
-  while (pos < json.size() &&
-         (json[pos] == ' ' || json[pos] == '\t' || json[pos] == ':')) {
-    ++pos;
-  }
-  if (pos >= json.size())
     return false;
   const std::string tail(json.substr(pos));
   char *end = nullptr;
@@ -228,15 +221,9 @@ bool extract_json_u64(std::string_view json, std::string_view key,
 }
 
 bool extract_json_bool(std::string_view json, std::string_view key, bool &out) {
-  const std::string needle = "\"" + std::string(key) + "\"";
-  size_t pos = json.find(needle);
+  const size_t pos = find_json_value_pos(json, key);
   if (pos == std::string_view::npos)
     return false;
-  pos += needle.size();
-  while (pos < json.size() &&
-         (json[pos] == ' ' || json[pos] == '\t' || json[pos] == ':')) {
-    ++pos;
-  }
   if (json.substr(pos, 4) == "true") {
     out = true;
     return true;

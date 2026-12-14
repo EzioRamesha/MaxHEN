@@ -27,6 +27,7 @@
 #include "webui_qr.hpp"
 
 #include <max/fps_sample.h>
+#include <max/fs.h>
 #include <max/ipc_client.hpp>
 #include <max/log.h>
 #include <max/net.h>
@@ -2477,33 +2478,9 @@ void handle_client(int fd) {
                            [](const max::daemon::http::HttpRequest &rq) {
                              const size_t html_len = static_cast<size_t>(
                                  max_web_studio_html_end - max_web_studio_html_start);
-                             const std::string hdr =
-                                 "HTTP/1.1 200 OK\r\n"
-                                 "Content-Type: text/html; charset=utf-8\r\n"
-                                 "Cache-Control: no-store\r\n"
-                                 "Connection: close\r\n"
-                                 "Content-Length: " + std::to_string(html_len) + "\r\n\r\n";
-                             auto send_buf = [sfd = rq.fd](const char *data, size_t len) -> bool {
-                               size_t sent = 0;
-                               while (sent < len) {
-                                 const ssize_t n =
-                                     ::send(sfd, data + sent, len - sent, MSG_NOSIGNAL);
-                                 if (n <= 0)
-                                   return false;
-                                 sent += static_cast<size_t>(n);
-                               }
-                               return true;
-                             };
-                             if (send_buf(hdr.data(), hdr.size()) && html_len > 0) {
-                               size_t off = 0;
-                               while (off < html_len) {
-                                 const size_t chunk =
-                                     (html_len - off) > 32768 ? 32768 : (html_len - off);
-                                 if (!send_buf(max_web_studio_html_start + off, chunk))
-                                   break;
-                                 off += chunk;
-                               }
-                             }
+                             send_response(rq.fd, 200, "OK",
+                                           "text/html; charset=utf-8",
+                                           max_web_studio_html_start, html_len);
                            });
     (void)r.register_route("GET", "/api/info",
                            [](const max::daemon::http::HttpRequest &rq) {
@@ -2511,7 +2488,7 @@ void handle_client(int fd) {
                            });
     return r;
   }();
-  if (router.dispatch({fd, method, path, query, body}))
+  if (router.dispatch({fd, method, path, query, ""}))
     return;
   if (method == "GET" && path == "/api/audio/status") {
     const auto st = max::daemon::remote_audio::status();
@@ -2982,13 +2959,14 @@ void handle_client(int fd) {
       }
     }
     const std::string dest = (dir == "/" ? "/" : dir + "/") + rel;
+    const std::string part = dest + ".part";
     for (size_t i = dir.size() + 1; i < dest.size(); ++i) {
       if (dest[i] == '/')
         (void)::mkdir(dest.substr(0, i).c_str(), 0777);
     }
-    const int ufd = ::open(dest.c_str(), O_RDWR | O_CREAT, 0666);
+    const int ufd = ::open(part.c_str(), O_RDWR | O_CREAT, 0666);
     if (ufd < 0) {
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to open target file\"}");
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to open staging file\"}");
       return;
     }
     if (offset == 0 && ::ftruncate(ufd, 0) != 0) {
@@ -3023,10 +3001,15 @@ void handle_client(int fd) {
       }
       got += static_cast<uint64_t>(n);
     }
-    if (total > 0 && offset + got >= total)
+    const bool is_final_chunk = (total > 0 && offset + got >= total);
+    if (is_final_chunk)
       (void)::fsync(ufd);
     if (::close(ufd) != 0) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Close/flush failed\"}");
+      return;
+    }
+    if (is_final_chunk && ::rename(part.c_str(), dest.c_str()) != 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Finalize upload rename failed\"}");
       return;
     }
     send_json(fd, 200, "{\"ok\":true,\"written\":" + std::to_string(got) + "}");
@@ -4395,11 +4378,25 @@ void handle_client(int fd) {
                 "{\"ok\":false,\"exists\":true,\"message\":\"Destination exists\"}");
       return;
     }
-    if (overwrite && path_exists(to))
-      (void)remove_recursive(to);
+    std::string bak;
+    if (overwrite && path_exists(to) && from != to) {
+      bak = to + ".maxbak";
+      (void)remove_recursive(bak);
+      if (::rename(to.c_str(), bak.c_str()) != 0) {
+        send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to stage destination\"}");
+        return;
+      }
+    }
     bool ok = (::rename(from.c_str(), to.c_str()) == 0);
     if (!ok && errno == EXDEV) {
       ok = copy_recursive(from, to, overwrite) && remove_recursive(from);
+    }
+    if (ok) {
+      if (!bak.empty())
+        (void)remove_recursive(bak);
+    } else if (!bak.empty()) {
+      (void)remove_recursive(to);
+      (void)::rename(bak.c_str(), to.c_str());
     }
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
@@ -4759,8 +4756,9 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing content\"}");
       return;
     }
-    const bool ok = max::daemon::SaveDataStore::atomic_write_file(
-        "/data/MaxHEN/config.ini", content.data(), content.size());
+    (void)::mkdir("/data/MaxHEN", 0777);
+    const bool ok = write_file_atomic("/data/MaxHEN/config.ini", content.data(),
+                                      content.size());
     if (ok)
       (void)load_settings(true);
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
@@ -5275,12 +5273,16 @@ void handle_client(int fd) {
                   "), SSD synced. Rebooting...\"}");
     std::thread([]() {
       ::usleep(300000);
+      max::daemon::ntfs_mgr::unmount_all();
       ::sync();
+      ::sleep(1);
       using RebootFn = int (*)();
       RebootFn fn = reinterpret_cast<RebootFn>(::dlsym(RTLD_DEFAULT, "sceKernelReboot"));
       if (fn) {
         (void)fn();
+        ::sleep(10);
       }
+      ::sync();
       (void)::syscall(55, 0);
     }).detach();
     return;

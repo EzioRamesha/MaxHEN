@@ -4,7 +4,10 @@
  */
 #include "save_data_store.hpp"
 
+#include <max/tree.h>
+
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cerrno>
 #include <cstdio>
@@ -46,26 +49,21 @@ void mkdir_p(const std::string &path) {
     (void)::mkdir(cur.c_str(), 0777);
 }
 
-void remove_tree(const std::string &path) {
-  struct stat st {};
-  if (::lstat(path.c_str(), &st) != 0)
+void fsync_tree_dirs(const std::string &dir) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
     return;
-  if (S_ISDIR(st.st_mode)) {
-    DIR *d = ::opendir(path.c_str());
-    if (d) {
-      struct dirent *de = nullptr;
-      while ((de = ::readdir(d)) != nullptr) {
-        if (std::strcmp(de->d_name, ".") == 0 ||
-            std::strcmp(de->d_name, "..") == 0)
-          continue;
-        remove_tree(path + "/" + de->d_name);
-      }
-      ::closedir(d);
-    }
-    (void)::rmdir(path.c_str());
-  } else {
-    (void)::unlink(path.c_str());
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    const std::string child = dir + "/" + de->d_name;
+    struct stat st {};
+    if (::stat(child.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
+      fsync_tree_dirs(child);
   }
+  ::closedir(d);
+  SaveDataStore::fsync_dir(dir);
 }
 
 
@@ -506,24 +504,26 @@ SaveDataStore::sync_title_to_vault(const std::string &title_id,
       if (dir_has_files(live_sd)) {
         if (allow_restore)
           continue; // Skip slow backup copy on synchronous game-launch path.
-        if (copy_dir_recursive(live_sd, vault_sd)) {
-          if (dir_has_files(live_md))
-            (void)copy_dir_recursive(live_md, vault_md);
+        bool ok_sync = copy_dir_recursive(live_sd, vault_sd);
+        if (ok_sync && dir_has_files(live_md))
+          ok_sync = copy_dir_recursive(live_md, vault_md);
+        if (ok_sync) {
           if (!usb_vault_root.empty()) {
             const std::string usb_base =
                 usb_vault_root + "/" + uid + "/" + title_id;
-            (void)copy_dir_recursive(live_sd, usb_base + "/" + pair.data_sub);
-            if (dir_has_files(live_md))
+            if (copy_dir_recursive(live_sd, usb_base + "/" + pair.data_sub) &&
+                dir_has_files(live_md)) {
               (void)copy_dir_recursive(live_md, usb_base + "/" + pair.meta_sub);
+            }
           }
           ++res.synced_profiles;
         }
       } else if (allow_restore && dir_has_files(vault_sd)) {
-        if (copy_dir_recursive(vault_sd, live_sd)) {
-          if (dir_has_files(vault_md))
-            (void)copy_dir_recursive(vault_md, live_md);
+        bool ok_rest = copy_dir_recursive(vault_sd, live_sd);
+        if (ok_rest && dir_has_files(vault_md))
+          ok_rest = copy_dir_recursive(vault_md, live_md);
+        if (ok_rest)
           ++res.restored_profiles;
-        }
       }
     }
   }
@@ -549,13 +549,13 @@ int SaveDataStore::sync_all_to_vault() const {
         if (!dir_has_files(live_sd))
           continue;
         const std::string vault_base = vault_root_ + "/" + uid + "/" + tid;
-        if (copy_dir_recursive(live_sd, vault_base + "/" + pair.data_sub)) {
-          const std::string live_md =
-              home_root_ + "/" + uid + "/" + pair.meta_sub + "/" + tid;
-          if (dir_has_files(live_md))
-            (void)copy_dir_recursive(live_md, vault_base + "/" + pair.meta_sub);
+        bool ok_sync = copy_dir_recursive(live_sd, vault_base + "/" + pair.data_sub);
+        const std::string live_md =
+            home_root_ + "/" + uid + "/" + pair.meta_sub + "/" + tid;
+        if (ok_sync && dir_has_files(live_md))
+          ok_sync = copy_dir_recursive(live_md, vault_base + "/" + pair.meta_sub);
+        if (ok_sync)
           ++count;
-        }
       }
       ::closedir(sd);
     }
@@ -626,9 +626,12 @@ bool SaveDataStore::extract_tar(const std::string &tar_path,
   std::string clean_dst = dst_dir;
   while (clean_dst.size() > 1 && clean_dst.back() == '/')
     clean_dst.pop_back();
-  const std::string stage_dir = clean_dst + ".maxstage";
-  const std::string bak_dir = clean_dst + ".maxbak";
-  remove_tree(stage_dir);
+  static std::atomic<uint64_t> s_stage_seq{0};
+  const std::string suffix = "." + std::to_string(static_cast<long long>(::getpid())) +
+                             "." + std::to_string(s_stage_seq.fetch_add(1, std::memory_order_relaxed));
+  const std::string stage_dir = clean_dst + ".stage" + suffix;
+  const std::string bak_dir = clean_dst + ".bak" + suffix;
+  (void)rmtree(stage_dir.c_str());
   mkdir_p(stage_dir);
 
   bool ok = true;
@@ -712,11 +715,11 @@ bool SaveDataStore::extract_tar(const std::string &tar_path,
   ::close(in_fd);
 
   if (!ok || !saw_eof_trailer) {
-    remove_tree(stage_dir);
+    (void)rmtree(stage_dir.c_str());
     return false;
   }
 
-  fsync_dir(stage_dir);
+  fsync_tree_dirs(stage_dir);
   const size_t psl = clean_dst.find_last_of('/');
   const std::string parent =
       (psl == std::string::npos) ? "." : (psl == 0 ? "/" : clean_dst.substr(0, psl));
@@ -724,21 +727,21 @@ bool SaveDataStore::extract_tar(const std::string &tar_path,
   struct stat dst_st {};
   const bool had_existing = (::lstat(clean_dst.c_str(), &dst_st) == 0);
   if (had_existing) {
-    remove_tree(bak_dir);
+    (void)rmtree(bak_dir.c_str());
     if (::rename(clean_dst.c_str(), bak_dir.c_str()) != 0) {
-      remove_tree(stage_dir);
+      (void)rmtree(stage_dir.c_str());
       return false;
     }
   }
   if (::rename(stage_dir.c_str(), clean_dst.c_str()) != 0) {
     if (had_existing)
       (void)::rename(bak_dir.c_str(), clean_dst.c_str());
-    remove_tree(stage_dir);
+    (void)rmtree(stage_dir.c_str());
     return false;
   }
   fsync_dir(parent);
   if (had_existing)
-    remove_tree(bak_dir);
+    (void)rmtree(bak_dir.c_str());
   return true;
 }
 
@@ -750,36 +753,6 @@ void SaveDataStore::fsync_dir(const std::string &dir_path) {
     (void)::fsync(dfd);
     ::close(dfd);
   }
-}
-
-bool SaveDataStore::atomic_write_file(const std::string &path, const void *data,
-                                      size_t len) {
-  if (path.empty())
-    return false;
-  const size_t sl = path.find_last_of('/');
-  const std::string parent =
-      (sl == std::string::npos) ? "." : (sl == 0 ? "/" : path.substr(0, sl));
-  if (sl != std::string::npos && sl > 0)
-    mkdir_p(parent);
-
-  const std::string tmp =
-      path + ".tmp." + std::to_string(static_cast<long long>(::getpid()));
-  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-  if (fd < 0)
-    return false;
-  bool ok = (len == 0) || write_all(fd, data, len);
-  if (ok && ::fsync(fd) != 0)
-    ok = false;
-  if (::close(fd) != 0)
-    ok = false;
-  if (ok && ::rename(tmp.c_str(), path.c_str()) != 0)
-    ok = false;
-  if (!ok) {
-    (void)::unlink(tmp.c_str());
-    return false;
-  }
-  fsync_dir(parent);
-  return true;
 }
 
 const SaveDataStore &default_save_store() {

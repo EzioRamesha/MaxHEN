@@ -2,6 +2,7 @@
 #include "test_harness.h"
 
 #include "save_data_store.hpp"
+#include <max/fs.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -189,10 +190,10 @@ int test_tar_checksum_truncation_and_staged_rollback(void) {
   const std::string updated = read_text_file(live + "/slot0.bin");
   TEST_ASSERT_STREQ("new_data", updated.c_str());
 
-  // 4. atomic_write_file replaces file cleanly.
+  // 4. write_file_atomic replaces file cleanly with O_EXCL + fsync + parent-dir fsync.
   const std::string cfg = root + "/cfg.ini";
-  TEST_ASSERT_TRUE(SaveDataStore::atomic_write_file(cfg, "v=1\n", 4));
-  TEST_ASSERT_TRUE(SaveDataStore::atomic_write_file(cfg, "v=2\n", 4));
+  TEST_ASSERT_TRUE(write_file_atomic(cfg.c_str(), "v=1\n", 4));
+  TEST_ASSERT_TRUE(write_file_atomic(cfg.c_str(), "v=2\n", 4));
   const std::string cfg_out = read_text_file(cfg);
   TEST_ASSERT_STREQ("v=2\n", cfg_out.c_str());
   return 0;
