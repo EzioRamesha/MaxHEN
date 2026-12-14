@@ -139,6 +139,65 @@ int test_tar_roundtrip_and_traversal_rejection(void) {
   return 0;
 }
 
+int test_tar_checksum_truncation_and_staged_rollback(void) {
+  const std::string root = make_temp_dir();
+  const std::string src = root + "/src";
+  const std::string live = root + "/live_save";
+  const std::string tar_file = root + "/good.tar";
+
+  mkdir_p_test(src);
+  mkdir_p_test(live);
+  write_text_file(src + "/slot0.bin", "new_data");
+  write_text_file(live + "/slot0.bin", "existing_good_save");
+  TEST_ASSERT_TRUE(SaveDataStore::archive_tar(src, tar_file));
+
+  // 1. Corrupt checksum in header -> extract_tar must fail AND preserve live save!
+  const std::string bad_csum = root + "/bad_csum.tar";
+  {
+    const int in_fd = ::open(tar_file.c_str(), O_RDONLY);
+    const int out_fd = ::open(bad_csum.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    char buf[4096]{};
+    const ssize_t n = ::read(in_fd, buf, sizeof(buf));
+    TEST_ASSERT_TRUE(n >= 1024);
+    buf[148] = '7'; // corrupt stored checksum
+    (void)::write(out_fd, buf, static_cast<size_t>(n));
+    ::close(in_fd);
+    ::close(out_fd);
+  }
+  TEST_ASSERT_TRUE(!SaveDataStore::extract_tar(bad_csum, live));
+  const std::string preserved1 = read_text_file(live + "/slot0.bin");
+  TEST_ASSERT_STREQ("existing_good_save", preserved1.c_str());
+
+  // 2. Truncated TAR (missing 512-byte zero EOF trailer) -> must fail AND preserve live save!
+  const std::string trunc_tar = root + "/trunc.tar";
+  {
+    const int in_fd = ::open(tar_file.c_str(), O_RDONLY);
+    const int out_fd = ::open(trunc_tar.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    char buf[1024]{};
+    const ssize_t n = ::read(in_fd, buf, sizeof(buf)); // header + 1 data block, no trailer
+    TEST_ASSERT_EQ_INT(1024, static_cast<int>(n));
+    (void)::write(out_fd, buf, 1024);
+    ::close(in_fd);
+    ::close(out_fd);
+  }
+  TEST_ASSERT_TRUE(!SaveDataStore::extract_tar(trunc_tar, live));
+  const std::string preserved2 = read_text_file(live + "/slot0.bin");
+  TEST_ASSERT_STREQ("existing_good_save", preserved2.c_str());
+
+  // 3. Valid TAR atomically replaces live save.
+  TEST_ASSERT_TRUE(SaveDataStore::extract_tar(tar_file, live));
+  const std::string updated = read_text_file(live + "/slot0.bin");
+  TEST_ASSERT_STREQ("new_data", updated.c_str());
+
+  // 4. atomic_write_file replaces file cleanly.
+  const std::string cfg = root + "/cfg.ini";
+  TEST_ASSERT_TRUE(SaveDataStore::atomic_write_file(cfg, "v=1\n", 4));
+  TEST_ASSERT_TRUE(SaveDataStore::atomic_write_file(cfg, "v=2\n", 4));
+  const std::string cfg_out = read_text_file(cfg);
+  TEST_ASSERT_STREQ("v=2\n", cfg_out.c_str());
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_save_data_store_suite(void) {
@@ -147,5 +206,7 @@ extern "C" int test_save_data_store_suite(void) {
                         test_discovers_ps5_and_ps4_saves);
   fails += max_test_run("save_data_store.tar_roundtrip_and_traversal_rejection",
                         test_tar_roundtrip_and_traversal_rejection);
+  fails += max_test_run("save_data_store.tar_checksum_truncation_and_staged_rollback",
+                        test_tar_checksum_truncation_and_staged_rollback);
   return fails;
 }

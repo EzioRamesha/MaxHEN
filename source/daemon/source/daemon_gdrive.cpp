@@ -151,18 +151,8 @@ bool read_file_str(const char *path, std::string &out) {
 
 bool write_file_str(const char *path, const std::string &data) {
   ensure_parent_dirs();
-  std::string tmp = std::string(path) + ".tmp";
-  FILE *f = std::fopen(tmp.c_str(), "wb");
-  if (!f)
-    return false;
-  if (!data.empty() &&
-      std::fwrite(data.data(), 1, data.size(), f) != data.size()) {
-    std::fclose(f);
-    (void)::unlink(tmp.c_str());
-    return false;
-  }
-  std::fclose(f);
-  return ::rename(tmp.c_str(), path) == 0;
+  return SaveDataStore::atomic_write_file(path ? path : "", data.data(),
+                                          data.size());
 }
 
 void load_locked() {
@@ -221,6 +211,7 @@ bool save_config_locked() {
 std::atomic<HttpClient *> g_http_client{nullptr};
 
 #if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
+std::mutex g_tar_io_mu;
 
 void run_auto_sync_pass() {
   std::vector<std::tuple<std::string, std::string, std::string, uint64_t>> todo;
@@ -872,16 +863,19 @@ bool backup_dir(const std::string &src_dir, const std::string &archive_name,
       !ensure_saves_folder(token, folder_id, out_msg)) {
     return false;
   }
-  if (!create_tar_from_dir(src_dir, kTmpTarUpload)) {
-    out_msg = "Failed to package save directory";
-    return false;
-  }
   std::string tar_bytes;
-  const bool read_ok = read_file_str(kTmpTarUpload, tar_bytes);
-  (void)::unlink(kTmpTarUpload);
-  if (!read_ok || tar_bytes.empty()) {
-    out_msg = "Save archive is empty or unreadable";
-    return false;
+  {
+    std::lock_guard<std::mutex> tar_lk(g_tar_io_mu);
+    if (!create_tar_from_dir(src_dir, kTmpTarUpload)) {
+      out_msg = "Failed to package save directory";
+      return false;
+    }
+    const bool read_ok = read_file_str(kTmpTarUpload, tar_bytes);
+    (void)::unlink(kTmpTarUpload);
+    if (!read_ok || tar_bytes.empty()) {
+      out_msg = "Save archive is empty or unreadable";
+      return false;
+    }
   }
 
   const std::string boundary = "maxhen_gdrive_boundary_9080";
@@ -946,6 +940,7 @@ bool restore_backup(const std::string &file_id, const std::string &dest_dir,
   if (!ensure_access_token(token, out_msg))
     return false;
 
+  std::lock_guard<std::mutex> tar_lk(g_tar_io_mu);
   ensure_parent_dirs();
   const std::string dl_url = "https://www.googleapis.com/drive/v3/files/" +
                              url_encode(file_id) + "?alt=media";

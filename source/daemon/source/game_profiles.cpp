@@ -87,17 +87,19 @@ void load_playtime_locked() {
 }
 
 void save_playtime_locked() {
-  (void)::mkdir("/data/MaxHEN", 0777);
-  FILE *fp = std::fopen("/data/MaxHEN/playtime.cfg", "w");
-  if (!fp)
-    return;
+  std::string out;
+  char line[128];
   for (const auto &[tid, e] : g_playtime) {
-    std::fprintf(fp, "%s=%llu,%u,%lld\n", tid.c_str(),
-                 static_cast<unsigned long long>(e.total_sec),
-                 static_cast<unsigned>(e.sessions),
-                 static_cast<long long>(e.last_played));
+    const int n = std::snprintf(line, sizeof(line), "%s=%llu,%u,%lld\n",
+                                tid.c_str(),
+                                static_cast<unsigned long long>(e.total_sec),
+                                static_cast<unsigned>(e.sessions),
+                                static_cast<long long>(e.last_played));
+    if (n > 0)
+      out.append(line, static_cast<size_t>(n));
   }
-  std::fclose(fp);
+  (void)SaveDataStore::atomic_write_file("/data/MaxHEN/playtime.cfg",
+                                         out.data(), out.size());
 }
 
 void flush_active_playtime_locked() {
@@ -281,7 +283,10 @@ void on_game_exited(const std::string &title_id) {
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     auto bg = [](void *vp) -> void * {
       std::string *t = static_cast<std::string *>(vp);
-      sync_save_vault_tid_impl(*t, false);
+      {
+        std::lock_guard<std::mutex> lk(g_mu);
+        sync_save_vault_tid_impl(*t, false);
+      }
       delete t;
       return nullptr;
     };

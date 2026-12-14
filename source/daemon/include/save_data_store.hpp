@@ -56,6 +56,9 @@ public:
                           const std::string &tar_path);
   static bool extract_tar(const std::string &tar_path,
                           const std::string &dst_dir);
+  static bool atomic_write_file(const std::string &path, const void *data,
+                                size_t len);
+  static void fsync_dir(const std::string &dir_path);
 
 private:
   std::string home_root_;

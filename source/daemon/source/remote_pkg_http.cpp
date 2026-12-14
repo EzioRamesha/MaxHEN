@@ -19,6 +19,7 @@
 #include "plugin_manager_runtime.hpp"
 #include "plugin_ui_bridge_server.hpp"
 #include "remote_audio.hpp"
+#include "save_data_store.hpp"
 #include "sprx_plugin_manager_runtime.hpp"
 #include "webui_qr.hpp"
 
@@ -781,24 +782,42 @@ void *fs_task_worker(void *) {
         err = "Destination exists: " + it.to;
         break;
       }
-      if (overwrite && path_exists(it.to) && it.from != it.to)
-        (void)remove_recursive(it.to, false);
+      if (it.from == it.to)
+        continue;
+      std::string bak;
+      if (overwrite && path_exists(it.to)) {
+        bak = it.to + ".maxbak";
+        (void)remove_recursive(bak, false);
+        if (::rename(it.to.c_str(), bak.c_str()) != 0) {
+          ok = false;
+          err = "Failed to stage existing destination: " + it.to;
+          break;
+        }
+      }
+      bool moved = false;
       if (::rename(it.from.c_str(), it.to.c_str()) == 0) {
         uint64_t b = 0, f = 0;
         scan_size_recursive(it.to, b, f);
         fs_task_add_progress(b, f);
+        moved = true;
       } else if (errno == EXDEV) {
-        if (!copy_recursive(it.from, it.to, overwrite, true) ||
-            !remove_recursive(it.from, false)) {
-          ok = false;
-          err = g_fs_task.cancel.load(std::memory_order_acquire)
-                    ? "Cancelled"
-                    : ("Move failed: " + it.from);
-          break;
+        if (copy_recursive(it.from, it.to, overwrite, true) &&
+            remove_recursive(it.from, false)) {
+          moved = true;
         }
+      }
+      if (moved) {
+        if (!bak.empty())
+          (void)remove_recursive(bak, false);
       } else {
+        if (!bak.empty()) {
+          (void)remove_recursive(it.to, false);
+          (void)::rename(bak.c_str(), it.to.c_str());
+        }
         ok = false;
-        err = "Move failed: " + it.from;
+        err = g_fs_task.cancel.load(std::memory_order_acquire)
+                  ? "Cancelled"
+                  : ("Move failed: " + it.from);
         break;
       }
     } else if (op == "unzip") {
@@ -2676,11 +2695,21 @@ void handle_client(int fd) {
         "Cache-Control: no-store\r\n"
         "Connection: close\r\n"
         "Content-Length: " + std::to_string(html_len) + "\r\n\r\n";
-    if (send_all(fd, hdr.data(), hdr.size()) && html_len > 0) {
+    auto send_buf = [fd](const char *data, size_t len) -> bool {
+      size_t sent = 0;
+      while (sent < len) {
+        const ssize_t n = ::send(fd, data + sent, len - sent, MSG_NOSIGNAL);
+        if (n <= 0)
+          return false;
+        sent += static_cast<size_t>(n);
+      }
+      return true;
+    };
+    if (send_buf(hdr.data(), hdr.size()) && html_len > 0) {
       size_t off = 0;
       while (off < html_len) {
         const size_t chunk = (html_len - off) > 32768 ? 32768 : (html_len - off);
-        if (!send_all(fd, max_web_studio_html_start + off, chunk))
+        if (!send_buf(max_web_studio_html_start + off, chunk))
           break;
         off += chunk;
       }
@@ -3169,6 +3198,11 @@ void handle_client(int fd) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to open target file\"}");
       return;
     }
+    if (offset == 0 && ::ftruncate(ufd, 0) != 0) {
+      ::close(ufd);
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Truncate failed\"}");
+      return;
+    }
     if (::lseek(ufd, static_cast<off_t>(offset), SEEK_SET) < 0) {
       ::close(ufd);
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Seek failed\"}");
@@ -3196,7 +3230,12 @@ void handle_client(int fd) {
       }
       got += static_cast<uint64_t>(n);
     }
-    ::close(ufd);
+    if (total > 0 && offset + got >= total)
+      (void)::fsync(ufd);
+    if (::close(ufd) != 0) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Close/flush failed\"}");
+      return;
+    }
     send_json(fd, 200, "{\"ok\":true,\"written\":" + std::to_string(got) + "}");
     return;
   }
@@ -4175,7 +4214,6 @@ void handle_client(int fd) {
                 "{\"ok\":false,\"message\":\"PKG must be in /data, /user/data, or /mnt/*\"}");
       return;
     }
-    struct stat pkg_st {};
     bool force_reinstall = false;
     (void)extract_json_bool(body, "force", force_reinstall);
     const auto inst_res =
@@ -4928,10 +4966,8 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing content\"}");
       return;
     }
-    const int out_fd = ::open("/data/MaxHEN/config.ini", O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    bool ok = out_fd >= 0 && write_all_fd(out_fd, content.data(), content.size());
-    if (out_fd >= 0 && ::close(out_fd) != 0)
-      ok = false;
+    const bool ok = max::daemon::SaveDataStore::atomic_write_file(
+        "/data/MaxHEN/config.ini", content.data(), content.size());
     if (ok)
       (void)load_settings(true);
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");

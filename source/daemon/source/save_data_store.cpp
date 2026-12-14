@@ -46,6 +46,30 @@ void mkdir_p(const std::string &path) {
     (void)::mkdir(cur.c_str(), 0777);
 }
 
+void remove_tree(const std::string &path) {
+  struct stat st {};
+  if (::lstat(path.c_str(), &st) != 0)
+    return;
+  if (S_ISDIR(st.st_mode)) {
+    DIR *d = ::opendir(path.c_str());
+    if (d) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (std::strcmp(de->d_name, ".") == 0 ||
+            std::strcmp(de->d_name, "..") == 0)
+          continue;
+        remove_tree(path + "/" + de->d_name);
+      }
+      ::closedir(d);
+    }
+    (void)::rmdir(path.c_str());
+  } else {
+    (void)::unlink(path.c_str());
+  }
+}
+
+
+
 bool is_safe_tar_relpath(const std::string &rel) {
   if (rel.empty() || rel[0] == '/')
     return false;
@@ -86,6 +110,18 @@ uint64_t parse_octal(const char *src, size_t len) {
     ++i;
   }
   return val;
+}
+
+bool verify_tar_checksum(const char hdr[512]) {
+  const uint64_t stored = parse_octal(hdr + 148, 8);
+  uint64_t unsigned_sum = 0;
+  for (int i = 0; i < 512; ++i) {
+    const unsigned char b =
+        (i >= 148 && i < 156) ? static_cast<unsigned char>(' ')
+                              : static_cast<unsigned char>(hdr[i]);
+    unsigned_sum += b;
+  }
+  return stored == unsigned_sum;
 }
 
 bool write_all(int fd, const void *buf, size_t len) {
@@ -225,24 +261,39 @@ bool copy_dir_recursive_buf(const std::string &src, const std::string &dst,
         ok = false;
         continue;
       }
-      const int wfd = ::open(dp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+      const std::string tmp_dp = dp + ".maxtmp";
+      const int wfd = ::open(tmp_dp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
       if (wfd < 0) {
         ::close(rfd);
         ok = false;
         continue;
       }
+      bool file_ok = true;
       ssize_t n = 0;
       while ((n = ::read(rfd, buf.data(), buf.size())) > 0) {
         if (!write_all(wfd, buf.data(), static_cast<size_t>(n))) {
-          ok = false;
+          file_ok = false;
           break;
         }
       }
-      ::close(wfd);
+      if (n < 0)
+        file_ok = false;
+      if (file_ok && ::fsync(wfd) != 0)
+        file_ok = false;
+      if (::close(wfd) != 0)
+        file_ok = false;
       ::close(rfd);
+      if (file_ok && ::rename(tmp_dp.c_str(), dp.c_str()) != 0)
+        file_ok = false;
+      if (!file_ok) {
+        (void)::unlink(tmp_dp.c_str());
+        ok = false;
+      }
     }
   }
   ::closedir(d);
+  if (ok)
+    SaveDataStore::fsync_dir(dst);
   return ok;
 }
 
@@ -566,13 +617,24 @@ bool SaveDataStore::archive_tar(const std::string &src_dir,
 
 bool SaveDataStore::extract_tar(const std::string &tar_path,
                                 const std::string &dst_dir) {
+  if (dst_dir.empty())
+    return false;
   const int in_fd = ::open(tar_path.c_str(), O_RDONLY);
   if (in_fd < 0)
     return false;
-  mkdir_p(dst_dir);
+
+  std::string clean_dst = dst_dir;
+  while (clean_dst.size() > 1 && clean_dst.back() == '/')
+    clean_dst.pop_back();
+  const std::string stage_dir = clean_dst + ".maxstage";
+  const std::string bak_dir = clean_dst + ".maxbak";
+  remove_tree(stage_dir);
+  mkdir_p(stage_dir);
+
   bool ok = true;
+  bool saw_eof_trailer = false;
   char hdr[512];
-  char buf[32768];
+  std::vector<char> buf(32768);
   while (read_all(in_fd, hdr, sizeof(hdr))) {
     bool all_zero = true;
     for (char c : hdr) {
@@ -581,8 +643,14 @@ bool SaveDataStore::extract_tar(const std::string &tar_path,
         break;
       }
     }
-    if (all_zero)
+    if (all_zero) {
+      saw_eof_trailer = true;
       break;
+    }
+    if (!verify_tar_checksum(hdr)) {
+      ok = false;
+      break;
+    }
 
     std::string rel(hdr, strnlen(hdr, 100));
     while (!rel.empty() && rel.back() == '/')
@@ -595,7 +663,7 @@ bool SaveDataStore::extract_tar(const std::string &tar_path,
       ok = false;
       break;
     }
-    const std::string full = dst_dir + "/" + rel;
+    const std::string full = stage_dir + "/" + rel;
     if (typeflag == '5') {
       mkdir_p(full);
     } else if (typeflag == '0' || typeflag == '\0') {
@@ -609,26 +677,29 @@ bool SaveDataStore::extract_tar(const std::string &tar_path,
       }
       uint64_t rem = sz;
       while (rem > 0) {
-        const size_t want = rem > sizeof(buf) ? sizeof(buf) : static_cast<size_t>(rem);
-        if (!read_all(in_fd, buf, want) || !write_all(out_fd, buf, want)) {
+        const size_t want = rem > buf.size() ? buf.size() : static_cast<size_t>(rem);
+        if (!read_all(in_fd, buf.data(), want) ||
+            !write_all(out_fd, buf.data(), want)) {
           ok = false;
           break;
         }
         rem -= want;
       }
-      ::close(out_fd);
+      if (ok && ::fsync(out_fd) != 0)
+        ok = false;
+      if (::close(out_fd) != 0)
+        ok = false;
       if (!ok)
         break;
-      if (pad > 0 && !read_all(in_fd, buf, pad)) {
+      if (pad > 0 && !read_all(in_fd, buf.data(), pad)) {
         ok = false;
         break;
       }
     } else {
-      // Skip unknown entry payload safely.
       uint64_t skip = sz + pad;
       while (skip > 0) {
-        const size_t want = skip > sizeof(buf) ? sizeof(buf) : static_cast<size_t>(skip);
-        if (!read_all(in_fd, buf, want)) {
+        const size_t want = skip > buf.size() ? buf.size() : static_cast<size_t>(skip);
+        if (!read_all(in_fd, buf.data(), want)) {
           ok = false;
           break;
         }
@@ -639,7 +710,76 @@ bool SaveDataStore::extract_tar(const std::string &tar_path,
     }
   }
   ::close(in_fd);
-  return ok;
+
+  if (!ok || !saw_eof_trailer) {
+    remove_tree(stage_dir);
+    return false;
+  }
+
+  fsync_dir(stage_dir);
+  const size_t psl = clean_dst.find_last_of('/');
+  const std::string parent =
+      (psl == std::string::npos) ? "." : (psl == 0 ? "/" : clean_dst.substr(0, psl));
+
+  struct stat dst_st {};
+  const bool had_existing = (::lstat(clean_dst.c_str(), &dst_st) == 0);
+  if (had_existing) {
+    remove_tree(bak_dir);
+    if (::rename(clean_dst.c_str(), bak_dir.c_str()) != 0) {
+      remove_tree(stage_dir);
+      return false;
+    }
+  }
+  if (::rename(stage_dir.c_str(), clean_dst.c_str()) != 0) {
+    if (had_existing)
+      (void)::rename(bak_dir.c_str(), clean_dst.c_str());
+    remove_tree(stage_dir);
+    return false;
+  }
+  fsync_dir(parent);
+  if (had_existing)
+    remove_tree(bak_dir);
+  return true;
+}
+
+void SaveDataStore::fsync_dir(const std::string &dir_path) {
+  if (dir_path.empty())
+    return;
+  const int dfd = ::open(dir_path.c_str(), O_RDONLY);
+  if (dfd >= 0) {
+    (void)::fsync(dfd);
+    ::close(dfd);
+  }
+}
+
+bool SaveDataStore::atomic_write_file(const std::string &path, const void *data,
+                                      size_t len) {
+  if (path.empty())
+    return false;
+  const size_t sl = path.find_last_of('/');
+  const std::string parent =
+      (sl == std::string::npos) ? "." : (sl == 0 ? "/" : path.substr(0, sl));
+  if (sl != std::string::npos && sl > 0)
+    mkdir_p(parent);
+
+  const std::string tmp =
+      path + ".tmp." + std::to_string(static_cast<long long>(::getpid()));
+  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0)
+    return false;
+  bool ok = (len == 0) || write_all(fd, data, len);
+  if (ok && ::fsync(fd) != 0)
+    ok = false;
+  if (::close(fd) != 0)
+    ok = false;
+  if (ok && ::rename(tmp.c_str(), path.c_str()) != 0)
+    ok = false;
+  if (!ok) {
+    (void)::unlink(tmp.c_str());
+    return false;
+  }
+  fsync_dir(parent);
+  return true;
 }
 
 const SaveDataStore &default_save_store() {
