@@ -1,5 +1,7 @@
 #include "daemon_ntfs.hpp"
 
+#include <max/log.h>
+
 extern "C" {
 #include "bdev.h"
 #include "ntfs.h"
