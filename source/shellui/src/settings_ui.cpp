@@ -5,12 +5,14 @@
 
 #include "hooked_funcs.hpp"
 #include "ipc.hpp" // shellui_log + IPC_Client
+#include "shellui_runtime.hpp"
 #include "toolbox_i18n.hpp"
 #include <max/log_settings.hpp>
 #include <max/platform.h>
 #include <max/ready.h>
 #include <max/settings.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -31,8 +33,44 @@ struct OverlayLayoutCache {
 std::mutex g_overlay_mutex;
 OverlayLayoutCache g_overlay_cache;
 
+float safe_area_ratio() {
+  static float cached_ratio = 1.0f;
+  static auto next_read = std::chrono::steady_clock::time_point::min();
+  const auto now = std::chrono::steady_clock::now();
+  if (now < next_read)
+    return cached_ratio;
+  next_read = now + std::chrono::seconds(1);
+
+  float ratio = 1.0f;
+  MonoImage *pui = max::shellui::runtime().pui_img;
+  if (pui && mono_class_from_name) {
+    MonoClass *sys_cls =
+        mono_class_from_name(pui, "Sce.PlayStation.HighLevel.UI2", "UISystem");
+    MonoClass *layout_cls = mono_class_from_name(
+        pui, "Sce.PlayStation.HighLevel.UI2", "LayoutSettings");
+    if (sys_cls && layout_cls) {
+      MonoObject *settings_obj =
+          Get_Property<MonoObject *>(sys_cls, nullptr, "LayoutSettings");
+      if (settings_obj) {
+        const float scale =
+            Get_Property<float>(layout_cls, settings_obj, "SafeAreaScale");
+        if (std::isfinite(scale) && scale >= 0.8f && scale <= 1.0f)
+          ratio = scale;
+      }
+    }
+  }
+  cached_ratio = ratio;
+  return cached_ratio;
+}
+
 OverlayLayout compute_layout_for(float screen_w, float screen_h,
                                  const max::Settings &s) {
+  const float safe = safe_area_ratio();
+  const float inset_x = screen_w * (1.0f - safe) * 0.5f;
+  const float inset_y = screen_h * (1.0f - safe) * 0.5f;
+  const float usable_w = screen_w - inset_x * 2.0f;
+  const float usable_h = screen_h - inset_y * 2.0f;
+
   max::overlay::Metrics metrics{};
   metrics.enabled = s.overlay_enabled;
   metrics.show_fps = s.overlay_fps;
@@ -45,14 +83,15 @@ OverlayLayout compute_layout_for(float screen_w, float screen_h,
   metrics.font_size_pt = max::overlay_font_pt(s.overlay_font_size);
   metrics.order = s.overlay_order;
   OverlayLayout out = max::overlay::compute_overlay_layout(
-      screen_w, screen_h, max::overlay::bar_edge_from_pos(s.overlay_pos),
+      usable_w, usable_h, max::overlay::bar_edge_from_pos(s.overlay_pos),
       max::overlay::bar_align_from_value(s.overlay_align), metrics);
-  out.bar_x += static_cast<float>(s.overlay_offset_x);
-  out.bar_y += static_cast<float>(s.overlay_offset_y);
+  out.bar_x += inset_x + static_cast<float>(s.overlay_offset_x);
+  out.bar_y += inset_y + static_cast<float>(s.overlay_offset_y);
+  const float min_bar_y = inset_y;
   const float max_bar_y =
-      (screen_h > out.bar_h) ? (screen_h - out.bar_h) : 0.0f;
-  if (out.bar_y < 0.0f)
-    out.bar_y = 0.0f;
+      inset_y + ((usable_h > out.bar_h) ? (usable_h - out.bar_h) : 0.0f);
+  if (out.bar_y < min_bar_y)
+    out.bar_y = min_bar_y;
   else if (out.bar_y > max_bar_y)
     out.bar_y = max_bar_y;
   out.screen_w = screen_w;

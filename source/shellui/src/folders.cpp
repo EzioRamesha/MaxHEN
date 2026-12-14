@@ -100,7 +100,7 @@ std::mutex spaces_lock;
 std::map<std::string, char> title_spaces;
 std::string options_title;
 std::chrono::steady_clock::time_point options_time;
-bool menu_active = false;
+std::string active_menu_title;
 std::chrono::steady_clock::time_point menu_until;
 int rename_index = -1;
 std::chrono::steady_clock::time_point rename_time;
@@ -147,7 +147,7 @@ std::string read_text_file(const char *path) {
 }
 
 bool valid_title(const std::string &id) {
-  if (id.size() != 9)
+  if (id.size() != 9 || id == "NPXS40071" || id == "NPXS40139")
     return false;
   for (char c : id)
     if (!std::isalnum(static_cast<unsigned char>(c)))
@@ -1046,6 +1046,7 @@ void remember_folder_options(const std::string &title) {
   if (!valid_title(title))
     return;
   std::lock_guard<std::mutex> guard(folders_lock);
+  active_menu_title.clear();
   options_title = title;
   options_time = std::chrono::steady_clock::now();
 }
@@ -1054,9 +1055,10 @@ FolderMenuStep folder_menu_step(const std::string &title,
                                 std::string *folder_title) {
   std::lock_guard<std::mutex> guard(folders_lock);
   const auto now = std::chrono::steady_clock::now();
-  if (menu_active && now < menu_until)
+  if (!active_menu_title.empty() && now < menu_until &&
+      (title.empty() || title == active_menu_title))
     return FolderMenuStep::Drop;
-  menu_active = false;
+  active_menu_title.clear();
   if (options_title.empty())
     return FolderMenuStep::None;
   if (now - options_time > kOptionsWindow) {
@@ -1067,8 +1069,7 @@ FolderMenuStep folder_menu_step(const std::string &title,
     return FolderMenuStep::None;
   if (folder_title)
     *folder_title = options_title;
-  options_title.clear();
-  menu_active = true;
+  active_menu_title.swap(options_title);
   menu_until = now + kMenuBuildWindow;
   return FolderMenuStep::Start;
 }

@@ -55,8 +55,17 @@ struct Ps4BgftHeap {
   size_t size;
 };
 
+struct Ps4BgftProgress {
+  uint32_t bits;
+  int error;
+  uint64_t length, transferred, length_total, transferred_total;
+  uint32_t index, count, remaining, remaining_total;
+  int preparing, copying;
+};
+
 static_assert(sizeof(Ps4BgftParam) == 104, "PS4 BGFT param ABI mismatch");
 static_assert(sizeof(Ps4BgftParamEx) == 112, "PS4 BGFT param_ex ABI mismatch");
+static_assert(sizeof(Ps4BgftProgress) == 64, "PS4 BGFT progress ABI mismatch");
 
 struct Ps4BgftState {
   std::mutex mu;
@@ -66,6 +75,7 @@ struct Ps4BgftState {
   int (*reg_local)(Ps4BgftParamEx *, int *) = nullptr;
   int (*reg_remote)(Ps4BgftParam *, int *) = nullptr;
   int (*start)(int) = nullptr;
+  int (*progress)(int, Ps4BgftProgress *) = nullptr;
   int (*stop)(int) = nullptr;
   int (*unregister)(int) = nullptr;
   int (*find)(const char *, int, int *) = nullptr;
@@ -112,6 +122,8 @@ bool ensure_bgft_ready() {
                           "sceBgftServiceIntDebugDownloadRegisterPkg"));
   g_bgft.start = reinterpret_cast<int (*)(int)>(
       kernel_dynlib_dlsym(-1, bgft_handle, "sceBgftServiceDownloadStartTask"));
+  g_bgft.progress = reinterpret_cast<int (*)(int, Ps4BgftProgress *)>(
+      kernel_dynlib_dlsym(-1, bgft_handle, "sceBgftServiceDownloadGetProgress"));
   g_bgft.stop = reinterpret_cast<int (*)(int)>(
       kernel_dynlib_dlsym(-1, bgft_handle, "sceBgftServiceDownloadStopTask"));
   g_bgft.unregister = reinterpret_cast<int (*)(int)>(kernel_dynlib_dlsym(
@@ -158,7 +170,8 @@ bool ensure_bgft_ready() {
 }
 
 bool read_ps4_pkg_meta(const char *raw_path, std::string &canon_path,
-                       std::string &content_id, uint64_t &pkg_size) {
+                       std::string &content_id, uint64_t &pkg_size,
+                       bool &is_patch) {
   if (!raw_path || !raw_path[0])
     return false;
   char resolved[PATH_MAX]{};
@@ -209,6 +222,47 @@ bool read_ps4_pkg_meta(const char *raw_path, std::string &canon_path,
       return false;
     }
   }
+  if (canon_path.compare(0, 6, "/data/") == 0)
+    canon_path = "/user" + canon_path;
+  uint32_t flags = 0;
+  for (unsigned i = 0x78; i < 0x7C; ++i)
+    flags = (flags << 8) | hdr[i];
+  is_patch = (std::memcmp(hdr + 0x74, "\x00\x00\x00\x1e", 4) == 0) ||
+             (std::memcmp(hdr + 0x74, "\x00\x00\x00\x1a", 4) == 0 &&
+              (flags & (0x00100000u | 0x40000000u)) != 0);
+  return true;
+}
+
+bool resolve_ps4_update_slot(const std::string &content_id, uint32_t &slot) {
+  if (content_id.size() < 16)
+    return false;
+  static int appinst_mod = -1;
+  static bool appinst_init = false;
+  if (appinst_mod < 0) {
+    appinst_mod = sceKernelLoadStartModule(
+        "/system/common/lib/libSceAppInstUtil.sprx", 0, nullptr, 0, nullptr,
+        nullptr);
+  }
+  if (appinst_mod < 0)
+    return false;
+  auto init_fn = reinterpret_cast<int (*)()>(kernel_dynlib_dlsym(
+      -1, static_cast<uint32_t>(appinst_mod), "sceAppInstUtilInitialize"));
+  auto slot_fn = reinterpret_cast<int (*)(const char *, uint32_t *)>(
+      kernel_dynlib_dlsym(-1, static_cast<uint32_t>(appinst_mod),
+                          "sceAppInstUtilGetPrimaryAppSlot"));
+  if (!init_fn || !slot_fn)
+    return false;
+  if (!appinst_init) {
+    (void)init_fn();
+    appinst_init = true;
+  }
+  const std::string title = content_id.substr(7, 9);
+  const int rc = slot_fn(title.c_str(), &slot);
+  if (rc != 0) {
+    LOG_WARN("[PS4-PKG] sceAppInstUtilGetPrimaryAppSlot(%s) failed: 0x%08x",
+             title.c_str(), static_cast<unsigned>(rc));
+    return false;
+  }
   return true;
 }
 } // namespace
@@ -221,7 +275,9 @@ extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
   std::string path = pkg_path;
   std::string content_id;
   uint64_t size = 0;
-  if (!remote_url && !read_ps4_pkg_meta(pkg_path, path, content_id, size))
+  bool is_patch = false;
+  if (!remote_url &&
+      !read_ps4_pkg_meta(pkg_path, path, content_id, size, is_patch))
     return false;
 
   std::lock_guard<std::mutex> lk(g_bgft.mu);
@@ -267,22 +323,33 @@ extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
                   "",              "",
                   "",              size};
   params.slot = 0;
+  if (!remote_url && is_patch)
+    (void)resolve_ps4_update_slot(content_id, params.slot);
 
   int task_id = -1;
   int rc = remote_url ? g_bgft.reg_remote(&params.param, &task_id)
                       : g_bgft.reg_local(&params, &task_id);
-  if (static_cast<uint32_t>(rc) == 0x80990086u && !content_id.empty() &&
+  const uint32_t urc = static_cast<uint32_t>(rc);
+  if ((urc == 0x80990086u || urc == 0x80990015u) && !content_id.empty() &&
       g_bgft.find && g_bgft.unregister) {
     bool cleared = false;
     for (int sub_type = 0; sub_type < 5; ++sub_type) {
       int stale_task = -1;
       if (g_bgft.find(content_id.c_str(), sub_type, &stale_task) == 0 &&
           stale_task >= 0) {
+        if (g_bgft.progress) {
+          Ps4BgftProgress prog{};
+          if (g_bgft.progress(stale_task, &prog) == 0 && prog.error == 0) {
+            LOG_INFO("[PS4-PKG] Preserving active task %d for %s (sub=%d)",
+                     stale_task, content_id.c_str(), sub_type);
+            continue;
+          }
+        }
         if (g_bgft.stop)
           (void)g_bgft.stop(stale_task);
         if (g_bgft.unregister(stale_task) == 0) {
           cleared = true;
-          LOG_INFO("[PS4-PKG] Cleared stale queued task %d for %s (sub=%d)",
+          LOG_INFO("[PS4-PKG] Released failed duplicate task %d for %s (sub=%d)",
                    stale_task, content_id.c_str(), sub_type);
         }
       }

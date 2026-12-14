@@ -255,7 +255,7 @@ void run_auto_sync_pass() {
     if (ude->d_name[0] == '.')
       continue;
     const std::string uid = ude->d_name;
-    for (const char *sub : {"savedata_prospero", "savedata"}) {
+    for (const char *sub : {"savedata_prospero", "savedata_prospero_meta", "savedata"}) {
       const std::string root = "/user/home/" + uid + "/" + sub;
       DIR *sd = ::opendir(root.c_str());
       if (!sd)
@@ -415,6 +415,8 @@ bool http_request(const std::string &method, const std::string &url,
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
     curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE,
                      static_cast<curl_off_t>(body.size()));
+    if (body.size() > 65536)
+      curl_easy_setopt(curl, CURLOPT_TIMEOUT, 600L);
   } else if (method != "GET") {
     curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
   }
@@ -1121,12 +1123,27 @@ bool backup_dir(const std::string &src_dir, const std::string &archive_name,
           "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size",
           token, "multipart/related; boundary=" + boundary, body, code, resp,
           out_msg)) {
+    LOG_ERROR("[gdrive] upload %s failed: %s", archive_name.c_str(),
+              out_msg.c_str());
     return false;
   }
   if (code != 200) {
-    out_msg = "Google Drive upload failed (HTTP " + std::to_string(code) + ")";
+    std::string detail;
+    if (!resp.empty()) {
+      cJSON *err_root = cJSON_Parse(resp.c_str());
+      cJSON *err_obj = err_root ? cJSON_GetObjectItemCaseSensitive(err_root, "error") : nullptr;
+      detail = err_obj ? max_cjson::string_item(err_obj, "message", "") : "";
+      if (err_root)
+        cJSON_Delete(err_root);
+    }
+    LOG_ERROR("[gdrive] upload %s HTTP %ld: %s", archive_name.c_str(), code,
+              resp.c_str());
+    out_msg = "Google Drive upload failed (HTTP " + std::to_string(code) +
+              (detail.empty() ? ")" : (": " + detail + ")"));
     return false;
   }
+  LOG_INFO("[gdrive] uploaded %s (%zu bytes) to folder %s",
+           archive_name.c_str(), tar_bytes.size(), folder_id.c_str());
   out_msg = "Uploaded " + archive_name + " to Google Drive (" +
             std::to_string(tar_bytes.size()) + " bytes)";
   return true;

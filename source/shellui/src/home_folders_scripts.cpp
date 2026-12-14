@@ -57,10 +57,7 @@ along with this program; see the file COPYING. If not, see
     } catch (e) {}
   }
 
-  if (typeof g.HermesInternal === "undefined") {
-    say("capture not needed, the engine is not Hermes");
-    return;
-  }
+  var hermes = typeof g.HermesInternal !== "undefined";
 
   if (g.__maxhenRequire || g.__maxhenCapturing) {
     say("capture skipped, " +
@@ -72,6 +69,7 @@ along with this program; see the file COPYING. If not, see
   var original = proto && proto.call;
   var limit = 4000;
   var calls = 0;
+  var uncached = "";
 
   if (typeof original !== "function") {
     say("capture impossible, Function.prototype.call is " + typeof original);
@@ -90,21 +88,31 @@ along with this program; see the file COPYING. If not, see
   function hook() {
     calls++;
 
+    if (!hermes && typeof g.__haul_application !== "undefined") {
+      release("not needed, the bundle is haul,");
+      return original.apply(this, arguments);
+    }
+
     if (arguments.length === 4) {
       var module = arguments[1];
       var exports = arguments[2];
       var require = arguments[3];
 
       if (typeof require === "function" && module &&
-          typeof module === "object" && module.exports === exports &&
-          require.c && require.m) {
-        g.__maxhenRequire = require;
-        release("captured");
+          typeof module === "object" && module.exports === exports) {
+        if (require.c && require.m) {
+          g.__maxhenRequire = require;
+          release("captured");
+        } else if (!uncached) {
+          uncached = "require without " + (require.c ? "" : "c") +
+                     (require.c || require.m ? "" : " and ") +
+                     (require.m ? "" : "m") + " seen, ";
+        }
       }
     }
 
     if (calls >= limit && g.__maxhenCapturing)
-      release("gave up");
+      release((uncached || "") + "gave up");
 
     return original.apply(this, arguments);
   }
@@ -116,7 +124,8 @@ along with this program; see the file COPYING. If not, see
     g.__maxhenCapturing = false;
     say("could not replace Function.prototype.call");
   } else {
-    say("capture armed, console " + typeof g.console + ", logging hook " +
+    say("capture armed on " + (hermes ? "Hermes" : "a non-Hermes engine") +
+        ", console " + typeof g.console + ", logging hook " +
         typeof g.nativeLoggingHook);
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -287,27 +296,45 @@ along with this program; see the file COPYING. If not, see
     return out;
   };
 
+  function haulNames() {
+    var names = ["__haul_application"];
+
+    try {
+      var keys = Object.getOwnPropertyNames(g);
+
+      for (var i = 0; i < keys.length; i++)
+        if (keys[i].indexOf("__haul_") === 0 && names.indexOf(keys[i]) < 0)
+          names.push(keys[i]);
+    } catch (e) {}
+
+    return names;
+  }
+
   function seedHaul() {
-    var haul = g.__haul_application;
+    var names = haulNames();
 
-    if (!haul || typeof haul.l !== "function")
-      return null;
+    for (var n = 0; n < names.length; n++) {
+      var haul = g[names[n]];
 
-    var load = haul.l;
-    var found = null;
+      if (!haul || typeof haul.l !== "function")
+        continue;
 
-    for (var s = 0; s < 5 && !found; s++) {
-      try {
-        load(s, function (module, exports, require) {
-          found = require;
-        });
-      } catch (e) {}
+      var load = haul.l;
+      var found = null;
+
+      for (var s = 0; s < 5 && !found; s++) {
+        try {
+          load(s, function (module, exports, require) {
+            found = require;
+          });
+        } catch (e) {}
+      }
+
+      if (found && found.c)
+        return {kind: "haul", haul: haul, require: found, cache: found.c};
     }
 
-    if (!found || !found.c)
-      return null;
-
-    return {kind: "haul", haul: haul, require: found, cache: found.c};
+    return null;
   }
 
   NX.access = function () {
@@ -331,7 +358,8 @@ along with this program; see the file COPYING. If not, see
                (g.__maxhenCapture || "not run") + ", engine " +
                (typeof g.HermesInternal === "undefined" ? "not Hermes" : "Hermes") +
                ", captured require " + typeof captured + ", haul " +
-               typeof g.__haul_application + ", base_dll " + typeof g.base_dll;
+               typeof g.__haul_application + " (" + haulNames().join(",") +
+               "), base_dll " + typeof g.base_dll;
 
     if (access.kind) {
       var ids = NX.names(access.cache);
@@ -686,6 +714,9 @@ along with this program; see the file COPYING. If not, see
   var WEBPACK = {list: 46, atom: 7};
   var LABEL_RETRY = 1000;
   var LABEL_TRIES = 10;
+  var LIST_TRIES = 15;
+  var TILE_LIMIT = 14;
+  var LIST_RETRY_DELAY = 1000;
   var LABEL_BACK = {
     backgroundColor: "rgba(16, 16, 16, 0.8)",
     borderRadius: 6,
@@ -920,6 +951,13 @@ along with this program; see the file COPYING. If not, see
   }
 
   function fold(source, space) {
+    for (var i = 0; source && i < source.length; i++) {
+      if (!source[i]) {
+        delete foldedLists[space];
+        return source;
+      }
+    }
+
     var out = foldList(source, space);
 
     if (out && out.length) {
@@ -927,6 +965,8 @@ along with this program; see the file COPYING. If not, see
 
       if (space === SPACE)
         nudgeHome();
+    } else {
+      delete foldedLists[space];
     }
 
     return out;
@@ -982,7 +1022,8 @@ along with this program; see the file COPYING. If not, see
     var wrapped = function () {
       var result = original.apply(this, arguments);
 
-      if (Recoil && position && visibility)
+      if (Recoil && typeof Recoil.useRecoilCallback === "function" &&
+          position && visibility)
         resetVertical = Recoil.useRecoilCallback(function (store) {
           return function () {
             store.set(position, "home");
@@ -1263,10 +1304,14 @@ along with this program; see the file COPYING. If not, see
     if (!list || !list.length)
       return;
 
-    var index = Math.min(previous.index, list.length - 1);
+    var index = list.findIndex(function(tile) {
+      return tile && tile.id === previous.item.id;
+    });
+    if (index < 0)
+      index = Math.max(0, Math.min(previous.index, list.length - 1));
     var item = list[index];
 
-    if (!item || item === previous.item)
+    if (!item || (item === previous.item && index === previous.index))
       return;
 
     log("focus moved from " + previous.item.id + " to " + item.id +
@@ -1279,6 +1324,126 @@ along with this program; see the file COPYING. If not, see
     } catch (e) {
       log("refocusing the hub failed: " + e);
     }
+  }
+
+  var tileLimit = 0;
+
+  function homeTileLimit() {
+    if (tileLimit)
+      return tileLimit;
+
+    var found = NX.modules(function (exports) {
+      return typeof exports.DEFAULT_MAX_TILES === "number" &&
+             exports.DEFAULT_MAX_TILES > 0;
+    });
+
+    tileLimit = found.length ? found[0].exports.DEFAULT_MAX_TILES : TILE_LIMIT;
+    log("home row holds " + tileLimit + " tile(s)" +
+        (found.length ? " (module " + found[0].id + ")" : " (default)"));
+
+    return tileLimit;
+  }
+
+  var surplus = {};
+
+  function folderTitleCount() {
+    var count = 0;
+
+    for (var i = 0; i < folders.length; i++)
+      count += folders[i].titles.length;
+
+    return count;
+  }
+
+  function widenLoader(loader) {
+    var loadMany = loader.loadMany;
+
+    loader.loadMany = function (keys) {
+      var extra = folderTitleCount();
+
+      if (!extra || !Array.isArray(keys)) {
+        surplus = {};
+        return loadMany.apply(this, arguments);
+      }
+
+      var asked = {};
+      var wider = [];
+
+      for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
+
+        if (!key || typeof key.maxTiles !== "number") {
+          wider.push(key);
+          continue;
+        }
+
+        var copy = NX.copy(key);
+
+        copy.maxTiles = key.maxTiles + extra;
+        asked[key.id] = key.maxTiles;
+        wider.push(copy);
+      }
+
+      return loadMany.call(this, wider).then(function (lists) {
+        var counts = {};
+
+        for (var j = 0; j < wider.length; j++) {
+          var id = wider[j] && wider[j].id;
+
+          if (asked.hasOwnProperty(id) && Array.isArray(lists[j]))
+            counts[id] = Math.max(0, lists[j].length - asked[id]);
+        }
+
+        surplus = counts;
+        trace("widen", "asked for " + extra + " more tile(s) so titles " +
+                           "past the row can take the place of folder " +
+                           "members, got " + NX.show(counts, 80));
+
+        return lists;
+      });
+    };
+  }
+
+  function patchLoader(exports) {
+    var original = exports && exports.default;
+
+    if (typeof original !== "function")
+      return false;
+
+    if (original.nexhen)
+      return true;
+
+    var make = function () {
+      var loader = original.apply(this, arguments);
+
+      if (loader && typeof loader.loadMany === "function")
+        widenLoader(loader);
+
+      return loader;
+    };
+
+    make.nexhen = true;
+    exports.default = make;
+
+    return exports.default === make;
+  }
+
+  function fitRow(out, space, limit) {
+    var dropped = [];
+
+    for (var r = out.length - 1; out.length > limit && r >= 0; r--)
+      if (!isFolder(out[r].id) && out[r].titleId !== LIBRARY_TITLES[space])
+        dropped.push(out.splice(r, 1)[0].titleId);
+
+    for (var f = out.length - 1; out.length > limit && f >= 0; f--)
+      if (isFolder(out[f].id))
+        dropped.push(out.splice(f, 1)[0].experienceName);
+
+    if (dropped.length)
+      trace("fit|" + space, space + " row kept to " + limit +
+                                " tile(s), left out " + dropped.join(","));
+
+    return out;
   }
 
   function foldList(source, space) {
@@ -1323,7 +1488,8 @@ along with this program; see the file COPYING. If not, see
       if (isFolder(item.id))
         continue;
 
-      if (!owner.hasOwnProperty(item.titleId)) {
+      if (item.titleId === LIBRARY_TITLES[space] ||
+          !owner.hasOwnProperty(item.titleId)) {
         out.push(item);
         continue;
       }
@@ -1377,6 +1543,17 @@ along with this program; see the file COPYING. If not, see
       out = before.concat([out[library]], after);
     }
 
+    out = fitRow(out, space,
+                 Math.max(homeTileLimit(),
+                          source.length - (surplus[space] || 0)));
+    library = -1;
+
+    for (var c = 0; c < out.length; c++)
+      if (out[c].titleId === LIBRARY_TITLES[space]) {
+        library = c;
+        break;
+      }
+
     var sizes = [];
     var made = 0;
 
@@ -1413,6 +1590,10 @@ along with this program; see the file COPYING. If not, see
     }
 
     var Recoil = access.require(4);
+
+    if (!Recoil || typeof Recoil.atom !== "function" ||
+        typeof Recoil.selectorFamily !== "function")
+      return false;
 
     versionAtom = Recoil.atom({
       key: "maxhenFoldersVersion",
@@ -1931,6 +2112,32 @@ along with this program; see the file COPYING. If not, see
       apply(HAUL.select);
     }
 
+    function discoverLater(tries) {
+      if (listPatched || !tries || typeof g.setTimeout !== "function")
+        return;
+
+      g.setTimeout(function () {
+        if (listPatched)
+          return;
+
+        try {
+          listPatched = discoverList();
+        } catch (e) {
+          log("looking for the tile list failed: " + e);
+        }
+
+        if (!listPatched) {
+          discoverLater(tries - 1);
+          return;
+        }
+
+        log("tile list patched");
+        imagePatched = imagePatched || NX.elements(labelElement);
+        log("tile image " + (imagePatched ? "patched" : "not patched"));
+        styleLabelLater(LABEL_TRIES);
+      }, LIST_RETRY_DELAY);
+    }
+
     access.haul.l = function (id) {
       var result = load.apply(this, arguments);
 
@@ -1946,6 +2153,7 @@ along with this program; see the file COPYING. If not, see
 
     applyAll();
     styleLabel();
+    discoverLater(LIST_TRIES);
   }
 
   function requireQuiet(id) {
@@ -2053,6 +2261,15 @@ along with this program; see the file COPYING. If not, see
           " in module " + id);
     } catch (e) {
       log("patching tile options failed: " + e);
+    }
+  });
+
+  NX.watch("BROKEN_HUB_URI", function (exports, id) {
+    try {
+      log("tile fetch " + (patchLoader(exports) ? "widened" : "not widened") +
+          " in module " + id);
+    } catch (e) {
+      log("widening the tile fetch failed: " + e);
     }
   });
 
@@ -2685,18 +2902,6 @@ along with this program; see the file COPYING. If not, see
             return wanted[a.titleId] - wanted[b.titleId];
           });
 
-        for (var i = 0; i < out.length; i++)
-          if (typeof out[i].titleId === "string" &&
-              TITLE_ID.test(out[i].titleId) &&
-              !FOLDER_ID.test(out[i].titleId) &&
-              typeof out[i].deeplinkUri === "string") {
-            out[i] = NX.copy(out[i]);
-            out[i].deeplinkUri = LAUNCH_URI + out[i].titleId;
-
-            if (typeof out[i].hubAppUri === "string")
-              out[i].hubAppUri = LAUNCH_URI + out[i].titleId;
-          }
-
         if (out.length) {
           var uris = [];
 
@@ -2705,9 +2910,22 @@ along with this program; see the file COPYING. If not, see
                 out[0][key].indexOf(":") > 0 && out[0][key].length < 200)
               uris.push(key + "=" + out[0][key]);
 
-          once("launch", "folder tiles open the title directly; row " +
+          once("launch", "folder tiles open games directly; first row " +
                              uris.join(" | "));
         }
+
+        for (var i = 0; i < out.length; i++)
+          if (typeof out[i].titleId === "string" &&
+              TITLE_ID.test(out[i].titleId) &&
+              !FOLDER_ID.test(out[i].titleId) &&
+              typeof out[i].deeplinkUri === "string" &&
+              out[i].deeplinkUri.indexOf(STORE_HUB) === 0) {
+            out[i] = NX.copy(out[i]);
+            out[i].deeplinkUri = LAUNCH_URI + out[i].titleId;
+
+            if (typeof out[i].hubAppUri === "string")
+              out[i].hubAppUri = LAUNCH_URI + out[i].titleId;
+          }
 
         return out;
       }, function (e) {

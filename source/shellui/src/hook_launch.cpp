@@ -95,19 +95,30 @@ int sceRegMgrGetInt_hook(long regid, int* out_val){
   return ret;
 }
 static std::string extractTIDFromURI(const std::string& url) {
-    const std::string prefix = "titleId=";
-    size_t pos = url.find(prefix);
-    
-    if (pos != std::string::npos) {
-        pos += prefix.length();
-        size_t end = url.find('&', pos);
-        if (end == std::string::npos) {
-            return url.substr(pos);
-        } else {
-            return url.substr(pos, end - pos);
+    const size_t fragment = url.find('#');
+    const size_t end = std::min(fragment, url.size());
+    for (const char *key : {"titleid=", "id="}) {
+        size_t at = url.find('?');
+        while (at < end) {
+            const size_t start = at + 1;
+            at = std::min(url.find('&', start), end);
+            const size_t n = std::strlen(key);
+            if (at - start == n + 9 &&
+                strncasecmp(url.data() + start, key, n) == 0) {
+                std::string title = url.substr(start + n, 9);
+                bool ok = true;
+                for (unsigned char c : title) {
+                    if (!std::isalnum(c)) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (ok)
+                    return title;
+            }
         }
     }
-    return std::string(); // Not found
+    return std::string();
 }
 
 void createJson_hook(MonoObject* inst, MonoObject* array, MonoString* id, MonoString* label, MonoString* actionUrl, MonoString* actionId, MonoString* messageId, MonoObject* subMenu, bool enable) {
@@ -238,7 +249,7 @@ void createJson_hook(MonoObject* inst, MonoObject* array, MonoString* id, MonoSt
                              mono_string_new(dom, opt.id.c_str()),
                              mono_string_new(dom, opt.label.c_str()),
                              mono_string_new(dom, opt.url.c_str()),
-                             actionId, nullptr, subMenu, enable);
+                             actionId, nullptr, subMenu, true);
                     }
                 }
             }

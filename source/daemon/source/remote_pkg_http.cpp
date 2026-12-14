@@ -4240,12 +4240,12 @@ $("gdDisconnectBtn").onclick=async()=>{
 $("gdBackupAllBtn").onclick=async()=>{
   if(!savLiveCache.length)return toast("No live saves found");
   toast("Backing up "+savLiveCache.length+" save(s) to Google Drive...");
-  let okCount=0;
+  let okCount=0,lastErr="";
   for(const s of savLiveCache){
     const r=await fetch("/api/gdrive/backup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:s.uid,tid:s.tid})});
-    const d=await r.json();if(d.ok)okCount++;
+    const d=await r.json();if(d.ok)okCount++;else if(d.message)lastErr=d.message;
   }
-  toast("Uploaded "+okCount+"/"+savLiveCache.length+" save(s) to Google Drive");
+  toast("Uploaded "+okCount+"/"+savLiveCache.length+" save(s) to Google Drive"+(lastErr?" ("+lastErr+")":""));
   gdLoadFiles();
 };
 function savRenderLive(){
@@ -7288,7 +7288,14 @@ void handle_client(int fd) {
             if (root) {
               const cJSON *loc = cJSON_GetObjectItemCaseSensitive(root, "localizedParameters");
               if (loc && cJSON_IsObject(loc)) {
-                const cJSON *en = cJSON_GetObjectItemCaseSensitive(loc, "en-US");
+                const cJSON *en = nullptr;
+                const cJSON *def_lang = cJSON_GetObjectItemCaseSensitive(loc, "defaultLanguage");
+                if (def_lang && cJSON_IsString(def_lang) && def_lang->valuestring &&
+                    def_lang->valuestring[0]) {
+                  en = cJSON_GetObjectItemCaseSensitive(loc, def_lang->valuestring);
+                }
+                if (!en)
+                  en = cJSON_GetObjectItemCaseSensitive(loc, "en-US");
                 if (!en) {
                   for (cJSON *ch = loc->child; ch; ch = ch->next) {
                     if (cJSON_IsObject(ch) && cJSON_GetObjectItemCaseSensitive(ch, "titleName")) {
@@ -7881,12 +7888,15 @@ void handle_client(int fd) {
       return;
     }
     const std::string p_prospero = "/user/home/" + uid + "/savedata_prospero/" + tid;
+    const std::string p_prospero_meta = "/user/home/" + uid + "/savedata_prospero_meta/" + tid;
     const std::string p_ps4 = "/user/home/" + uid + "/savedata/" + tid;
-    struct stat pst {};
-    const std::string src_dir =
-        (::stat(p_prospero.c_str(), &pst) == 0 && S_ISDIR(pst.st_mode))
-            ? p_prospero
-            : p_ps4;
+    auto is_dir = [](const std::string &p) {
+      struct stat pst {};
+      return ::stat(p.c_str(), &pst) == 0 && S_ISDIR(pst.st_mode);
+    };
+    const std::string src_dir = is_dir(p_prospero)
+                                    ? p_prospero
+                                    : (is_dir(p_prospero_meta) ? p_prospero_meta : p_ps4);
     const std::string archive =
         tid + "_" + uid + "_" + std::to_string(static_cast<long long>(std::time(nullptr))) + ".tar";
     const bool ok = max::daemon::gdrive::backup_dir(src_dir, archive, msg);
@@ -10237,12 +10247,15 @@ void handle_client(int fd) {
       return;
     }
     const std::string p_prospero = "/user/home/" + uid + "/savedata_prospero/" + tid;
+    const std::string p_prospero_meta = "/user/home/" + uid + "/savedata_prospero_meta/" + tid;
     const std::string p_ps4 = "/user/home/" + uid + "/savedata/" + tid;
-    struct stat pst {};
-    const std::string src_dir =
-        (::stat(p_prospero.c_str(), &pst) == 0 && S_ISDIR(pst.st_mode))
-            ? p_prospero
-            : p_ps4;
+    auto is_dir = [](const std::string &p) {
+      struct stat pst {};
+      return ::stat(p.c_str(), &pst) == 0 && S_ISDIR(pst.st_mode);
+    };
+    const std::string src_dir = is_dir(p_prospero)
+                                    ? p_prospero
+                                    : (is_dir(p_prospero_meta) ? p_prospero_meta : p_ps4);
     const std::string archive =
         tid + "_" + uid + "_" + std::to_string(static_cast<long long>(std::time(nullptr))) + ".tar";
     const bool ok = max::daemon::gdrive::backup_dir(src_dir, archive, msg);
