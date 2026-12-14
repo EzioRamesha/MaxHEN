@@ -1,0 +1,95 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <pthread.h>
+#include <string>
+#include <vector>
+
+namespace max::daemon::http {
+
+struct FsTaskItem {
+  std::string from;
+  std::string to;
+};
+
+struct FsTaskSnapshot {
+  bool active = false;
+  std::string op;
+  uint64_t total_bytes = 0;
+  uint64_t done_bytes = 0;
+  uint64_t total_files = 0;
+  uint64_t done_files = 0;
+  std::string current_file;
+  std::string error;
+  bool ok = true;
+  uint64_t start_ns = 0;
+};
+
+struct FsTaskHooks {
+  std::function<bool(const std::string &zip_path, const std::string &dest_dir,
+                     int &out_files, std::string &err, bool track_task)>
+      unzip;
+  std::function<bool(const std::string &src, const std::string &dst_zip,
+                     std::string &err, bool track_task)>
+      zip;
+  std::function<bool(const std::string &url, const std::string &dest_path,
+                     std::string &err, bool track_task)>
+      url_dl;
+  std::function<void(const std::string &pkg_path)> install_pkg;
+  std::function<void()> on_complete;
+};
+
+class FsTaskQueue {
+public:
+  explicit FsTaskQueue(FsTaskHooks hooks = {});
+  ~FsTaskQueue();
+
+  bool start(const std::string &op, bool overwrite,
+             std::vector<FsTaskItem> items, bool auto_install, int &http_status,
+             std::string &err_out);
+
+  void cancel();
+  bool is_cancelled() const;
+  void set_current_file(const std::string &name);
+  void add_progress(uint64_t bytes, uint64_t files);
+  void set_totals(uint64_t bytes, uint64_t files);
+  FsTaskSnapshot snapshot() const;
+
+  bool copy_file(const std::string &src, const std::string &dst,
+                 bool overwrite = true, bool track_task = false);
+  bool copy_recursive(const std::string &src, const std::string &dst,
+                      bool overwrite = true, bool track_task = false);
+  bool remove_recursive(const std::string &path, bool track_task = false);
+
+  static void scan_size_recursive(const std::string &path, uint64_t &bytes,
+                                  uint64_t &files);
+  static bool path_exists(const std::string &path);
+  static bool is_same_or_subpath(const std::string &a, const std::string &b);
+  static uint64_t mono_ns();
+  static bool write_all_fd(int fd, const void *buf, size_t len);
+
+private:
+  static void *worker_trampoline(void *arg);
+  void worker_run();
+
+  FsTaskHooks hooks_;
+  mutable pthread_mutex_t mu_ = PTHREAD_MUTEX_INITIALIZER;
+  bool active_ = false;
+  std::atomic<bool> cancel_{false};
+  std::string op_;
+  bool overwrite_ = false;
+  bool auto_install_ = false;
+  std::vector<FsTaskItem> items_;
+  uint64_t total_bytes_ = 0;
+  uint64_t done_bytes_ = 0;
+  uint64_t total_files_ = 0;
+  uint64_t done_files_ = 0;
+  std::string current_file_;
+  std::string error_;
+  bool ok_ = true;
+  uint64_t start_ns_ = 0;
+};
+
+} // namespace max::daemon::http

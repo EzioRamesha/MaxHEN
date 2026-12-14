@@ -52,7 +52,7 @@ if(MAXHEN_PLATFORM STREQUAL "PS5")
       MAXHEN_GDRIVE_CLIENT_SECRET="$ENV{MAXHEN_GDRIVE_CLIENT_SECRET}"
     )
     set_source_files_properties(
-      "${CMAKE_CURRENT_SOURCE_DIR}/source/daemon_gdrive.cpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/source/daemon_gdrive_curl.cpp"
       PROPERTIES OBJECT_DEPENDS "${MAX_CURL_CA_BUNDLE}"
     )
     target_include_directories(daemon SYSTEM PRIVATE "${MAX_CURL_ROOT}/include")

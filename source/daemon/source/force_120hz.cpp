@@ -13,6 +13,7 @@
  */
 
 #include "force_120hz.hpp"
+#include "force_120hz_planner.hpp"
 
 #if defined(__ORBIS__) || defined(PS4)
 namespace max::daemon::force_120hz {
@@ -67,9 +68,6 @@ namespace {
 
 constexpr int kProtRx = PROT_READ | PROT_EXEC;
 constexpr int kProtRwx = PROT_READ | PROT_WRITE | PROT_EXEC;
-constexpr uintptr_t kPageMask = 0xFFFull;
-constexpr size_t kPageSize = 0x1000u;
-constexpr size_t kScanChunkBytes = 65536;
 
 constexpr uint32_t kShellCoreMagic = 0x3032314Fu; // "O120"
 constexpr size_t kShellCoreOrigFnOffset = 0x50;
@@ -142,91 +140,6 @@ constexpr uint8_t kVideoOutStubTemplate[528] = {
 };
 // clang-format on
 
-struct ShellCorePattern {
-  const char *pattern;
-  size_t offset;
-  bool is_4arg;
-};
-
-constexpr ShellCorePattern kPs5ShellCorePatterns[] = {
-    // 4.00 - 6.00 & 8.00
-    {"e8 ? ? ? ? 48 8b 85 ? ? ? ? 4c 89 ? ? 89 ? 48 8b 70 10 e8 ? ? ? ?", 22,
-     false},
-    // 7.00
-    {"49 8b 76 10 4c 89 ef 4c 89 e2 e8 ? ? ? ? 85 c0 0f 89", 10, false},
-    // 9.00+ - 10.00+
-    {"48 8b 85 ? ? ? ? 48 8d 75 ? 4c 89 ef 4c 89 ? 48 8b 50 10 e8 ? ? ? ? 41 "
-     "89 ?",
-     21, true},
-    // 11.00+
-    {"49 8b 55 10 48 8b bd ? ? ? ? 48 8d 75 ? 4c 89 e1 e8 ? ? ? ? 41 89 c6",
-     18, true},
-    // 12.00+
-    {"49 8b 55 10 48 8b bd ? ? ? ? 48 8b 8d ? ? ? ? 48 8d 75 ? e8 ? ? ? ? 41 "
-     "89 c6",
-     22, true},
-};
-
-struct PatternByte {
-  uint8_t value;
-  bool wildcard;
-};
-
-bool parse_pattern(const char *pattern, std::vector<PatternByte> &out) {
-  out.clear();
-  if (!pattern)
-    return false;
-  const char *p = pattern;
-  while (*p) {
-    while (*p == ' ' || *p == '\t')
-      ++p;
-    if (!*p)
-      break;
-    if (*p == '?') {
-      ++p;
-      if (*p == '?')
-        ++p;
-      out.push_back({0, true});
-      continue;
-    }
-    if (!std::isxdigit(static_cast<unsigned char>(p[0])) ||
-        !std::isxdigit(static_cast<unsigned char>(p[1]))) {
-      return false;
-    }
-    auto hex_val = [](char c) -> uint8_t {
-      if (c >= '0' && c <= '9')
-        return static_cast<uint8_t>(c - '0');
-      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-      return static_cast<uint8_t>(10 + (c - 'a'));
-    };
-    const uint8_t byte =
-        static_cast<uint8_t>((hex_val(p[0]) << 4) | hex_val(p[1]));
-    out.push_back({byte, false});
-    p += 2;
-  }
-  return !out.empty();
-}
-
-uintptr_t page_align_down(uintptr_t va) { return va & ~kPageMask; }
-
-size_t page_span_bytes(uintptr_t start_va, size_t len) {
-  if (len == 0)
-    return 0;
-  const uintptr_t aligned_start = page_align_down(start_va);
-  const uintptr_t aligned_end =
-      page_align_down(start_va + len - 1) + kPageSize;
-  return static_cast<size_t>(aligned_end - aligned_start);
-}
-
-bool ranges_overlap(uintptr_t a_start, size_t a_len, uintptr_t b_start,
-                    size_t b_len) {
-  if (a_len == 0 || b_len == 0)
-    return false;
-  const uintptr_t a_end = a_start + a_len;
-  const uintptr_t b_end = b_start + b_len;
-  return a_start < b_end && b_start < a_end;
-}
-
 bool va_mapped_range(pid_t pid, uintptr_t va, size_t len) {
   if (va == 0 || len == 0)
     return false;
@@ -269,14 +182,14 @@ int mprotect_range(pid_t pid, uintptr_t va, size_t len, int prot) {
   return kernel_mprotect(pid, base, span, prot);
 }
 
-class CachedDmapReader {
+class Ps5DmapMdbgAdapter final : public TargetPatchMemory {
 public:
-  explicit CachedDmapReader(pid_t pid) : pid_(pid) {
+  explicit Ps5DmapMdbgAdapter(pid_t pid) : pid_(pid) {
     dmap_ok_ = (max_proc_dmap_init(pid, &ctx_) == 0);
   }
 
   bool read_contiguous(uintptr_t va, void *dst, size_t max_len,
-                       size_t &read_out, size_t &skip_out) const {
+                       size_t &read_out, size_t &skip_out) const override {
     read_out = 0;
     const size_t to_page_end = kPageSize - static_cast<size_t>(va & kPageMask);
     skip_out = std::min(to_page_end, max_len);
@@ -303,101 +216,29 @@ public:
     return true;
   }
 
+  bool is_mapped(uintptr_t va, size_t len) const override {
+    return va_mapped_range(pid_, va, len);
+  }
+
+  bool mprotect_rwx(uintptr_t va, size_t len) override {
+    return mprotect_range(pid_, va, len, kProtRwx) == 0;
+  }
+
 private:
   pid_t pid_ = -1;
   max_proc_dmap_ctx ctx_{};
   bool dmap_ok_ = false;
 };
 
-struct CompiledPattern {
-  std::vector<PatternByte> bytes;
-  size_t hit_offset = 0;
-  bool is_4arg = false;
-};
-
-bool scan_shellcore_patterns(pid_t pid, uintptr_t start, size_t size,
-                             uint32_t fw_major, uintptr_t &call_site_out,
-                             bool &is_4arg_out) {
-  call_site_out = 0;
-  is_4arg_out = false;
-
-  // Check the current firmware's expected pattern first, but scan memory once.
-  std::array<size_t, 5> order = {0, 1, 2, 3, 4};
-  if (fw_major >= 0x1200u)
-    order = {4, 3, 2, 0, 1};
-  else if (fw_major >= 0x1100u)
-    order = {3, 4, 2, 0, 1};
-  else if (fw_major >= 0x900u)
-    order = {2, 3, 4, 0, 1};
-  else if (fw_major == 0x700u)
-    order = {1, 0, 2, 3, 4};
-
-  std::vector<CompiledPattern> compiled;
-  compiled.reserve(order.size());
-  size_t max_pat_len = 0;
-  for (size_t idx : order) {
-    CompiledPattern cp;
-    if (!parse_pattern(kPs5ShellCorePatterns[idx].pattern, cp.bytes))
-      continue;
-    cp.hit_offset = kPs5ShellCorePatterns[idx].offset;
-    cp.is_4arg = kPs5ShellCorePatterns[idx].is_4arg;
-    max_pat_len = std::max(max_pat_len, cp.bytes.size());
-    compiled.push_back(std::move(cp));
+ModuleSpaceLayout layout_from_module(const max::rtld::LoadedModule &mod) {
+  ModuleSpaceLayout out{};
+  out.eh_frame = mod.eh_frame.frame;
+  out.eh_frame_size = mod.eh_frame.frame_size;
+  if (const auto *text = mod.find_text_section()) {
+    out.text_start = text->start;
+    out.text_length = text->length;
   }
-  if (compiled.empty() || size < max_pat_len)
-    return false;
-
-  const size_t overlap = max_pat_len > 1 ? max_pat_len - 1 : 0;
-  std::vector<uint8_t> buf(kScanChunkBytes + overlap);
-  CachedDmapReader reader(pid);
-
-  size_t off = 0;
-  size_t carry = 0;
-  while (off < size) {
-    const size_t to_read = std::min(kScanChunkBytes, size - off);
-    size_t got = 0;
-    size_t skip = 0;
-    if (!reader.read_contiguous(start + off, buf.data() + carry, to_read, got,
-                                skip)) {
-      carry = 0;
-      off += skip > 0 ? skip : kPageSize;
-      continue;
-    }
-
-    const size_t total = carry + got;
-    const uintptr_t window_base = start + off - carry;
-    for (const auto &cp : compiled) {
-      const size_t pat_len = cp.bytes.size();
-      if (total < pat_len)
-        continue;
-      const size_t limit = total - pat_len;
-      for (size_t i = 0; i <= limit; ++i) {
-        if (!cp.bytes[0].wildcard && buf[i] != cp.bytes[0].value)
-          continue;
-        bool matched = true;
-        for (size_t j = 1; j < pat_len; ++j) {
-          if (!cp.bytes[j].wildcard && buf[i + j] != cp.bytes[j].value) {
-            matched = false;
-            break;
-          }
-        }
-        if (matched) {
-          call_site_out = window_base + i + cp.hit_offset;
-          is_4arg_out = cp.is_4arg;
-          return true;
-        }
-      }
-    }
-
-    if (overlap > 0 && total >= overlap) {
-      std::memmove(buf.data(), buf.data() + total - overlap, overlap);
-      carry = overlap;
-    } else {
-      carry = 0;
-    }
-    off += got;
-  }
-  return false;
+  return out;
 }
 
 uintptr_t resolve_module_export(pid_t pid, uint32_t handle,
@@ -420,91 +261,11 @@ uintptr_t resolve_module_export(pid_t pid, uint32_t handle,
   return 0;
 }
 
-bool is_nathan_drake_collection(std::string_view title_id) {
-  static constexpr std::array<const char *, 8> kUccTitleIds = {
-      "CUSA01399", "CUSA02320", "CUSA02343", "CUSA02344",
-      "CUSA02826", "CUSA03280", "CUSA03281", "CUSA03282",
-  };
-  for (const char *id : kUccTitleIds) {
-    if (title_id == id)
-      return true;
-  }
-  return false;
-}
-
-uint32_t shellcore_attr3_offset_for_fw(uint32_t fw_major) {
-  if (fw_major == 0)
-    return 0;
-  // PS5 ATTRIBUTE3 offset (+8 past struct attr base) from ps-patch-system.
-  if (fw_major <= 0x1060u)
-    return 0x26Cu + 8u;
-  if (fw_major <= 0x1300u)
-    return 0x1F4u + 8u;
-  return 0x214u + 8u;
-}
-
 pid_t find_shellcore_pid() {
   pid_t pid = max_find_pid("SceShellCore");
   if (pid <= 1)
     pid = max_find_pid("SceShellCore.elf");
   return pid;
-}
-
-struct GotSlotTarget {
-  uintptr_t symbol_va = 0;
-  uintptr_t hook_va = 0;
-  size_t *hits_out = nullptr;
-};
-
-struct GotSlotPatch {
-  uintptr_t slot_va = 0;
-  uintptr_t hook_va = 0;
-};
-
-constexpr size_t kDataHeadScanLimit = 512u * 1024u;
-
-size_t scan_section_range_for_targets(
-    const CachedDmapReader &reader, uintptr_t range_start, size_t range_len,
-    const std::vector<GotSlotTarget> &targets, std::vector<uint8_t> &buf,
-    bool stop_on_bss_hole, std::vector<GotSlotPatch> &slots_out) {
-  constexpr size_t kPtrSize = sizeof(uint64_t);
-  if (range_start == 0 || range_len < kPtrSize)
-    return 0;
-
-  size_t found = 0;
-  size_t off = 0;
-  size_t unmapped_pages = 0;
-  while (off + kPtrSize <= range_len) {
-    const uintptr_t addr = range_start + off;
-    const size_t to_read = std::min(kScanChunkBytes, range_len - off);
-    size_t got = 0;
-    size_t skip = 0;
-    if (!reader.read_contiguous(addr, buf.data(), to_read, got, skip)) {
-      off += skip > 0 ? skip : kPageSize;
-      ++unmapped_pages;
-      if (stop_on_bss_hole && off >= 64u * 1024u && unmapped_pages >= 8u)
-        break;
-      continue;
-    }
-    unmapped_pages = 0;
-    const size_t aligned_got =
-        ((addr & (kPtrSize - 1)) == 0) ? (got & ~(kPtrSize - 1)) : got;
-    const size_t step = ((addr & (kPtrSize - 1)) == 0) ? kPtrSize : 1;
-    for (size_t i = 0; i + kPtrSize <= aligned_got; i += step) {
-      uint64_t cur = 0;
-      std::memcpy(&cur, buf.data() + i, sizeof(cur));
-      for (const auto &t : targets) {
-        if (cur == t.symbol_va) {
-          slots_out.push_back({addr + i, t.hook_va});
-          if (t.hits_out != nullptr)
-            ++(*t.hits_out);
-          ++found;
-        }
-      }
-    }
-    off += (aligned_got > 0) ? aligned_got : got;
-  }
-  return found;
 }
 
 size_t collect_got_slots_batch(
@@ -531,7 +292,7 @@ size_t collect_got_slots_batch(
     modules_loaded = true;
   }
 
-  const CachedDmapReader reader(pid);
+  const Ps5DmapMdbgAdapter reader(pid);
   std::vector<uint8_t> buf(kScanChunkBytes);
   size_t hits = 0;
 
@@ -582,75 +343,6 @@ size_t collect_got_slots_batch(
   }
   return hits;
 }
-
-class ModuleSpace {
-public:
-  ModuleSpace(pid_t pid, const max::rtld::LoadedModule &mod) : pid_(pid) {
-    const max::rtld::EhFrameRange &eh = mod.eh_frame;
-    if (eh.frame != 0 && eh.frame_size >= 256) {
-      eh_base_ = (eh.frame + 15u) & ~15ull;
-      const uintptr_t eh_end = eh.frame + eh.frame_size;
-      if (eh_end > eh_base_)
-        eh_avail_ = static_cast<size_t>(eh_end - eh_base_);
-      eh_cursor_ = eh_base_;
-    }
-    text_alloc_ = max::rtld::SectionTailAllocator(mod.find_text_section());
-  }
-
-  uintptr_t allocate(size_t bytes) {
-    const size_t aligned = (bytes + 15u) & ~15u;
-    if (eh_avail_ >= aligned) {
-      const uintptr_t addr = eh_cursor_;
-      if (va_mapped_range(pid_, addr, aligned)) {
-        eh_cursor_ += aligned;
-        eh_avail_ -= aligned;
-        mark_allocated_range(addr, aligned);
-        return addr;
-      }
-      eh_avail_ = 0;
-    }
-    if (text_alloc_.valid()) {
-      if (const auto addr = text_alloc_.allocate(aligned);
-          addr && va_mapped_range(pid_, *addr, aligned)) {
-        mark_allocated_range(*addr, aligned);
-        return *addr;
-      }
-    }
-    return 0;
-  }
-
-  bool ensure_rwx_all() const {
-    for (const auto &r : ranges_) {
-      if (mprotect_range(pid_, r.first, r.second, kProtRwx) != 0)
-        return false;
-    }
-    return true;
-  }
-
-  bool overlaps_allocated_pages(uintptr_t va, size_t len) const {
-    const uintptr_t p_start = page_align_down(va);
-    const size_t p_len = page_span_bytes(va, len);
-    for (const auto &r : ranges_) {
-      const uintptr_t r_start = page_align_down(r.first);
-      const size_t r_len = page_span_bytes(r.first, r.second);
-      if (ranges_overlap(p_start, p_len, r_start, r_len))
-        return true;
-    }
-    return false;
-  }
-
-private:
-  void mark_allocated_range(uintptr_t addr, size_t len) {
-    ranges_.emplace_back(addr, len);
-  }
-
-  pid_t pid_ = -1;
-  uintptr_t eh_base_ = 0;
-  uintptr_t eh_cursor_ = 0;
-  size_t eh_avail_ = 0;
-  max::rtld::SectionTailAllocator text_alloc_{};
-  std::vector<std::pair<uintptr_t, size_t>> ranges_;
-};
 
 struct GameHookState {
   uint64_t generation = 0;
@@ -778,7 +470,8 @@ bool ensure_shellcore_patch_locked(bool enabled) {
   const auto scan_t0 = std::chrono::steady_clock::now();
   uintptr_t call_site = 0;
   bool is_4arg = false;
-  const bool found = scan_shellcore_patterns(pid, text_start, text_len,
+  Ps5DmapMdbgAdapter mem_adapter(pid);
+  const bool found = scan_shellcore_patterns(mem_adapter, text_start, text_len,
                                              g_fw_major, call_site, is_4arg);
   const auto scan_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                            std::chrono::steady_clock::now() - scan_t0)
@@ -804,7 +497,7 @@ bool ensure_shellcore_patch_locked(bool enabled) {
   const uintptr_t orig_fn =
       static_cast<uintptr_t>(static_cast<int64_t>(call_site + 5) + orig_rel32);
 
-  ModuleSpace space(pid, *eboot);
+  ModuleSpace space(mem_adapter, layout_from_module(*eboot));
   const uintptr_t stub_va = space.allocate(sizeof(kShellCoreStubTemplate));
   if (stub_va == 0) {
     LOG_WARN("[120hz] no executable cave available in SceShellCore");
@@ -937,7 +630,8 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
     return GamePatchAttemptResult::Failed;
   }
 
-  ModuleSpace vo_space(pid, *vo_mod);
+  Ps5DmapMdbgAdapter vo_mem(pid);
+  ModuleSpace vo_space(vo_mem, layout_from_module(*vo_mod));
   const uintptr_t stub_va =
       state.vo_hooked ? state.stub_va
                       : vo_space.allocate(sizeof(kVideoOutStubTemplate));

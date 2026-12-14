@@ -16,10 +16,17 @@
 #include "miniz.h"
 #include "max_cjson.hpp"
 #include "daemon_pkg_installer.hpp"
+#include "dl_queue.hpp"
+#include "fs_task_queue.hpp"
 #include "http_codec.hpp"
 #include "http_router.hpp"
 #include "pkg_meta_reader.hpp"
+#include "pkg_stream.hpp"
 #include "plugin_manager_runtime.hpp"
+
+extern "C" {
+#include "sha256.h"
+}
 #include "plugin_ui_bridge_server.hpp"
 #include "remote_audio.hpp"
 #include "save_data_store.hpp"
@@ -211,25 +218,32 @@ bool is_protected_root(const std::string &p) {
          p == "/system" || p == "/system_ex" || p == "/dev";
 }
 
-bool path_exists(const std::string &p) {
-  struct stat st {};
-  return ::lstat(p.c_str(), &st) == 0;
-}
+using max::daemon::http::DlQueue;
+using max::daemon::http::DlQueueHooks;
+using max::daemon::http::DlQueueItem;
+using max::daemon::http::FsTaskHooks;
+using max::daemon::http::FsTaskItem;
+using max::daemon::http::FsTaskQueue;
+using max::daemon::http::FsTaskSnapshot;
+using max::daemon::http::PkgStreamManager;
+using max::daemon::http::PkgStreamReq;
+using max::daemon::http::PkgStreamSession;
+
+bool path_exists(const std::string &p) { return FsTaskQueue::path_exists(p); }
 
 bool is_same_or_subpath(const std::string &src, const std::string &dst) {
-  if (src == dst)
-    return true;
-  if (src == "/")
-    return true;
-  return dst.size() > src.size() && dst.compare(0, src.size(), src) == 0 &&
-         dst[src.size()] == '/';
+  return FsTaskQueue::is_same_or_subpath(src, dst);
 }
 
-uint64_t mono_ns() {
-  struct timespec ts {};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL +
-         static_cast<uint64_t>(ts.tv_nsec);
+uint64_t mono_ns() { return FsTaskQueue::mono_ns(); }
+
+bool write_all_fd(int fd, const void *buf, size_t len) {
+  return FsTaskQueue::write_all_fd(fd, buf, len);
+}
+
+void scan_size_recursive(const std::string &path, uint64_t &bytes,
+                         uint64_t &files) {
+  FsTaskQueue::scan_size_recursive(path, bytes, files);
 }
 
 void get_fs_space(const std::string &p, uint64_t &free_b, uint64_t &total_b) {
@@ -242,402 +256,7 @@ void get_fs_space(const std::string &p, uint64_t &free_b, uint64_t &total_b) {
   }
 }
 
-struct FsTaskItem {
-  std::string from;
-  std::string to;
-};
-
-struct FsTaskState {
-  pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-  bool active = false;
-  std::atomic<bool> cancel{false};
-  std::string op;
-  bool overwrite = false;
-  bool auto_install = false;
-  std::vector<FsTaskItem> items;
-  uint64_t total_bytes = 0;
-  uint64_t done_bytes = 0;
-  uint64_t total_files = 0;
-  uint64_t done_files = 0;
-  std::string current_file;
-  std::string error;
-  bool ok = true;
-  uint64_t start_ns = 0;
-};
-
-FsTaskState g_fs_task;
-
-void *fs_task_worker(void *);
 void maybe_trigger_post_task_power();
-
-bool start_fs_task(const std::string &op, bool overwrite,
-                   std::vector<FsTaskItem> items, bool auto_install,
-                   int &http_status, std::string &err_out) {
-  pthread_mutex_lock(&g_fs_task.mu);
-  if (g_fs_task.active) {
-    pthread_mutex_unlock(&g_fs_task.mu);
-    http_status = 409;
-    err_out = "Another transfer is already running";
-    return false;
-  }
-  g_fs_task.active = true;
-  g_fs_task.cancel.store(false, std::memory_order_release);
-  g_fs_task.op = op;
-  g_fs_task.overwrite = overwrite;
-  g_fs_task.auto_install = auto_install;
-  g_fs_task.items = std::move(items);
-  g_fs_task.total_bytes = 0;
-  g_fs_task.done_bytes = 0;
-  g_fs_task.total_files = 0;
-  g_fs_task.done_files = 0;
-  g_fs_task.current_file.clear();
-  g_fs_task.error.clear();
-  g_fs_task.ok = true;
-  g_fs_task.start_ns = 0;
-  pthread_mutex_unlock(&g_fs_task.mu);
-
-  pthread_t wt{};
-  if (pthread_create(&wt, nullptr, fs_task_worker, nullptr) != 0) {
-    pthread_mutex_lock(&g_fs_task.mu);
-    g_fs_task.active = false;
-    pthread_mutex_unlock(&g_fs_task.mu);
-    http_status = 500;
-    err_out = "Failed to start worker";
-    return false;
-  }
-  pthread_detach(wt);
-  return true;
-}
-
-void fs_task_set_file(const std::string &name) {
-  pthread_mutex_lock(&g_fs_task.mu);
-  g_fs_task.current_file = name;
-  pthread_mutex_unlock(&g_fs_task.mu);
-}
-
-void fs_task_add_progress(uint64_t bytes, uint64_t files) {
-  pthread_mutex_lock(&g_fs_task.mu);
-  g_fs_task.done_bytes += bytes;
-  g_fs_task.done_files += files;
-  pthread_mutex_unlock(&g_fs_task.mu);
-}
-
-void scan_size_recursive(const std::string &path, uint64_t &bytes,
-                         uint64_t &files) {
-  struct stat st {};
-  if (::lstat(path.c_str(), &st) != 0)
-    return;
-  if (S_ISDIR(st.st_mode)) {
-    DIR *d = ::opendir(path.c_str());
-    if (!d)
-      return;
-    struct dirent *de = nullptr;
-    while ((de = ::readdir(d)) != nullptr) {
-      if (std::strcmp(de->d_name, ".") == 0 ||
-          std::strcmp(de->d_name, "..") == 0)
-        continue;
-      scan_size_recursive((path == "/" ? "/" : path + "/") + de->d_name, bytes,
-                          files);
-    }
-    ::closedir(d);
-    return;
-  }
-  bytes += static_cast<uint64_t>(st.st_size);
-  files += 1;
-}
-
-bool write_all_fd(int fd, const void *buf, size_t len);
-
-struct PipeRing {
-  static constexpr int kSlots = 4;
-  int in_fd = -1;
-  bool track_task = false;
-  std::vector<std::vector<char>> bufs;
-  size_t len[kSlots] = {};
-  int head = 0;
-  int tail = 0;
-  int count = 0;
-  bool eof = false;
-  bool read_err = false;
-  pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-  pthread_cond_t not_full = PTHREAD_COND_INITIALIZER;
-  pthread_cond_t not_empty = PTHREAD_COND_INITIALIZER;
-};
-
-void *copy_reader_thread(void *arg) {
-  auto *r = static_cast<PipeRing *>(arg);
-  off_t read_off = 0;
-  for (;;) {
-    pthread_mutex_lock(&r->mu);
-    while (r->count == PipeRing::kSlots && !r->read_err &&
-           !(r->track_task && g_fs_task.cancel.load(std::memory_order_acquire))) {
-      pthread_cond_wait(&r->not_full, &r->mu);
-    }
-    if (r->read_err ||
-        (r->track_task && g_fs_task.cancel.load(std::memory_order_acquire))) {
-      r->eof = true;
-      pthread_cond_signal(&r->not_empty);
-      pthread_mutex_unlock(&r->mu);
-      break;
-    }
-    const int slot = r->head;
-    pthread_mutex_unlock(&r->mu);
-
-    char *dst_buf = r->bufs[static_cast<size_t>(slot)].data();
-    size_t got = 0;
-    bool hit_eof = false;
-    bool err = false;
-    while (got < kCopyBufBytes) {
-      if (r->track_task && g_fs_task.cancel.load(std::memory_order_acquire)) {
-        err = true;
-        break;
-      }
-      const ssize_t n =
-          ::read(r->in_fd, dst_buf + got, kCopyBufBytes - got);
-      if (n == 0) {
-        hit_eof = true;
-        break;
-      }
-      if (n < 0) {
-        if (errno == EINTR)
-          continue;
-        err = true;
-        break;
-      }
-      got += static_cast<size_t>(n);
-    }
-    if (got > 0) {
-      (void)posix_fadvise(r->in_fd, read_off, static_cast<off_t>(got),
-                          POSIX_FADV_DONTNEED);
-      read_off += static_cast<off_t>(got);
-    }
-
-    pthread_mutex_lock(&r->mu);
-    if (got > 0) {
-      r->len[slot] = got;
-      r->head = (r->head + 1) % PipeRing::kSlots;
-      r->count++;
-    }
-    if (err)
-      r->read_err = true;
-    if (hit_eof || err)
-      r->eof = true;
-    pthread_cond_signal(&r->not_empty);
-    pthread_mutex_unlock(&r->mu);
-    if (hit_eof || err)
-      break;
-  }
-  return nullptr;
-}
-
-bool copy_file_buf(const std::string &src, const std::string &dst,
-                   bool overwrite = true, bool track_task = false) {
-  if (!overwrite && path_exists(dst))
-    return false;
-  const int in_fd = ::open(src.c_str(), O_RDONLY);
-  if (in_fd < 0)
-    return false;
-  struct stat src_st {};
-  const off_t src_size = (::fstat(in_fd, &src_st) == 0) ? src_st.st_size : 0;
-  (void)posix_fadvise(in_fd, 0, 0, POSIX_FADV_SEQUENTIAL);
-
-  const int out_fd = ::open(dst.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-  if (out_fd < 0) {
-    ::close(in_fd);
-    return false;
-  }
-  if (src_size > 0)
-    (void)posix_fallocate(out_fd, 0, src_size);
-
-  if (track_task) {
-    const size_t sl = src.find_last_of('/');
-    fs_task_set_file(sl == std::string::npos ? src : src.substr(sl + 1));
-  }
-
-  bool ok = true;
-  if (src_size < static_cast<off_t>(kCopyBufBytes)) {
-    std::vector<char> buf(
-        src_size > 0 ? static_cast<size_t>(src_size) : 65536);
-    for (;;) {
-      if (track_task && g_fs_task.cancel.load(std::memory_order_acquire)) {
-        ok = false;
-        break;
-      }
-      const ssize_t n = ::read(in_fd, buf.data(), buf.size());
-      if (n == 0)
-        break;
-      if (n < 0) {
-        if (errno == EINTR)
-          continue;
-        ok = false;
-        break;
-      }
-      if (!write_all_fd(out_fd, buf.data(), static_cast<size_t>(n))) {
-        ok = false;
-        break;
-      }
-      if (track_task)
-        fs_task_add_progress(static_cast<uint64_t>(n), 0);
-    }
-  } else {
-    constexpr off_t kSyncWindowBytes = 256 * 1024 * 1024;
-    PipeRing ring;
-    ring.in_fd = in_fd;
-    ring.track_task = track_task;
-    ring.bufs.resize(PipeRing::kSlots);
-    for (int i = 0; i < PipeRing::kSlots; ++i)
-      ring.bufs[static_cast<size_t>(i)].resize(kCopyBufBytes);
-
-    pthread_t rt{};
-    if (pthread_create(&rt, nullptr, copy_reader_thread, &ring) != 0) {
-      ::close(out_fd);
-      ::close(in_fd);
-      (void)::unlink(dst.c_str());
-      return false;
-    }
-
-    off_t sync_off = 0;
-    off_t since_sync = 0;
-    for (;;) {
-      pthread_mutex_lock(&ring.mu);
-      while (ring.count == 0 && !ring.eof)
-        pthread_cond_wait(&ring.not_empty, &ring.mu);
-      if (ring.count == 0 && ring.eof) {
-        if (ring.read_err)
-          ok = false;
-        pthread_mutex_unlock(&ring.mu);
-        break;
-      }
-      const int slot = ring.tail;
-      const size_t n = ring.len[slot];
-      pthread_mutex_unlock(&ring.mu);
-
-      if (track_task && g_fs_task.cancel.load(std::memory_order_acquire)) {
-        ok = false;
-        pthread_mutex_lock(&ring.mu);
-        ring.read_err = true;
-        pthread_cond_signal(&ring.not_full);
-        pthread_mutex_unlock(&ring.mu);
-        break;
-      }
-
-      if (!write_all_fd(out_fd, ring.bufs[static_cast<size_t>(slot)].data(),
-                        n)) {
-        ok = false;
-        pthread_mutex_lock(&ring.mu);
-        ring.read_err = true;
-        pthread_cond_signal(&ring.not_full);
-        pthread_mutex_unlock(&ring.mu);
-        break;
-      }
-
-      pthread_mutex_lock(&ring.mu);
-      ring.tail = (ring.tail + 1) % PipeRing::kSlots;
-      ring.count--;
-      pthread_cond_signal(&ring.not_full);
-      pthread_mutex_unlock(&ring.mu);
-
-      if (track_task)
-        fs_task_add_progress(static_cast<uint64_t>(n), 0);
-
-      since_sync += static_cast<off_t>(n);
-      if (since_sync >= kSyncWindowBytes) {
-        (void)posix_fadvise(out_fd, sync_off, since_sync, POSIX_FADV_DONTNEED);
-        sync_off += since_sync;
-        since_sync = 0;
-      }
-    }
-    pthread_join(rt, nullptr);
-    if (ok && since_sync > 0) {
-#if defined(__ORBIS__) || defined(PS4)
-      (void)fsync(out_fd);
-#else
-      (void)fdatasync(out_fd);
-#endif
-      (void)posix_fadvise(out_fd, sync_off, since_sync, POSIX_FADV_DONTNEED);
-    }
-  }
-
-  ::close(out_fd);
-  ::close(in_fd);
-  if (!ok) {
-    (void)::unlink(dst.c_str());
-  } else if (track_task) {
-    fs_task_add_progress(0, 1);
-  }
-  return ok;
-}
-
-bool copy_recursive(const std::string &src, const std::string &dst,
-                    bool overwrite = true, bool track_task = false) {
-  if (is_same_or_subpath(src, dst))
-    return false;
-  struct stat st {};
-  if (::lstat(src.c_str(), &st) != 0)
-    return false;
-  if (S_ISDIR(st.st_mode)) {
-    (void)::mkdir(dst.c_str(), 0777);
-    DIR *d = ::opendir(src.c_str());
-    if (!d)
-      return false;
-    bool ok = true;
-    struct dirent *de = nullptr;
-    while ((de = ::readdir(d)) != nullptr) {
-      if (track_task && g_fs_task.cancel.load(std::memory_order_acquire)) {
-        ok = false;
-        break;
-      }
-      if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
-        continue;
-      const std::string sp = (src == "/" ? "/" : src + "/") + de->d_name;
-      const std::string dp = (dst == "/" ? "/" : dst + "/") + de->d_name;
-      if (!copy_recursive(sp, dp, overwrite, track_task)) {
-        ok = false;
-        break;
-      }
-    }
-    ::closedir(d);
-    return ok;
-  }
-  return copy_file_buf(src, dst, overwrite, track_task);
-}
-
-bool remove_recursive(const std::string &path, bool track_task = false) {
-  struct stat st {};
-  if (::lstat(path.c_str(), &st) != 0)
-    return false;
-  if (S_ISDIR(st.st_mode)) {
-    DIR *d = ::opendir(path.c_str());
-    if (!d)
-      return false;
-    bool ok = true;
-    struct dirent *de = nullptr;
-    while ((de = ::readdir(d)) != nullptr) {
-      if (track_task && g_fs_task.cancel.load(std::memory_order_acquire)) {
-        ok = false;
-        break;
-      }
-      if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
-        continue;
-      if (!remove_recursive((path == "/" ? "/" : path + "/") + de->d_name,
-                            track_task)) {
-        ok = false;
-        break;
-      }
-    }
-    ::closedir(d);
-    return ok && (::rmdir(path.c_str()) == 0);
-  }
-  if (track_task) {
-    const size_t sl = path.find_last_of('/');
-    fs_task_set_file(sl == std::string::npos ? path : path.substr(sl + 1));
-  }
-  const bool ok = (::unlink(path.c_str()) == 0);
-  if (ok && track_task)
-    fs_task_add_progress(static_cast<uint64_t>(st.st_size), 1);
-  return ok;
-}
-
 bool unzip_archive(const std::string &zip_path_in, const std::string &dest_dir,
                    int &out_files, std::string &err, bool track_task = false);
 bool zip_create_archive(const std::string &src, const std::string &dst_zip,
@@ -645,122 +264,48 @@ bool zip_create_archive(const std::string &src, const std::string &dst_zip,
 bool download_http_pkg(const std::string &url, const std::string &dest_path,
                        std::string &err_out, bool track_task = false);
 
-void *fs_task_worker(void *) {
-  pthread_mutex_lock(&g_fs_task.mu);
-  const std::string op = g_fs_task.op;
-  const bool overwrite = g_fs_task.overwrite;
-  const bool auto_install = g_fs_task.auto_install;
-  const std::vector<FsTaskItem> items = g_fs_task.items;
-  pthread_mutex_unlock(&g_fs_task.mu);
+FsTaskQueue &fs_task_queue() {
+  static FsTaskQueue q([]() {
+    FsTaskHooks h;
+    h.unzip = [](const std::string &z, const std::string &d, int &cnt,
+                 std::string &e, bool tr) {
+      return unzip_archive(z, d, cnt, e, tr);
+    };
+    h.zip = [](const std::string &s, const std::string &z, std::string &e,
+               bool tr) { return zip_create_archive(s, z, e, tr); };
+    h.url_dl = [](const std::string &u, const std::string &d, std::string &e,
+                  bool tr) { return download_http_pkg(u, d, e, tr); };
+    h.install_pkg = [](const std::string &p) {
+      (void)max::daemon::install_pkg({p, {}, 0, false});
+    };
+    h.on_complete = []() { maybe_trigger_post_task_power(); };
+    return h;
+  }());
+  return q;
+}
 
-  uint64_t tot_b = 0, tot_f = 0;
-  if (op == "copy" || op == "move" || op == "delete" || op == "zip") {
-    for (const auto &it : items)
-      scan_size_recursive(it.from, tot_b, tot_f);
-  }
+bool start_fs_task(const std::string &op, bool overwrite,
+                   std::vector<FsTaskItem> items, bool auto_install,
+                   int &http_status, std::string &err_out) {
+  return fs_task_queue().start(op, overwrite, std::move(items), auto_install,
+                               http_status, err_out);
+}
 
-  pthread_mutex_lock(&g_fs_task.mu);
-  g_fs_task.total_bytes = tot_b;
-  g_fs_task.total_files = tot_f;
-  g_fs_task.start_ns = mono_ns();
-  pthread_mutex_unlock(&g_fs_task.mu);
+void fs_task_set_file(const std::string &name) {
+  fs_task_queue().set_current_file(name);
+}
 
-  bool ok = true;
-  std::string err;
-  for (const auto &it : items) {
-    if (g_fs_task.cancel.load(std::memory_order_acquire)) {
-      ok = false;
-      err = "Cancelled";
-      break;
-    }
-    if (op == "delete") {
-      if (!remove_recursive(it.from, true)) {
-        ok = false;
-        err = "Delete failed: " + it.from;
-        break;
-      }
-    } else if (op == "copy") {
-      if (!copy_recursive(it.from, it.to, overwrite, true)) {
-        ok = false;
-        err = g_fs_task.cancel.load(std::memory_order_acquire)
-                  ? "Cancelled"
-                  : ("Copy failed: " + it.from);
-        break;
-      }
-    } else if (op == "move") {
-      if (!overwrite && path_exists(it.to)) {
-        ok = false;
-        err = "Destination exists: " + it.to;
-        break;
-      }
-      if (it.from == it.to)
-        continue;
-      std::string bak;
-      if (overwrite && path_exists(it.to)) {
-        bak = it.to + ".maxbak";
-        (void)remove_recursive(bak, false);
-        if (::rename(it.to.c_str(), bak.c_str()) != 0) {
-          ok = false;
-          err = "Failed to stage existing destination: " + it.to;
-          break;
-        }
-      }
-      bool moved = false;
-      if (::rename(it.from.c_str(), it.to.c_str()) == 0) {
-        uint64_t b = 0, f = 0;
-        scan_size_recursive(it.to, b, f);
-        fs_task_add_progress(b, f);
-        moved = true;
-      } else if (errno == EXDEV) {
-        if (copy_recursive(it.from, it.to, overwrite, true) &&
-            remove_recursive(it.from, false)) {
-          moved = true;
-        }
-      }
-      if (moved) {
-        if (!bak.empty())
-          (void)remove_recursive(bak, false);
-      } else {
-        if (!bak.empty()) {
-          (void)remove_recursive(it.to, false);
-          (void)::rename(bak.c_str(), it.to.c_str());
-        }
-        ok = false;
-        err = g_fs_task.cancel.load(std::memory_order_acquire)
-                  ? "Cancelled"
-                  : ("Move failed: " + it.from);
-        break;
-      }
-    } else if (op == "unzip") {
-      int cnt = 0;
-      if (!unzip_archive(it.from, it.to, cnt, err, true)) {
-        ok = false;
-        break;
-      }
-    } else if (op == "zip") {
-      if (!zip_create_archive(it.from, it.to, err, true)) {
-        ok = false;
-        break;
-      }
-    } else if (op == "url_dl") {
-      fs_task_set_file(it.to);
-      if (!download_http_pkg(it.from, it.to, err, true)) {
-        ok = false;
-        break;
-      }
-      fs_task_add_progress(0, 1);
-      if (auto_install)
-        (void)max::daemon::install_pkg({it.to, {}, 0, false});
-    }
-  }
+void fs_task_add_progress(uint64_t bytes, uint64_t files) {
+  fs_task_queue().add_progress(bytes, files);
+}
 
-  pthread_mutex_lock(&g_fs_task.mu);
-  g_fs_task.ok = ok;
-  g_fs_task.error = err;
-  g_fs_task.active = false;
-  pthread_mutex_unlock(&g_fs_task.mu);
-  maybe_trigger_post_task_power();
-  return nullptr;
+bool copy_recursive(const std::string &src, const std::string &dst,
+                    bool overwrite = true, bool track_task = false) {
+  return fs_task_queue().copy_recursive(src, dst, overwrite, track_task);
+}
+
+bool remove_recursive(const std::string &path, bool track_task = false) {
+  return fs_task_queue().remove_recursive(path, track_task);
 }
 
 std::atomic<int> g_post_task_power{0}; // 0=none, 1=rest_mode, 2=shutdown
@@ -780,54 +325,9 @@ void maybe_trigger_post_task_power() {
   }
 }
 
-bool write_all_fd(int fd, const void *buf, size_t len) {
-  const auto *p = static_cast<const unsigned char *>(buf);
-  size_t off = 0;
-  while (off < len) {
-    const ssize_t n = ::write(fd, p + off, len - off);
-    if (n < 0) {
-      if (errno == EINTR)
-        continue;
-      return false;
-    }
-    if (n == 0)
-      return false;
-    off += static_cast<size_t>(n);
-  }
-  return true;
-}
-
-
-
-struct PkgStreamReq {
-  uint64_t id = 0;
-  uint64_t offset = 0;
-  uint64_t length = 0;
-  bool done = false;
-  std::string data;
-};
-
-struct PkgStreamSession {
-  std::string id;
-  std::string name;
-  uint64_t size = 0;
-  bool active = true;
-  std::mutex mu;
-  std::condition_variable cv;
-  std::deque<uint64_t> pending_q;
-  std::unordered_map<uint64_t, std::shared_ptr<PkgStreamReq>> reqs;
-  uint64_t next_req_id = 1;
-  std::time_t last_activity = 0;
-};
-
-std::mutex g_pkg_streams_mu;
-std::unordered_map<std::string, std::shared_ptr<PkgStreamSession>> g_pkg_streams;
-std::atomic<uint64_t> g_pkg_stream_seq{1};
-
-std::shared_ptr<PkgStreamSession> find_pkg_stream(const std::string &id) {
-  std::lock_guard<std::mutex> lk(g_pkg_streams_mu);
-  auto it = g_pkg_streams.find(id);
-  return (it == g_pkg_streams.end()) ? nullptr : it->second;
+PkgStreamManager &pkg_stream_mgr() {
+  static PkgStreamManager mgr;
+  return mgr;
 }
 
 bool download_http_pkg(const std::string &url, const std::string &dest_path,
@@ -912,10 +412,7 @@ bool download_http_pkg(const std::string &url, const std::string &dest_path,
       cl_pos = hdr.find("content-length:");
     if (cl_pos != std::string::npos)
       cl = std::strtoull(hdr.c_str() + cl_pos + 15, nullptr, 10);
-    pthread_mutex_lock(&g_fs_task.mu);
-    g_fs_task.total_bytes = cl;
-    g_fs_task.total_files = 1;
-    pthread_mutex_unlock(&g_fs_task.mu);
+    fs_task_queue().set_totals(cl, 1);
   }
   (void)mkdir(kPkgStageDir, 0777);
   const int fd =
@@ -933,7 +430,7 @@ bool download_http_pkg(const std::string &url, const std::string &dest_path,
       fs_task_add_progress(static_cast<uint64_t>(init_len), 0);
   }
   while (ok) {
-    if (track_task && g_fs_task.cancel.load(std::memory_order_acquire)) {
+    if (track_task && fs_task_queue().is_cancelled()) {
       ok = false;
       err_out = "Cancelled";
       break;
@@ -1148,89 +645,13 @@ void handle_info(int fd) {
   send_json(fd, 200, json);
 }
 
-// Compact self-contained SHA-256 for verifying large PKGs/files on PS5.
-struct Sha256 {
-  uint32_t s[8] = {0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
-                   0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u};
-  uint64_t total = 0;
-  uint8_t buf[64] = {};
-  size_t len = 0;
-
-  static uint32_t rotr(uint32_t x, uint32_t n) { return (x >> n) | (x << (32 - n)); }
-
-  void block(const uint8_t *p) {
-    static constexpr uint32_t K[64] = {
-        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
-        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
-        0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
-        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
-        0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
-        0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
-        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
-        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u};
-    uint32_t w[64];
-    for (int i = 0; i < 16; ++i)
-      w[i] = (uint32_t(p[i * 4]) << 24) | (uint32_t(p[i * 4 + 1]) << 16) |
-             (uint32_t(p[i * 4 + 2]) << 8) | uint32_t(p[i * 4 + 3]);
-    for (int i = 16; i < 64; ++i) {
-      const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
-      const uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-      w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-    }
-    uint32_t a = s[0], b = s[1], c = s[2], d = s[3], e = s[4], f = s[5], g = s[6], h = s[7];
-    for (int i = 0; i < 64; ++i) {
-      const uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-      const uint32_t ch = (e & f) ^ ((~e) & g);
-      const uint32_t t1 = h + S1 + ch + K[i] + w[i];
-      const uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-      const uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
-      const uint32_t t2 = S0 + maj;
-      h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
-    }
-    s[0] += a; s[1] += b; s[2] += c; s[3] += d;
-    s[4] += e; s[5] += f; s[6] += g; s[7] += h;
-  }
-
-  void update(const uint8_t *data, size_t n) {
-    total += n;
-    while (n > 0) {
-      const size_t take = std::min(n, 64 - len);
-      std::memcpy(buf + len, data, take);
-      len += take;
-      data += take;
-      n -= take;
-      if (len == 64) {
-        block(buf);
-        len = 0;
-      }
-    }
-  }
-
-  std::string finish() {
-    const uint64_t bits = total * 8;
-    const uint8_t pad = 0x80;
-    update(&pad, 1);
-    const uint8_t zero = 0;
-    while (len != 56)
-      update(&zero, 1);
-    uint8_t lbuf[8];
-    for (int i = 0; i < 8; ++i)
-      lbuf[i] = static_cast<uint8_t>(bits >> ((7 - i) * 8));
-    update(lbuf, 8);
-    char hex[65];
-    for (int i = 0; i < 8; ++i)
-      std::snprintf(hex + i * 8, 9, "%08x", s[i]);
-    hex[64] = '\0';
-    return std::string(hex);
-  }
-};
-
 bool sha256_file_hex(const std::string &path, std::string &out_hex) {
   const int fd = ::open(path.c_str(), O_RDONLY);
   if (fd < 0)
     return false;
   (void)posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
-  Sha256 ctx;
+  SHA256_CTX ctx{};
+  sha256_init(&ctx);
   std::vector<uint8_t> buf(kCopyBufBytes);
   off_t off = 0;
   for (;;) {
@@ -1243,12 +664,17 @@ bool sha256_file_hex(const std::string &path, std::string &out_hex) {
       ::close(fd);
       return false;
     }
-    ctx.update(buf.data(), static_cast<size_t>(n));
+    sha256_update(&ctx, buf.data(), static_cast<size_t>(n));
     (void)posix_fadvise(fd, off, static_cast<off_t>(n), POSIX_FADV_DONTNEED);
     off += static_cast<off_t>(n);
   }
   ::close(fd);
-  out_hex = ctx.finish();
+  uint8_t digest[SHA256_BLOCK_SIZE]{};
+  sha256_final(&ctx, digest);
+  char hex[65]{};
+  for (int i = 0; i < SHA256_BLOCK_SIZE; ++i)
+    std::snprintf(hex + i * 2, 3, "%02x", digest[i]);
+  out_hex = hex;
   return true;
 }
 
@@ -1276,14 +702,11 @@ bool unzip_archive(const std::string &zip_path_in, const std::string &dest_dir,
       if (mz_zip_reader_file_stat(&za, i, &st) && !mz_zip_reader_is_file_a_directory(&za, i))
         tot_b += st.m_uncomp_size;
     }
-    pthread_mutex_lock(&g_fs_task.mu);
-    g_fs_task.total_bytes = tot_b;
-    g_fs_task.total_files = num;
-    pthread_mutex_unlock(&g_fs_task.mu);
+    fs_task_queue().set_totals(tot_b, num);
   }
   bool ok = true;
   for (mz_uint i = 0; i < num; ++i) {
-    if (track_task && g_fs_task.cancel.load(std::memory_order_acquire)) {
+    if (track_task && fs_task_queue().is_cancelled()) {
       err = "Cancelled";
       ok = false;
       break;
@@ -1323,7 +746,7 @@ bool unzip_archive(const std::string &zip_path_in, const std::string &dest_dir,
 
 bool zip_add_recursive(mz_zip_archive &za, const std::string &src,
                        const std::string &rel_base, bool track_task) {
-  if (track_task && g_fs_task.cancel.load(std::memory_order_acquire))
+  if (track_task && fs_task_queue().is_cancelled())
     return false;
   struct stat st {};
   if (::lstat(src.c_str(), &st) != 0)
@@ -1370,7 +793,7 @@ bool zip_create_archive(const std::string &src, const std::string &dst_zip,
   mz_zip_writer_end(&za);
   if (!ok) {
     (void)::unlink(dst_zip.c_str());
-    err = (track_task && g_fs_task.cancel.load(std::memory_order_acquire))
+    err = (track_task && fs_task_queue().is_cancelled())
               ? "Cancelled"
               : "ZIP compression failed";
   }
@@ -2097,112 +1520,20 @@ bool proxy_local_http(uint16_t port, const std::string &method,
                          out_status, out_body);
 }
 
-struct DlQueueItem {
-  uint64_t id = 0;
-  std::string url;
-  std::string name;
-  std::string dest;
-  std::string status = "queued"; // queued, downloading, installing, done, error, cancelled
-  std::string error;
-  bool auto_install = true;
-  bool delete_after = false;
-  bool cancelled = false;
-};
-
-std::mutex g_dlq_mu;
-std::vector<DlQueueItem> g_dlq;
-uint64_t g_dlq_next_id = 1;
-bool g_dlq_worker_running = false;
-
-void *dlq_worker(void *) {
-  for (;;) {
-    DlQueueItem cur{};
-    {
-      std::lock_guard<std::mutex> lock(g_dlq_mu);
-      bool found = false;
-      for (auto &it : g_dlq) {
-        if (it.status == "queued" && !it.cancelled) {
-          it.status = "downloading";
-          cur = it;
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        g_dlq_worker_running = false;
-        maybe_trigger_post_task_power();
-        return nullptr;
-      }
-    }
-    (void)::mkdir(kPkgStageDir, 0777);
-    std::string err;
-    const bool ok = download_http_pkg(cur.url, cur.dest, err, false);
-    bool was_cancelled = false;
-    {
-      std::lock_guard<std::mutex> lock(g_dlq_mu);
-      for (auto &it : g_dlq) {
-        if (it.id == cur.id) {
-          was_cancelled = it.cancelled;
-          break;
-        }
-      }
-    }
-    if (was_cancelled) {
-      (void)::unlink(cur.dest.c_str());
-      std::lock_guard<std::mutex> lock(g_dlq_mu);
-      for (auto &it : g_dlq) {
-        if (it.id == cur.id) { it.status = "cancelled"; break; }
-      }
-      continue;
-    }
-    if (!ok) {
-      (void)::unlink(cur.dest.c_str());
-      std::lock_guard<std::mutex> lock(g_dlq_mu);
-      for (auto &it : g_dlq) {
-        if (it.id == cur.id) {
-          it.status = "error";
-          it.error = err.empty() ? "Download failed" : err;
-          break;
-        }
-      }
-      continue;
-    }
-    bool installed_ok = true;
-    if (cur.auto_install && cur.dest.size() >= 4 &&
-        strcasecmp(cur.dest.c_str() + cur.dest.size() - 4, ".pkg") == 0) {
-      {
-        std::lock_guard<std::mutex> lock(g_dlq_mu);
-        for (auto &it : g_dlq) {
-          if (it.id == cur.id) { it.status = "installing"; break; }
-        }
-      }
-      installed_ok = max::daemon::install_pkg({cur.dest, {}, 0, false}).status ==
-                     max::daemon::PkgInstallStatus::Started;
-      if (installed_ok && cur.delete_after)
-        (void)::unlink(cur.dest.c_str());
-    }
-    std::lock_guard<std::mutex> lock(g_dlq_mu);
-    for (auto &it : g_dlq) {
-      if (it.id == cur.id) {
-        it.status = installed_ok ? "done" : "error";
-        if (!installed_ok) it.error = "ShellUI install failed";
-        break;
-      }
-    }
-  }
-}
-
-void ensure_dlq_worker_locked() {
-  if (g_dlq_worker_running)
-    return;
-  g_dlq_worker_running = true;
-  pthread_t th{};
-  pthread_attr_t attr{};
-  pthread_attr_init(&attr);
-  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-  if (pthread_create(&th, &attr, dlq_worker, nullptr) != 0)
-    g_dlq_worker_running = false;
-  pthread_attr_destroy(&attr);
+DlQueue &dl_queue() {
+  static DlQueue q([]() {
+    DlQueueHooks h;
+    h.stage_dir = kPkgStageDir;
+    h.download = [](const std::string &u, const std::string &d,
+                    std::string &e) { return download_http_pkg(u, d, e, false); };
+    h.install_pkg = [](const std::string &p) {
+      return max::daemon::install_pkg({p, {}, 0, false}).status ==
+             max::daemon::PkgInstallStatus::Started;
+    };
+    h.on_idle = []() { maybe_trigger_post_task_power(); };
+    return h;
+  }());
+  return q;
 }
 
 void handle_system_diag_zip(int fd) {
@@ -2485,6 +1816,92 @@ void handle_client(int fd) {
     (void)r.register_route("GET", "/api/info",
                            [](const max::daemon::http::HttpRequest &rq) {
                              handle_info(rq.fd);
+                           });
+    (void)r.register_route("GET", "/api/fs/task",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             const FsTaskSnapshot snap = fs_task_queue().snapshot();
+                             uint64_t speed_bps = 0;
+                             uint64_t eta_sec = 0;
+                             if (snap.active && snap.start_ns > 0 && snap.done_bytes > 0) {
+                               const uint64_t elapsed_ns = mono_ns() - snap.start_ns;
+                               if (elapsed_ns > 100000000ULL) {
+                                 speed_bps = (snap.done_bytes * 1000000000ULL) / elapsed_ns;
+                                 if (speed_bps > 0 && snap.total_bytes > snap.done_bytes)
+                                   eta_sec = (snap.total_bytes - snap.done_bytes) / speed_bps;
+                               }
+                             }
+                             std::string json =
+                                 "{\"ok\":" + std::string(snap.ok ? "true" : "false") +
+                                 ",\"active\":" + (snap.active ? "true" : "false") +
+                                 ",\"op\":\"" + json_escape(snap.op) +
+                                 "\",\"done_bytes\":" + std::to_string(snap.done_bytes) +
+                                 ",\"total_bytes\":" + std::to_string(snap.total_bytes) +
+                                 ",\"done_files\":" + std::to_string(snap.done_files) +
+                                 ",\"total_files\":" + std::to_string(snap.total_files) +
+                                 ",\"speed_bps\":" + std::to_string(speed_bps) +
+                                 ",\"eta_sec\":" + std::to_string(eta_sec) +
+                                 ",\"current_file\":\"" + json_escape(snap.current_file) +
+                                 "\",\"error\":\"" + json_escape(snap.error) + "\"}";
+                             send_json(rq.fd, 200, json);
+                           });
+    (void)r.register_route("POST", "/api/fs/task/cancel",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             fs_task_queue().cancel();
+                             send_json(rq.fd, 200, "{\"ok\":true}");
+                           });
+    (void)r.register_route("GET", "/api/dlqueue/list",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             const auto items = dl_queue().list();
+                             std::string j = "{\"ok\":true,\"items\":[";
+                             for (size_t i = 0; i < items.size(); ++i) {
+                               if (i > 0) j += ",";
+                               const auto &it = items[i];
+                               uint64_t cur_sz = 0;
+                               struct stat st {};
+                               if (::stat(it.dest.c_str(), &st) == 0 && st.st_size > 0)
+                                 cur_sz = static_cast<uint64_t>(st.st_size);
+                               j += "{\"id\":" + std::to_string(it.id) +
+                                    ",\"name\":\"" + json_escape(it.name) +
+                                    "\",\"url\":\"" + json_escape(it.url) +
+                                    "\",\"status\":\"" + json_escape(it.status) +
+                                    "\",\"error\":\"" + json_escape(it.error) +
+                                    "\",\"bytes\":" + std::to_string(cur_sz) +
+                                    ",\"auto_install\":" + (it.auto_install ? "true" : "false") + "}";
+                             }
+                             j += "]}";
+                             send_json(rq.fd, 200, j);
+                           });
+    (void)r.register_route("POST", "/api/dlqueue/clear",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             dl_queue().clear_finished();
+                             send_json(rq.fd, 200, "{\"ok\":true}");
+                           });
+    (void)r.register_route("GET", "/api/pkg/stream_next",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             const std::string sid = query_param(rq.query, "id");
+                             std::shared_ptr<PkgStreamReq> req_obj;
+                             const auto res = pkg_stream_mgr().poll_next(sid, 1500, req_obj);
+                             if (res == PkgStreamManager::PollResult::NotFound) {
+                               send_json(rq.fd, 404, "{\"ok\":false,\"stopped\":true}");
+                               return;
+                             }
+                             if (res == PkgStreamManager::PollResult::Stopped) {
+                               send_json(rq.fd, 200, "{\"ok\":false,\"stopped\":true}");
+                               return;
+                             }
+                             if (res == PkgStreamManager::PollResult::Idle || !req_obj) {
+                               send_json(rq.fd, 200, "{\"ok\":true,\"idle\":true}");
+                               return;
+                             }
+                             send_json(rq.fd, 200,
+                                       "{\"ok\":true,\"req_id\":" + std::to_string(req_obj->id) +
+                                           ",\"offset\":" + std::to_string(req_obj->offset) +
+                                           ",\"length\":" + std::to_string(req_obj->length) + "}");
+                           });
+    (void)r.register_route("POST", "/api/pkg/stream_stop",
+                           [](const max::daemon::http::HttpRequest &rq) {
+                             pkg_stream_mgr().stop_session(query_param(rq.query, "id"));
+                             send_json(rq.fd, 200, "{\"ok\":true}");
                            });
     return r;
   }();
@@ -3737,53 +3154,16 @@ void handle_client(int fd) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PKG filename\"}");
       return;
     }
-    {
-      std::string upper = clean_name;
-      for (char &c : upper)
-        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-      if (upper.find("PATCH") == std::string::npos &&
-          upper.find("UPDATE") == std::string::npos &&
-          upper.find("DLC") == std::string::npos) {
-        std::string tid;
-        for (const char *pfx : {"PPSA", "CUSA"}) {
-          const size_t p = upper.find(pfx);
-          if (p != std::string::npos && p + 9 <= upper.size()) {
-            const std::string cand = upper.substr(p, 9);
-            if (is_valid_tid(cand)) { tid = cand; break; }
-          }
-        }
-        if (!tid.empty()) {
-          for (const char *base : {"/user/app/", "/mnt/ext0/user/app/", "/mnt/ext1/user/app/"}) {
-            struct stat ast {};
-            if (::stat((std::string(base) + tid).c_str(), &ast) == 0 && S_ISDIR(ast.st_mode)) {
-              send_json(fd, 409,
-                        "{\"ok\":false,\"already_installed\":true,\"tid\":\"" +
-                            json_escape(tid) +
-                            "\",\"message\":\"Already installed (" +
-                            json_escape(tid) + ")\"}");
-              return;
-            }
-          }
-        }
-      }
+    std::string installed_tid;
+    if (pkg_stream_mgr().is_base_game_installed(clean_name, installed_tid)) {
+      send_json(fd, 409,
+                "{\"ok\":false,\"already_installed\":true,\"tid\":\"" +
+                    json_escape(installed_tid) +
+                    "\",\"message\":\"Already installed (" +
+                    json_escape(installed_tid) + ")\"}");
+      return;
     }
-    auto sess = std::make_shared<PkgStreamSession>();
-    sess->id = "s" + std::to_string(g_pkg_stream_seq.fetch_add(1, std::memory_order_relaxed)) +
-               "_" + std::to_string(static_cast<long long>(std::time(nullptr)));
-    sess->name = clean_name;
-    sess->size = sz;
-    sess->last_activity = std::time(nullptr);
-    {
-      std::lock_guard<std::mutex> lk(g_pkg_streams_mu);
-      const std::time_t now = std::time(nullptr);
-      for (auto it = g_pkg_streams.begin(); it != g_pkg_streams.end();) {
-        if (!it->second->active || (now - it->second->last_activity) > 1800)
-          it = g_pkg_streams.erase(it);
-        else
-          ++it;
-      }
-      g_pkg_streams[sess->id] = sess;
-    }
+    auto sess = pkg_stream_mgr().create_session(clean_name, sz);
     const std::string url = "http://127.0.0.1:" + std::to_string(kDefaultPort) +
                             "/api/pkg/stream/" + sess->id + "/" + url_encode(clean_name);
     // Return stream session ID immediately so the browser starts polling
@@ -3795,81 +3175,18 @@ void handle_client(int fd) {
           max::daemon::install_pkg({url, content_id, sz, false}).status ==
           max::daemon::PkgInstallStatus::Started;
       if (!ok) {
-        std::lock_guard<std::mutex> lk(sess->mu);
-        sess->active = false;
-        sess->cv.notify_all();
+        pkg_stream_mgr().stop_session(sess->id);
       }
     }).detach();
-    return;
-  }
-
-  if (method == "GET" && path == "/api/pkg/stream_next") {
-    const std::string sid = query_param(query, "id");
-    auto sess = find_pkg_stream(sid);
-    if (!sess) {
-      send_json(fd, 404, "{\"ok\":false,\"stopped\":true}");
-      return;
-    }
-    std::shared_ptr<PkgStreamReq> req_obj;
-    bool stopped = false;
-    {
-      std::unique_lock<std::mutex> lk(sess->mu);
-      sess->last_activity = std::time(nullptr);
-      sess->cv.wait_for(lk, std::chrono::milliseconds(1500), [&]() {
-        return !sess->active || !sess->pending_q.empty();
-      });
-      if (!sess->active) {
-        stopped = true;
-      } else if (!sess->pending_q.empty()) {
-        const uint64_t rid = sess->pending_q.front();
-        sess->pending_q.pop_front();
-        auto it = sess->reqs.find(rid);
-        if (it != sess->reqs.end())
-          req_obj = it->second;
-      }
-    }
-    if (stopped) {
-      send_json(fd, 200, "{\"ok\":false,\"stopped\":true}");
-      return;
-    }
-    if (!req_obj) {
-      send_json(fd, 200, "{\"ok\":true,\"idle\":true}");
-      return;
-    }
-    send_json(fd, 200,
-              "{\"ok\":true,\"req_id\":" + std::to_string(req_obj->id) +
-                  ",\"offset\":" + std::to_string(req_obj->offset) +
-                  ",\"length\":" + std::to_string(req_obj->length) + "}");
     return;
   }
 
   if (method == "POST" && path == "/api/pkg/stream_data") {
     const std::string sid = query_param(query, "id");
     const uint64_t rid = std::strtoull(query_param(query, "req_id").c_str(), nullptr, 10);
-    auto sess = find_pkg_stream(sid);
-    if (!sess) {
+    if (!pkg_stream_mgr().supply_data(sid, rid, body)) {
       send_json(fd, 404, "{\"ok\":false}");
       return;
-    }
-    std::lock_guard<std::mutex> lk(sess->mu);
-    sess->last_activity = std::time(nullptr);
-    auto it = sess->reqs.find(rid);
-    if (it != sess->reqs.end()) {
-      it->second->data = body;
-      it->second->done = true;
-      sess->cv.notify_all();
-    }
-    send_json(fd, 200, "{\"ok\":true}");
-    return;
-  }
-
-  if (method == "POST" && path == "/api/pkg/stream_stop") {
-    const std::string sid = query_param(query, "id");
-    auto sess = find_pkg_stream(sid);
-    if (sess) {
-      std::lock_guard<std::mutex> lk(sess->mu);
-      sess->active = false;
-      sess->cv.notify_all();
     }
     send_json(fd, 200, "{\"ok\":true}");
     return;
@@ -3880,54 +3197,28 @@ void handle_client(int fd) {
     const std::string_view rest = path.substr(16);
     const size_t sl = rest.find('/');
     const std::string sid(sl == std::string_view::npos ? rest : rest.substr(0, sl));
-    auto sess = find_pkg_stream(sid);
+    auto sess = pkg_stream_mgr().find_session(sid);
     if (!sess) {
       send_json(fd, 404, "{\"ok\":false,\"message\":\"Stream session not found\"}");
       return;
     }
     const uint64_t total = sess->size;
-    uint64_t start = 0;
-    uint64_t end = total > 0 ? (total - 1) : 0;
-    bool has_range = false;
-    size_t rp = hdr_view.find("\r\nRange:");
-    if (rp == std::string_view::npos) rp = hdr_view.find("\r\nrange:");
-    if (rp != std::string_view::npos) {
-      size_t vs = rp + 8;
-      while (vs < hdr_view.size() && hdr_view[vs] == ' ') ++vs;
-      const size_t ve = hdr_view.find("\r\n", vs);
-      const std::string rstr(ve == std::string_view::npos
-                                 ? hdr_view.substr(vs)
-                                 : hdr_view.substr(vs, ve - vs));
-      if (rstr.rfind("bytes=", 0) == 0) {
-        const std::string spec = rstr.substr(6);
-        const size_t dash = spec.find('-');
-        if (dash != std::string::npos) {
-          has_range = true;
-          if (dash > 0)
-            start = std::strtoull(spec.substr(0, dash).c_str(), nullptr, 10);
-          if (dash + 1 < spec.size()) {
-            const uint64_t req_end =
-                std::strtoull(spec.substr(dash + 1).c_str(), nullptr, 10);
-            if (req_end < end) end = req_end;
-          }
-        }
-      }
-    }
-    if (start >= total || end < start) {
+    const auto range = PkgStreamManager::parse_byte_range(hdr_view, total);
+    if (!range.valid) {
       const char resp416[] = "HTTP/1.1 416 Range Not Satisfiable\r\nConnection: close\r\n\r\n";
       (void)write_all_fd(fd, resp416, sizeof(resp416) - 1);
       return;
     }
-    const uint64_t span = (end - start) + 1;
+    const uint64_t span = (range.end - range.start) + 1;
     char hbuf[512]{};
-    const int hlen = has_range
+    const int hlen = range.has_range
         ? std::snprintf(
               hbuf, sizeof(hbuf),
               "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\n"
               "Accept-Ranges: bytes\r\nContent-Range: bytes %llu-%llu/%llu\r\n"
               "Content-Length: %llu\r\nConnection: close\r\n\r\n",
-              static_cast<unsigned long long>(start),
-              static_cast<unsigned long long>(end),
+              static_cast<unsigned long long>(range.start),
+              static_cast<unsigned long long>(range.end),
               static_cast<unsigned long long>(total),
               static_cast<unsigned long long>(span))
         : std::snprintf(
@@ -3941,34 +3232,12 @@ void handle_client(int fd) {
       return;
 
     constexpr uint64_t kStreamChunk = 1024ULL * 1024ULL;
-    uint64_t cur = start;
-    while (cur <= end) {
-      const uint64_t want = std::min<uint64_t>(kStreamChunk, (end - cur) + 1);
-      auto req_obj = std::make_shared<PkgStreamReq>();
-      {
-        std::lock_guard<std::mutex> lk(sess->mu);
-        if (!sess->active)
-          return;
-        req_obj->id = sess->next_req_id++;
-        req_obj->offset = cur;
-        req_obj->length = want;
-        sess->reqs[req_obj->id] = req_obj;
-        sess->pending_q.push_back(req_obj->id);
-        sess->last_activity = std::time(nullptr);
-        sess->cv.notify_all();
-      }
-      bool ok_chunk = false;
-      {
-        std::unique_lock<std::mutex> lk(sess->mu);
-        ok_chunk = sess->cv.wait_for(lk, std::chrono::seconds(25), [&]() {
-          return !sess->active || req_obj->done;
-        });
-        sess->reqs.erase(req_obj->id);
-        if (!sess->active)
-          ok_chunk = false;
-      }
-      if (!ok_chunk || req_obj->data.size() != want ||
-          !write_all_fd(fd, req_obj->data.data(), req_obj->data.size())) {
+    uint64_t cur = range.start;
+    while (cur <= range.end) {
+      const uint64_t want = std::min<uint64_t>(kStreamChunk, (range.end - cur) + 1);
+      std::string chunk;
+      if (!pkg_stream_mgr().request_chunk(sess, cur, want, 25, chunk) ||
+          !write_all_fd(fd, chunk.data(), chunk.size())) {
         return;
       }
       cur += want;
@@ -4227,49 +3496,6 @@ void handle_client(int fd) {
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
   }
-  if (method == "GET" && path == "/api/fs/task") {
-    pthread_mutex_lock(&g_fs_task.mu);
-    const bool active = g_fs_task.active;
-    const std::string op = g_fs_task.op;
-    const uint64_t done_b = g_fs_task.done_bytes;
-    const uint64_t tot_b = g_fs_task.total_bytes;
-    const uint64_t done_f = g_fs_task.done_files;
-    const uint64_t tot_f = g_fs_task.total_files;
-    const std::string cur_f = g_fs_task.current_file;
-    const std::string err = g_fs_task.error;
-    const bool ok = g_fs_task.ok;
-    const uint64_t start_ns = g_fs_task.start_ns;
-    pthread_mutex_unlock(&g_fs_task.mu);
-
-    uint64_t speed_bps = 0;
-    uint64_t eta_sec = 0;
-    if (active && start_ns > 0 && done_b > 0) {
-      const uint64_t elapsed_ns = mono_ns() - start_ns;
-      if (elapsed_ns > 100000000ULL) {
-        speed_bps = (done_b * 1000000000ULL) / elapsed_ns;
-        if (speed_bps > 0 && tot_b > done_b)
-          eta_sec = (tot_b - done_b) / speed_bps;
-      }
-    }
-    std::string json = "{\"ok\":" + std::string(ok ? "true" : "false") +
-                       ",\"active\":" + (active ? "true" : "false") +
-                       ",\"op\":\"" + json_escape(op) +
-                       "\",\"done_bytes\":" + std::to_string(done_b) +
-                       ",\"total_bytes\":" + std::to_string(tot_b) +
-                       ",\"done_files\":" + std::to_string(done_f) +
-                       ",\"total_files\":" + std::to_string(tot_f) +
-                       ",\"speed_bps\":" + std::to_string(speed_bps) +
-                       ",\"eta_sec\":" + std::to_string(eta_sec) +
-                       ",\"current_file\":\"" + json_escape(cur_f) +
-                       "\",\"error\":\"" + json_escape(err) + "\"}";
-    send_json(fd, 200, json);
-    return;
-  }
-  if (method == "POST" && path == "/api/fs/task/cancel") {
-    g_fs_task.cancel.store(true, std::memory_order_release);
-    send_json(fd, 200, "{\"ok\":true}");
-    return;
-  }
   if (method == "POST" && path == "/api/fs/batch") {
     cJSON *root = cJSON_Parse(body.c_str());
     if (!root) {
@@ -4329,37 +3555,14 @@ void handle_client(int fd) {
       return;
     }
 
-    pthread_mutex_lock(&g_fs_task.mu);
-    if (g_fs_task.active) {
-      pthread_mutex_unlock(&g_fs_task.mu);
-      send_json(fd, 409,
-                "{\"ok\":false,\"message\":\"Another transfer is already running\"}");
+    int http_st = 500;
+    std::string start_err;
+    if (!start_fs_task(op, conflict == "overwrite", std::move(items), false,
+                       http_st, start_err)) {
+      send_json(fd, http_st,
+                "{\"ok\":false,\"message\":\"" + json_escape(start_err) + "\"}");
       return;
     }
-    g_fs_task.active = true;
-    g_fs_task.cancel.store(false, std::memory_order_release);
-    g_fs_task.op = op;
-    g_fs_task.overwrite = (conflict == "overwrite");
-    g_fs_task.items = std::move(items);
-    g_fs_task.total_bytes = 0;
-    g_fs_task.done_bytes = 0;
-    g_fs_task.total_files = 0;
-    g_fs_task.done_files = 0;
-    g_fs_task.current_file.clear();
-    g_fs_task.error.clear();
-    g_fs_task.ok = true;
-    g_fs_task.start_ns = 0;
-    pthread_mutex_unlock(&g_fs_task.mu);
-
-    pthread_t wt{};
-    if (pthread_create(&wt, nullptr, fs_task_worker, nullptr) != 0) {
-      pthread_mutex_lock(&g_fs_task.mu);
-      g_fs_task.active = false;
-      pthread_mutex_unlock(&g_fs_task.mu);
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to start worker\"}");
-      return;
-    }
-    pthread_detach(wt);
     send_json(fd, 200, "{\"ok\":true}");
     return;
   }
@@ -5529,29 +4732,6 @@ void handle_client(int fd) {
     return;
   }
 
-  if (method == "GET" && path == "/api/dlqueue/list") {
-    std::lock_guard<std::mutex> lock(g_dlq_mu);
-    std::string j = "{\"ok\":true,\"items\":[";
-    for (size_t i = 0; i < g_dlq.size(); ++i) {
-      if (i > 0) j += ",";
-      const auto &it = g_dlq[i];
-      uint64_t cur_sz = 0;
-      struct stat st {};
-      if (::stat(it.dest.c_str(), &st) == 0 && st.st_size > 0)
-        cur_sz = static_cast<uint64_t>(st.st_size);
-      j += "{\"id\":" + std::to_string(it.id) +
-           ",\"name\":\"" + json_escape(it.name) +
-           "\",\"url\":\"" + json_escape(it.url) +
-           "\",\"status\":\"" + json_escape(it.status) +
-           "\",\"error\":\"" + json_escape(it.error) +
-           "\",\"bytes\":" + std::to_string(cur_sz) +
-           ",\"auto_install\":" + (it.auto_install ? "true" : "false") + "}";
-    }
-    j += "]}";
-    send_json(fd, 200, j);
-    return;
-  }
-
   if (method == "POST" && path == "/api/dlqueue/add") {
     std::string urls_txt;
     if (!extract_json_string(body, "urls", urls_txt) || urls_txt.empty()) {
@@ -5564,36 +4744,25 @@ void handle_client(int fd) {
     (void)extract_json_bool(body, "delete_after", delete_after);
 
     int added = 0;
-    {
-      std::lock_guard<std::mutex> lock(g_dlq_mu);
-      size_t p = 0;
-      while (p < urls_txt.size()) {
-        size_t e = urls_txt.find('\n', p);
-        if (e == std::string::npos) e = urls_txt.size();
-        std::string u = urls_txt.substr(p, e - p);
-        while (!u.empty() && (u.back() == '\r' || u.back() == ' ' || u.back() == '\t'))
-          u.pop_back();
-        size_t s = 0;
-        while (s < u.size() && (u[s] == ' ' || u[s] == '\t')) ++s;
-        if (s > 0) u = u.substr(s);
-        if (u.rfind("http://", 0) == 0) {
-          const size_t sl = u.find_last_of('/');
-          const std::string nm = sanitize_pkg_name(
-              sl == std::string::npos ? "remote.pkg" : u.substr(sl + 1));
-          DlQueueItem it{};
-          it.id = g_dlq_next_id++;
-          it.url = u;
-          it.name = nm;
-          it.dest = std::string(kPkgStageDir) + "/" + nm;
-          it.auto_install = auto_install;
-          it.delete_after = delete_after;
-          g_dlq.push_back(std::move(it));
-          ++added;
-        }
-        p = e + 1;
+    size_t p = 0;
+    while (p < urls_txt.size()) {
+      size_t e = urls_txt.find('\n', p);
+      if (e == std::string::npos) e = urls_txt.size();
+      std::string u = urls_txt.substr(p, e - p);
+      while (!u.empty() && (u.back() == '\r' || u.back() == ' ' || u.back() == '\t'))
+        u.pop_back();
+      size_t s = 0;
+      while (s < u.size() && (u[s] == ' ' || u[s] == '\t')) ++s;
+      if (s > 0) u = u.substr(s);
+      if (u.rfind("http://", 0) == 0) {
+        const size_t sl = u.find_last_of('/');
+        const std::string nm = sanitize_pkg_name(
+            sl == std::string::npos ? "remote.pkg" : u.substr(sl + 1));
+        (void)dl_queue().enqueue(u, nm, std::string(kPkgStageDir) + "/" + nm,
+                                 auto_install, delete_after);
+        ++added;
       }
-      if (added > 0)
-        ensure_dlq_worker_locked();
+      p = e + 1;
     }
     if (added == 0) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"No valid http:// URLs found\"}");
@@ -5610,30 +4779,7 @@ void handle_client(int fd) {
       return;
     }
     const uint64_t tid_n = std::strtoull(id_s.c_str(), nullptr, 10);
-    std::lock_guard<std::mutex> lock(g_dlq_mu);
-    for (auto it = g_dlq.begin(); it != g_dlq.end(); ++it) {
-      if (it->id == tid_n) {
-        if (it->status == "downloading") {
-          it->cancelled = true;
-        } else {
-          g_dlq.erase(it);
-        }
-        break;
-      }
-    }
-    send_json(fd, 200, "{\"ok\":true}");
-    return;
-  }
-
-  if (method == "POST" && path == "/api/dlqueue/clear") {
-    std::lock_guard<std::mutex> lock(g_dlq_mu);
-    g_dlq.erase(std::remove_if(g_dlq.begin(), g_dlq.end(),
-                               [](const DlQueueItem &it) {
-                                 return it.status == "done" ||
-                                        it.status == "error" ||
-                                        it.status == "cancelled";
-                               }),
-                g_dlq.end());
+    (void)dl_queue().remove(tid_n);
     send_json(fd, 200, "{\"ok\":true}");
     return;
   }

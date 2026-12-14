@@ -198,7 +198,16 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/http_codec.cpp \
 	$(REPO_ROOT)/source/daemon/source/http_router.cpp \
 	$(REPO_ROOT)/source/daemon/source/pkg_meta_reader.cpp \
-	$(REPO_ROOT)/source/daemon/source/klog_ring_analyzer.cpp
+	$(REPO_ROOT)/source/daemon/source/klog_ring_analyzer.cpp \
+	$(REPO_ROOT)/source/daemon/source/aob_pattern.cpp \
+	$(REPO_ROOT)/source/daemon/source/force_120hz_planner.cpp \
+	$(REPO_ROOT)/source/daemon/source/mem_scanner.cpp \
+	$(REPO_ROOT)/source/daemon/source/runtime_supervisor_engine.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_gdrive.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_gdrive_curl.cpp \
+	$(REPO_ROOT)/source/daemon/source/fs_task_queue.cpp \
+	$(REPO_ROOT)/source/daemon/source/pkg_stream.cpp \
+	$(REPO_ROOT)/source/daemon/source/dl_queue.cpp
 
 TEST_C_SRCS := \
 	test_harness.c \
@@ -264,6 +273,11 @@ TEST_CXX_SRCS := \
 	test_http_web_studio.cpp \
 	test_overlay_telemetry.cpp \
 	test_klog_ring_analyzer.cpp \
+	test_force_120hz_planner.cpp \
+	test_mem_scanner.cpp \
+	test_runtime_supervisor.cpp \
+	test_gdrive_sync.cpp \
+	test_web_studio_queues.cpp \
 	test_trampoline_arena.cpp \
 	test_hook_lifecycle.cpp \
 	test_startup_guard.cpp \

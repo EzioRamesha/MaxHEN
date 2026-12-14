@@ -16,15 +16,25 @@ public:
                        const std::string &content_type, const std::string &body,
                        long &out_code, std::string &out_resp,
                        std::string &out_err) = 0;
+  virtual bool download_to_file(const std::string &url,
+                                const std::string &bearer,
+                                const std::string &dest_path, long &out_code,
+                                std::string &out_err) = 0;
 };
+
+/** Production CurlHttpAdapter (returns nullptr when built without libcurl). */
+HttpClient *default_curl_http_client();
 
 /** Overrides the HTTP adapter (pass nullptr to restore default CurlHttpAdapter). */
 void set_http_client(HttpClient *client);
 
+/** Overrides the root directory for gdrive_config.json, gdrive_token.json, and tmp/. */
+void set_data_root(const std::string &data_root);
+
 /** Returns JSON describing Google Drive configuration, auth state, and active device-flow prompt. */
 std::string status_json();
 
-/** Saves the user's own Google Cloud OAuth2 Client ID & Secret locally (/data/MaxHEN/gdrive_config.json). */
+/** Saves the user's own Google Cloud OAuth2 Client ID & Secret locally. */
 bool save_config(const std::string &client_id, const std::string &client_secret,
                  std::string &out_msg);
 

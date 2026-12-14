@@ -1,0 +1,156 @@
+#include "dl_queue.hpp"
+#include "fs_task_queue.hpp"
+#include "pkg_stream.hpp"
+#include "test_harness.h"
+
+#include <max/fs.h>
+#include <max/tree.h>
+
+#include <cstdio>
+#include <string>
+#include <sys/stat.h>
+#include <thread>
+#include <unistd.h>
+
+namespace {
+
+using namespace max::daemon::http;
+
+static int test_fs_task_queue_copy_move_delete(void) {
+  char tmpl[] = "/tmp/maxhen_fstask_XXXXXX";
+  char *dir = ::mkdtemp(tmpl);
+  TEST_ASSERT_TRUE(dir != nullptr);
+  const std::string root(dir);
+
+  const std::string src = root + "/a.txt";
+  const std::string dst = root + "/b.txt";
+  TEST_ASSERT_TRUE(write_file_atomic(src.c_str(), "HELLO_FS", 8));
+
+  FsTaskQueue q;
+  int st = 0;
+  std::string err;
+  TEST_ASSERT_TRUE(q.start("copy", true, {{src, dst}}, false, st, err));
+  for (int i = 0; i < 200 && q.snapshot().active; ++i)
+    ::usleep(5000);
+  const FsTaskSnapshot snap = q.snapshot();
+  TEST_ASSERT_TRUE(!snap.active);
+  TEST_ASSERT_TRUE(snap.ok);
+  TEST_ASSERT_EQ_U64(8u, snap.done_bytes);
+  TEST_ASSERT_TRUE(FsTaskQueue::path_exists(dst));
+
+  // Delete via FsTaskQueue
+  TEST_ASSERT_TRUE(q.start("delete", true, {{dst, ""}}, false, st, err));
+  for (int i = 0; i < 200 && q.snapshot().active; ++i)
+    ::usleep(5000);
+  TEST_ASSERT_TRUE(!q.snapshot().active);
+  TEST_ASSERT_TRUE(q.snapshot().ok);
+  TEST_ASSERT_TRUE(!FsTaskQueue::path_exists(dst));
+
+  (void)rmtree(root.c_str());
+  return 0;
+}
+
+static int test_pkg_stream_guard_range_and_transfer(void) {
+  char tmpl[] = "/tmp/maxhen_pkgstream_XXXXXX";
+  char *dir = ::mkdtemp(tmpl);
+  TEST_ASSERT_TRUE(dir != nullptr);
+  const std::string root = std::string(dir) + "/";
+  TEST_ASSERT_EQ_INT(0, ::mkdir((root + "PPSA01234").c_str(), 0777));
+
+  PkgStreamManager mgr({root});
+  std::string tid;
+  TEST_ASSERT_TRUE(mgr.is_base_game_installed("PPSA01234_base.pkg", tid));
+  TEST_ASSERT_STREQ("PPSA01234", tid.c_str());
+  // Patches & DLC are allowed even when base game is installed.
+  TEST_ASSERT_TRUE(!mgr.is_base_game_installed("PPSA01234_PATCH_01.02.pkg", tid));
+  TEST_ASSERT_TRUE(!mgr.is_base_game_installed("PPSA01234_DLC.pkg", tid));
+
+  const auto r1 = PkgStreamManager::parse_byte_range(
+      "GET /x HTTP/1.1\r\nRange: bytes=10-29\r\n\r\n", 100);
+  TEST_ASSERT_TRUE(r1.valid && r1.has_range);
+  TEST_ASSERT_EQ_U64(10u, r1.start);
+  TEST_ASSERT_EQ_U64(29u, r1.end);
+
+  const auto r2 = PkgStreamManager::parse_byte_range(
+      "GET /x HTTP/1.1\r\nRange: bytes=200-300\r\n\r\n", 100);
+  TEST_ASSERT_TRUE(!r2.valid);
+
+  // Cross-thread request_chunk <-> poll_next <-> supply_data
+  auto sess = mgr.create_session("game.pkg", 16);
+  std::string received;
+  bool chunk_ok = false;
+  std::thread consumer([&]() {
+    chunk_ok = mgr.request_chunk(sess, 0, 5, 5, received);
+  });
+
+  std::shared_ptr<PkgStreamReq> req;
+  TEST_ASSERT_TRUE(mgr.poll_next(sess->id, 1000, req) ==
+                   PkgStreamManager::PollResult::Ready);
+  TEST_ASSERT_TRUE(req != nullptr);
+  TEST_ASSERT_EQ_U64(0u, req->offset);
+  TEST_ASSERT_EQ_U64(5u, req->length);
+  TEST_ASSERT_TRUE(mgr.supply_data(sess->id, req->id, "PKG12"));
+
+  consumer.join();
+  TEST_ASSERT_TRUE(chunk_ok);
+  TEST_ASSERT_STREQ("PKG12", received.c_str());
+
+  (void)rmtree(dir);
+  return 0;
+}
+
+static int test_dl_queue_lifecycle(void) {
+  char tmpl[] = "/tmp/maxhen_dlq_XXXXXX";
+  char *dir = ::mkdtemp(tmpl);
+  TEST_ASSERT_TRUE(dir != nullptr);
+  const std::string stage(dir);
+
+  int downloads = 0;
+  int installs = 0;
+  DlQueueHooks hooks;
+  hooks.stage_dir = stage;
+  hooks.download = [&](const std::string &, const std::string &dest,
+                       std::string &) {
+    ++downloads;
+    return write_file_atomic(dest.c_str(), "PKG", 3);
+  };
+  hooks.install_pkg = [&](const std::string &) {
+    ++installs;
+    return true;
+  };
+
+  DlQueue q(hooks);
+  const std::string pkg = stage + "/game.pkg";
+  const uint64_t id = q.enqueue("http://127.0.0.1/game.pkg", "game.pkg", pkg,
+                                true, true);
+  TEST_ASSERT_TRUE(id > 0);
+  for (int i = 0; i < 200; ++i) {
+    const auto items = q.list();
+    if (!items.empty() && items[0].status == "done")
+      break;
+    ::usleep(5000);
+  }
+  const auto items = q.list();
+  TEST_ASSERT_EQ_U64(1u, items.size());
+  TEST_ASSERT_STREQ("done", items[0].status.c_str());
+  TEST_ASSERT_EQ_INT(1, downloads);
+  TEST_ASSERT_EQ_INT(1, installs);
+  // delete_after=true removed the staged file
+  TEST_ASSERT_TRUE(!FsTaskQueue::path_exists(pkg));
+
+  q.clear_finished();
+  TEST_ASSERT_EQ_U64(0u, q.list().size());
+
+  (void)rmtree(stage.c_str());
+  return 0;
+}
+
+} // namespace
+
+extern "C" int test_web_studio_queues_suite(void) {
+  int failures = 0;
+  failures += max_test_run("fs_task_queue_copy_move_delete", test_fs_task_queue_copy_move_delete);
+  failures += max_test_run("pkg_stream_guard_range_and_transfer", test_pkg_stream_guard_range_and_transfer);
+  failures += max_test_run("dl_queue_lifecycle", test_dl_queue_lifecycle);
+  return failures;
+}
