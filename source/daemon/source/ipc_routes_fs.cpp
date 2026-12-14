@@ -7,6 +7,7 @@
 
 #include "daemon_ops.hpp"
 #include "max_cjson.hpp"
+#include "daemon_pkg_installer.hpp"
 
 #include <max/ipc_validation.hpp>
 #include <max/platform.h>
@@ -171,6 +172,31 @@ Reply handle_chmod_dir(const RequestContext &ctx) {
   return Reply::ok();
 }
 
+Reply handle_install_pkg(const RequestContext &ctx) {
+  const char *path = max_cjson::string_item(ctx.json, "path");
+  if (!path || !path[0]) {
+    return Reply::invalid("invalid path");
+  }
+  const cJSON *force_item =
+      ctx.json ? cJSON_GetObjectItemCaseSensitive(ctx.json, "force") : nullptr;
+  PkgInstallRequest req{};
+  req.path = path;
+  req.force = force_item && cJSON_IsTrue(force_item);
+  const PkgInstallResult res = max::daemon::install_pkg(req);
+  switch (res.status) {
+  case PkgInstallStatus::Started:
+    return Reply::ok(res.title_id);
+  case PkgInstallStatus::AlreadyInstalled:
+    return Reply::failed("already_installed:" + res.title_id);
+  case PkgInstallStatus::InvalidPath:
+    return Reply::invalid(res.message);
+  case PkgInstallStatus::NotFound:
+  case PkgInstallStatus::BackendFailed:
+    return Reply::failed(res.message);
+  }
+  return Reply::failed("install failed");
+}
+
 constexpr RouteEntry kFsRoutes[] = {
     {BREW_REMOUNT_FOLDER, PayloadKind::Json, handle_remount_folder,
      "BREW_REMOUNT_FOLDER"},
@@ -183,6 +209,8 @@ constexpr RouteEntry kFsRoutes[] = {
     {BREW_TEST_SB_FILE, PayloadKind::Json, handle_test_sb_file,
      "BREW_TEST_SB_FILE"},
     {BREW_CHMOD_DIR, PayloadKind::Json, handle_chmod_dir, "BREW_CHMOD_DIR"},
+    {BREW_INSTALL_PKG, PayloadKind::Json, handle_install_pkg,
+     "BREW_INSTALL_PKG"},
 };
 
 } // namespace

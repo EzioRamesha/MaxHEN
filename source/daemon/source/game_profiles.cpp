@@ -5,6 +5,7 @@
 #include "game_profiles.hpp"
 #include "daemon_mem_scan.hpp"
 #include "globalconf.hpp"
+#include "save_data_store.hpp"
 
 #include <max/log.h>
 #include <max/notify.h>
@@ -274,51 +275,23 @@ uint64_t dir_size_bytes(const std::string &dir) {
 }
 
 void sync_save_vault_tid_impl(const std::string &title_id, bool allow_restore) {
-  if (!valid_tid(title_id))
-    return;
-  DIR *hd = ::opendir("/user/home");
-  if (!hd) return;
-  struct dirent *de = nullptr;
-  while ((de = ::readdir(hd)) != nullptr) {
-    if (de->d_name[0] == '.') continue;
-    const std::string uid = de->d_name;
-    const std::string live_sd = "/user/home/" + uid + "/savedata/" + title_id;
-    const std::string live_md = "/user/home/" + uid + "/savedata_meta/" + title_id;
-    const std::string vault_base = std::string(kSaveVaultDir) + "/" + uid + "/" + title_id;
-    const std::string vault_sd = vault_base + "/savedata";
-    const std::string vault_md = vault_base + "/savedata_meta";
-
-    if (dir_has_files(live_sd)) {
-      if (allow_restore) {
-        // Skip slow backup copy on the synchronous game-launch path;
-        // boot sync and background on_game_exited handle backups.
-        continue;
-      }
-      if (copy_dir_vault(live_sd, vault_sd)) {
-        if (dir_has_files(live_md))
-          (void)copy_dir_vault(live_md, vault_md);
-        struct stat usb_st {}, mnt_st {};
-        if (::stat("/mnt/usb0", &usb_st) == 0 && S_ISDIR(usb_st.st_mode) &&
-            ::stat("/mnt", &mnt_st) == 0 && usb_st.st_dev != mnt_st.st_dev) {
-          mkdir_p_vault("/mnt/usb0/MaxHEN/save_vault");
-          const std::string usb_base = "/mnt/usb0/MaxHEN/save_vault/" + uid + "/" + title_id;
-          (void)copy_dir_vault(live_sd, usb_base + "/savedata");
-          if (dir_has_files(live_md))
-            (void)copy_dir_vault(live_md, usb_base + "/savedata_meta");
-        }
-        LOG_INFO("[save-vault] Synced %s (%s) -> vault", title_id.c_str(), uid.c_str());
-      }
-    } else if (allow_restore && dir_has_files(vault_sd)) {
-      if (copy_dir_vault(vault_sd, live_sd)) {
-        if (dir_has_files(vault_md))
-          (void)copy_dir_vault(vault_md, live_md);
-        LOG_INFO("[save-vault] Auto-restored %s (%s) from vault",
-                 title_id.c_str(), uid.c_str());
-        max_notify(1, "Save Vault: Auto-restored %s", title_id.c_str());
-      }
-    }
+  std::string usb_vault;
+  struct stat usb_st {}, mnt_st {};
+  if (::stat("/mnt/usb0", &usb_st) == 0 && S_ISDIR(usb_st.st_mode) &&
+      ::stat("/mnt", &mnt_st) == 0 && usb_st.st_dev != mnt_st.st_dev) {
+    usb_vault = "/mnt/usb0/MaxHEN/save_vault";
   }
-  ::closedir(hd);
+  const VaultSyncResult r = default_save_store().sync_title_to_vault(
+      title_id, allow_restore, usb_vault);
+  if (r.synced_profiles > 0) {
+    LOG_INFO("[save-vault] Synced %s (%d profile(s)) -> vault",
+             title_id.c_str(), r.synced_profiles);
+  }
+  if (r.restored_profiles > 0) {
+    LOG_INFO("[save-vault] Auto-restored %s (%d profile(s)) from vault",
+             title_id.c_str(), r.restored_profiles);
+    max_notify(1, "Save Vault: Auto-restored %s", title_id.c_str());
+  }
 }
 
 } // namespace
@@ -410,35 +383,7 @@ void sync_save_vault_for_tid(const std::string &title_id, bool allow_restore) {
 
 int sync_all_save_vault() {
   std::lock_guard<std::mutex> lk(g_mu);
-  int count = 0;
-  DIR *hd = ::opendir("/user/home");
-  if (!hd) return 0;
-  struct dirent *ude = nullptr;
-  while ((ude = ::readdir(hd)) != nullptr) {
-    if (ude->d_name[0] == '.') continue;
-    const std::string uid = ude->d_name;
-    const std::string sd_root = "/user/home/" + uid + "/savedata";
-    DIR *sd = ::opendir(sd_root.c_str());
-    if (!sd) continue;
-    struct dirent *tde = nullptr;
-    while ((tde = ::readdir(sd)) != nullptr) {
-      if (tde->d_name[0] == '.') continue;
-      const std::string tid = tde->d_name;
-      if (!valid_tid(tid)) continue;
-      const std::string live_sd = sd_root + "/" + tid;
-      if (!dir_has_files(live_sd)) continue;
-      const std::string vault_base = std::string(kSaveVaultDir) + "/" + uid + "/" + tid;
-      if (copy_dir_vault(live_sd, vault_base + "/savedata")) {
-        const std::string live_md = "/user/home/" + uid + "/savedata_meta/" + tid;
-        if (dir_has_files(live_md))
-          (void)copy_dir_vault(live_md, vault_base + "/savedata_meta");
-        ++count;
-      }
-    }
-    ::closedir(sd);
-  }
-  ::closedir(hd);
-  return count;
+  return default_save_store().sync_all_to_vault();
 }
 
 int mirror_vault_to_usb() {
@@ -447,35 +392,7 @@ int mirror_vault_to_usb() {
   if (::stat("/mnt/usb0", &st) != 0 || !S_ISDIR(st.st_mode) ||
       ::stat("/mnt", &mnt_st) != 0 || st.st_dev == mnt_st.st_dev)
     return -1;
-  mkdir_p_vault("/mnt/usb0/MaxHEN/save_vault");
-  int count = 0;
-  DIR *vd = ::opendir(kSaveVaultDir);
-  if (!vd) return 0;
-  struct dirent *ude = nullptr;
-  while ((ude = ::readdir(vd)) != nullptr) {
-    if (ude->d_name[0] == '.') continue;
-    const std::string uid = ude->d_name;
-    const std::string upath = std::string(kSaveVaultDir) + "/" + uid;
-    DIR *td = ::opendir(upath.c_str());
-    if (!td) continue;
-    struct dirent *tde = nullptr;
-    while ((tde = ::readdir(td)) != nullptr) {
-      if (tde->d_name[0] == '.') continue;
-      const std::string tid = tde->d_name;
-      const std::string src_sd = upath + "/" + tid + "/savedata";
-      if (!dir_has_files(src_sd)) continue;
-      const std::string dst_base = "/mnt/usb0/MaxHEN/save_vault/" + uid + "/" + tid;
-      if (copy_dir_vault(src_sd, dst_base + "/savedata")) {
-        const std::string src_md = upath + "/" + tid + "/savedata_meta";
-        if (dir_has_files(src_md))
-          (void)copy_dir_vault(src_md, dst_base + "/savedata_meta");
-        ++count;
-      }
-    }
-    ::closedir(td);
-  }
-  ::closedir(vd);
-  return count;
+  return default_save_store().mirror_vault_to_usb("/mnt/usb0/MaxHEN/save_vault");
 }
 
 std::string get_save_vault_json() {
@@ -495,9 +412,12 @@ std::string get_save_vault_json() {
       while ((tde = ::readdir(td)) != nullptr) {
         if (tde->d_name[0] == '.') continue;
         const std::string tid = tde->d_name;
-        const std::string vsd = upath + "/" + tid + "/savedata";
+        const std::string vsd_ps5 = upath + "/" + tid + "/savedata_prospero";
+        const std::string vsd_ps4 = upath + "/" + tid + "/savedata";
+        const std::string &vsd = dir_has_files(vsd_ps5) ? vsd_ps5 : vsd_ps4;
         if (!dir_has_files(vsd)) continue;
-        const bool live = dir_has_files("/user/home/" + uid + "/savedata/" + tid);
+        const bool live =
+            !default_save_store().resolve_primary_save_dir(uid, tid).empty();
         const uint64_t bytes = dir_size_bytes(vsd);
         if (!first) j += ",";
         first = false;

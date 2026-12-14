@@ -23,10 +23,19 @@ const char *dce_sample_status_name(DceSampleStatus status);
 
 class DceSource {
 public:
+  using OpenFn = int (*)(const char *path, int flags);
+  using CloseFn = int (*)(int fd);
+  using IoctlFn = int (*)(int fd, unsigned long request, void *arg);
+
   DceSource() = default;
+  DceSource(OpenFn open_fn, CloseFn close_fn, IoctlFn ioctl_fn)
+      : open_fn_(open_fn), close_fn_(close_fn), ioctl_fn_(ioctl_fn) {}
   DceSource(const DceSource &) = delete;
   DceSource &operator=(const DceSource &) = delete;
   ~DceSource();
+
+  /** Inject an ioctl adapter (e.g. ShellUI external_symbols ioctl or test mock). */
+  void set_ioctl_fn(IoctlFn fn) { ioctl_fn_ = fn; }
 
   /** Open /dev/dce. False if the node is missing or MAC-denied. */
   bool open();
@@ -41,6 +50,9 @@ public:
   bool sample(uint64_t *count, DceSampleStatus *status = nullptr);
 
 private:
+  OpenFn open_fn_ = nullptr;
+  CloseFn close_fn_ = nullptr;
+  IoctlFn ioctl_fn_ = nullptr;
   int fd_ = -1;
   int last_errno_ = 0;
   uint8_t request_abi_ = 0;

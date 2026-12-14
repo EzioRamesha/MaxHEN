@@ -24,6 +24,14 @@ set_source_files_properties(${_ntfs_sources} PROPERTIES COMPILE_FLAGS "-w")
 
 add_executable(daemon ${_daemon_sources} "${_miniz_c}" ${_ntfs_sources})
 max_configure_executable(daemon C_STANDARD 11 CXX_STANDARD 20)
+set(MAX_WEB_STUDIO_HTML "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/web_studio/index.html")
+target_compile_definitions(daemon PRIVATE
+  MAX_WEB_STUDIO_HTML="${MAX_WEB_STUDIO_HTML}"
+)
+set_source_files_properties(
+  "${CMAKE_CURRENT_SOURCE_DIR}/source/remote_pkg_http.cpp"
+  PROPERTIES OBJECT_DEPENDS "${MAX_WEB_STUDIO_HTML}"
+)
 target_include_directories(daemon PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/cheat_support"

@@ -71,7 +71,10 @@ const char *DceSource::request_abi_name() const {
 
 void DceSource::close() {
   if (fd_ >= 0) {
-    ::close(fd_);
+    if (close_fn_)
+      close_fn_(fd_);
+    else
+      ::close(fd_);
     fd_ = -1;
   }
 }
@@ -82,9 +85,12 @@ bool DceSource::open() {
   if (fd_ >= 0)
     return true;
 
-  fd_ = ::open("/dev/dce", O_RDWR);
+  auto do_open = [&](int flags) -> int {
+    return open_fn_ ? open_fn_("/dev/dce", flags) : ::open("/dev/dce", flags);
+  };
+  fd_ = do_open(O_RDWR);
   if (fd_ < 0)
-    fd_ = ::open("/dev/dce", O_RDONLY);
+    fd_ = do_open(O_RDONLY);
   if (fd_ < 0) {
     const int err = errno;
     last_errno_ = err;
@@ -123,6 +129,8 @@ bool DceSource::sample(uint64_t *count, DceSampleStatus *status) {
     arg.selector = kArg0;
     arg.mask = kArg1;
     arg.output = reinterpret_cast<uint64_t>(out);
+    if (ioctl_fn_)
+      return ioctl_fn_(fd_, request, &arg);
     return ioctl(fd_, request, &arg);
   };
 

@@ -111,6 +111,9 @@ enum DaemonCommands : unsigned int {
   BREW_TARGET_PATCH_TOGGLE = 0x9000121u,
   BREW_TARGET_PATCH_CLEAR = 0x9000122u,
 
+  // Crit daemon PKG installation via deep PkgInstaller module.
+  BREW_INSTALL_PKG = 0x9000130u,
+
   // Legacy: manual elfldr launch removed (embedded 9020 is bootstrapper-managed)
   BREW_UTIL_LAUNCH_ELFLDR = 0xE1F1D8u,
   BREW_RELOAD_SETTINGS = 0xC0FFEEu,

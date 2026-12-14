@@ -63,6 +63,11 @@ extern "C" int test_plugin_progress_suite(void);
 extern "C" int test_progress_auto_return_suite(void);
 extern "C" int test_settings_page_update_suite(void);
 extern "C" int test_plugin_manager_suite(void);
+extern "C" int test_pkg_installer_suite(void);
+extern "C" int test_save_data_store_suite(void);
+extern "C" int test_http_web_studio_suite(void);
+extern "C" int test_overlay_telemetry_suite(void);
+extern "C" int test_klog_ring_analyzer_suite(void);
 
 int main() {
   int failures = 0;
@@ -128,6 +133,11 @@ int main() {
   failures += test_progress_auto_return_suite();
   failures += test_settings_page_update_suite();
   failures += test_plugin_manager_suite();
+  failures += test_pkg_installer_suite();
+  failures += test_save_data_store_suite();
+  failures += test_http_web_studio_suite();
+  failures += test_overlay_telemetry_suite();
+  failures += test_klog_ring_analyzer_suite();
 
   if (failures == 0) {
     std::fprintf(stderr, "All util host tests passed.\n");

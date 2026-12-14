@@ -4,6 +4,23 @@
 
 namespace max::daemon::gdrive {
 
+/**
+ * Seam separating Google Drive OAuth/sync logic from HTTP transport.
+ * Satisfied by CurlHttpAdapter in production and an in-memory adapter in tests.
+ */
+class HttpClient {
+public:
+  virtual ~HttpClient() = default;
+  virtual bool request(const std::string &method, const std::string &url,
+                       const std::string &bearer,
+                       const std::string &content_type, const std::string &body,
+                       long &out_code, std::string &out_resp,
+                       std::string &out_err) = 0;
+};
+
+/** Overrides the HTTP adapter (pass nullptr to restore default CurlHttpAdapter). */
+void set_http_client(HttpClient *client);
+
 /** Returns JSON describing Google Drive configuration, auth state, and active device-flow prompt. */
 std::string status_json();
 

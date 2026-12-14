@@ -127,6 +127,8 @@ public:
   void kill_daemon();
   void force_kill_pid(int pid);
   IPC_Ret copy_file(std::string src, std::string dest);
+  IPC_Ret install_pkg(const std::string &path, bool force = false,
+                      std::string *out_detail = nullptr);
   IPC_Ret launch_payload(std::string payload_path, std::string tid);
   bool get_game_cheats(const std::string &tid, std::string &out_json,
                        const std::string &mode, int pid = 0, int appid = 0,

@@ -178,6 +178,8 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/shellui/src/dynamic_ui_runtime.cpp \
 	$(REPO_ROOT)/source/shellui/src/plugin_ui_bridge_client.cpp \
 	$(REPO_ROOT)/source/shellui/src/progress_auto_return.cpp \
+	$(REPO_ROOT)/source/shellui/src/overlay_telemetry.cpp \
+	$(REPO_ROOT)/source/libmax_fps/source/fps_dce.cpp \
 	$(REPO_ROOT)/source/libmax_fps/source/fps_formula.cpp \
 	$(REPO_ROOT)/source/libmax_lifecycle/source/app_lifecycle.cpp \
 	$(REPO_ROOT)/source/libmax_lifecycle/source/kqueue_reactor.cpp \
@@ -190,7 +192,13 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/plugin_ipc_server.cpp \
 	$(REPO_ROOT)/source/daemon/source/plugin_ui_bridge_server.cpp \
 	$(REPO_ROOT)/source/daemon/source/plugin_host_services.cpp \
-	$(REPO_ROOT)/source/daemon/source/plugin_directory_watcher.cpp
+	$(REPO_ROOT)/source/daemon/source/plugin_directory_watcher.cpp \
+	$(REPO_ROOT)/source/daemon/source/pkg_installer.cpp \
+	$(REPO_ROOT)/source/daemon/source/save_data_store.cpp \
+	$(REPO_ROOT)/source/daemon/source/http_codec.cpp \
+	$(REPO_ROOT)/source/daemon/source/http_router.cpp \
+	$(REPO_ROOT)/source/daemon/source/pkg_meta_reader.cpp \
+	$(REPO_ROOT)/source/daemon/source/klog_ring_analyzer.cpp
 
 TEST_C_SRCS := \
 	test_harness.c \
@@ -251,6 +259,11 @@ TEST_CXX_SRCS := \
 	test_progress_auto_return.cpp \
 	test_settings_page_update.cpp \
 	test_plugin_manager.cpp \
+	test_pkg_installer.cpp \
+	test_save_data_store.cpp \
+	test_http_web_studio.cpp \
+	test_overlay_telemetry.cpp \
+	test_klog_ring_analyzer.cpp \
 	test_trampoline_arena.cpp \
 	test_hook_lifecycle.cpp \
 	test_startup_guard.cpp \

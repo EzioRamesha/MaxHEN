@@ -7,12 +7,14 @@
 #include "music_focus_ui.hpp"
 #include "overlay_cpu_usage.hpp"
 #include "overlay_runtime.hpp"
+#include "overlay_telemetry.hpp"
 #include "overlay_text_metrics.hpp"
 #include "plugin_progress.hpp"
 #include "shellui_runtime.hpp"
 #include "shellui_state.hpp"
 #include "startup_guard.hpp"
 
+#include <max/fps_dce.hpp>
 #include <max/fps_sample.h>
 #include <max/net.h>
 #include <max/settings.hpp>
@@ -269,69 +271,48 @@ void format_fps_text(char *buf, size_t buf_sz) {
     return;
   MaxFpsSample sample{};
   if (max_fps_read(&sample) == 0 && sample.valid && sample.fps >= 1.0f) {
-    if (sample.fps >= 100.0f)
-      std::snprintf(buf, buf_sz, "%.0f", sample.fps);
-    else
-      std::snprintf(buf, buf_sz, "%.1f", sample.fps);
+    max::shellui::format_fps_value(sample.fps, true, buf, buf_sz);
     return;
   }
-  // Hardware /dev/dce fallback when daemon_fps shared-memory sample isn't active
-  static int s_dce_fd = -1;
-  static bool s_dce_tried = false;
+  // Hardware /dev/dce fallback via shared libmax_fps::DceSource (dual-ABI + EBADF recovery).
+  static max::fps::DceSource s_dce;
+  static bool s_ioctl_bound = false;
   static uint64_t s_prev_flips = 0;
   static uint64_t s_prev_ns = 0;
   static float s_last_dce_fps = 0.0f;
-  if (s_dce_fd < 0 && !s_dce_tried) {
-    s_dce_tried = true;
-    s_dce_fd = ::open("/dev/dce", O_RDWR);
-    if (s_dce_fd < 0)
-      s_dce_fd = ::open("/dev/dce", O_RDONLY);
+  if (!s_ioctl_bound && ioctl) {
+    s_dce.set_ioctl_fn([](int fd, unsigned long req, void *arg) -> int {
+      return ioctl(fd, static_cast<int>(req), arg);
+    });
+    s_ioctl_bound = true;
   }
-  if (s_dce_fd >= 0 && ioctl) {
-    struct DceArg {
-      uint64_t selector;
-      uint64_t mask;
-      uint64_t output;
-      uint64_t reserved[3];
-    } arg{};
-    uint8_t out[0x60]{};
-    arg.selector = 0x10000000AULL;
-    arg.mask = 0x8000000000ULL;
-    arg.output = reinterpret_cast<uint64_t>(out);
-    int rc = ioctl(s_dce_fd, static_cast<int>(0x80308217U), &arg);
-    if (rc == 0) {
-      uint64_t flips = 0;
-      std::memcpy(&flips, out + 8, sizeof(flips));
-      OrbisKernelTimespec ts{};
-      if (sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &ts) == 0) {
-        const uint64_t now_ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL +
-                                static_cast<uint64_t>(ts.tv_nsec);
-        if (s_prev_ns != 0 && now_ns > s_prev_ns) {
-          const double dt = static_cast<double>(now_ns - s_prev_ns) * 1e-9;
-          if (dt >= 0.25) {
-            if (flips >= s_prev_flips) {
-              const float raw = static_cast<float>(static_cast<double>(flips - s_prev_flips) / dt);
-              if (raw >= 1.0f && raw <= 245.0f)
-                s_last_dce_fps = raw;
-            }
-            s_prev_flips = flips;
-            s_prev_ns = now_ns;
+  uint64_t flips = 0;
+  if (s_ioctl_bound && s_dce.sample(&flips)) {
+    OrbisKernelTimespec ts{};
+    if (sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &ts) == 0) {
+      const uint64_t now_ns =
+          static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL +
+          static_cast<uint64_t>(ts.tv_nsec);
+      if (s_prev_ns != 0 && now_ns > s_prev_ns) {
+        const double dt = static_cast<double>(now_ns - s_prev_ns) * 1e-9;
+        if (dt >= 0.25) {
+          if (flips >= s_prev_flips) {
+            const float raw = static_cast<float>(
+                static_cast<double>(flips - s_prev_flips) / dt);
+            if (raw >= 1.0f && raw <= 245.0f)
+              s_last_dce_fps = raw;
           }
-        } else {
           s_prev_flips = flips;
           s_prev_ns = now_ns;
         }
+      } else {
+        s_prev_flips = flips;
+        s_prev_ns = now_ns;
       }
     }
   }
-  if (s_last_dce_fps >= 1.0f) {
-    if (s_last_dce_fps >= 100.0f)
-      std::snprintf(buf, buf_sz, "%.0f", s_last_dce_fps);
-    else
-      std::snprintf(buf, buf_sz, "%.1f", s_last_dce_fps);
-  } else {
-    std::snprintf(buf, buf_sz, "--");
-  }
+  max::shellui::format_fps_value(s_last_dce_fps, s_last_dce_fps >= 1.0f, buf,
+                                 buf_sz);
 }
 
 void update_overlay_metrics(const max::Settings &cfg) {

@@ -1,0 +1,85 @@
+/* Copyright (C) 2026 MaxHEN
+ *
+ * Deep daemon-owned PKG Installer module.
+ * Owns path normalization, PKG/SFO header inspection, already-installed
+ * base-game guards (allowing patches/DLC and explicit force reinstalls),
+ * and platform backend fallback orchestration behind PkgInstallBackend.
+ */
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace max::daemon {
+
+enum class PkgInstallStatus {
+  Started,
+  AlreadyInstalled,
+  InvalidPath,
+  NotFound,
+  BackendFailed,
+};
+
+struct PkgInstallRequest {
+  std::string path;
+  std::string content_id;
+  uint64_t pkg_size = 0;
+  bool force = false;
+};
+
+struct PkgHeaderInfo {
+  std::string content_id;
+  std::string title_id;
+  uint64_t pkg_size = 0;
+  bool is_patch_or_dlc = false;
+  bool valid = false;
+};
+
+struct PkgInstallResult {
+  PkgInstallStatus status = PkgInstallStatus::BackendFailed;
+  std::string normalized_path;
+  std::string title_id;
+  std::string content_id;
+  bool is_patch_or_dlc = false;
+  std::string message;
+};
+
+/**
+ * Seam separating PkgInstaller policy from platform install mechanics.
+ * Satisfied by Ps5AppInstBgftAdapter, Ps4BgftAdapter, ShellUiFallbackAdapter,
+ * and FakePkgInstallBackend in host tests.
+ */
+class PkgInstallBackend {
+public:
+  virtual ~PkgInstallBackend() = default;
+  virtual bool install(const std::string &uri, const std::string &content_id,
+                       uint64_t pkg_size) = 0;
+};
+
+class PkgInstaller {
+public:
+  PkgInstaller(PkgInstallBackend *primary,
+               PkgInstallBackend *fallback = nullptr,
+               std::vector<std::string> app_roots = {"/user/app",
+                                                     "/mnt/ext0/user/app",
+                                                     "/mnt/ext1/user/app"});
+
+  PkgInstallResult install(const PkgInstallRequest &req) const;
+
+  static bool is_http_uri(const std::string &uri);
+  static bool is_safe_local_path(const std::string &path);
+  static std::string normalize_local_path(const std::string &path);
+  static PkgHeaderInfo inspect_pkg_header(const std::string &path);
+  bool is_title_installed(const std::string &title_id) const;
+
+private:
+  PkgInstallBackend *primary_ = nullptr;
+  PkgInstallBackend *fallback_ = nullptr;
+  std::vector<std::string> app_roots_;
+};
+
+PkgInstaller &default_pkg_installer();
+PkgInstallResult install_pkg(const PkgInstallRequest &req);
+
+} // namespace max::daemon

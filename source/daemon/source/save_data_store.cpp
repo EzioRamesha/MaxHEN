@@ -1,0 +1,644 @@
+/* Copyright (C) 2026 MaxHEN
+ *
+ * Deep SaveDataStore module implementation.
+ */
+#include "save_data_store.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace max::daemon {
+namespace {
+
+constexpr const char *kSaveSubdirs[] = {
+    "savedata_prospero",
+    "savedata_prospero_meta",
+    "savedata",
+    "savedata_meta",
+};
+
+struct SaveDirPair {
+  const char *data_sub;
+  const char *meta_sub;
+};
+
+constexpr SaveDirPair kSavePairs[] = {
+    {"savedata_prospero", "savedata_prospero_meta"},
+    {"savedata", "savedata_meta"},
+};
+
+void mkdir_p(const std::string &path) {
+  std::string cur;
+  for (size_t i = 0; i < path.size(); ++i) {
+    cur += path[i];
+    if (path[i] == '/' && cur.size() > 1)
+      (void)::mkdir(cur.c_str(), 0777);
+  }
+  if (!cur.empty())
+    (void)::mkdir(cur.c_str(), 0777);
+}
+
+bool is_safe_tar_relpath(const std::string &rel) {
+  if (rel.empty() || rel[0] == '/')
+    return false;
+  if (rel.find('\0') != std::string::npos)
+    return false;
+  size_t pos = 0;
+  while (pos < rel.size()) {
+    const size_t next = rel.find('/', pos);
+    const size_t len =
+        (next == std::string::npos) ? (rel.size() - pos) : (next - pos);
+    if (len == 2 && rel[pos] == '.' && rel[pos + 1] == '.')
+      return false;
+    if (next == std::string::npos)
+      break;
+    pos = next + 1;
+  }
+  return true;
+}
+
+void write_octal(char *dst, size_t width, uint64_t val) {
+  std::memset(dst, '0', width - 1);
+  dst[width - 1] = '\0';
+  size_t pos = width - 1;
+  while (pos > 0 && val > 0) {
+    --pos;
+    dst[pos] = static_cast<char>('0' + (val & 7u));
+    val >>= 3;
+  }
+}
+
+uint64_t parse_octal(const char *src, size_t len) {
+  uint64_t val = 0;
+  size_t i = 0;
+  while (i < len && (src[i] == ' ' || src[i] == '\0'))
+    ++i;
+  while (i < len && src[i] >= '0' && src[i] <= '7') {
+    val = (val << 3) | static_cast<uint64_t>(src[i] - '0');
+    ++i;
+  }
+  return val;
+}
+
+bool write_all(int fd, const void *buf, size_t len) {
+  const auto *p = static_cast<const uint8_t *>(buf);
+  size_t off = 0;
+  while (off < len) {
+    const ssize_t n = ::write(fd, p + off, len - off);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      return false;
+    }
+    if (n == 0)
+      return false;
+    off += static_cast<size_t>(n);
+  }
+  return true;
+}
+
+bool read_all(int fd, void *buf, size_t len) {
+  auto *p = static_cast<uint8_t *>(buf);
+  size_t off = 0;
+  while (off < len) {
+    const ssize_t n = ::read(fd, p + off, len - off);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      return false;
+    }
+    if (n == 0)
+      return false;
+    off += static_cast<size_t>(n);
+  }
+  return true;
+}
+
+bool write_tar_header(int out_fd, const std::string &rel_name, char typeflag,
+                      uint64_t size, mode_t mode, time_t mtime) {
+  if (rel_name.empty() || rel_name.size() >= 100)
+    return false;
+  char hdr[512]{};
+  std::memcpy(hdr, rel_name.data(), rel_name.size());
+  write_octal(hdr + 100, 8, static_cast<uint64_t>(mode & 0777));
+  write_octal(hdr + 108, 8, 0);
+  write_octal(hdr + 116, 8, 0);
+  write_octal(hdr + 124, 12, size);
+  write_octal(hdr + 136, 12, static_cast<uint64_t>(mtime));
+  std::memset(hdr + 148, ' ', 8);
+  hdr[156] = typeflag;
+  std::memcpy(hdr + 257, "ustar", 6);
+  hdr[263] = '0';
+  hdr[264] = '0';
+  uint32_t csum = 0;
+  for (int i = 0; i < 512; ++i)
+    csum += static_cast<unsigned char>(hdr[i]);
+  write_octal(hdr + 148, 7, csum);
+  hdr[155] = ' ';
+  return write_all(out_fd, hdr, sizeof(hdr));
+}
+
+bool tar_walk_dir(int out_fd, const std::string &abs_dir,
+                  const std::string &rel_prefix) {
+  DIR *d = ::opendir(abs_dir.c_str());
+  if (!d)
+    return false;
+  std::vector<std::string> names;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    names.emplace_back(de->d_name);
+  }
+  ::closedir(d);
+  std::sort(names.begin(), names.end());
+
+  char buf[32768];
+  for (const auto &name : names) {
+    const std::string full = abs_dir + "/" + name;
+    const std::string rel = rel_prefix.empty() ? name : (rel_prefix + "/" + name);
+    struct stat st {};
+    if (::stat(full.c_str(), &st) != 0)
+      continue;
+    if (S_ISDIR(st.st_mode)) {
+      if (!write_tar_header(out_fd, rel + "/", '5', 0, st.st_mode, st.st_mtime))
+        return false;
+      if (!tar_walk_dir(out_fd, full, rel))
+        return false;
+    } else if (S_ISREG(st.st_mode)) {
+      const uint64_t sz = static_cast<uint64_t>(st.st_size);
+      if (!write_tar_header(out_fd, rel, '0', sz, st.st_mode, st.st_mtime))
+        return false;
+      const int in_fd = ::open(full.c_str(), O_RDONLY);
+      if (in_fd < 0)
+        return false;
+      uint64_t rem = sz;
+      while (rem > 0) {
+        const size_t want = rem > sizeof(buf) ? sizeof(buf) : static_cast<size_t>(rem);
+        if (!read_all(in_fd, buf, want) || !write_all(out_fd, buf, want)) {
+          ::close(in_fd);
+          return false;
+        }
+        rem -= want;
+      }
+      ::close(in_fd);
+      const size_t pad = static_cast<size_t>((512u - (sz % 512u)) % 512u);
+      if (pad > 0) {
+        char zeros[512]{};
+        if (!write_all(out_fd, zeros, pad))
+          return false;
+      }
+    }
+  }
+  return true;
+}
+
+} // namespace
+
+SaveDataStore::SaveDataStore(std::string home_root, std::string vault_root)
+    : home_root_(std::move(home_root)), vault_root_(std::move(vault_root)) {}
+
+bool SaveDataStore::is_valid_title_id(const std::string &tid) {
+  if (tid.size() != 9)
+    return false;
+  for (size_t i = 0; i < 4; ++i) {
+    if (!std::isupper(static_cast<unsigned char>(tid[i])))
+      return false;
+  }
+  for (size_t i = 4; i < 9; ++i) {
+    if (!std::isdigit(static_cast<unsigned char>(tid[i])))
+      return false;
+  }
+  return true;
+}
+
+bool SaveDataStore::is_safe_token(const std::string &tok) {
+  if (tok.empty() || tok.size() > 64)
+    return false;
+  for (unsigned char c : tok) {
+    if (!(std::isalnum(c) || c == '_' || c == '-'))
+      return false;
+  }
+  return true;
+}
+
+bool SaveDataStore::dir_has_files(const std::string &dir) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return false;
+  bool found = false;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    found = true;
+    break;
+  }
+  ::closedir(d);
+  return found;
+}
+
+uint64_t SaveDataStore::dir_size_bytes(const std::string &dir) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return 0;
+  uint64_t tot = 0;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    const std::string p = dir + "/" + de->d_name;
+    struct stat st {};
+    if (::stat(p.c_str(), &st) != 0)
+      continue;
+    if (S_ISDIR(st.st_mode))
+      tot += dir_size_bytes(p);
+    else if (S_ISREG(st.st_mode))
+      tot += static_cast<uint64_t>(st.st_size);
+  }
+  ::closedir(d);
+  return tot;
+}
+
+uint64_t SaveDataStore::fingerprint(const std::string &dir_path) {
+  DIR *d = ::opendir(dir_path.c_str());
+  if (!d)
+    return 0;
+  std::vector<std::string> names;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    names.emplace_back(de->d_name);
+  }
+  ::closedir(d);
+  std::sort(names.begin(), names.end());
+
+  uint64_t sig = 1469598103934665603ULL;
+  for (const auto &name : names) {
+    const std::string full = dir_path + "/" + name;
+    struct stat st {};
+    if (::stat(full.c_str(), &st) != 0)
+      continue;
+    for (unsigned char c : name) {
+      sig ^= c;
+      sig *= 1099511628211ULL;
+    }
+    if (S_ISDIR(st.st_mode)) {
+      sig ^= fingerprint(full);
+      sig *= 1099511628211ULL;
+    } else if (S_ISREG(st.st_mode)) {
+      sig ^= static_cast<uint64_t>(st.st_size) ^
+             (static_cast<uint64_t>(st.st_mtime) << 20);
+      sig *= 1099511628211ULL;
+    }
+  }
+  return sig;
+}
+
+bool SaveDataStore::copy_dir_recursive(const std::string &src,
+                                       const std::string &dst) {
+  DIR *d = ::opendir(src.c_str());
+  if (!d)
+    return false;
+  mkdir_p(dst);
+  bool ok = true;
+  struct dirent *de = nullptr;
+  char buf[32768];
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    const std::string sp = src + "/" + de->d_name;
+    const std::string dp = dst + "/" + de->d_name;
+    struct stat st {};
+    if (::stat(sp.c_str(), &st) != 0)
+      continue;
+    if (S_ISDIR(st.st_mode)) {
+      if (!copy_dir_recursive(sp, dp))
+        ok = false;
+    } else if (S_ISREG(st.st_mode)) {
+      const int rfd = ::open(sp.c_str(), O_RDONLY);
+      if (rfd < 0) {
+        ok = false;
+        continue;
+      }
+      const int wfd = ::open(dp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+      if (wfd < 0) {
+        ::close(rfd);
+        ok = false;
+        continue;
+      }
+      ssize_t n = 0;
+      while ((n = ::read(rfd, buf, sizeof(buf))) > 0) {
+        if (!write_all(wfd, buf, static_cast<size_t>(n))) {
+          ok = false;
+          break;
+        }
+      }
+      ::close(wfd);
+      ::close(rfd);
+    }
+  }
+  ::closedir(d);
+  return ok;
+}
+
+std::vector<std::string> SaveDataStore::list_profiles() const {
+  std::vector<std::string> out;
+  DIR *hd = ::opendir(home_root_.c_str());
+  if (!hd)
+    return out;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(hd)) != nullptr) {
+    if (de->d_name[0] == '.')
+      continue;
+    const std::string uid = de->d_name;
+    if (!is_safe_token(uid))
+      continue;
+    struct stat st {};
+    if (::stat((home_root_ + "/" + uid).c_str(), &st) == 0 &&
+        S_ISDIR(st.st_mode)) {
+      out.push_back(uid);
+    }
+  }
+  ::closedir(hd);
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+std::vector<SaveEntry>
+SaveDataStore::list_saves(const std::string &uid_filter) const {
+  std::vector<SaveEntry> out;
+  const std::vector<std::string> uids =
+      uid_filter.empty() ? list_profiles()
+                         : (is_safe_token(uid_filter)
+                                ? std::vector<std::string>{uid_filter}
+                                : std::vector<std::string>{});
+  for (const auto &uid : uids) {
+    for (const char *sub : kSaveSubdirs) {
+      const std::string root = home_root_ + "/" + uid + "/" + sub;
+      DIR *sd = ::opendir(root.c_str());
+      if (!sd)
+        continue;
+      struct dirent *tde = nullptr;
+      while ((tde = ::readdir(sd)) != nullptr) {
+        if (tde->d_name[0] == '.')
+          continue;
+        const std::string tid = tde->d_name;
+        if (!is_valid_title_id(tid))
+          continue;
+        const std::string full = root + "/" + tid;
+        struct stat st {};
+        if (::stat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+          continue;
+        if (!dir_has_files(full))
+          continue;
+        SaveEntry e{};
+        e.uid = uid;
+        e.title_id = tid;
+        e.subdir = sub;
+        e.path = full;
+        e.is_ps5 = (std::strncmp(sub, "savedata_prospero", 17) == 0);
+        e.size_bytes = dir_size_bytes(full);
+        out.push_back(std::move(e));
+      }
+      ::closedir(sd);
+    }
+  }
+  return out;
+}
+
+std::string
+SaveDataStore::resolve_primary_save_dir(const std::string &uid,
+                                        const std::string &title_id) const {
+  if (!is_safe_token(uid) || !is_valid_title_id(title_id))
+    return {};
+  for (const char *sub : kSaveSubdirs) {
+    const std::string cand = home_root_ + "/" + uid + "/" + sub + "/" + title_id;
+    struct stat st {};
+    if (::stat(cand.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
+      return cand;
+  }
+  return {};
+}
+
+VaultSyncResult
+SaveDataStore::sync_title_to_vault(const std::string &title_id,
+                                   bool allow_restore,
+                                   const std::string &usb_vault_root) const {
+  VaultSyncResult res{};
+  if (!is_valid_title_id(title_id))
+    return res;
+
+  for (const auto &uid : list_profiles()) {
+    const std::string vault_base = vault_root_ + "/" + uid + "/" + title_id;
+    for (const auto &pair : kSavePairs) {
+      const std::string live_sd =
+          home_root_ + "/" + uid + "/" + pair.data_sub + "/" + title_id;
+      const std::string live_md =
+          home_root_ + "/" + uid + "/" + pair.meta_sub + "/" + title_id;
+      const std::string vault_sd = vault_base + "/" + pair.data_sub;
+      const std::string vault_md = vault_base + "/" + pair.meta_sub;
+
+      if (dir_has_files(live_sd)) {
+        if (allow_restore)
+          continue; // Skip slow backup copy on synchronous game-launch path.
+        if (copy_dir_recursive(live_sd, vault_sd)) {
+          if (dir_has_files(live_md))
+            (void)copy_dir_recursive(live_md, vault_md);
+          if (!usb_vault_root.empty()) {
+            const std::string usb_base =
+                usb_vault_root + "/" + uid + "/" + title_id;
+            (void)copy_dir_recursive(live_sd, usb_base + "/" + pair.data_sub);
+            if (dir_has_files(live_md))
+              (void)copy_dir_recursive(live_md, usb_base + "/" + pair.meta_sub);
+          }
+          ++res.synced_profiles;
+        }
+      } else if (allow_restore && dir_has_files(vault_sd)) {
+        if (copy_dir_recursive(vault_sd, live_sd)) {
+          if (dir_has_files(vault_md))
+            (void)copy_dir_recursive(vault_md, live_md);
+          ++res.restored_profiles;
+        }
+      }
+    }
+  }
+  return res;
+}
+
+int SaveDataStore::sync_all_to_vault() const {
+  int count = 0;
+  for (const auto &uid : list_profiles()) {
+    for (const auto &pair : kSavePairs) {
+      const std::string sd_root = home_root_ + "/" + uid + "/" + pair.data_sub;
+      DIR *sd = ::opendir(sd_root.c_str());
+      if (!sd)
+        continue;
+      struct dirent *tde = nullptr;
+      while ((tde = ::readdir(sd)) != nullptr) {
+        if (tde->d_name[0] == '.')
+          continue;
+        const std::string tid = tde->d_name;
+        if (!is_valid_title_id(tid))
+          continue;
+        const std::string live_sd = sd_root + "/" + tid;
+        if (!dir_has_files(live_sd))
+          continue;
+        const std::string vault_base = vault_root_ + "/" + uid + "/" + tid;
+        if (copy_dir_recursive(live_sd, vault_base + "/" + pair.data_sub)) {
+          const std::string live_md =
+              home_root_ + "/" + uid + "/" + pair.meta_sub + "/" + tid;
+          if (dir_has_files(live_md))
+            (void)copy_dir_recursive(live_md, vault_base + "/" + pair.meta_sub);
+          ++count;
+        }
+      }
+      ::closedir(sd);
+    }
+  }
+  return count;
+}
+
+int SaveDataStore::mirror_vault_to_usb(const std::string &usb_vault_root) const {
+  if (usb_vault_root.empty())
+    return -1;
+  mkdir_p(usb_vault_root);
+  int count = 0;
+  DIR *vd = ::opendir(vault_root_.c_str());
+  if (!vd)
+    return 0;
+  struct dirent *ude = nullptr;
+  while ((ude = ::readdir(vd)) != nullptr) {
+    if (ude->d_name[0] == '.')
+      continue;
+    const std::string uid = ude->d_name;
+    const std::string upath = vault_root_ + "/" + uid;
+    DIR *td = ::opendir(upath.c_str());
+    if (!td)
+      continue;
+    struct dirent *tde = nullptr;
+    while ((tde = ::readdir(td)) != nullptr) {
+      if (tde->d_name[0] == '.')
+        continue;
+      const std::string tid = tde->d_name;
+      if (!is_valid_title_id(tid))
+        continue;
+      if (copy_dir_recursive(upath + "/" + tid,
+                             usb_vault_root + "/" + uid + "/" + tid)) {
+        ++count;
+      }
+    }
+    ::closedir(td);
+  }
+  ::closedir(vd);
+  return count;
+}
+
+bool SaveDataStore::archive_tar(const std::string &src_dir,
+                                const std::string &tar_path) {
+  const int out_fd = ::open(tar_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (out_fd < 0)
+    return false;
+  bool ok = tar_walk_dir(out_fd, src_dir, "");
+  if (ok) {
+    char trailer[1024]{};
+    ok = write_all(out_fd, trailer, sizeof(trailer));
+  }
+  ::close(out_fd);
+  if (!ok)
+    (void)::unlink(tar_path.c_str());
+  return ok;
+}
+
+bool SaveDataStore::extract_tar(const std::string &tar_path,
+                                const std::string &dst_dir) {
+  const int in_fd = ::open(tar_path.c_str(), O_RDONLY);
+  if (in_fd < 0)
+    return false;
+  mkdir_p(dst_dir);
+  bool ok = true;
+  char hdr[512];
+  char buf[32768];
+  while (read_all(in_fd, hdr, sizeof(hdr))) {
+    bool all_zero = true;
+    for (char c : hdr) {
+      if (c != '\0') {
+        all_zero = false;
+        break;
+      }
+    }
+    if (all_zero)
+      break;
+
+    std::string rel(hdr, strnlen(hdr, 100));
+    while (!rel.empty() && rel.back() == '/')
+      rel.pop_back();
+    const char typeflag = hdr[156];
+    const uint64_t sz = parse_octal(hdr + 124, 12);
+    const size_t pad = static_cast<size_t>((512u - (sz % 512u)) % 512u);
+
+    if (!is_safe_tar_relpath(rel)) {
+      ok = false;
+      break;
+    }
+    const std::string full = dst_dir + "/" + rel;
+    if (typeflag == '5') {
+      mkdir_p(full);
+    } else if (typeflag == '0' || typeflag == '\0') {
+      const size_t sl = full.find_last_of('/');
+      if (sl != std::string::npos)
+        mkdir_p(full.substr(0, sl));
+      const int out_fd = ::open(full.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+      if (out_fd < 0) {
+        ok = false;
+        break;
+      }
+      uint64_t rem = sz;
+      while (rem > 0) {
+        const size_t want = rem > sizeof(buf) ? sizeof(buf) : static_cast<size_t>(rem);
+        if (!read_all(in_fd, buf, want) || !write_all(out_fd, buf, want)) {
+          ok = false;
+          break;
+        }
+        rem -= want;
+      }
+      ::close(out_fd);
+      if (!ok)
+        break;
+      if (pad > 0 && !read_all(in_fd, buf, pad)) {
+        ok = false;
+        break;
+      }
+    } else {
+      // Skip unknown entry payload safely.
+      uint64_t skip = sz + pad;
+      while (skip > 0) {
+        const size_t want = skip > sizeof(buf) ? sizeof(buf) : static_cast<size_t>(skip);
+        if (!read_all(in_fd, buf, want)) {
+          ok = false;
+          break;
+        }
+        skip -= want;
+      }
+      if (!ok)
+        break;
+    }
+  }
+  ::close(in_fd);
+  return ok;
+}
+
+const SaveDataStore &default_save_store() {
+  static const SaveDataStore instance("/user/home", "/data/MaxHEN/save_vault");
+  return instance;
+}
+
+} // namespace max::daemon

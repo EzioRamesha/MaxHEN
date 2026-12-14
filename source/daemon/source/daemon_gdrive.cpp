@@ -1,6 +1,7 @@
 #include "daemon_gdrive.hpp"
 
 #include "max_cjson.hpp"
+#include "save_data_store.hpp"
 #include <max/log.h>
 
 #include <algorithm>
@@ -217,72 +218,24 @@ bool save_config_locked() {
   return write_file_str(kConfigPath, json);
 }
 
-#if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
+std::atomic<HttpClient *> g_http_client{nullptr};
 
-uint64_t dir_fingerprint(const std::string &dir_path) {
-  DIR *d = ::opendir(dir_path.c_str());
-  if (!d)
-    return 0;
-  uint64_t sig = 1469598103934665603ULL;
-  struct dirent *de = nullptr;
-  while ((de = ::readdir(d)) != nullptr) {
-    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
-      continue;
-    const std::string full = dir_path + "/" + de->d_name;
-    struct stat st {};
-    if (::stat(full.c_str(), &st) != 0)
-      continue;
-    if (S_ISDIR(st.st_mode)) {
-      sig ^= dir_fingerprint(full);
-      sig *= 1099511628211ULL;
-    } else if (S_ISREG(st.st_mode)) {
-      sig ^= static_cast<uint64_t>(st.st_size) ^
-             (static_cast<uint64_t>(st.st_mtime) << 20);
-      sig *= 1099511628211ULL;
-    }
-  }
-  ::closedir(d);
-  return sig;
-}
+#if defined(MAX_DAEMON_HAS_CURL) && MAX_DAEMON_HAS_CURL
 
 void run_auto_sync_pass() {
   std::vector<std::tuple<std::string, std::string, std::string, uint64_t>> todo;
-  DIR *hd = ::opendir("/user/home");
-  if (!hd)
-    return;
-  struct dirent *ude = nullptr;
-  while ((ude = ::readdir(hd)) != nullptr) {
-    if (ude->d_name[0] == '.')
+  for (const auto &entry : default_save_store().list_saves()) {
+    const uint64_t fp = SaveDataStore::fingerprint(entry.path);
+    if (fp == 0)
       continue;
-    const std::string uid = ude->d_name;
-    for (const char *sub : {"savedata_prospero", "savedata_prospero_meta", "savedata"}) {
-      const std::string root = "/user/home/" + uid + "/" + sub;
-      DIR *sd = ::opendir(root.c_str());
-      if (!sd)
-        continue;
-      struct dirent *tde = nullptr;
-      while ((tde = ::readdir(sd)) != nullptr) {
-        const std::string tid = tde->d_name;
-        if (tid.size() != 9 || (tid.rfind("PPSA", 0) != 0 && tid.rfind("CUSA", 0) != 0))
-          continue;
-        const std::string full = root + "/" + tid;
-        struct stat st {};
-        if (::stat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
-          continue;
-        const uint64_t fp = dir_fingerprint(full);
-        if (fp == 0)
-          continue;
-        std::lock_guard<std::mutex> lk(g_drive.mu);
-        const std::string key = uid + "/" + tid;
-        auto it = g_drive.last_dir_sig.find(key);
-        if (it == g_drive.last_dir_sig.end() || it->second != fp) {
-          todo.emplace_back(full, tid + "_" + uid + "_auto.tar", key, fp);
-        }
-      }
-      ::closedir(sd);
+    std::lock_guard<std::mutex> lk(g_drive.mu);
+    const std::string key = entry.uid + "/" + entry.subdir + "/" + entry.title_id;
+    auto it = g_drive.last_dir_sig.find(key);
+    if (it == g_drive.last_dir_sig.end() || it->second != fp) {
+      todo.emplace_back(entry.path,
+                        entry.title_id + "_" + entry.uid + "_auto.tar", key, fp);
     }
   }
-  ::closedir(hd);
 
   for (const auto &[src, name, key, fp] : todo) {
     std::string msg;
@@ -382,6 +335,10 @@ bool http_request(const std::string &method, const std::string &url,
                   const std::string &bearer, const std::string &content_type,
                   const std::string &body, long &out_code,
                   std::string &out_resp, std::string &out_err) {
+  if (HttpClient *injected = g_http_client.load(std::memory_order_acquire)) {
+    return injected->request(method, url, bearer, content_type, body, out_code,
+                             out_resp, out_err);
+  }
   out_code = 0;
   out_resp.clear();
   if (!ensure_curl_ready()) {
@@ -625,205 +582,28 @@ bool ensure_saves_folder(const std::string &token, std::string &out_folder_id,
   return true;
 }
 
-// --- Minimal POSIX USTAR tar writer & reader ---
-void write_tar_octal(char *dst, size_t width, uint64_t val) {
-  std::memset(dst, '0', width - 1);
-  dst[width - 1] = '\0';
-  for (size_t i = width - 1; i > 0; --i) {
-    dst[i - 1] = static_cast<char>('0' + (val & 7));
-    val >>= 3;
-  }
-}
-
-void finalize_tar_header(unsigned char hdr[512], char typeflag, uint64_t size,
-                         uint32_t mode, uint64_t mtime,
-                         const std::string &rel_path) {
-  std::memset(hdr, 0, 512);
-  std::string name = rel_path;
-  std::string prefix;
-  if (name.size() > 99) {
-    const size_t sl = name.rfind('/', 154);
-    if (sl != std::string::npos && sl < 155 && name.size() - sl - 1 <= 99) {
-      prefix = name.substr(0, sl);
-      name = name.substr(sl + 1);
-    } else {
-      name = name.substr(0, 99);
-    }
-  }
-  std::memcpy(hdr, name.data(), std::min<size_t>(name.size(), 99));
-  write_tar_octal(reinterpret_cast<char *>(hdr + 100), 8, mode & 07777);
-  write_tar_octal(reinterpret_cast<char *>(hdr + 108), 8, 0);
-  write_tar_octal(reinterpret_cast<char *>(hdr + 116), 8, 0);
-  write_tar_octal(reinterpret_cast<char *>(hdr + 124), 12, size);
-  write_tar_octal(reinterpret_cast<char *>(hdr + 136), 12, mtime);
-  std::memset(hdr + 148, ' ', 8);
-  hdr[156] = static_cast<unsigned char>(typeflag);
-  std::memcpy(hdr + 257, "ustar", 6);
-  std::memcpy(hdr + 263, "00", 2);
-  if (!prefix.empty())
-    std::memcpy(hdr + 345, prefix.data(), std::min<size_t>(prefix.size(), 154));
-
-  uint32_t csum = 0;
-  for (int i = 0; i < 512; ++i)
-    csum += hdr[i];
-  write_tar_octal(reinterpret_cast<char *>(hdr + 148), 7, csum);
-  hdr[155] = ' ';
-}
-
-bool tar_append_recursive(FILE *tar, const std::string &base_dir,
-                          const std::string &rel_dir) {
-  const std::string full_dir =
-      rel_dir.empty() ? base_dir : (base_dir + "/" + rel_dir);
-  DIR *d = ::opendir(full_dir.c_str());
-  if (!d)
-    return false;
-  struct dirent *de = nullptr;
-  while ((de = ::readdir(d)) != nullptr) {
-    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
-      continue;
-    const std::string rel =
-        rel_dir.empty() ? std::string(de->d_name) : (rel_dir + "/" + de->d_name);
-    const std::string full = base_dir + "/" + rel;
-    struct stat st {};
-    if (::stat(full.c_str(), &st) != 0)
-      continue;
-    unsigned char hdr[512];
-    if (S_ISDIR(st.st_mode)) {
-      finalize_tar_header(hdr, '5', 0, 0755,
-                          static_cast<uint64_t>(st.st_mtime), rel + "/");
-      std::fwrite(hdr, 1, 512, tar);
-      (void)tar_append_recursive(tar, base_dir, rel);
-    } else if (S_ISREG(st.st_mode)) {
-      FILE *in = std::fopen(full.c_str(), "rb");
-      if (!in)
-        continue;
-      const uint64_t fsz = static_cast<uint64_t>(st.st_size);
-      finalize_tar_header(hdr, '0', fsz, 0644,
-                          static_cast<uint64_t>(st.st_mtime), rel);
-      std::fwrite(hdr, 1, 512, tar);
-      char buf[16384];
-      uint64_t rem = fsz;
-      while (rem > 0) {
-        const size_t chunk =
-            static_cast<size_t>(std::min<uint64_t>(rem, sizeof(buf)));
-        const size_t n = std::fread(buf, 1, chunk, in);
-        if (n == 0)
-          break;
-        std::fwrite(buf, 1, n, tar);
-        rem -= n;
-      }
-      std::fclose(in);
-      const size_t pad = static_cast<size_t>((512 - (fsz % 512)) % 512);
-      if (pad > 0) {
-        char z[512]{};
-        std::fwrite(z, 1, pad, tar);
-      }
-    }
-  }
-  ::closedir(d);
-  return true;
-}
-
+// TAR archiving and extraction delegated to SaveDataStore.
 bool create_tar_from_dir(const std::string &src_dir, const char *tar_path) {
   ensure_parent_dirs();
-  FILE *tar = std::fopen(tar_path, "wb");
-  if (!tar)
-    return false;
-  const bool ok = tar_append_recursive(tar, src_dir, "");
-  char eof[1024]{};
-  std::fwrite(eof, 1, sizeof(eof), tar);
-  std::fclose(tar);
-  return ok;
-}
-
-void mkdir_p(const std::string &dir) {
-  std::string cur;
-  for (size_t i = 0; i < dir.size(); ++i) {
-    cur += dir[i];
-    if (dir[i] == '/' && cur.size() > 1)
-      (void)::mkdir(cur.c_str(), 0777);
-  }
-  (void)::mkdir(dir.c_str(), 0777);
+  return SaveDataStore::archive_tar(src_dir, tar_path ? tar_path : "");
 }
 
 bool extract_tar_to_dir(const char *tar_path, const std::string &dest_dir,
                         std::string &out_err) {
-  FILE *tar = std::fopen(tar_path, "rb");
-  if (!tar) {
-    out_err = "Failed to open downloaded archive";
+  if (!SaveDataStore::extract_tar(tar_path ? tar_path : "", dest_dir)) {
+    out_err = "Failed to extract tar archive (corrupt or unsafe path)";
     return false;
   }
-  mkdir_p(dest_dir);
-  unsigned char hdr[512];
-  int files_extracted = 0;
-  while (std::fread(hdr, 1, 512, tar) == 512) {
-    bool all_zero = true;
-    for (int i = 0; i < 512; ++i) {
-      if (hdr[i] != 0) {
-        all_zero = false;
-        break;
-      }
-    }
-    if (all_zero)
-      break;
-    std::string name(reinterpret_cast<char *>(hdr),
-                     strnlen(reinterpret_cast<char *>(hdr), 100));
-    std::string prefix(reinterpret_cast<char *>(hdr + 345),
-                       strnlen(reinterpret_cast<char *>(hdr + 345), 155));
-    std::string rel = prefix.empty() ? name : (prefix + "/" + name);
-    // Reject path traversal
-    if (rel.empty() || rel[0] == '/' || rel.find("..") != std::string::npos) {
-      std::fclose(tar);
-      out_err = "Unsafe path in tar archive";
-      return false;
-    }
-    uint64_t sz = 0;
-    for (int i = 0; i < 12 && hdr[124 + i] != '\0' && hdr[124 + i] != ' '; ++i) {
-      if (hdr[124 + i] >= '0' && hdr[124 + i] <= '7')
-        sz = (sz << 3) | static_cast<uint64_t>(hdr[124 + i] - '0');
-    }
-    const char tf = static_cast<char>(hdr[156]);
-    const std::string target = dest_dir + "/" + rel;
-    if (tf == '5') {
-      mkdir_p(target);
-    } else if (tf == '0' || tf == '\0') {
-      const size_t sl = target.rfind('/');
-      if (sl != std::string::npos)
-        mkdir_p(target.substr(0, sl));
-      FILE *out = std::fopen(target.c_str(), "wb");
-      if (!out) {
-        std::fclose(tar);
-        out_err = "Failed to write restored file: " + rel;
-        return false;
-      }
-      char buf[16384];
-      uint64_t rem = sz;
-      while (rem > 0) {
-        const size_t chunk =
-            static_cast<size_t>(std::min<uint64_t>(rem, sizeof(buf)));
-        const size_t n = std::fread(buf, 1, chunk, tar);
-        if (n == 0)
-          break;
-        std::fwrite(buf, 1, n, out);
-        rem -= n;
-      }
-      std::fclose(out);
-      const size_t pad = static_cast<size_t>((512 - (sz % 512)) % 512);
-      if (pad > 0)
-        std::fseek(tar, static_cast<long>(pad), SEEK_CUR);
-      ++files_extracted;
-    } else {
-      const uint64_t blocks = (sz + 511) / 512;
-      std::fseek(tar, static_cast<long>(blocks * 512), SEEK_CUR);
-    }
-  }
-  std::fclose(tar);
-  return files_extracted > 0;
+  return true;
 }
 
 #endif // MAX_DAEMON_HAS_CURL
 
 } // namespace
+
+void set_http_client(HttpClient *client) {
+  g_http_client.store(client, std::memory_order_release);
+}
 
 std::string status_json() {
   std::lock_guard<std::mutex> lk(g_drive.mu);

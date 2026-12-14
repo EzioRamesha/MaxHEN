@@ -449,6 +449,23 @@ IPC_Ret IPC_Client::copy_file(std::string src, std::string dest) {
   return IPC_Ret::NO_ERROR;
 }
 
+IPC_Ret IPC_Client::install_pkg(const std::string &path, bool force,
+                                std::string *out_detail) {
+  if (!require_crit("install_pkg")) {
+    return IPC_Ret::INVALID;
+  }
+  cJSON *j = cJSON_CreateObject();
+  cJSON_AddStringToObject(j, "path", path.c_str());
+  if (force)
+    cJSON_AddBoolToObject(j, "force", true);
+  std::string json = json_object_str(j);
+  std::string ipc_msg;
+  const bool ok = ipc_send_command(BREW_INSTALL_PKG, ipc_msg, json, 15000);
+  if (out_detail)
+    *out_detail = ipc_msg;
+  return ok ? IPC_Ret::NO_ERROR : IPC_Ret::OPERATION_FAILED;
+}
+
 IPC_Ret IPC_Client::launch_payload(std::string payload_path, std::string tid) {
   if (!require_util("launch_payload")) {
     return IPC_Ret::INVALID;

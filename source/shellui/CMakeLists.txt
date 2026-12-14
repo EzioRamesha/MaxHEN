@@ -28,7 +28,9 @@ file(GLOB _shellui_sources CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp"
 )
 
-add_executable(shellui ${_shellui_sources})
+add_executable(shellui ${_shellui_sources}
+  "${MAXHEN_SOURCE_DIR}/libmax_fps/source/fps_dce.cpp"
+)
 max_configure_executable(shellui C_STANDARD 11 CXX_STANDARD 20)
 max_add_i18n_catalog(
   TARGET shellui

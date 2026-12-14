@@ -1,6 +1,7 @@
 #include "daemon_klog.hpp"
 
 #include "globalconf.hpp"
+#include "klog_ring_analyzer.hpp"
 
 #include <max/log.h>
 #include <max/settings.hpp>
@@ -35,90 +36,19 @@ struct TcpClient {
 };
 
 std::mutex g_mu;
-std::vector<char> g_ring;
-uint64_t g_total_seq = 0;
+KlogRingAnalyzer g_analyzer(kRingCap);
+std::time_t g_last_crash_ts = 0;
 
 std::atomic<bool> g_running{false};
 std::atomic<bool> g_tcp_enabled{false};
 std::atomic<bool> g_klog_open{false};
 std::atomic<bool> g_unmount_deadlock{false};
-std::time_t g_last_crash_ts = 0;
-std::time_t g_last_backup_ts = 0;
-std::time_t g_unmount_win_ts = 0;
-int g_unmount_win_hits = 0;
-std::string g_unmount_tid;
-std::string g_last_crash_reason;
 void (*g_emergency_cb)(const char *reason, bool severe_freeze) = nullptr;
 pthread_t g_thread{};
 bool g_thread_started = false;
 
-bool is_real_sigsegv(const std::string &s) {
-  size_t pos = 0;
-  while ((pos = s.find("SIGSEGV", pos)) != std::string::npos) {
-    const size_t line_end = s.find('\n', pos);
-    const std::string_view line(
-        s.data() + pos,
-        (line_end == std::string::npos ? s.size() : line_end) - pos);
-    if (line.find("normal") == std::string_view::npos)
-      return true;
-    pos += 7;
-  }
-  return false;
-}
-
-std::string detect_crash_reason(const char *data, size_t len) {
-  if (!data || len == 0)
-    return {};
-  const std::string s(data, len);
-  if (s.find("kernel panic") != std::string::npos)
-    return "kernel panic";
-  if (s.find("page fault") != std::string::npos)
-    return "page fault";
-  if (s.find("Fatal trap") != std::string::npos)
-    return "Fatal trap";
-  if (s.find("Fatal error") != std::string::npos)
-    return "Fatal error";
-  if (is_real_sigsegv(s))
-    return "SIGSEGV";
-  return {};
-}
-
-std::string extract_tid_from_chunk(const std::string &s) {
-  for (const char *pfx : {"PPSA", "CUSA"}) {
-    size_t pos = 0;
-    while ((pos = s.find(pfx, pos)) != std::string::npos) {
-      if (pos + 9 <= s.size()) {
-        bool ok = true;
-        for (size_t i = 4; i < 9; ++i) {
-          const unsigned char c = static_cast<unsigned char>(s[pos + i]);
-          if (c < '0' || c > '9') {
-            ok = false;
-            break;
-          }
-        }
-        if (ok)
-          return s.substr(pos, 9);
-      }
-      pos += 4;
-    }
-  }
-  return {};
-}
-
-int count_unmount_markers(const std::string &s) {
-  int hits = 0;
-  for (const char *pat :
-       {"ppr_pfs_unmount()", "skip unmount.", "sceSblPfsClearKey("}) {
-    size_t pos = 0;
-    while ((pos = s.find(pat, pos)) != std::string::npos) {
-      ++hits;
-      pos += std::strlen(pat);
-    }
-  }
-  return hits;
-}
-
-std::string write_crash_file_locked(const std::string &reason) {
+std::string write_crash_file(const std::string &reason,
+                             const std::vector<char> &snap) {
   (void)::mkdir("/data/MaxHEN", 0777);
   (void)::mkdir("/data/MaxHEN/crashes", 0777);
   const std::time_t now = std::time(nullptr);
@@ -130,32 +60,15 @@ std::string write_crash_file_locked(const std::string &reason) {
     return {};
   const std::string hdr = "# MaxHEN Crash Blackbox (" + reason + ")\n";
   (void)::write(fd, hdr.data(), hdr.size());
-  const size_t cap = 32768;
-  const size_t start = g_ring.size() > cap ? g_ring.size() - cap : 0;
-  size_t off = start;
-  while (off < g_ring.size()) {
-    const ssize_t nw = ::write(fd, g_ring.data() + off, g_ring.size() - off);
+  size_t off = 0;
+  while (off < snap.size()) {
+    const ssize_t nw = ::write(fd, snap.data() + off, snap.size() - off);
     if (nw <= 0)
       break;
     off += static_cast<size_t>(nw);
   }
   ::close(fd);
   return path;
-}
-
-void append_bytes_locked(const char *data, size_t len) {
-  if (!data || len == 0)
-    return;
-  if (len >= kRingCap) {
-    g_ring.assign(data + (len - kRingCap), data + len);
-  } else {
-    if (g_ring.size() + len > kRingCap) {
-      const size_t drop = (g_ring.size() + len) - kRingCap;
-      g_ring.erase(g_ring.begin(), g_ring.begin() + static_cast<ptrdiff_t>(drop));
-    }
-    g_ring.insert(g_ring.end(), data, data + len);
-  }
-  g_total_seq += len;
 }
 
 int open_tcp_listener() {
@@ -236,80 +149,27 @@ void *klog_worker(void *) {
         const ssize_t n = (kfd >= 0) ? ::read(kfd, buf, sizeof(buf))
                                      : ::recv(proxy_fd, buf, sizeof(buf), 0);
         if (n > 0) {
-          bool snap = false;
-          bool trigger_backup = false;
-          bool severe_freeze = false;
-          std::string crash_reason;
+          KlogAction act{};
           void (*cb)(const char *, bool) = nullptr;
           std::vector<char> snap_copy;
           {
             std::lock_guard<std::mutex> lock(g_mu);
-            append_bytes_locked(buf, static_cast<size_t>(n));
             const std::time_t now = std::time(nullptr);
-            crash_reason = detect_crash_reason(buf, static_cast<size_t>(n));
-            if (crash_reason == "kernel panic" || crash_reason == "Fatal trap")
-              severe_freeze = true;
-            const std::string chunk(buf, static_cast<size_t>(n));
-            const int um_hits = count_unmount_markers(chunk);
-            if (um_hits > 0) {
-              if (now - g_unmount_win_ts > 5) {
-                g_unmount_win_ts = now;
-                g_unmount_win_hits = um_hits;
-              } else {
-                g_unmount_win_hits += um_hits;
-              }
-              if (g_unmount_win_hits >= 12) {
-                g_unmount_deadlock.store(true, std::memory_order_release);
-                const std::string tid = extract_tid_from_chunk(chunk);
-                if (!tid.empty())
-                  g_unmount_tid = tid;
-                if (crash_reason.empty()) {
-                  crash_reason = g_unmount_tid.empty()
-                                     ? "PFS unmount deadlock"
-                                     : ("PFS unmount deadlock (" + g_unmount_tid + ")");
-                }
-                if (g_unmount_win_hits >= 30)
-                  severe_freeze = true;
-              }
+            act = g_analyzer.ingest(
+                std::string_view(buf, static_cast<size_t>(n)), now);
+            if (g_analyzer.unmount_deadlock())
+              g_unmount_deadlock.store(true, std::memory_order_release);
+            if (act.write_snapshot) {
+              g_last_crash_ts = now;
+              snap_copy = g_analyzer.recent_snapshot();
             }
-            if (!crash_reason.empty()) {
-              g_last_crash_reason = crash_reason;
-              if (now - g_last_crash_ts >= 30) {
-                g_last_crash_ts = now;
-                snap = true;
-                const size_t cap = 32768;
-                const size_t start = g_ring.size() > cap ? g_ring.size() - cap : 0;
-                snap_copy.assign(g_ring.begin() + static_cast<ptrdiff_t>(start), g_ring.end());
-              }
-              if (g_emergency_cb && (now - g_last_backup_ts >= 60)) {
-                g_last_backup_ts = now;
-                trigger_backup = true;
-                cb = g_emergency_cb;
-              }
-            }
+            if (act.trigger_emergency_backup && g_emergency_cb)
+              cb = g_emergency_cb;
           }
-          if (snap) {
-            (void)::mkdir("/data/MaxHEN", 0777);
-            (void)::mkdir("/data/MaxHEN/crashes", 0777);
-            char cpath[128]{};
-            std::snprintf(cpath, sizeof(cpath), "/data/MaxHEN/crashes/crash_%lld.log",
-                          static_cast<long long>(std::time(nullptr)));
-            const int cfd = ::open(cpath, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-            if (cfd >= 0) {
-              const std::string hdr = "# MaxHEN Crash Blackbox (" + crash_reason + ")\n";
-              (void)::write(cfd, hdr.data(), hdr.size());
-              size_t off = 0;
-              while (off < snap_copy.size()) {
-                const ssize_t nw = ::write(cfd, snap_copy.data() + off, snap_copy.size() - off);
-                if (nw <= 0) break;
-                off += static_cast<size_t>(nw);
-              }
-              ::close(cfd);
-            }
-          }
-          if (trigger_backup && cb) {
-            cb(crash_reason.c_str(), severe_freeze);
-          }
+          if (act.write_snapshot)
+            (void)write_crash_file(act.crash_reason, snap_copy);
+          if (cb)
+            cb(act.crash_reason.c_str(), act.severe_freeze);
           continue;
         }
         if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
@@ -357,7 +217,8 @@ void *klog_worker(void *) {
         uint64_t cur_seq = 0;
         {
           std::lock_guard<std::mutex> lock(g_mu);
-          cur_seq = g_total_seq > 8192 ? g_total_seq - 8192 : 0;
+          const uint64_t tot = g_analyzer.total_seq();
+          cur_seq = tot > 8192 ? tot - 8192 : 0;
         }
         clients.push_back({cfd, cur_seq});
       }
@@ -446,27 +307,16 @@ bool is_klog_open() noexcept {
 
 std::string tail(uint64_t since_seq, size_t max_bytes, uint64_t &out_seq) {
   std::lock_guard<std::mutex> lock(g_mu);
-  out_seq = g_total_seq;
-  if (g_ring.empty())
-    return {};
-  const uint64_t base_seq = g_total_seq - g_ring.size();
-  uint64_t start_seq = since_seq;
-  if (start_seq < base_seq)
-    start_seq = base_seq;
-  if (start_seq >= g_total_seq)
-    return {};
-  size_t avail = static_cast<size_t>(g_total_seq - start_seq);
-  if (max_bytes > 0 && avail > max_bytes) {
-    start_seq = g_total_seq - max_bytes;
-    avail = max_bytes;
-  }
-  const size_t offset = static_cast<size_t>(start_seq - base_seq);
-  return std::string(g_ring.data() + offset, avail);
+  return g_analyzer.tail(since_seq, max_bytes, out_seq);
 }
 
 std::string capture_crash_snapshot(const std::string &reason) {
-  std::lock_guard<std::mutex> lock(g_mu);
-  return write_crash_file_locked(reason.empty() ? "manual snapshot" : reason);
+  std::vector<char> snap;
+  {
+    std::lock_guard<std::mutex> lock(g_mu);
+    snap = g_analyzer.recent_snapshot();
+  }
+  return write_crash_file(reason.empty() ? "manual snapshot" : reason, snap);
 }
 
 bool unmount_deadlock_active() noexcept {
@@ -475,12 +325,12 @@ bool unmount_deadlock_active() noexcept {
 
 std::string unmount_deadlock_tid() {
   std::lock_guard<std::mutex> lock(g_mu);
-  return g_unmount_tid;
+  return g_analyzer.unmount_tid();
 }
 
 std::string last_crash_reason() {
   std::lock_guard<std::mutex> lock(g_mu);
-  return g_last_crash_reason;
+  return g_analyzer.last_crash_reason();
 }
 
 std::time_t last_crash_ts() noexcept {

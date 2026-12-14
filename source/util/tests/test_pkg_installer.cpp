@@ -1,0 +1,197 @@
+/* Host tests for the deep daemon PkgInstaller module. */
+#include "test_harness.h"
+
+#include "daemon_pkg_installer.hpp"
+
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+
+using namespace max::daemon;
+
+class FakeBackend final : public PkgInstallBackend {
+public:
+  bool should_succeed = true;
+  int calls = 0;
+  std::string last_uri;
+  std::string last_cid;
+  uint64_t last_size = 0;
+
+  bool install(const std::string &uri, const std::string &content_id,
+               uint64_t pkg_size) override {
+    ++calls;
+    last_uri = uri;
+    last_cid = content_id;
+    last_size = pkg_size;
+    return should_succeed;
+  }
+};
+
+std::string make_temp_dir() {
+  char tmpl[] = "/tmp/maxhen_pkg_test_XXXXXX";
+  char *d = ::mkdtemp(tmpl);
+  return d ? std::string(d) : std::string();
+}
+
+bool write_fake_pkg(const std::string &path, const std::string &cid,
+                    uint32_t content_type, uint32_t flags) {
+  std::vector<unsigned char> buf(0x500, 0);
+  std::memcpy(buf.data(), "\x7f" "CNT", 4);
+  if (cid.size() == 36)
+    std::memcpy(buf.data() + 0x40, cid.data(), 36);
+  buf[0x74] = static_cast<unsigned char>((content_type >> 24) & 0xFF);
+  buf[0x75] = static_cast<unsigned char>((content_type >> 16) & 0xFF);
+  buf[0x76] = static_cast<unsigned char>((content_type >> 8) & 0xFF);
+  buf[0x77] = static_cast<unsigned char>(content_type & 0xFF);
+  buf[0x78] = static_cast<unsigned char>((flags >> 24) & 0xFF);
+  buf[0x79] = static_cast<unsigned char>((flags >> 16) & 0xFF);
+  buf[0x7A] = static_cast<unsigned char>((flags >> 8) & 0xFF);
+  buf[0x7B] = static_cast<unsigned char>(flags & 0xFF);
+  const uint64_t sz = buf.size();
+  for (unsigned i = 0; i < 8; ++i)
+    buf[0x430 + i] = static_cast<unsigned char>((sz >> ((7 - i) * 8)) & 0xFF);
+
+  const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0)
+    return false;
+  const ssize_t n = ::write(fd, buf.data(), buf.size());
+  ::close(fd);
+  return n == static_cast<ssize_t>(buf.size());
+}
+
+int test_rejects_unsafe_and_missing_paths(void) {
+  FakeBackend primary;
+  PkgInstaller installer(&primary, nullptr, {});
+
+  TEST_ASSERT_EQ_INT(static_cast<int>(PkgInstallStatus::InvalidPath),
+                     static_cast<int>(installer.install({"", {}, 0, false}).status));
+  TEST_ASSERT_EQ_INT(
+      static_cast<int>(PkgInstallStatus::InvalidPath),
+      static_cast<int>(installer.install({"../evil.pkg", {}, 0, false}).status));
+  TEST_ASSERT_EQ_INT(
+      static_cast<int>(PkgInstallStatus::InvalidPath),
+      static_cast<int>(
+          installer.install({"/data/../etc/passwd", {}, 0, false}).status));
+  TEST_ASSERT_EQ_INT(
+      static_cast<int>(PkgInstallStatus::NotFound),
+      static_cast<int>(
+          installer.install({"/tmp/nonexistent_maxhen_12345.pkg", {}, 0, false})
+              .status));
+  TEST_ASSERT_EQ_INT(0, primary.calls);
+  return 0;
+}
+
+int test_base_game_already_installed_and_force(void) {
+  const std::string root = make_temp_dir();
+  TEST_ASSERT_TRUE(!root.empty());
+  const std::string app_root = root + "/app";
+  TEST_ASSERT_EQ_INT(0, ::mkdir(app_root.c_str(), 0755));
+  TEST_ASSERT_EQ_INT(0, ::mkdir((app_root + "/PPSA12345").c_str(), 0755));
+
+  const std::string pkg = root + "/game.pkg";
+  const std::string cid = "UP0001-PPSA12345_00-TESTGAME00000001";
+  TEST_ASSERT_TRUE(write_fake_pkg(pkg, cid, 0x1au, 0));
+
+  FakeBackend primary;
+  PkgInstaller installer(&primary, nullptr, {app_root});
+
+  // Duplicate base game blocked by default.
+  const PkgInstallResult blocked = installer.install({pkg, {}, 0, false});
+  TEST_ASSERT_EQ_INT(static_cast<int>(PkgInstallStatus::AlreadyInstalled),
+                     static_cast<int>(blocked.status));
+  TEST_ASSERT_STREQ("PPSA12345", blocked.title_id.c_str());
+  TEST_ASSERT_EQ_INT(0, primary.calls);
+
+  // Explicit force allows reinstall.
+  const PkgInstallResult forced = installer.install({pkg, {}, 0, true});
+  TEST_ASSERT_EQ_INT(static_cast<int>(PkgInstallStatus::Started),
+                     static_cast<int>(forced.status));
+  TEST_ASSERT_EQ_INT(1, primary.calls);
+  TEST_ASSERT_STREQ(cid.c_str(), primary.last_cid.c_str());
+  TEST_ASSERT_EQ_U64(0x500u, primary.last_size);
+
+  (void)::unlink(pkg.c_str());
+  (void)::rmdir((app_root + "/PPSA12345").c_str());
+  (void)::rmdir(app_root.c_str());
+  (void)::rmdir(root.c_str());
+  return 0;
+}
+
+int test_patch_and_dlc_allowed_when_base_installed(void) {
+  const std::string root = make_temp_dir();
+  const std::string app_root = root + "/app";
+  TEST_ASSERT_EQ_INT(0, ::mkdir(app_root.c_str(), 0755));
+  TEST_ASSERT_EQ_INT(0, ::mkdir((app_root + "/CUSA54321").c_str(), 0755));
+
+  const std::string patch_pkg = root + "/patch.pkg";
+  const std::string dlc_pkg = root + "/dlc.pkg";
+  const std::string cid = "UP0001-CUSA54321_00-TESTPATCH0000001";
+  TEST_ASSERT_TRUE(write_fake_pkg(patch_pkg, cid, 0x1eu, 0));
+  TEST_ASSERT_TRUE(write_fake_pkg(dlc_pkg, cid, 0x1bu, 0));
+
+  FakeBackend primary;
+  PkgInstaller installer(&primary, nullptr, {app_root});
+
+  const PkgInstallResult r1 = installer.install({patch_pkg, {}, 0, false});
+  TEST_ASSERT_EQ_INT(static_cast<int>(PkgInstallStatus::Started),
+                     static_cast<int>(r1.status));
+  TEST_ASSERT_TRUE(r1.is_patch_or_dlc);
+
+  const PkgInstallResult r2 = installer.install({dlc_pkg, {}, 0, false});
+  TEST_ASSERT_EQ_INT(static_cast<int>(PkgInstallStatus::Started),
+                     static_cast<int>(r2.status));
+  TEST_ASSERT_TRUE(r2.is_patch_or_dlc);
+  TEST_ASSERT_EQ_INT(2, primary.calls);
+
+  (void)::unlink(patch_pkg.c_str());
+  (void)::unlink(dlc_pkg.c_str());
+  (void)::rmdir((app_root + "/CUSA54321").c_str());
+  (void)::rmdir(app_root.c_str());
+  (void)::rmdir(root.c_str());
+  return 0;
+}
+
+int test_http_uri_and_fallback_order(void) {
+  FakeBackend primary;
+  FakeBackend fallback;
+  primary.should_succeed = false;
+  fallback.should_succeed = true;
+
+  PkgInstaller installer(&primary, &fallback, {});
+  const PkgInstallResult res = installer.install(
+      {"http://127.0.0.1:9080/api/pkg/stream/1/game.pkg",
+       "UP0001-PPSA99999_00-STREAMTEST000001", 4096, false});
+  TEST_ASSERT_EQ_INT(static_cast<int>(PkgInstallStatus::Started),
+                     static_cast<int>(res.status));
+  TEST_ASSERT_EQ_INT(1, primary.calls);
+  TEST_ASSERT_EQ_INT(1, fallback.calls);
+  TEST_ASSERT_EQ_U64(4096u, fallback.last_size);
+
+  fallback.should_succeed = false;
+  const PkgInstallResult fail = installer.install(
+      {"http://127.0.0.1:9080/api/pkg/stream/2/game.pkg", {}, 0, false});
+  TEST_ASSERT_EQ_INT(static_cast<int>(PkgInstallStatus::BackendFailed),
+                     static_cast<int>(fail.status));
+  return 0;
+}
+
+} // namespace
+
+extern "C" int test_pkg_installer_suite(void) {
+  int fails = 0;
+  fails += max_test_run("pkg_installer.rejects_unsafe_and_missing_paths",
+                        test_rejects_unsafe_and_missing_paths);
+  fails += max_test_run("pkg_installer.base_game_already_installed_and_force",
+                        test_base_game_already_installed_and_force);
+  fails += max_test_run("pkg_installer.patch_and_dlc_allowed_when_base_installed",
+                        test_patch_and_dlc_allowed_when_base_installed);
+  fails += max_test_run("pkg_installer.http_uri_and_fallback_order",
+                        test_http_uri_and_fallback_order);
+  return fails;
+}
