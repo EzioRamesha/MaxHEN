@@ -11,6 +11,7 @@
 
 #include <max/log.h>
 #include <max/notify.h>
+#include <max/proc_query.h>
 #include <max/settings.hpp>
 
 #include <algorithm>
@@ -21,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include <vector>
@@ -103,6 +105,8 @@ struct FanMaintainer {
   bool timer_armed = false;
   bool logged_write_error = false;
   int held_threshold = -1;
+  uint32_t failsafe_sweep_ticks = 0;
+  pid_t last_termed_fan_pid = -1;
 #if defined(__ORBIS__) || defined(PS4)
   Ps4AdaptiveFanState ps4_adaptive{};
 #endif
@@ -264,6 +268,31 @@ int compute_target_threshold(const max::Settings &cfg, FanMaintainer *self) {
   return chosen;
 }
 
+void stop_failsafe_fan_payloads(FanMaintainer *self) {
+  static constexpr const char *kFailsafeFanNames[] = {
+      "fan_target.elf",
+      "fan_target",
+      "ps5-fan-control.elf",
+      "ps5-fan-control",
+      "fan_control.elf",
+      "fan_control",
+  };
+  const pid_t my_pid = getpid();
+  pid_t still_alive_pid = -1;
+  for (const char *name : kFailsafeFanNames) {
+    const pid_t pid = max_find_pid(name);
+    if (pid <= 1 || pid == my_pid)
+      continue;
+    const int sig = (pid == self->last_termed_fan_pid) ? SIGKILL : SIGTERM;
+    if (kill(pid, sig) == 0) {
+      LOG_INFO("fan maintenance: stopped fail-safe fan payload %s (pid=%d, sig=%d); MaxHEN taking over",
+               name, static_cast<int>(pid), sig);
+      still_alive_pid = (sig == SIGTERM) ? pid : -1;
+    }
+  }
+  self->last_termed_fan_pid = still_alive_pid;
+}
+
 void sync_fan_state(FanMaintainer *self) {
   if (!self || !self->reactor ||
       g_stack_shutting_down.load(std::memory_order_acquire)) {
@@ -277,6 +306,8 @@ void sync_fan_state(FanMaintainer *self) {
       self->holding = false;
       self->held_threshold = -1;
       self->logged_write_error = false;
+      self->failsafe_sweep_ticks = 0;
+      self->last_termed_fan_pid = -1;
 #if defined(__ORBIS__) || defined(PS4)
       self->ps4_adaptive.reset();
 #endif
@@ -287,6 +318,17 @@ void sync_fan_state(FanMaintainer *self) {
       self->timer_armed = false;
     }
     return;
+  }
+
+  // Sweep standalone fail-safe fan payloads (e.g. fan_target.elf) immediately
+  // on enable and every 10s (5 x 2s ticks) so payloads autoloaded after MaxHEN
+  // are cleanly handed off once MaxHEN's fan controller is active.
+  if (!self->holding || self->failsafe_sweep_ticks == 0 ||
+      self->last_termed_fan_pid > 0) {
+    stop_failsafe_fan_payloads(self);
+    self->failsafe_sweep_ticks = 5;
+  } else {
+    --self->failsafe_sweep_ticks;
   }
 
   const int target_threshold = compute_target_threshold(cfg, self);
