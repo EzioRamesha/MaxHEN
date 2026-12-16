@@ -3,6 +3,7 @@
 #include "mem_scanner.hpp"
 
 #include <max/proc_dmap.h>
+#include <max/proc_query.h>
 #include <max/rtld_inspector.hpp>
 
 #include <atomic>

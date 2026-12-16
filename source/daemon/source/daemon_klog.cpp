@@ -34,7 +34,8 @@ extern "C" int get_page_table_stats(int vm, int type, int *total, int *free)
 
 namespace {
 
-void maybe_write_flight_recorder(std::time_t now, std::time_t &last_flight_ts) {
+void maybe_write_flight_recorder(std::time_t now, std::time_t &last_flight_ts,
+                                 bool unmount_deadlock) {
   if (last_flight_ts != 0 && (now - last_flight_ts) < 30)
     return;
   last_flight_ts = now;
@@ -53,8 +54,7 @@ void maybe_write_flight_recorder(std::time_t now, std::time_t &last_flight_ts) {
   const int n = std::snprintf(
       json, sizeof(json),
       "{\"ts\":%lld,\"unmount_deadlock\":%s,\"cpu_pt_total\":%d,\"cpu_pt_free\":%d}\n",
-      static_cast<long long>(now),
-      g_unmount_deadlock.load(std::memory_order_acquire) ? "true" : "false",
+      static_cast<long long>(now), unmount_deadlock ? "true" : "false",
       pt_total, pt_free);
   if (n > 0) {
     (void)write_file_atomic("/data/MaxHEN/last_flight.json", json,
@@ -236,7 +236,9 @@ void *klog_worker(void *) {
 
     const std::time_t loop_now = std::time(nullptr);
     static std::time_t s_last_flight_ts = 0;
-    maybe_write_flight_recorder(loop_now, s_last_flight_ts);
+    maybe_write_flight_recorder(
+        loop_now, s_last_flight_ts,
+        g_unmount_deadlock.load(std::memory_order_acquire));
 
     const bool want_tcp =
         g_tcp_enabled.load(std::memory_order_acquire) && (proxy_fd < 0);
