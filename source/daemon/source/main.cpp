@@ -122,7 +122,7 @@ static void sig_handler(int signo, siginfo_t *info, void *uctx);
 
 namespace {
 
-alignas(16) unsigned char g_sig_altstack[65536];
+alignas(16) char g_sig_altstack[65536];
 
 void install_crash_handlers() {
   stack_t ss{};

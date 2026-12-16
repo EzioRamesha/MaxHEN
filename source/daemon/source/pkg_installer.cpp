@@ -7,6 +7,7 @@
 #ifndef MAX_HOST_TEST
 #include "plugin_ui_bridge_server.hpp"
 #include <max/log.h>
+#include <max/ucred.h>
 #endif
 
 #include <cctype>
