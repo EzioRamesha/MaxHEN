@@ -126,17 +126,18 @@ constexpr RowSpec kTabRows[kTabCount][kMaxRows] = {
     },
     // Tab 3: Theme
     {
-        {"Solar Amber (Default)", ActionKind::AccentPreset, nullptr, "amber",
+        {"Sunset Magenta & Gold (Default)", ActionKind::AccentPreset, nullptr,
+         "sunset", UiTarget::None},
+        {"Aero Prism (Bright Glass)", ActionKind::AccentPreset, nullptr, "aero",
          UiTarget::None},
-        {"Cobalt Pro (PS5 Blue)", ActionKind::AccentPreset, nullptr, "ps5",
+        {"Aurora Neon", ActionKind::AccentPreset, nullptr, "aurora",
          UiTarget::None},
-        {"Matrix Pulse (Emerald)", ActionKind::AccentPreset, nullptr, "emerald",
+        {"Emerald Oasis", ActionKind::AccentPreset, nullptr, "emerald",
          UiTarget::None},
-        {"Redline (Crimson)", ActionKind::AccentPreset, nullptr, "crimson",
+        {"Crimson Pulse", ActionKind::AccentPreset, nullptr, "crimson",
          UiTarget::None},
-        {"Ice Telemetry (Cyan)", ActionKind::AccentPreset, nullptr, "cyan",
+        {"Obsidian Gold (Dark)", ActionKind::AccentPreset, nullptr, "obsidian",
          UiTarget::None},
-        {},
     },
 };
 
@@ -533,8 +534,8 @@ void build_widgets() {
                                  sh, 0.02f, 0.03f, 0.05f, 0.56f));
 
   g_w.drawer.pin(create_ui2_panel(root, "id_max_qdrawer_card", sw, inset_y,
-                                  kDrawerW, drawer_h, 0.04f, 0.05f, 0.07f,
-                                  0.94f));
+                                  kDrawerW, drawer_h, acc.card_r, acc.card_g,
+                                  acc.card_b, 0.94f));
   if (!g_w.drawer.obj) {
     destroy_widgets();
     return;

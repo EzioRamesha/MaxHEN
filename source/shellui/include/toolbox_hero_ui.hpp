@@ -15,8 +15,14 @@
 namespace max::shellui::toolbox_hero {
 
 struct AccentRgb {
-  float ar, ag, ab; // Primary accent
-  float sr, sg, sb; // Soft accent
+  float ar, ag, ab;     // Primary accent
+  float sr, sg, sb;     // Soft accent
+  float card_r, card_g, card_b; // Deck base surface
+  float tile_r, tile_g, tile_b, tile_a; // Telemetry tile surface
+  float ink_r, ink_g, ink_b;   // Primary text ink
+  float mut_r, mut_g, mut_b;   // Secondary muted text ink
+  float scrim_a;               // Backdrop scrim opacity (low = vibrant art!)
+  const char *default_banner;  // Built-in theme backdrop path
 };
 
 struct TelemetrySummary {

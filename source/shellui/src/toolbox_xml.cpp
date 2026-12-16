@@ -1164,16 +1164,17 @@ void append_toolbox_preferences_group(ps5ui::Group& g) {
                         "5");
             },
             toolbox_i18n::tr("sc.cheats.sub"), toolbox_val("id_cheats_shortcut"))
-      .list("id_hero_theme_accent", "Command Deck Accent Theme",
+      .list("id_hero_theme_accent", "Command Deck Theme",
             [](ps5ui::ListBuilder& L) {
-              L.item("id_hero_theme_amber", "Solar Amber (Default)", "amber")
-                  .item("id_hero_theme_ps5", "Cobalt Pro", "ps5")
-                  .item("id_hero_theme_emerald", "Matrix Pulse", "emerald")
-                  .item("id_hero_theme_crimson", "Redline", "crimson")
-                  .item("id_hero_theme_cyan", "Ice Telemetry", "cyan");
+              L.item("id_hero_theme_sunset", "Sunset Magenta & Gold (Default)", "sunset")
+                  .item("id_hero_theme_aero", "Aero Prism (Bright Glass)", "aero")
+                  .item("id_hero_theme_aurora", "Aurora Neon", "aurora")
+                  .item("id_hero_theme_emerald", "Emerald Oasis", "emerald")
+                  .item("id_hero_theme_crimson", "Crimson Pulse", "crimson")
+                  .item("id_hero_theme_obsidian", "Obsidian Gold (Dark)", "obsidian");
             },
-            "Choose the accent palette for the Toolbox Command Deck (applies on reopen)",
-            toolbox_val("id_hero_theme_accent", "amber"))
+            "Choose the visual theme and backdrop for the Toolbox Command Deck",
+            toolbox_val("id_hero_theme_accent", "sunset"))
       .list("id_quick_menu_shortcut", "Quick Menu Shortcut",
             [](ps5ui::ListBuilder& L) {
               L.item("id_quick_menu_shortcut_0", toolbox_i18n::tr("sc.off"), "0")

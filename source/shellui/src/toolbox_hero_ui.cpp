@@ -56,15 +56,15 @@ constexpr float kDeckW = 1300.0f;
 constexpr float kDeckH = 236.0f;
 
 struct ThemeConfig {
-  std::string accent = "amber";
+  std::string accent = "sunset";
   int opacity_pct = 92;
   std::string bg_image;
 };
 
 struct HeroPalette {
-  AccentRgb rgb{0.96f, 0.72f, 0.31f, 1.00f, 0.84f, 0.52f};
+  AccentRgb rgb{};
   float bg_alpha = 0.92f;
-  std::string accent_name = "amber";
+  std::string accent_name = "sunset";
   std::string bg_image;
 };
 
@@ -150,7 +150,9 @@ ThemeConfig parse_theme_file_bg() {
       std::string line(buf);
       while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
         line.pop_back();
-      if (line.rfind("accent=", 0) == 0)
+      if (line.rfind("theme=", 0) == 0)
+        cfg.accent = normalize_accent(line.substr(6));
+      else if (line.rfind("accent=", 0) == 0)
         cfg.accent = normalize_accent(line.substr(7));
       else if (line.rfind("opacity=", 0) == 0) {
         const int pct = std::atoi(line.substr(8).c_str());
@@ -167,14 +169,25 @@ ThemeConfig parse_theme_file_bg() {
 
 HeroPalette build_palette_bg() {
   ThemeConfig cfg = parse_theme_file_bg();
-  if (cfg.bg_image.empty() && ::access(kDefaultBannerPath, R_OK) == 0)
-    cfg.bg_image = kDefaultBannerPath;
-  else if (!cfg.bg_image.empty() && ::access(cfg.bg_image.c_str(), R_OK) != 0)
-    cfg.bg_image.clear();
+  const AccentRgb rgb = accent_rgb(cfg.accent);
+  if (cfg.bg_image.empty()) {
+    if (::access("/user/data/MaxHEN/hero_bg_custom.png", R_OK) == 0) {
+      cfg.bg_image = "/user/data/MaxHEN/hero_bg_custom.png";
+    } else if (rgb.default_banner && ::access(rgb.default_banner, R_OK) == 0) {
+      cfg.bg_image = rgb.default_banner;
+    } else if (::access(kDefaultBannerPath, R_OK) == 0) {
+      cfg.bg_image = kDefaultBannerPath;
+    }
+  } else if (::access(cfg.bg_image.c_str(), R_OK) != 0) {
+    cfg.bg_image =
+        (rgb.default_banner && ::access(rgb.default_banner, R_OK) == 0)
+            ? rgb.default_banner
+            : "";
+  }
 
   HeroPalette pal{};
   pal.accent_name = cfg.accent;
-  pal.rgb = accent_rgb(cfg.accent);
+  pal.rgb = rgb;
   pal.bg_alpha = static_cast<float>(cfg.opacity_pct) / 100.0f;
   pal.bg_image = std::move(cfg.bg_image);
   return pal;
@@ -670,19 +683,21 @@ std::string format_memory_line(const HeroTelemetrySnapshot &s,
 
 void build_tile_frame(MonoObject *card, float x, float y, float w, float h,
                       const std::string &caption, const AccentRgb &acc) {
-  MonoObject *tile = make_rect_panel(x, y, w, h, 0.07f, 0.09f, 0.13f, 0.90f);
+  MonoObject *tile = make_rect_panel(x, y, w, h, acc.tile_r, acc.tile_g,
+                                     acc.tile_b, acc.tile_a);
   if (!tile)
     return;
   if (MonoObject *rim =
-          make_rect_panel(0.0f, 0.0f, w, 1.0f, 1.0f, 1.0f, 1.0f, 0.14f)) {
+          make_rect_panel(0.0f, 0.0f, w, 1.0f, 1.0f, 1.0f, 1.0f, 0.24f)) {
     append_child(tile, rim);
   }
   if (MonoObject *tick = make_rect_panel(0.0f, 1.0f, 3.0f, 22.0f, acc.ar,
-                                         acc.ag, acc.ab, 0.85f)) {
+                                         acc.ag, acc.ab, 0.92f)) {
     append_child(tile, tick);
   }
   if (MonoObject *lbl = make_label(14.0f, 8.0f, w - 24.0f, 24.0f, caption,
-                                   0.58f, 0.64f, 0.72f, 0.92f, 18, 600)) {
+                                   acc.mut_r, acc.mut_g, acc.mut_b, 0.95f, 18,
+                                   600)) {
     append_child(tile, lbl);
   }
   append_child(card, tile);
@@ -691,24 +706,60 @@ void build_tile_frame(MonoObject *card, float x, float y, float w, float h,
 } // namespace
 
 std::string normalize_accent(const std::string &accent) {
-  if (accent == "ps5" || accent == "emerald" || accent == "crimson")
+  if (accent == "sunset" || accent == "aero" || accent == "aurora" ||
+      accent == "emerald" || accent == "crimson" || accent == "obsidian")
     return accent;
-  if (accent == "cyan" || accent == "ice")
-    return "cyan";
-  return "amber";
+  if (accent == "amber" || accent == "gold")
+    return "obsidian";
+  if (accent == "ps5")
+    return "aurora";
+  if (accent == "cyan" || accent == "ice" || accent == "light")
+    return "aero";
+  return "sunset";
 }
 
 AccentRgb accent_rgb(const std::string &accent) {
   const std::string norm = normalize_accent(accent);
-  if (norm == "ps5")
-    return {0.04f, 0.52f, 1.00f, 0.39f, 0.82f, 1.00f};
-  if (norm == "emerald")
-    return {0.20f, 0.83f, 0.60f, 0.43f, 0.91f, 0.72f};
-  if (norm == "crimson")
-    return {0.98f, 0.30f, 0.45f, 0.99f, 0.56f, 0.65f};
-  if (norm == "cyan")
-    return {0.13f, 0.83f, 0.93f, 0.40f, 0.91f, 0.98f};
-  return {0.96f, 0.72f, 0.31f, 1.00f, 0.84f, 0.52f}; // Solar Amber
+  if (norm == "aero") {
+    // Bright Ceramic Pearl & Holographic Sapphire (Light Glass)
+    return {0.00f, 0.44f, 0.95f, 0.02f, 0.58f, 0.98f,
+            0.94f, 0.96f, 0.99f, 1.00f, 1.00f, 1.00f, 0.86f,
+            0.04f, 0.07f, 0.14f, 0.29f, 0.36f, 0.46f, 0.12f,
+            "/user/data/MaxHEN/assets/hero_bg_aero.png"};
+  }
+  if (norm == "aurora") {
+    // Luminous Sapphire-Cyan-Violet Aurora Ribbon
+    return {0.22f, 0.82f, 1.00f, 0.65f, 0.93f, 1.00f,
+            0.12f, 0.20f, 0.48f, 0.08f, 0.14f, 0.34f, 0.72f,
+            0.98f, 0.99f, 1.00f, 0.78f, 0.88f, 0.98f, 0.18f,
+            "/user/data/MaxHEN/assets/hero_bg_aurora.png"};
+  }
+  if (norm == "emerald") {
+    // Lush Emerald Oasis
+    return {0.20f, 0.88f, 0.64f, 0.56f, 0.96f, 0.80f,
+            0.05f, 0.24f, 0.20f, 0.04f, 0.18f, 0.15f, 0.78f,
+            0.96f, 1.00f, 0.98f, 0.72f, 0.90f, 0.84f, 0.24f,
+            "/user/data/MaxHEN/assets/hero_bg_aurora.png"};
+  }
+  if (norm == "crimson") {
+    // Ruby Coral Pulse
+    return {1.00f, 0.45f, 0.56f, 1.00f, 0.72f, 0.78f,
+            0.34f, 0.08f, 0.18f, 0.24f, 0.06f, 0.13f, 0.76f,
+            1.00f, 0.96f, 0.97f, 0.92f, 0.74f, 0.80f, 0.22f,
+            "/user/data/MaxHEN/assets/hero_bg_sunset.png"};
+  }
+  if (norm == "obsidian") {
+    // Obsidian Gold (Dark Anodized)
+    return {0.96f, 0.72f, 0.31f, 1.00f, 0.84f, 0.52f,
+            0.04f, 0.05f, 0.07f, 0.07f, 0.09f, 0.13f, 0.90f,
+            0.97f, 0.98f, 0.99f, 0.58f, 0.64f, 0.72f, 0.55f,
+            "/user/data/MaxHEN/assets/hero_bg_obsidian.png"};
+  }
+  // Default: Sunset Magenta & Gold (Vibrant Rose-Coral-Gold + Plum Tinted Glass)
+  return {1.00f, 0.94f, 0.48f, 1.00f, 0.96f, 0.68f,
+          0.78f, 0.26f, 0.52f, 0.26f, 0.08f, 0.28f, 0.74f,
+          1.00f, 0.98f, 0.99f, 0.95f, 0.82f, 0.88f, 0.14f,
+          "/user/data/MaxHEN/assets/hero_bg_sunset.png"};
 }
 
 void detach_panel() {
@@ -742,8 +793,8 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   const HeroPalette &pal = snap.palette;
   const AccentRgb &acc = pal.rgb;
 
-  MonoObject *card = make_rect_panel(0.0f, 0.0f, kDeckW, kDeckH, 0.04f, 0.05f,
-                                     0.07f, pal.bg_alpha);
+  MonoObject *card = make_rect_panel(0.0f, 0.0f, kDeckW, kDeckH, acc.card_r,
+                                     acc.card_g, acc.card_b, pal.bg_alpha);
   if (!card) {
     LOG_WARN("[toolbox_hero] UI3.Panel unavailable");
     return;
@@ -763,8 +814,9 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
       load_image_async(bg_img, pal.bg_image);
       append_child(card, bg_img);
     }
-    if (MonoObject *scrim = make_rect_panel(0.0f, 0.0f, kDeckW, kDeckH, 0.04f,
-                                            0.05f, 0.07f, 0.62f)) {
+    if (MonoObject *scrim = make_rect_panel(0.0f, 0.0f, kDeckW, kDeckH,
+                                            acc.card_r, acc.card_g, acc.card_b,
+                                            acc.scrim_a)) {
       append_child(card, scrim);
     }
   }
@@ -797,27 +849,29 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   }
 
   if (MonoObject *brand = make_label(122.0f, 18.0f, 460.0f, 44.0f, "MaxHEN",
-                                     0.97f, 0.98f, 0.99f, 1.00f, 34, 800)) {
+                                     acc.ink_r, acc.ink_g, acc.ink_b, 1.00f, 34,
+                                     800)) {
     append_child(card, brand);
   }
   const std::string ver_fw =
       std::string(MAXHEN_VERSION) + "   " + snap.fw_text;
   if (MonoObject *ver = make_label(122.0f, 64.0f, 460.0f, 30.0f, ver_fw, acc.sr,
-                                   acc.sg, acc.sb, 0.95f, 20, 600)) {
+                                   acc.sg, acc.sb, 0.96f, 20, 600)) {
     append_child(card, ver);
   }
 
   const std::string webui_str = format_webui_line(snap);
   if (MonoObject *webui = make_label(600.0f, 32.0f, 510.0f, 34.0f, webui_str,
-                                     0.86f, 0.90f, 0.95f, 0.95f, 21, 500)) {
+                                     acc.ink_r, acc.ink_g, acc.ink_b, 0.96f, 21,
+                                     600)) {
     append_child(card, webui);
     g_live.webui_lbl.pin(webui);
     g_live.last_webui = webui_str;
   }
   if (MonoObject *hint =
           make_label(600.0f, 68.0f, 510.0f, 26.0f,
-                     "Quick Deck: Hold L1 + R1 + Options", 0.58f, 0.64f, 0.72f,
-                     0.90f, 18, 400)) {
+                     "Quick Deck: Hold L1 + R1 + Options", acc.mut_r, acc.mut_g,
+                     acc.mut_b, 0.94f, 18, 500)) {
     append_child(card, hint);
   }
 
@@ -859,15 +913,16 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   const std::string cooling_str = format_cooling_line(snap);
   if (MonoObject *c_lbl =
           make_label(kTile2X + 14.0f, kTileY + 36.0f, kTileW - 28.0f, 32.0f,
-                     cooling_str, 0.97f, 0.98f, 0.99f, 1.00f, 22, 700)) {
+                     cooling_str, acc.ink_r, acc.ink_g, acc.ink_b, 1.00f, 22,
+                     700)) {
     append_child(card, c_lbl);
     g_live.cooling_val_lbl.pin(c_lbl);
     g_live.last_cooling = cooling_str;
   }
   if (MonoObject *c_sub = make_label(
           kTile2X + 14.0f, kTileY + 72.0f, kTileW - 28.0f, 22.0f,
-          "Accent theme: " + pal.accent_name, 0.58f, 0.64f, 0.72f, 0.88f, 17,
-          400)) {
+          "Theme: " + pal.accent_name, acc.mut_r, acc.mut_g, acc.mut_b, 0.92f,
+          17, 500)) {
     append_child(card, c_sub);
   }
 
@@ -900,8 +955,8 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   constexpr float kQrCardW = 150.0f;
   constexpr float kQrCardH = 196.0f;
   if (MonoObject *qr_card = make_rect_panel(kQrCardX, kQrCardY, kQrCardW,
-                                            kQrCardH, 0.07f, 0.09f, 0.13f,
-                                            0.92f)) {
+                                            kQrCardH, acc.tile_r, acc.tile_g,
+                                            acc.tile_b, acc.tile_a)) {
     if (MonoObject *q_rim = make_rect_panel(0.0f, 0.0f, kQrCardW, 1.0f, 1.0f,
                                             1.0f, 1.0f, 0.16f)) {
       append_child(qr_card, q_rim);

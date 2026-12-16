@@ -1168,22 +1168,95 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("POST", "/api/hero-theme", [](const HttpRequest &rq) {
-  [[maybe_unused]] const int fd = rq.fd;
-  [[maybe_unused]] const std::string &body = rq.body;
-    std::string accent;
-    if (!extract_json_string(body, "accent", accent) || accent.empty()) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing accent\"}");
-      return;
+    [[maybe_unused]] const int fd = rq.fd;
+    [[maybe_unused]] const std::string &body = rq.body;
+    std::string theme = "sunset";
+    int opacity = 92;
+    bool reset_banner = false;
+
+    // Preserve existing values if partial update
+    if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
+      char buf[256];
+      while (std::fgets(buf, sizeof(buf), fp)) {
+        std::string line(buf);
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
+          line.pop_back();
+        if (line.rfind("theme=", 0) == 0)
+          theme = line.substr(6);
+        else if (line.rfind("accent=", 0) == 0)
+          theme = line.substr(7);
+        else if (line.rfind("opacity=", 0) == 0) {
+          const int p = std::atoi(line.substr(8).c_str());
+          if (p >= 30 && p <= 100)
+            opacity = p;
+        }
+      }
+      std::fclose(fp);
     }
+
+    if (cJSON *j = cJSON_Parse(body.c_str())) {
+      if (const cJSON *t = cJSON_GetObjectItemCaseSensitive(j, "theme");
+          cJSON_IsString(t) && t->valuestring && t->valuestring[0])
+        theme = t->valuestring;
+      else if (const cJSON *a = cJSON_GetObjectItemCaseSensitive(j, "accent");
+               cJSON_IsString(a) && a->valuestring && a->valuestring[0])
+        theme = a->valuestring;
+      if (const cJSON *o = cJSON_GetObjectItemCaseSensitive(j, "opacity");
+          cJSON_IsNumber(o)) {
+        const int p = static_cast<int>(o->valuedouble);
+        if (p >= 30 && p <= 100)
+          opacity = p;
+      }
+      if (const cJSON *rb = cJSON_GetObjectItemCaseSensitive(j, "reset_banner");
+          cJSON_IsBool(rb))
+        reset_banner = cJSON_IsTrue(rb);
+      cJSON_Delete(j);
+    }
+
+    if (reset_banner)
+      (void)::unlink("/data/MaxHEN/hero_bg_custom.png");
+
     (void)::mkdir("/data/MaxHEN", 0777);
-    const std::string cfg_body = "accent=" + accent + "\n";
+    const std::string cfg_body = "theme=" + theme + "\naccent=" + theme +
+                                 "\nopacity=" + std::to_string(opacity) + "\n";
     if (write_file_atomic("/data/MaxHEN/hero_theme.cfg", cfg_body.data(),
                           cfg_body.size())) {
-      send_json(fd, 200, "{\"ok\":true,\"accent\":\"" + json_escape(accent) + "\"}");
+      struct stat cst {};
+      const bool has_custom =
+          (::stat("/data/MaxHEN/hero_bg_custom.png", &cst) == 0 &&
+           cst.st_size > 0);
+      send_json(fd, 200,
+                "{\"ok\":true,\"theme\":\"" + json_escape(theme) +
+                    "\",\"accent\":\"" + json_escape(theme) +
+                    "\",\"opacity\":" + std::to_string(opacity) +
+                    ",\"has_custom_banner\":" +
+                    (has_custom ? "true" : "false") + "}");
     } else {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write hero_theme.cfg\"}");
     }
     return;
+  });
+  (void)api.register_route("POST", "/api/hero-banner", [](const HttpRequest &rq) {
+    const int fd = rq.fd;
+    const std::string &body = rq.body;
+    if (body.size() < 16 || body.size() > 8 * 1024 * 1024) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Image must be between 16 B and 8 MB\"}");
+      return;
+    }
+    const auto *b = reinterpret_cast<const uint8_t *>(body.data());
+    const bool is_png = (b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G');
+    const bool is_jpg = (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF);
+    if (!is_png && !is_jpg) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only PNG or JPEG images are supported\"}");
+      return;
+    }
+    (void)::mkdir("/data/MaxHEN", 0777);
+    if (!write_file_atomic("/data/MaxHEN/hero_bg_custom.png", body.data(),
+                           body.size())) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to save custom banner\"}");
+      return;
+    }
+    send_json(fd, 200, "{\"ok\":true,\"bytes\":" + std::to_string(body.size()) + "}");
   });
   (void)api.register_route("POST", "/api/tools/store_install", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
@@ -2805,25 +2878,38 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                                        max::daemon::game_profiles::get_profile_json(tid));
                              });
   (void)api.register_route("GET", "/api/hero-theme", [](const HttpRequest &rq) {
-  [[maybe_unused]] const int fd = rq.fd;
-
-                             std::string accent = "cyan";
-                             if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
-                               char buf[128];
-                               while (std::fgets(buf, sizeof(buf), fp)) {
-                                 std::string line(buf);
-                                 while (!line.empty() &&
-                                        (line.back() == '\n' || line.back() == '\r'))
-                                   line.pop_back();
-                                 if (line.rfind("accent=", 0) == 0)
-                                   accent = line.substr(7);
-                               }
-                               std::fclose(fp);
-                             }
-                             send_json(fd, 200,
-                                       "{\"ok\":true,\"accent\":\"" +
-                                           json_escape(accent) + "\"}");
-                             });
+    const int fd = rq.fd;
+    std::string theme = "sunset";
+    int opacity = 92;
+    if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
+      char buf[256];
+      while (std::fgets(buf, sizeof(buf), fp)) {
+        std::string line(buf);
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
+          line.pop_back();
+        if (line.rfind("theme=", 0) == 0)
+          theme = line.substr(6);
+        else if (line.rfind("accent=", 0) == 0)
+          theme = line.substr(7);
+        else if (line.rfind("opacity=", 0) == 0) {
+          const int p = std::atoi(line.substr(8).c_str());
+          if (p >= 30 && p <= 100)
+            opacity = p;
+        }
+      }
+      std::fclose(fp);
+    }
+    struct stat cst {};
+    const bool has_custom =
+        (::stat("/data/MaxHEN/hero_bg_custom.png", &cst) == 0 &&
+         cst.st_size > 0);
+    send_json(fd, 200,
+              "{\"ok\":true,\"theme\":\"" + json_escape(theme) +
+                  "\",\"accent\":\"" + json_escape(theme) +
+                  "\",\"opacity\":" + std::to_string(opacity) +
+                  ",\"has_custom_banner\":" + (has_custom ? "true" : "false") +
+                  "}");
+  });
   (void)api.register_route("GET", "/", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
 
