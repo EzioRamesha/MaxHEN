@@ -72,6 +72,13 @@ CachedMeta g_meta{};
 std::atomic<bool> g_meta_poller_started{false};
 std::atomic<bool> g_meta_visible{false};
 
+int64_t file_mtime(const std::string &p) {
+  if (p.empty())
+    return 0;
+  struct stat st {};
+  return (::stat(p.c_str(), &st) == 0) ? static_cast<int64_t>(st.st_mtime) : 0;
+}
+
 void *meta_poller_thread(void *) {
   for (;;) {
     if (g_meta_visible.load(std::memory_order_relaxed)) {
@@ -119,13 +126,6 @@ void free_handle(uint32_t &h, MonoObject *&obj) {
 
 uint32_t pin_handle(MonoObject *obj) {
   return (obj && mono_gchandle_new) ? mono_gchandle_new(obj, /*pinned=*/1) : 0;
-}
-
-int64_t file_mtime(const std::string &p) {
-  if (p.empty())
-    return 0;
-  struct stat st {};
-  return (::stat(p.c_str(), &st) == 0) ? static_cast<int64_t>(st.st_mtime) : 0;
 }
 
 MonoDomain *current_domain() {
