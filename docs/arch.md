@@ -251,6 +251,9 @@ RAM 与 IP。采样实现参考 [PHU Games Tools](https://github.com/ArkSama)（
 | **settings_ui** | `settings_commit` / SaveSettings 等 UI 侧设置 |
 | **shellui_notify / shellui_proc** | UI 用 `notify(const char*)` 与进程/USB 辅助 |
 | **hook_onpress + onpress_*** | 页面所有权策略 + 表驱动 OnPress：原生 Settings 页面纯透传，Toolbox 按 root / cheats / payloads / account 等拆域 |
+| **toolbox_hero_ui** | Toolbox 顶部 `UI3` Command Deck（Obsidian Atelier 主题、后台 1 Hz 遥测轮询与 `/user/data/MaxHEN/hero_theme.cfg` 异步原子写入，零 UI 线程阻塞 I/O） |
+| **quick_drawer_ui** | 游戏内 / 主界面通用的原生 `UI2` 右侧 Quick Deck（`L1 + R1 + Options` 唤出、`GamePad.GetData` 独占捕获、SafeArea 适配、异步 worker 执行 `settings_commit` 与 IPC） |
+| **home_folders_scripts (`kHubJs`)** | `NPXS40002` HomeUI 注入的 RNPS 文件夹与可选 MaxHEN Hub 弹窗（经 `[MaxHEN]` `ConsoleLog` ↔ `EvalScript` 双向桥推送 `cJSON` 遥测，未适配固件自动回退 Toolbox） |
 
 #### Ready / runtime flags 协议
 

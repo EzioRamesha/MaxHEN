@@ -3,9 +3,9 @@
  * Obsidian Atelier Command Deck rendered at the top of the MaxHEN Toolbox
  * via <user_custom id="id_maxhen_hero_banner"/>.
  *
- * All filesystem, network, and thermal/memory telemetry queries run on a
- * background poller thread so UserCustomElementUI.Reset and OnRender_Hook
- * never block the ShellUI main thread.
+ * All filesystem, network, and thermal/memory telemetry queries and theme
+ * writes run on a background poller thread so UserCustomElementUI.Reset,
+ * OnPress, and OnRender_Hook never block the ShellUI main thread.
  */
 #pragma once
 
@@ -13,6 +13,11 @@
 #include <string>
 
 namespace max::shellui::toolbox_hero {
+
+struct AccentRgb {
+  float ar, ag, ab; // Primary accent
+  float sr, sg, sb; // Soft accent
+};
 
 struct TelemetrySummary {
   bool ready = false;
@@ -34,12 +39,16 @@ void detach_panel();
 void poll_live_update();
 void shutdown();
 
-// Thread-safe in-memory snapshot for Quick Drawer (Phase 2) & RNPS Hub (Phase 3).
-// Calling this ensures the background poller is running and never blocks on I/O.
+// Shared Obsidian Atelier palette lookup (single source of truth).
+std::string normalize_accent(const std::string &accent);
+AccentRgb accent_rgb(const std::string &accent);
+
+// Non-blocking in-memory snapshot for Quick Drawer (Phase 2) & RNPS Hub (Phase 3).
+// When request_fast_poll is true, grants a short 3s 1 Hz lease (auto-expires).
 TelemetrySummary get_telemetry_summary(bool request_fast_poll = false);
 
-// Read/write the hero accent preset ("amber", "ps5", "emerald", "crimson", "cyan")
-// stored in /user/data/MaxHEN/hero_theme.cfg (atomic write via libmax_platform).
+// Non-blocking read/write of hero accent preset ("amber", "ps5", "emerald",
+// "crimson", "cyan"). Disk persistence runs on the background poller thread.
 std::string current_accent();
 bool set_accent(const std::string &accent);
 

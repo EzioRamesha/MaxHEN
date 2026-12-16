@@ -61,6 +61,8 @@ void SettingPageStackOnPopping_Hook(MonoObject *instance,
       }
       g_ui.leave_page(child);
       LOG_DEBUG("child page %u popped", static_cast<unsigned>(child));
+    } else if (g_ui.active_page == toolbox::Page::DebugSettings) {
+      max::shellui::toolbox_hero::detach_panel();
     }
   }
 

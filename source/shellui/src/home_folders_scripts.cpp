@@ -4,9 +4,10 @@
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
-#include "quick_drawer_ui.hpp"
 #include "shellui_runtime.hpp"
 #include "toolbox_hero_ui.hpp"
+
+#include <cJSON.hpp>
 
 #include <max/detour.h>
 #include <max/log.h>
@@ -4692,7 +4693,6 @@ std::atomic<bool> hub_ready{false};
 
 constexpr char kHubReady[] = "[MaxHEN] hub ready";
 constexpr char kHubPoll[] = "[MaxHEN] hub poll";
-constexpr char kHubAction[] = "[MaxHEN] hub action ";
 
 constexpr char kHubJs[] = R"MAXHUB(
 (function (g) {
@@ -4963,6 +4963,8 @@ bool run_script(MonoObject *executor, const std::string &app, const char *label,
 }
 
 std::string register_app(MonoObject *executor, bool home) {
+  if (home)
+    hub_ready.store(false, std::memory_order_release);
   std::lock_guard<std::mutex> guard(apps_lock);
   size_t libraries = 0;
   for (const ScriptApp &app : script_apps)
@@ -5145,15 +5147,24 @@ std::string build_hub_json() {
   if (s.pt_free_pct >= 0)
     std::snprintf(pt_buf, sizeof(pt_buf), "%d%% free", s.pt_free_pct);
 
-  char json[512];
-  std::snprintf(
-      json, sizeof(json),
-      "{\"ver\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\",\"cpu\":%d,\"soc\":%d,"
-      "\"fan\":%d,\"ram\":\"%s\",\"pt\":\"%s\",\"svcs\":\"%s\"}",
-      MAXHEN_VERSION, s.fw_text.c_str(), s.ip_text.c_str(),
-      s.cpu_temp > 0 ? s.cpu_temp : 0, s.soc_temp > 0 ? s.soc_temp : 0,
-      s.fan_pct >= 0 ? s.fan_pct : 0, ram_buf, pt_buf, svcs.c_str());
-  return json;
+  cJSON *root = cJSON_CreateObject();
+  if (!root)
+    return "{}";
+  cJSON_AddStringToObject(root, "ver", MAXHEN_VERSION);
+  cJSON_AddStringToObject(root, "fw", s.fw_text.c_str());
+  cJSON_AddStringToObject(root, "ip", s.ip_text.c_str());
+  cJSON_AddNumberToObject(root, "cpu", s.cpu_temp > 0 ? s.cpu_temp : 0);
+  cJSON_AddNumberToObject(root, "soc", s.soc_temp > 0 ? s.soc_temp : 0);
+  cJSON_AddNumberToObject(root, "fan", s.fan_pct >= 0 ? s.fan_pct : 0);
+  cJSON_AddStringToObject(root, "ram", ram_buf);
+  cJSON_AddStringToObject(root, "pt", pt_buf);
+  cJSON_AddStringToObject(root, "svcs", svcs.c_str());
+  char *printed = cJSON_PrintUnformatted(root);
+  std::string out = printed ? printed : "{}";
+  if (printed)
+    cJSON_free(printed);
+  cJSON_Delete(root);
+  return out;
 }
 
 void push_hub_telemetry(bool open_modal) {
@@ -5214,12 +5225,6 @@ void console_log_detour(MonoString *message, int level, void *error,
       }
       if (text.starts_with(kHubPoll)) {
         push_hub_telemetry(false);
-        return;
-      }
-      if (text.starts_with(kHubAction)) {
-        const std::string act = text.substr(sizeof(kHubAction) - 1);
-        if (act == "quick_drawer")
-          max::shellui::quick_drawer::toggle();
         return;
       }
       if (text.starts_with(kFoldersReady)) {

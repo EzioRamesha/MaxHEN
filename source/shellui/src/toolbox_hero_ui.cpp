@@ -3,18 +3,11 @@
  * Obsidian Atelier Command Deck rendered at the top of the MaxHEN Toolbox
  * via <user_custom id="id_maxhen_hero_banner"/>.
  *
- * Layout (1300 x 236):
- *   - Obsidian glass canvas (#0A0D12) with 1px specular rim and 5px accent rail
- *   - Top band: MaxHEN emblem + wordmark + version/FW readout + WebUI URL
- *   - Bottom band: 3 live telemetry tiles (Thermal + bar, Cooling & Power,
- *     Memory & Page Table + bar)
- *   - Right column: Framed Web Studio QR card
- *
  * Threading:
  *   A dedicated background poller thread refreshes HeroTelemetrySnapshot at
- *   1 Hz while the Toolbox is visible (3 Hz idle backoff when detached).
- *   attach_panel() and poll_live_update() never perform blocking I/O or
- *   kernel telemetry syscalls on the ShellUI UI thread.
+ *   1 Hz while the Toolbox is visible or a 3s fast-poll lease is active,
+ *   and drops back to 3s idle backoff when closed. All theme file reads and
+ *   atomic writes happen exclusively on the background poller thread.
  */
 
 #include "toolbox_hero_ui.hpp"
@@ -31,6 +24,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -55,18 +49,22 @@ namespace {
 constexpr const char *kPuiUi3Namespace = "Sce.PlayStation.PUI.UI3";
 constexpr const char *kCustomElementId = "id_maxhen_hero_banner";
 constexpr const char *kThemePathUser = "/user/data/MaxHEN/hero_theme.cfg";
-constexpr const char *kThemePathData = "/data/MaxHEN/hero_theme.cfg";
 constexpr const char *kDefaultBannerPath = "/user/data/MaxHEN/hero_bg.png";
 constexpr const char *kQrImagePath = "/user/data/MaxHEN/webui_qr.png";
 
 constexpr float kDeckW = 1300.0f;
 constexpr float kDeckH = 236.0f;
 
+struct ThemeConfig {
+  std::string accent = "amber";
+  int opacity_pct = 92;
+  std::string bg_image;
+};
+
 struct HeroPalette {
-  float ar, ag, ab; // Primary accent
-  float sr, sg, sb; // Soft accent
-  float bg_alpha;
-  std::string accent_name;
+  AccentRgb rgb{0.96f, 0.72f, 0.31f, 1.00f, 0.84f, 0.52f};
+  float bg_alpha = 0.92f;
+  std::string accent_name = "amber";
   std::string bg_image;
 };
 
@@ -84,30 +82,38 @@ struct HeroTelemetrySnapshot {
   int pt_free_pct = -1;
   bool has_qr = false;
   std::string logo_path;
-  HeroPalette palette{0.96f, 0.72f, 0.31f, 1.00f, 0.84f, 0.52f, 0.92f,
-                      "amber", ""};
+  HeroPalette palette{};
   uint64_t generation = 0;
+};
+
+struct PinnedWidget {
+  MonoObject *obj = nullptr;
+  uint32_t handle = 0;
+
+  void pin(MonoObject *w) {
+    reset();
+    obj = w;
+    if (w && mono_gchandle_new)
+      handle = mono_gchandle_new(w, /*pinned=*/1);
+  }
+  void reset() {
+    if (handle && mono_gchandle_free)
+      mono_gchandle_free(handle);
+    handle = 0;
+    obj = nullptr;
+  }
 };
 
 struct LiveDeckHandles {
   bool attached = false;
   uint64_t last_generation = 0;
 
-  MonoObject *webui_lbl = nullptr;
-  uint32_t webui_h = 0;
-
-  MonoObject *thermal_val_lbl = nullptr;
-  uint32_t thermal_val_h = 0;
-  MonoObject *thermal_bar = nullptr;
-  uint32_t thermal_bar_h = 0;
-
-  MonoObject *cooling_val_lbl = nullptr;
-  uint32_t cooling_val_h = 0;
-
-  MonoObject *memory_val_lbl = nullptr;
-  uint32_t memory_val_h = 0;
-  MonoObject *memory_bar = nullptr;
-  uint32_t memory_bar_h = 0;
+  PinnedWidget webui_lbl;
+  PinnedWidget thermal_val_lbl;
+  PinnedWidget thermal_bar;
+  PinnedWidget cooling_val_lbl;
+  PinnedWidget memory_val_lbl;
+  PinnedWidget memory_bar;
 
   std::string last_webui;
   std::string last_thermal;
@@ -124,66 +130,76 @@ LiveDeckHandles g_live{};
 std::atomic<bool> g_poller_started{false};
 std::atomic<bool> g_poller_stop{false};
 std::atomic<bool> g_panel_visible{false};
+std::atomic<int64_t> g_fast_poll_until_ms{0};
 std::atomic<bool> g_theme_dirty{true};
+std::mutex g_write_mu;
+std::string g_pending_accent_write;
 pthread_t g_poller_thread{};
 
-HeroPalette palette_for_accent(const std::string &accent, float bg_alpha,
-                               const std::string &bg_image) {
-  if (accent == "ps5")
-    return {0.04f, 0.52f, 1.00f, 0.39f, 0.82f, 1.00f, bg_alpha, "ps5",
-            bg_image};
-  if (accent == "emerald")
-    return {0.20f, 0.83f, 0.60f, 0.43f, 0.91f, 0.72f, bg_alpha, "emerald",
-            bg_image};
-  if (accent == "crimson")
-    return {0.98f, 0.30f, 0.45f, 0.99f, 0.56f, 0.65f, bg_alpha, "crimson",
-            bg_image};
-  if (accent == "cyan" || accent == "ice")
-    return {0.13f, 0.83f, 0.93f, 0.40f, 0.91f, 0.98f, bg_alpha, "cyan",
-            bg_image};
-  if (accent == "violet")
-    return {0.75f, 0.52f, 0.99f, 0.84f, 0.68f, 0.99f, bg_alpha, "violet",
-            bg_image};
-  // Default: Solar Amber ("Obsidian Atelier")
-  return {0.96f, 0.72f, 0.31f, 1.00f, 0.84f, 0.52f, bg_alpha, "amber",
-          bg_image};
+int64_t monotonic_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
 }
 
-HeroPalette read_theme_config_from_disk() {
-  std::string accent = "amber";
-  float bg_alpha = 0.92f;
-  std::string bg_image;
-
-  const char *paths[] = {kThemePathUser, kThemePathData};
-  for (const char *p : paths) {
-    FILE *fp = std::fopen(p, "r");
-    if (!fp)
-      continue;
+ThemeConfig parse_theme_file_bg() {
+  ThemeConfig cfg{};
+  if (FILE *fp = std::fopen(kThemePathUser, "r")) {
     char buf[256];
     while (std::fgets(buf, sizeof(buf), fp)) {
       std::string line(buf);
       while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
         line.pop_back();
       if (line.rfind("accent=", 0) == 0)
-        accent = line.substr(7);
+        cfg.accent = normalize_accent(line.substr(7));
       else if (line.rfind("opacity=", 0) == 0) {
         const int pct = std::atoi(line.substr(8).c_str());
         if (pct >= 30 && pct <= 100)
-          bg_alpha = static_cast<float>(pct) / 100.0f;
+          cfg.opacity_pct = pct;
       } else if (line.rfind("banner=", 0) == 0) {
-        bg_image = line.substr(7);
+        cfg.bg_image = line.substr(7);
       }
     }
     std::fclose(fp);
-    break;
+  }
+  return cfg;
+}
+
+HeroPalette build_palette_bg() {
+  ThemeConfig cfg = parse_theme_file_bg();
+  if (cfg.bg_image.empty() && ::access(kDefaultBannerPath, R_OK) == 0)
+    cfg.bg_image = kDefaultBannerPath;
+  else if (!cfg.bg_image.empty() && ::access(cfg.bg_image.c_str(), R_OK) != 0)
+    cfg.bg_image.clear();
+
+  HeroPalette pal{};
+  pal.accent_name = cfg.accent;
+  pal.rgb = accent_rgb(cfg.accent);
+  pal.bg_alpha = static_cast<float>(cfg.opacity_pct) / 100.0f;
+  pal.bg_image = std::move(cfg.bg_image);
+  return pal;
+}
+
+void flush_pending_accent_write_bg() {
+  std::string next_accent;
+  {
+    std::lock_guard<std::mutex> lk(g_write_mu);
+    if (g_pending_accent_write.empty())
+      return;
+    next_accent.swap(g_pending_accent_write);
   }
 
-  if (bg_image.empty() && ::access(kDefaultBannerPath, R_OK) == 0)
-    bg_image = kDefaultBannerPath;
-  else if (!bg_image.empty() && ::access(bg_image.c_str(), R_OK) != 0)
-    bg_image.clear();
+  ThemeConfig cfg = parse_theme_file_bg();
+  cfg.accent = normalize_accent(next_accent);
+  std::string content = "accent=" + cfg.accent + "\nopacity=" +
+                        std::to_string(cfg.opacity_pct) + "\n";
+  if (!cfg.bg_image.empty())
+    content += "banner=" + cfg.bg_image + "\n";
 
-  return palette_for_accent(accent, bg_alpha, bg_image);
+  if (!write_file_atomic(kThemePathUser, content.data(), content.size())) {
+    LOG_WARN("[toolbox_hero] failed to write %s", kThemePathUser);
+  }
+  g_theme_dirty.store(true, std::memory_order_release);
 }
 
 std::string query_firmware_version() {
@@ -213,6 +229,8 @@ std::string find_logo_path() {
 }
 
 void collect_telemetry_once(std::string &cached_fw) {
+  flush_pending_accent_write_bg();
+
   if (cached_fw.empty())
     cached_fw = query_firmware_version();
 
@@ -261,7 +279,6 @@ void collect_telemetry_once(std::string &cached_fw) {
     }
   }
 
-  // Page-table headroom (vm=0, type=0 -> CPU page table) and RAM (type=2).
   if (get_page_table_stats) {
     int pt_total = 0, pt_free = 0;
     if (get_page_table_stats(0, 0, &pt_total, &pt_free) == 0 && pt_total > 0) {
@@ -299,33 +316,42 @@ void collect_telemetry_once(std::string &cached_fw) {
   next.has_qr = (::access(kQrImagePath, R_OK) == 0);
   next.logo_path = find_logo_path();
 
+  const bool reload_theme =
+      g_theme_dirty.exchange(false, std::memory_order_acq_rel);
+  HeroPalette loaded_pal{};
+  if (reload_theme)
+    loaded_pal = build_palette_bg();
+
   {
     std::lock_guard<std::mutex> lk(g_snap_mu);
-    if (g_theme_dirty.exchange(false, std::memory_order_acq_rel) ||
-        !g_snap.ready) {
-      next.palette = read_theme_config_from_disk();
-    } else {
+    if (reload_theme || !g_snap.ready)
+      next.palette = reload_theme ? loaded_pal : build_palette_bg();
+    else
       next.palette = g_snap.palette;
-    }
     next.generation = g_snap.generation + 1;
     g_snap = std::move(next);
   }
 }
 
+bool fast_poll_active() {
+  return g_panel_visible.load(std::memory_order_relaxed) ||
+         monotonic_ms() < g_fast_poll_until_ms.load(std::memory_order_relaxed);
+}
+
 void *telemetry_poller_main(void *) {
   std::string cached_fw;
   while (!g_poller_stop.load(std::memory_order_acquire)) {
-    const bool visible = g_panel_visible.load(std::memory_order_relaxed);
+    const bool fast = fast_poll_active();
     const bool dirty = g_theme_dirty.load(std::memory_order_relaxed);
-    if (visible || dirty || cached_fw.empty()) {
+    if (fast || dirty || cached_fw.empty()) {
       collect_telemetry_once(cached_fw);
     }
-    const int sleep_steps = visible ? 10 : 30; // 1.0s visible, 3.0s idle
+    const int sleep_steps = fast ? 10 : 30; // 1.0s active, 3.0s idle
     for (int i = 0;
          i < sleep_steps && !g_poller_stop.load(std::memory_order_acquire);
          ++i) {
-      if (!visible && (g_panel_visible.load(std::memory_order_relaxed) ||
-                       g_theme_dirty.load(std::memory_order_relaxed))) {
+      if (!fast && (fast_poll_active() ||
+                    g_theme_dirty.load(std::memory_order_relaxed))) {
         break;
       }
       ::usleep(100000);
@@ -359,17 +385,6 @@ HeroTelemetrySnapshot snapshot_copy() {
 
 MonoDomain *current_domain() {
   return mono_domain_get ? mono_domain_get() : nullptr;
-}
-
-uint32_t pin_handle(MonoObject *obj) {
-  return (obj && mono_gchandle_new) ? mono_gchandle_new(obj, /*pinned=*/1) : 0;
-}
-
-void free_handle(uint32_t &h, MonoObject *&obj) {
-  if (h && mono_gchandle_free)
-    mono_gchandle_free(h);
-  h = 0;
-  obj = nullptr;
 }
 
 MonoObject *new_ui3_object(const char *class_name) {
@@ -550,17 +565,17 @@ void thermal_color(int peak_c, int &bucket, float &r, float &g, float &b) {
     bucket = 2;
     r = 0.96f;
     g = 0.25f;
-    b = 0.37f; // Crimson (#F43F5E)
+    b = 0.37f;
   } else if (peak_c >= 70) {
     bucket = 1;
     r = 0.96f;
     g = 0.72f;
-    b = 0.31f; // Solar Amber (#F5B74F)
+    b = 0.31f;
   } else {
     bucket = 0;
     r = 0.20f;
     g = 0.83f;
-    b = 0.60f; // Emerald (#34D399)
+    b = 0.60f;
   }
 }
 
@@ -654,18 +669,16 @@ std::string format_memory_line(const HeroTelemetrySnapshot &s,
 }
 
 void build_tile_frame(MonoObject *card, float x, float y, float w, float h,
-                      const std::string &caption, float ar, float ag,
-                      float ab) {
-  MonoObject *tile =
-      make_rect_panel(x, y, w, h, 0.07f, 0.09f, 0.13f, 0.90f); // #121722
+                      const std::string &caption, const AccentRgb &acc) {
+  MonoObject *tile = make_rect_panel(x, y, w, h, 0.07f, 0.09f, 0.13f, 0.90f);
   if (!tile)
     return;
-  if (MonoObject *rim = make_rect_panel(0.0f, 0.0f, w, 1.0f, 1.0f, 1.0f, 1.0f,
-                                        0.14f)) {
+  if (MonoObject *rim =
+          make_rect_panel(0.0f, 0.0f, w, 1.0f, 1.0f, 1.0f, 1.0f, 0.14f)) {
     append_child(tile, rim);
   }
-  if (MonoObject *tick =
-          make_rect_panel(0.0f, 1.0f, 3.0f, 22.0f, ar, ag, ab, 0.85f)) {
+  if (MonoObject *tick = make_rect_panel(0.0f, 1.0f, 3.0f, 22.0f, acc.ar,
+                                         acc.ag, acc.ab, 0.85f)) {
     append_child(tile, tick);
   }
   if (MonoObject *lbl = make_label(14.0f, 8.0f, w - 24.0f, 24.0f, caption,
@@ -677,14 +690,35 @@ void build_tile_frame(MonoObject *card, float x, float y, float w, float h,
 
 } // namespace
 
+std::string normalize_accent(const std::string &accent) {
+  if (accent == "ps5" || accent == "emerald" || accent == "crimson")
+    return accent;
+  if (accent == "cyan" || accent == "ice")
+    return "cyan";
+  return "amber";
+}
+
+AccentRgb accent_rgb(const std::string &accent) {
+  const std::string norm = normalize_accent(accent);
+  if (norm == "ps5")
+    return {0.04f, 0.52f, 1.00f, 0.39f, 0.82f, 1.00f};
+  if (norm == "emerald")
+    return {0.20f, 0.83f, 0.60f, 0.43f, 0.91f, 0.72f};
+  if (norm == "crimson")
+    return {0.98f, 0.30f, 0.45f, 0.99f, 0.56f, 0.65f};
+  if (norm == "cyan")
+    return {0.13f, 0.83f, 0.93f, 0.40f, 0.91f, 0.98f};
+  return {0.96f, 0.72f, 0.31f, 1.00f, 0.84f, 0.52f}; // Solar Amber
+}
+
 void detach_panel() {
   g_panel_visible.store(false, std::memory_order_release);
-  free_handle(g_live.webui_h, g_live.webui_lbl);
-  free_handle(g_live.thermal_val_h, g_live.thermal_val_lbl);
-  free_handle(g_live.thermal_bar_h, g_live.thermal_bar);
-  free_handle(g_live.cooling_val_h, g_live.cooling_val_lbl);
-  free_handle(g_live.memory_val_h, g_live.memory_val_lbl);
-  free_handle(g_live.memory_bar_h, g_live.memory_bar);
+  g_live.webui_lbl.reset();
+  g_live.thermal_val_lbl.reset();
+  g_live.thermal_bar.reset();
+  g_live.cooling_val_lbl.reset();
+  g_live.memory_val_lbl.reset();
+  g_live.memory_bar.reset();
   g_live = LiveDeckHandles{};
 }
 
@@ -706,9 +740,10 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
 
   const HeroTelemetrySnapshot snap = snapshot_copy();
   const HeroPalette &pal = snap.palette;
+  const AccentRgb &acc = pal.rgb;
 
   MonoObject *card = make_rect_panel(0.0f, 0.0f, kDeckW, kDeckH, 0.04f, 0.05f,
-                                     0.07f, pal.bg_alpha); // #0A0D12
+                                     0.07f, pal.bg_alpha);
   if (!card) {
     LOG_WARN("[toolbox_hero] UI3.Panel unavailable");
     return;
@@ -717,7 +752,6 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   set_float(item, "Widget", "Width", kDeckW);
   set_float(item, "Widget", "Height", kDeckH);
 
-  // Optional user custom banner image behind the obsidian glass scrim.
   if (!pal.bg_image.empty()) {
     if (MonoObject *bg_img = new_ui3_object("ImageBox")) {
       call_init_elements(bg_img, "ImageBox");
@@ -735,9 +769,8 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     }
   }
 
-  // Architectural 5px accent rail + 1px specular top rim + subtle bottom rule.
-  if (MonoObject *rail = make_rect_panel(0.0f, 0.0f, 5.0f, kDeckH, pal.ar,
-                                         pal.ag, pal.ab, 0.98f)) {
+  if (MonoObject *rail = make_rect_panel(0.0f, 0.0f, 5.0f, kDeckH, acc.ar,
+                                         acc.ag, acc.ab, 0.98f)) {
     append_child(card, rail);
   }
   if (MonoObject *top_rim = make_rect_panel(5.0f, 0.0f, kDeckW - 5.0f, 1.0f,
@@ -745,12 +778,11 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     append_child(card, top_rim);
   }
   if (MonoObject *bot_rim = make_rect_panel(5.0f, kDeckH - 1.0f, kDeckW - 5.0f,
-                                            1.0f, pal.ar, pal.ag, pal.ab,
+                                            1.0f, acc.ar, acc.ag, acc.ab,
                                             0.32f)) {
     append_child(card, bot_rim);
   }
 
-  // Top Band: Emblem (78x78) + Brand Wordmark + Version/FW + Web Studio URL.
   if (!snap.logo_path.empty()) {
     if (MonoObject *logo = new_ui3_object("ImageBox")) {
       call_init_elements(logo, "ImageBox");
@@ -770,8 +802,8 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   }
   const std::string ver_fw =
       std::string(MAXHEN_VERSION) + "   " + snap.fw_text;
-  if (MonoObject *ver = make_label(122.0f, 64.0f, 460.0f, 30.0f, ver_fw, pal.sr,
-                                   pal.sg, pal.sb, 0.95f, 20, 600)) {
+  if (MonoObject *ver = make_label(122.0f, 64.0f, 460.0f, 30.0f, ver_fw, acc.sr,
+                                   acc.sg, acc.sb, 0.95f, 20, 600)) {
     append_child(card, ver);
   }
 
@@ -779,18 +811,16 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   if (MonoObject *webui = make_label(600.0f, 32.0f, 510.0f, 34.0f, webui_str,
                                      0.86f, 0.90f, 0.95f, 0.95f, 21, 500)) {
     append_child(card, webui);
-    g_live.webui_lbl = webui;
-    g_live.webui_h = pin_handle(webui);
+    g_live.webui_lbl.pin(webui);
     g_live.last_webui = webui_str;
   }
   if (MonoObject *hint =
           make_label(600.0f, 68.0f, 510.0f, 26.0f,
-                     "Quick Menu: Hold L1 + R1 + Options", 0.58f, 0.64f, 0.72f,
+                     "Quick Deck: Hold L1 + R1 + Options", 0.58f, 0.64f, 0.72f,
                      0.90f, 18, 400)) {
     append_child(card, hint);
   }
 
-  // Bottom Band: 3 Elevated Telemetry Tiles (each 346 x 102, 16px gap).
   constexpr float kTileY = 114.0f;
   constexpr float kTileW = 346.0f;
   constexpr float kTileH = 102.0f;
@@ -799,9 +829,8 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   constexpr float kTile2X = kTile1X + kTileW + kGap;
   constexpr float kTile3X = kTile2X + kTileW + kGap;
 
-  // Tile 1: Thermal + ProgressBar
-  build_tile_frame(card, kTile1X, kTileY, kTileW, kTileH, "Thermal", pal.ar,
-                   pal.ag, pal.ab);
+  // Tile 1: Thermal
+  build_tile_frame(card, kTile1X, kTileY, kTileW, kTileH, "Thermal", acc);
   int peak_c = 50;
   float thermal_prog = 0.30f;
   const std::string thermal_str =
@@ -813,8 +842,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
           make_label(kTile1X + 14.0f, kTileY + 36.0f, kTileW - 28.0f, 32.0f,
                      thermal_str, tr, tg, tb, 1.00f, 22, 700)) {
     append_child(card, t_lbl);
-    g_live.thermal_val_lbl = t_lbl;
-    g_live.thermal_val_h = pin_handle(t_lbl);
+    g_live.thermal_val_lbl.pin(t_lbl);
     g_live.last_thermal = thermal_str;
     g_live.last_thermal_bucket = t_bucket;
   }
@@ -822,20 +850,18 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
           make_progress_bar(kTile1X + 14.0f, kTileY + 78.0f, kTileW - 28.0f,
                             10.0f, thermal_prog, tr, tg, tb)) {
     append_child(card, t_bar);
-    g_live.thermal_bar = t_bar;
-    g_live.thermal_bar_h = pin_handle(t_bar);
+    g_live.thermal_bar.pin(t_bar);
   }
 
   // Tile 2: Cooling & Power
   build_tile_frame(card, kTile2X, kTileY, kTileW, kTileH, "Cooling & Power",
-                   pal.ar, pal.ag, pal.ab);
+                   acc);
   const std::string cooling_str = format_cooling_line(snap);
   if (MonoObject *c_lbl =
           make_label(kTile2X + 14.0f, kTileY + 36.0f, kTileW - 28.0f, 32.0f,
                      cooling_str, 0.97f, 0.98f, 0.99f, 1.00f, 22, 700)) {
     append_child(card, c_lbl);
-    g_live.cooling_val_lbl = c_lbl;
-    g_live.cooling_val_h = pin_handle(c_lbl);
+    g_live.cooling_val_lbl.pin(c_lbl);
     g_live.last_cooling = cooling_str;
   }
   if (MonoObject *c_sub = make_label(
@@ -845,9 +871,9 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     append_child(card, c_sub);
   }
 
-  // Tile 3: Memory & Page Table + ProgressBar
-  build_tile_frame(card, kTile3X, kTileY, kTileW, kTileH, "Memory & Page Table",
-                   pal.ar, pal.ag, pal.ab);
+  // Tile 3: Memory & Page Table
+  build_tile_frame(card, kTile3X, kTileY, kTileW, kTileH,
+                   "Memory & Page Table", acc);
   float ram_ratio = 0.25f;
   const std::string mem_str = format_memory_line(snap, ram_ratio);
   int m_bucket = 0;
@@ -857,8 +883,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
           make_label(kTile3X + 14.0f, kTileY + 36.0f, kTileW - 28.0f, 32.0f,
                      mem_str, mr, mg, mb, 1.00f, 22, 700)) {
     append_child(card, m_lbl);
-    g_live.memory_val_lbl = m_lbl;
-    g_live.memory_val_h = pin_handle(m_lbl);
+    g_live.memory_val_lbl.pin(m_lbl);
     g_live.last_memory = mem_str;
     g_live.last_memory_bucket = m_bucket;
   }
@@ -866,11 +891,10 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
           make_progress_bar(kTile3X + 14.0f, kTileY + 78.0f, kTileW - 28.0f,
                             10.0f, ram_ratio, mr, mg, mb)) {
     append_child(card, m_bar);
-    g_live.memory_bar = m_bar;
-    g_live.memory_bar_h = pin_handle(m_bar);
+    g_live.memory_bar.pin(m_bar);
   }
 
-  // Right Column: Framed Web Studio QR Card (150 x 196).
+  // Right Column: Framed Web Studio QR Card
   constexpr float kQrCardX = 1126.0f;
   constexpr float kQrCardY = 20.0f;
   constexpr float kQrCardW = 150.0f;
@@ -897,7 +921,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     if (MonoObject *q_cap = make_label(14.0f, 148.0f, 122.0f, 34.0f,
                                        snap.has_qr ? "Scan for WebUI"
                                                    : "WebUI :9080",
-                                       pal.sr, pal.sg, pal.sb, 0.92f, 17,
+                                       acc.sr, acc.sg, acc.sb, 0.92f, 17,
                                        600)) {
       append_child(qr_card, q_cap);
     }
@@ -920,10 +944,10 @@ void poll_live_update() {
     return;
   g_live.last_generation = snap.generation;
 
-  if (g_live.webui_lbl) {
+  if (g_live.webui_lbl.obj) {
     const std::string webui = format_webui_line(snap);
     if (webui != g_live.last_webui) {
-      set_label_text(g_live.webui_lbl, webui);
+      set_label_text(g_live.webui_lbl.obj, webui);
       g_live.last_webui = webui;
     }
   }
@@ -934,29 +958,29 @@ void poll_live_update() {
   int t_bucket = 0;
   float tr = 0.20f, tg = 0.83f, tb = 0.60f;
   thermal_color(peak_c, t_bucket, tr, tg, tb);
-  if (g_live.thermal_val_lbl) {
+  if (g_live.thermal_val_lbl.obj) {
     if (thermal != g_live.last_thermal) {
-      set_label_text(g_live.thermal_val_lbl, thermal);
+      set_label_text(g_live.thermal_val_lbl.obj, thermal);
       g_live.last_thermal = thermal;
     }
     if (t_bucket != g_live.last_thermal_bucket) {
-      set_color(g_live.thermal_val_lbl, "Label", "TextColor", tr, tg, tb,
+      set_color(g_live.thermal_val_lbl.obj, "Label", "TextColor", tr, tg, tb,
                 1.00f);
     }
   }
-  if (g_live.thermal_bar) {
+  if (g_live.thermal_bar.obj) {
     if (t_bucket != g_live.last_thermal_bucket) {
-      set_color(g_live.thermal_bar, "ProgressBar", "InnerBarColor", tr, tg, tb,
-                0.96f);
+      set_color(g_live.thermal_bar.obj, "ProgressBar", "InnerBarColor", tr, tg,
+                tb, 0.96f);
     }
-    set_float(g_live.thermal_bar, "ProgressBar", "Progress", thermal_prog);
+    set_float(g_live.thermal_bar.obj, "ProgressBar", "Progress", thermal_prog);
   }
   g_live.last_thermal_bucket = t_bucket;
 
-  if (g_live.cooling_val_lbl) {
+  if (g_live.cooling_val_lbl.obj) {
     const std::string cooling = format_cooling_line(snap);
     if (cooling != g_live.last_cooling) {
-      set_label_text(g_live.cooling_val_lbl, cooling);
+      set_label_text(g_live.cooling_val_lbl.obj, cooling);
       g_live.last_cooling = cooling;
     }
   }
@@ -966,36 +990,32 @@ void poll_live_update() {
   int m_bucket = 0;
   float mr = 0.20f, mg = 0.83f, mb = 0.60f;
   memory_color(snap.pt_free_pct, ram_ratio, m_bucket, mr, mg, mb);
-  if (g_live.memory_val_lbl) {
+  if (g_live.memory_val_lbl.obj) {
     if (mem != g_live.last_memory) {
-      set_label_text(g_live.memory_val_lbl, mem);
+      set_label_text(g_live.memory_val_lbl.obj, mem);
       g_live.last_memory = mem;
     }
     if (m_bucket != g_live.last_memory_bucket) {
-      set_color(g_live.memory_val_lbl, "Label", "TextColor", mr, mg, mb, 1.00f);
+      set_color(g_live.memory_val_lbl.obj, "Label", "TextColor", mr, mg, mb,
+                1.00f);
     }
   }
-  if (g_live.memory_bar) {
+  if (g_live.memory_bar.obj) {
     if (m_bucket != g_live.last_memory_bucket) {
-      set_color(g_live.memory_bar, "ProgressBar", "InnerBarColor", mr, mg, mb,
-                0.96f);
+      set_color(g_live.memory_bar.obj, "ProgressBar", "InnerBarColor", mr, mg,
+                mb, 0.96f);
     }
-    set_float(g_live.memory_bar, "ProgressBar", "Progress", ram_ratio);
+    set_float(g_live.memory_bar.obj, "ProgressBar", "Progress", ram_ratio);
   }
   g_live.last_memory_bucket = m_bucket;
 }
 
-std::string current_accent() {
-  const HeroTelemetrySnapshot snap = snapshot_copy();
-  if (snap.ready && !snap.palette.accent_name.empty())
-    return snap.palette.accent_name;
-  return read_theme_config_from_disk().accent_name;
-}
-
 TelemetrySummary get_telemetry_summary(bool request_fast_poll) {
   ensure_poller_started();
-  if (request_fast_poll)
-    g_panel_visible.store(true, std::memory_order_relaxed);
+  if (request_fast_poll) {
+    g_fast_poll_until_ms.store(monotonic_ms() + 3000,
+                               std::memory_order_relaxed);
+  }
   const HeroTelemetrySnapshot snap = snapshot_copy();
   TelemetrySummary out{};
   out.ready = snap.ready;
@@ -1013,45 +1033,27 @@ TelemetrySummary get_telemetry_summary(bool request_fast_poll) {
   return out;
 }
 
+std::string current_accent() {
+  ensure_poller_started();
+  const HeroTelemetrySnapshot snap = snapshot_copy();
+  return normalize_accent(snap.palette.accent_name);
+}
+
 bool set_accent(const std::string &accent) {
-  std::string normalized = accent;
-  if (normalized != "amber" && normalized != "ps5" &&
-      normalized != "emerald" && normalized != "crimson" &&
-      normalized != "cyan") {
-    normalized = "amber";
-  }
-
-  // Preserve existing opacity/banner lines if present.
-  std::string opacity_line = "opacity=92";
-  std::string banner_line;
-  if (FILE *fp = std::fopen(kThemePathUser, "r")) {
-    char buf[256];
-    while (std::fgets(buf, sizeof(buf), fp)) {
-      std::string line(buf);
-      while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
-        line.pop_back();
-      if (line.rfind("opacity=", 0) == 0)
-        opacity_line = line;
-      else if (line.rfind("banner=", 0) == 0)
-        banner_line = line;
-    }
-    std::fclose(fp);
-  }
-
-  std::string content = "accent=" + normalized + "\n" + opacity_line + "\n";
-  if (!banner_line.empty())
-    content += banner_line + "\n";
-
-  const bool ok =
-      write_file_atomic(kThemePathUser, content.data(), content.size());
-  if (ok) {
-    g_theme_dirty.store(true, std::memory_order_release);
+  ensure_poller_started();
+  const std::string normalized = normalize_accent(accent);
+  {
     std::lock_guard<std::mutex> lk(g_snap_mu);
-    g_snap.palette = palette_for_accent(normalized, g_snap.palette.bg_alpha,
-                                        g_snap.palette.bg_image);
+    g_snap.palette.accent_name = normalized;
+    g_snap.palette.rgb = accent_rgb(normalized);
     g_snap.generation += 1;
   }
-  return ok;
+  {
+    std::lock_guard<std::mutex> lk(g_write_mu);
+    g_pending_accent_write = normalized;
+  }
+  g_theme_dirty.store(true, std::memory_order_release);
+  return true;
 }
 
 } // namespace max::shellui::toolbox_hero

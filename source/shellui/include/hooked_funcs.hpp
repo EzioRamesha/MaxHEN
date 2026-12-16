@@ -77,6 +77,7 @@ bool resolve_root_dimensions(MonoObject *root, float *screen_w, float *screen_h)
 /** Commit incremental diff(baseline, pending) to daemon via BREW_UPDATE_SETTINGS. */
 bool settings_commit(const max::Settings &baseline,
                      const max::Settings &pending);
+float shellui_safe_area_ratio();
 /** Apply process-local logger/i18n side effects when SHM generation advances. */
 void shellui_sync_runtime_settings(const max::Settings &s);
 

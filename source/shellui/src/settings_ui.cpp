@@ -62,6 +62,11 @@ float safe_area_ratio() {
   cached_ratio = ratio;
   return cached_ratio;
 }
+} // namespace
+
+float shellui_safe_area_ratio() { return safe_area_ratio(); }
+
+namespace {
 
 OverlayLayout compute_layout_for(float screen_w, float screen_h,
                                  const max::Settings &s) {
