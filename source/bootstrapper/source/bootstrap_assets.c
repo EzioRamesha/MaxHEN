@@ -8,9 +8,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 extern uint8_t sicon_start[];
 extern const unsigned int sicon_size;
+extern uint8_t hero_bg_start[];
+extern const unsigned int hero_bg_size;
 
 #define MAX_ICON(name)                                                       \
   extern uint8_t name##_start[];                                               \
@@ -38,6 +41,11 @@ bool bootstrap_assets_write(void) {
 
   const bool startup_icon_ready = write_file_atomic(
       MAX_NOTIFY_ICON_PATH, sicon_start, sicon_size);
+
+  if (access("/user/data/MaxHEN/hero_bg.png", F_OK) != 0) {
+    (void)write_file_atomic("/user/data/MaxHEN/hero_bg.png", hero_bg_start,
+                            hero_bg_size);
+  }
 
   for (size_t i = 0; i < sizeof(kEmbeddedIcons) / sizeof(kEmbeddedIcons[0]);
        ++i) {

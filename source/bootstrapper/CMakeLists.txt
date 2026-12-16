@@ -189,7 +189,7 @@ set(_max_shellui_elf "${MAXHEN_OUT_BIN}/shellui.elf")
 set_source_files_properties(
   "${CMAKE_CURRENT_SOURCE_DIR}/source/daemon.c"
   PROPERTIES OBJECT_DEPENDS
-    "${_max_daemon_elf};${_max_util_elf};${_max_elfldr_elf};${_max_shellui_elf};${CMAKE_CURRENT_SOURCE_DIR}/assets/maxhen_sicon.png;${_generated_icon_files}"
+    "${_max_daemon_elf};${_max_util_elf};${_max_elfldr_elf};${_max_shellui_elf};${CMAKE_CURRENT_SOURCE_DIR}/assets/maxhen_sicon.png;${CMAKE_CURRENT_SOURCE_DIR}/assets/hero_bg.png;${_generated_icon_files}"
 )
 target_compile_definitions(bootstrapper PRIVATE
   MAXHEN_DAEMON_ELF="${_max_daemon_elf}"
