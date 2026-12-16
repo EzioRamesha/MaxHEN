@@ -8,6 +8,7 @@
 
 #include "quick_drawer_ui.hpp"
 
+#include "debug_settings_route_runtime.hpp"
 #include "external_symbols.hpp"
 #include "folders.hpp"
 #include "hooked_funcs.hpp"
