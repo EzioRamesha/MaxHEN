@@ -33,6 +33,10 @@ along with this program; see the file COPYING. If not, see
 
 #include <max/pt.h>
 
+#ifndef ETIMEDOUT
+#define ETIMEDOUT 60
+#endif
+
 
 /*
  * Private stack window for PT_SETREGS "calls".
