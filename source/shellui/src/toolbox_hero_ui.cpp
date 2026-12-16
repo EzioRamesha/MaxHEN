@@ -126,6 +126,7 @@ struct LiveDeckHandles {
   PinnedWidget hero_rail;
   PinnedWidget hero_theme_lbl;
 
+  PinnedWidget host_item;
   PinnedWidget fullscreen_bg;
   PinnedWidget fs_bg_img;
   PinnedWidget fs_bg_scrim;
@@ -876,6 +877,7 @@ void detach_panel() {
   g_panel_visible.store(false, std::memory_order_release);
   if (g_live.fullscreen_bg.obj)
     remove_from_parent(g_live.fullscreen_bg.obj);
+  g_live.host_item.reset();
   g_live.fullscreen_bg.reset();
   g_live.fs_bg_img.reset();
   g_live.fs_bg_scrim.reset();
@@ -900,6 +902,51 @@ void shutdown() {
   }
 }
 
+static void try_attach_fullscreen_bg(const HeroTelemetrySnapshot &snap) {
+  if (g_live.fullscreen_bg.obj || !g_live.host_item.obj)
+    return;
+  MonoObject *top_root = g_live.host_item.obj;
+  int hops = 0;
+  for (; hops < 24; ++hops) {
+    MonoObject *p = get_widget_prop(top_root, "Parent");
+    if (!p)
+      break;
+    top_root = p;
+  }
+  if (!top_root || top_root == g_live.host_item.obj)
+    return;
+
+  const HeroPalette &pal = snap.palette;
+  const AccentRgb &acc = pal.rgb;
+  if (MonoObject *fs_bg = make_rect_panel(0.0f, 0.0f, 1920.0f, 1080.0f,
+                                          acc.card_r, acc.card_g, acc.card_b,
+                                          0.94f)) {
+    if (MonoObject *fs_img = new_ui3_object("ImageBox")) {
+      call_init_elements(fs_img, "ImageBox");
+      set_float(fs_img, "Widget", "X", 0.0f);
+      set_float(fs_img, "Widget", "Y", 0.0f);
+      set_float(fs_img, "Widget", "Width", 1920.0f);
+      set_float(fs_img, "Widget", "Height", 1080.0f);
+      set_int(fs_img, "ImageBox", "ImageScaleType", 2);
+      if (!pal.bg_image.empty())
+        load_image_async(fs_img, pal.bg_image);
+      append_child(fs_bg, fs_img);
+      g_live.fs_bg_img.pin(fs_img);
+    }
+    if (MonoObject *fs_scrim = make_rect_panel(
+            0.0f, 0.0f, 1920.0f, 1080.0f, acc.card_r, acc.card_g, acc.card_b,
+            std::clamp(acc.scrim_a + 0.24f, 0.22f, 0.68f))) {
+      append_child(fs_bg, fs_scrim);
+      g_live.fs_bg_scrim.pin(fs_scrim);
+    }
+    if (prepend_child(top_root, fs_bg)) {
+      g_live.fullscreen_bg.pin(fs_bg);
+      LOG_INFO("[toolbox_hero] attached fullscreen 1920x1080 bg (hops=%d, img=%s)",
+               hops, pal.bg_image.c_str());
+    }
+  }
+}
+
 void attach_panel(const std::string &element_id, MonoObject *item) {
   if (element_id != kCustomElementId || !item)
     return;
@@ -907,6 +954,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   detach_panel();
   ensure_poller_started();
   g_panel_visible.store(true, std::memory_order_release);
+  g_live.host_item.pin(item);
 
   const HeroTelemetrySnapshot snap = snapshot_copy();
   const HeroPalette &pal = snap.palette;
@@ -922,43 +970,9 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   set_float(item, "Widget", "Width", kDeckW);
   set_float(item, "Widget", "Height", kDeckH);
 
-  // Attach full-screen 1920x1080 themed wallpaper behind the Toolbox UI3 root.
-  {
-    MonoObject *top_root = item;
-    for (int hop = 0; hop < 16; ++hop) {
-      MonoObject *p = get_widget_prop(top_root, "Parent");
-      if (!p)
-        break;
-      top_root = p;
-    }
-    if (top_root && top_root != item) {
-      if (MonoObject *fs_bg = make_rect_panel(0.0f, 0.0f, 1920.0f, 1080.0f,
-                                              acc.card_r, acc.card_g,
-                                              acc.card_b, 0.92f)) {
-        if (MonoObject *fs_img = new_ui3_object("ImageBox")) {
-          call_init_elements(fs_img, "ImageBox");
-          set_float(fs_img, "Widget", "X", 0.0f);
-          set_float(fs_img, "Widget", "Y", 0.0f);
-          set_float(fs_img, "Widget", "Width", 1920.0f);
-          set_float(fs_img, "Widget", "Height", 1080.0f);
-          set_int(fs_img, "ImageBox", "ImageScaleType", 2);
-          if (!pal.bg_image.empty())
-            load_image_async(fs_img, pal.bg_image);
-          append_child(fs_bg, fs_img);
-          g_live.fs_bg_img.pin(fs_img);
-        }
-        if (MonoObject *fs_scrim = make_rect_panel(
-                0.0f, 0.0f, 1920.0f, 1080.0f, acc.card_r, acc.card_g,
-                acc.card_b, std::clamp(acc.scrim_a + 0.24f, 0.22f, 0.68f))) {
-          append_child(fs_bg, fs_scrim);
-          g_live.fs_bg_scrim.pin(fs_scrim);
-        }
-        if (prepend_child(top_root, fs_bg)) {
-          g_live.fullscreen_bg.pin(fs_bg);
-        }
-      }
-    }
-  }
+  // Try attaching immediately; if item.Parent is still null during Reset(),
+  // poll_live_update() retries on the very next frame once mounted.
+  try_attach_fullscreen_bg(snap);
 
   if (MonoObject *bg_img = new_ui3_object("ImageBox")) {
     call_init_elements(bg_img, "ImageBox");
@@ -1156,7 +1170,13 @@ void poll_live_update() {
     return;
 
   const HeroTelemetrySnapshot snap = snapshot_copy();
-  if (!snap.ready || snap.generation == g_live.last_generation)
+  if (!snap.ready)
+    return;
+
+  if (!g_live.fullscreen_bg.obj && g_live.host_item.obj)
+    try_attach_fullscreen_bg(snap);
+
+  if (snap.generation == g_live.last_generation)
     return;
   g_live.last_generation = snap.generation;
 
