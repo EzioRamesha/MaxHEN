@@ -31,6 +31,7 @@
 #include <mutex>
 #include <pthread.h>
 #include <string>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 
@@ -49,6 +50,9 @@ namespace {
 constexpr const char *kPuiUi3Namespace = "Sce.PlayStation.PUI.UI3";
 constexpr const char *kCustomElementId = "id_maxhen_hero_banner";
 constexpr const char *kThemePathUser = "/user/data/MaxHEN/hero_theme.cfg";
+constexpr const char *kThemePathData = "/data/MaxHEN/hero_theme.cfg";
+constexpr const char *kCustomBannerUser = "/user/data/MaxHEN/hero_bg_custom.png";
+constexpr const char *kCustomBannerData = "/data/MaxHEN/hero_bg_custom.png";
 constexpr const char *kDefaultBannerPath = "/user/data/MaxHEN/hero_bg.png";
 constexpr const char *kQrImagePath = "/user/data/MaxHEN/webui_qr.png";
 
@@ -84,6 +88,7 @@ struct HeroTelemetrySnapshot {
   std::string logo_path;
   HeroPalette palette{};
   uint64_t generation = 0;
+  uint64_t palette_generation = 0;
 };
 
 struct PinnedWidget {
@@ -107,6 +112,7 @@ struct PinnedWidget {
 struct LiveDeckHandles {
   bool attached = false;
   uint64_t last_generation = 0;
+  uint64_t last_palette_gen = 0;
 
   PinnedWidget webui_lbl;
   PinnedWidget thermal_val_lbl;
@@ -114,6 +120,15 @@ struct LiveDeckHandles {
   PinnedWidget cooling_val_lbl;
   PinnedWidget memory_val_lbl;
   PinnedWidget memory_bar;
+
+  PinnedWidget hero_bg_img;
+  PinnedWidget hero_scrim;
+  PinnedWidget hero_rail;
+  PinnedWidget hero_theme_lbl;
+
+  PinnedWidget fullscreen_bg;
+  PinnedWidget fs_bg_img;
+  PinnedWidget fs_bg_scrim;
 
   std::string last_webui;
   std::string last_thermal;
@@ -142,9 +157,30 @@ int64_t monotonic_ms() {
       .count();
 }
 
+uint64_t stat_sig(const char *path) {
+  struct stat st {};
+  if (!path || ::stat(path, &st) != 0)
+    return 0;
+  return (static_cast<uint64_t>(st.st_mtime) << 24) ^
+         static_cast<uint64_t>(st.st_size);
+}
+
+uint64_t theme_files_signature() {
+  return stat_sig(kThemePathUser) ^ (stat_sig(kThemePathData) << 1) ^
+         (stat_sig(kCustomBannerUser) << 2) ^
+         (stat_sig(kCustomBannerData) << 3);
+}
+
 ThemeConfig parse_theme_file_bg() {
   ThemeConfig cfg{};
-  if (FILE *fp = std::fopen(kThemePathUser, "r")) {
+  const char *paths[] = {kThemePathUser, kThemePathData};
+  FILE *fp = nullptr;
+  for (const char *p : paths) {
+    fp = std::fopen(p, "r");
+    if (fp)
+      break;
+  }
+  if (fp) {
     char buf[256];
     while (std::fgets(buf, sizeof(buf), fp)) {
       std::string line(buf);
@@ -171,8 +207,10 @@ HeroPalette build_palette_bg() {
   ThemeConfig cfg = parse_theme_file_bg();
   const AccentRgb rgb = accent_rgb(cfg.accent);
   if (cfg.bg_image.empty()) {
-    if (::access("/user/data/MaxHEN/hero_bg_custom.png", R_OK) == 0) {
-      cfg.bg_image = "/user/data/MaxHEN/hero_bg_custom.png";
+    if (::access(kCustomBannerUser, R_OK) == 0) {
+      cfg.bg_image = kCustomBannerUser;
+    } else if (::access(kCustomBannerData, R_OK) == 0) {
+      cfg.bg_image = kCustomBannerData;
     } else if (rgb.default_banner && ::access(rgb.default_banner, R_OK) == 0) {
       cfg.bg_image = rgb.default_banner;
     } else if (::access(kDefaultBannerPath, R_OK) == 0) {
@@ -329,18 +367,26 @@ void collect_telemetry_once(std::string &cached_fw) {
   next.has_qr = (::access(kQrImagePath, R_OK) == 0);
   next.logo_path = find_logo_path();
 
+  static uint64_t last_theme_sig = 0;
+  const uint64_t cur_theme_sig = theme_files_signature();
+  const bool sig_changed = (cur_theme_sig != last_theme_sig);
   const bool reload_theme =
-      g_theme_dirty.exchange(false, std::memory_order_acq_rel);
+      g_theme_dirty.exchange(false, std::memory_order_acq_rel) || sig_changed;
   HeroPalette loaded_pal{};
-  if (reload_theme)
+  if (reload_theme) {
     loaded_pal = build_palette_bg();
+    last_theme_sig = cur_theme_sig;
+  }
 
   {
     std::lock_guard<std::mutex> lk(g_snap_mu);
-    if (reload_theme || !g_snap.ready)
+    if (reload_theme || !g_snap.ready) {
       next.palette = reload_theme ? loaded_pal : build_palette_bg();
-    else
+      next.palette_generation = g_snap.palette_generation + 1;
+    } else {
       next.palette = g_snap.palette;
+      next.palette_generation = g_snap.palette_generation;
+    }
     next.generation = g_snap.generation + 1;
     g_snap = std::move(next);
   }
@@ -474,6 +520,70 @@ void call_init_elements(MonoObject *obj, const char *class_name) {
     MonoObject *exc = nullptr;
     mono_runtime_invoke(m, obj, nullptr, &exc);
   }
+}
+
+MonoObject *get_widget_prop(MonoObject *obj, const char *prop_name) {
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
+  if (!pui || !obj || !prop_name || !mono_class_from_name ||
+      !mono_class_get_property_from_name || !mono_property_get_get_method ||
+      !mono_runtime_invoke) {
+    return nullptr;
+  }
+  MonoClass *cls = mono_class_from_name(pui, kPuiUi3Namespace, "Widget");
+  MonoProperty *prop =
+      cls ? mono_class_get_property_from_name(cls, prop_name) : nullptr;
+  MonoMethod *getter = prop ? mono_property_get_get_method(prop) : nullptr;
+  if (!getter)
+    return nullptr;
+  MonoObject *exc = nullptr;
+  MonoObject *res = mono_runtime_invoke(getter, obj, nullptr, &exc);
+  return exc ? nullptr : res;
+}
+
+bool prepend_child(MonoObject *parent, MonoObject *child) {
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
+  if (!pui || !parent || !child || !mono_class_from_name ||
+      !mono_class_get_method_from_name || !mono_runtime_invoke) {
+    return false;
+  }
+  MonoClass *wcls = mono_class_from_name(pui, kPuiUi3Namespace, "Widget");
+  if (!wcls)
+    return false;
+  if (MonoMethod *prep = mono_class_get_method_from_name(wcls, "PrependChild", 1)) {
+    void *args[] = {child};
+    MonoObject *exc = nullptr;
+    mono_runtime_invoke(prep, parent, args, &exc);
+    if (!exc)
+      return true;
+  }
+  MonoObject *first = get_widget_prop(parent, "FirstChild");
+  if (first) {
+    if (MonoMethod *ins =
+            mono_class_get_method_from_name(wcls, "InsertChildBefore", 2)) {
+      void *args[] = {child, first};
+      MonoObject *exc = nullptr;
+      mono_runtime_invoke(ins, parent, args, &exc);
+      if (!exc)
+        return true;
+    }
+  }
+  return false;
+}
+
+void remove_from_parent(MonoObject *widget) {
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
+  if (!pui || !widget || !mono_class_from_name ||
+      !mono_class_get_method_from_name || !mono_runtime_invoke) {
+    return;
+  }
+  MonoClass *wcls = mono_class_from_name(pui, kPuiUi3Namespace, "Widget");
+  MonoMethod *rem =
+      wcls ? mono_class_get_method_from_name(wcls, "RemoveFromParent", 0)
+           : nullptr;
+  if (!rem)
+    return;
+  MonoObject *exc = nullptr;
+  mono_runtime_invoke(rem, widget, nullptr, &exc);
 }
 
 void append_child(MonoObject *parent, MonoObject *child) {
@@ -764,6 +874,15 @@ AccentRgb accent_rgb(const std::string &accent) {
 
 void detach_panel() {
   g_panel_visible.store(false, std::memory_order_release);
+  if (g_live.fullscreen_bg.obj)
+    remove_from_parent(g_live.fullscreen_bg.obj);
+  g_live.fullscreen_bg.reset();
+  g_live.fs_bg_img.reset();
+  g_live.fs_bg_scrim.reset();
+  g_live.hero_bg_img.reset();
+  g_live.hero_scrim.reset();
+  g_live.hero_rail.reset();
+  g_live.hero_theme_lbl.reset();
   g_live.webui_lbl.reset();
   g_live.thermal_val_lbl.reset();
   g_live.thermal_bar.reset();
@@ -803,27 +922,67 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   set_float(item, "Widget", "Width", kDeckW);
   set_float(item, "Widget", "Height", kDeckH);
 
-  if (!pal.bg_image.empty()) {
-    if (MonoObject *bg_img = new_ui3_object("ImageBox")) {
-      call_init_elements(bg_img, "ImageBox");
-      set_float(bg_img, "Widget", "X", 0.0f);
-      set_float(bg_img, "Widget", "Y", 0.0f);
-      set_float(bg_img, "Widget", "Width", kDeckW);
-      set_float(bg_img, "Widget", "Height", kDeckH);
-      set_int(bg_img, "ImageBox", "ImageScaleType", 2);
+  // Attach full-screen 1920x1080 themed wallpaper behind the Toolbox UI3 root.
+  {
+    MonoObject *top_root = item;
+    for (int hop = 0; hop < 16; ++hop) {
+      MonoObject *p = get_widget_prop(top_root, "Parent");
+      if (!p)
+        break;
+      top_root = p;
+    }
+    if (top_root && top_root != item) {
+      if (MonoObject *fs_bg = make_rect_panel(0.0f, 0.0f, 1920.0f, 1080.0f,
+                                              acc.card_r, acc.card_g,
+                                              acc.card_b, 0.92f)) {
+        if (MonoObject *fs_img = new_ui3_object("ImageBox")) {
+          call_init_elements(fs_img, "ImageBox");
+          set_float(fs_img, "Widget", "X", 0.0f);
+          set_float(fs_img, "Widget", "Y", 0.0f);
+          set_float(fs_img, "Widget", "Width", 1920.0f);
+          set_float(fs_img, "Widget", "Height", 1080.0f);
+          set_int(fs_img, "ImageBox", "ImageScaleType", 2);
+          if (!pal.bg_image.empty())
+            load_image_async(fs_img, pal.bg_image);
+          append_child(fs_bg, fs_img);
+          g_live.fs_bg_img.pin(fs_img);
+        }
+        if (MonoObject *fs_scrim = make_rect_panel(
+                0.0f, 0.0f, 1920.0f, 1080.0f, acc.card_r, acc.card_g,
+                acc.card_b, std::clamp(acc.scrim_a + 0.24f, 0.22f, 0.68f))) {
+          append_child(fs_bg, fs_scrim);
+          g_live.fs_bg_scrim.pin(fs_scrim);
+        }
+        if (prepend_child(top_root, fs_bg)) {
+          g_live.fullscreen_bg.pin(fs_bg);
+        }
+      }
+    }
+  }
+
+  if (MonoObject *bg_img = new_ui3_object("ImageBox")) {
+    call_init_elements(bg_img, "ImageBox");
+    set_float(bg_img, "Widget", "X", 0.0f);
+    set_float(bg_img, "Widget", "Y", 0.0f);
+    set_float(bg_img, "Widget", "Width", kDeckW);
+    set_float(bg_img, "Widget", "Height", kDeckH);
+    set_int(bg_img, "ImageBox", "ImageScaleType", 2);
+    if (!pal.bg_image.empty())
       load_image_async(bg_img, pal.bg_image);
-      append_child(card, bg_img);
-    }
-    if (MonoObject *scrim = make_rect_panel(0.0f, 0.0f, kDeckW, kDeckH,
-                                            acc.card_r, acc.card_g, acc.card_b,
-                                            acc.scrim_a)) {
-      append_child(card, scrim);
-    }
+    append_child(card, bg_img);
+    g_live.hero_bg_img.pin(bg_img);
+  }
+  if (MonoObject *scrim = make_rect_panel(0.0f, 0.0f, kDeckW, kDeckH,
+                                          acc.card_r, acc.card_g, acc.card_b,
+                                          acc.scrim_a)) {
+    append_child(card, scrim);
+    g_live.hero_scrim.pin(scrim);
   }
 
   if (MonoObject *rail = make_rect_panel(0.0f, 0.0f, 5.0f, kDeckH, acc.ar,
                                          acc.ag, acc.ab, 0.98f)) {
     append_child(card, rail);
+    g_live.hero_rail.pin(rail);
   }
   if (MonoObject *top_rim = make_rect_panel(5.0f, 0.0f, kDeckW - 5.0f, 1.0f,
                                             1.0f, 1.0f, 1.0f, 0.16f)) {
@@ -924,6 +1083,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
           "Theme: " + pal.accent_name, acc.mut_r, acc.mut_g, acc.mut_b, 0.92f,
           17, 500)) {
     append_child(card, c_sub);
+    g_live.hero_theme_lbl.pin(c_sub);
   }
 
   // Tile 3: Memory & Page Table
@@ -985,6 +1145,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
 
   g_live.attached = true;
   g_live.last_generation = snap.generation;
+  g_live.last_palette_gen = snap.palette_generation;
   append_child(item, card);
 }
 
@@ -998,6 +1159,33 @@ void poll_live_update() {
   if (!snap.ready || snap.generation == g_live.last_generation)
     return;
   g_live.last_generation = snap.generation;
+
+  // Live-apply theme or custom wallpaper changes from Web Studio (:9080) or
+  // Quick Drawer without requiring a Toolbox reopen.
+  if (snap.palette_generation != g_live.last_palette_gen) {
+    g_live.last_palette_gen = snap.palette_generation;
+    const HeroPalette &pal = snap.palette;
+    const AccentRgb &acc = pal.rgb;
+    if (g_live.hero_bg_img.obj && !pal.bg_image.empty())
+      load_image_async(g_live.hero_bg_img.obj, pal.bg_image);
+    if (g_live.hero_scrim.obj)
+      set_color(g_live.hero_scrim.obj, "Panel", "BackgroundColor", acc.card_r,
+                acc.card_g, acc.card_b, acc.scrim_a);
+    if (g_live.hero_rail.obj)
+      set_color(g_live.hero_rail.obj, "Panel", "BackgroundColor", acc.ar,
+                acc.ag, acc.ab, 0.98f);
+    if (g_live.hero_theme_lbl.obj)
+      set_label_text(g_live.hero_theme_lbl.obj, "Theme: " + pal.accent_name);
+    if (g_live.fs_bg_img.obj && !pal.bg_image.empty())
+      load_image_async(g_live.fs_bg_img.obj, pal.bg_image);
+    if (g_live.fullscreen_bg.obj)
+      set_color(g_live.fullscreen_bg.obj, "Panel", "BackgroundColor",
+                acc.card_r, acc.card_g, acc.card_b, 0.92f);
+    if (g_live.fs_bg_scrim.obj)
+      set_color(g_live.fs_bg_scrim.obj, "Panel", "BackgroundColor", acc.card_r,
+                acc.card_g, acc.card_b,
+                std::clamp(acc.scrim_a + 0.24f, 0.22f, 0.68f));
+  }
 
   if (g_live.webui_lbl.obj) {
     const std::string webui = format_webui_line(snap);
