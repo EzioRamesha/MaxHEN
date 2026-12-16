@@ -130,6 +130,8 @@ struct LiveDeckHandles {
   PinnedWidget fullscreen_bg;
   PinnedWidget fs_bg_img;
   PinnedWidget fs_bg_scrim;
+  PinnedWidget themed_root_panel;
+  bool fs_bg_logged = false;
 
   std::string last_webui;
   std::string last_thermal;
@@ -877,7 +879,11 @@ void detach_panel() {
   g_panel_visible.store(false, std::memory_order_release);
   if (g_live.fullscreen_bg.obj)
     remove_from_parent(g_live.fullscreen_bg.obj);
+  if (g_live.themed_root_panel.obj)
+    set_color(g_live.themed_root_panel.obj, "Panel", "BackgroundColor", 0.0f,
+              0.0f, 0.0f, 0.0f);
   g_live.host_item.reset();
+  g_live.themed_root_panel.reset();
   g_live.fullscreen_bg.reset();
   g_live.fs_bg_img.reset();
   g_live.fs_bg_scrim.reset();
@@ -903,24 +909,32 @@ void shutdown() {
 }
 
 static void try_attach_fullscreen_bg(const HeroTelemetrySnapshot &snap) {
-  if (g_live.fullscreen_bg.obj || !g_live.host_item.obj)
+  if (g_live.fullscreen_bg.obj || g_live.themed_root_panel.obj ||
+      !g_live.host_item.obj)
     return;
   MonoObject *top_root = g_live.host_item.obj;
+  MonoObject *prev_root = nullptr;
   int hops = 0;
   for (; hops < 24; ++hops) {
     MonoObject *p = get_widget_prop(top_root, "Parent");
     if (!p)
       break;
+    prev_root = top_root;
     top_root = p;
   }
-  if (!top_root || top_root == g_live.host_item.obj)
+  if (!top_root || top_root == g_live.host_item.obj) {
+    if (!g_live.fs_bg_logged) {
+      g_live.fs_bg_logged = true;
+      LOG_INFO("[toolbox_hero] fs_bg wait: host_item.Parent is still null");
+    }
     return;
+  }
 
   const HeroPalette &pal = snap.palette;
   const AccentRgb &acc = pal.rgb;
-  if (MonoObject *fs_bg = make_rect_panel(0.0f, 0.0f, 1920.0f, 1080.0f,
-                                          acc.card_r, acc.card_g, acc.card_b,
-                                          0.94f)) {
+  MonoObject *fs_bg = make_rect_panel(0.0f, 0.0f, 1920.0f, 1080.0f, acc.card_r,
+                                      acc.card_g, acc.card_b, 0.94f);
+  if (fs_bg) {
     if (MonoObject *fs_img = new_ui3_object("ImageBox")) {
       call_init_elements(fs_img, "ImageBox");
       set_float(fs_img, "Widget", "X", 0.0f);
@@ -939,11 +953,31 @@ static void try_attach_fullscreen_bg(const HeroTelemetrySnapshot &snap) {
       append_child(fs_bg, fs_scrim);
       g_live.fs_bg_scrim.pin(fs_scrim);
     }
-    if (prepend_child(top_root, fs_bg)) {
+    if (prepend_child(top_root, fs_bg) ||
+        (prev_root && prepend_child(prev_root, fs_bg))) {
       g_live.fullscreen_bg.pin(fs_bg);
       LOG_INFO("[toolbox_hero] attached fullscreen 1920x1080 bg (hops=%d, img=%s)",
                hops, pal.bg_image.c_str());
+      return;
     }
+  }
+
+  // Fallback: tint the top-level Settings Panel directly if child-prepend is
+  // not exposed on this UI3 container.
+  if (set_color(top_root, "Panel", "BackgroundColor", acc.card_r, acc.card_g,
+                acc.card_b, 0.94f)) {
+    g_live.themed_root_panel.pin(top_root);
+    LOG_INFO("[toolbox_hero] themed top_root Panel.BackgroundColor (hops=%d)",
+             hops);
+  } else if (prev_root &&
+             set_color(prev_root, "Panel", "BackgroundColor", acc.card_r,
+                       acc.card_g, acc.card_b, 0.94f)) {
+    g_live.themed_root_panel.pin(prev_root);
+    LOG_INFO("[toolbox_hero] themed prev_root Panel.BackgroundColor (hops=%d)",
+             hops);
+  } else if (!g_live.fs_bg_logged) {
+    g_live.fs_bg_logged = true;
+    LOG_INFO("[toolbox_hero] fs_bg attach failed (hops=%d)", hops);
   }
 }
 
@@ -1205,6 +1239,9 @@ void poll_live_update() {
       set_color(g_live.fs_bg_scrim.obj, "Panel", "BackgroundColor", acc.card_r,
                 acc.card_g, acc.card_b,
                 std::clamp(acc.scrim_a + 0.24f, 0.22f, 0.68f));
+    if (g_live.themed_root_panel.obj)
+      set_color(g_live.themed_root_panel.obj, "Panel", "BackgroundColor",
+                acc.card_r, acc.card_g, acc.card_b, 0.94f);
   }
 
   if (g_live.webui_lbl.obj) {
