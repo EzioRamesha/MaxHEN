@@ -3,6 +3,7 @@
  * Shared value providers for toolbox UI binding (XML path + optional hooks).
  */
 #include "toolbox_values.hpp"
+#include "toolbox_hero_ui.hpp"
 
 #include "hooked_funcs.hpp"
 #include "external_symbols.hpp"
@@ -63,6 +64,8 @@ const ExactValueEntry kExactValues[] = {
      +[]() -> std::string { return bool_str(shellui_settings().fan_curve_enabled); }},
     {"id_quick_menu_shortcut",
      +[]() -> std::string { return int_str(shellui_settings().quick_menu_shortcut_opt); }},
+    {"id_hero_theme_accent",
+     +[]() -> std::string { return max::shellui::toolbox_hero::current_accent(); }},
     {"id_rest_1",
      +[]() -> std::string {
        return int_str(static_cast<int>(shellui_settings().rest_mode_delay_seconds));

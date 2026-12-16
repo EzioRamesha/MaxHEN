@@ -5,6 +5,7 @@
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
 #include "music_focus_ui.hpp"
+#include "toolbox_hero_ui.hpp"
 #include "overlay_cpu_usage.hpp"
 #include "overlay_runtime.hpp"
 #include "overlay_telemetry.hpp"
@@ -594,6 +595,7 @@ void OnRender_Hook(MonoObject *instance) {
   if (g_overlay.frames_until_vr_check <= 0) {
     g_overlay.frames_until_vr_check = kOverlayUpdateIntervalFrames;
     max::shellui::music_focus::poll_live_update();
+    max::shellui::toolbox_hero::poll_live_update();
     const bool next_vr = g_vr_active_flag.load(std::memory_order_relaxed);
     if (next_vr != g_overlay.vr_hidden) {
       g_overlay.vr_hidden = next_vr;

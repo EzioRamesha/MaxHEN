@@ -1,6 +1,7 @@
 /* Copyright (C) 2025 MaxHEN / LightningMods — OnPress system settings domain */
 #include "onpress.hpp"
 #include "plugin_progress.hpp"
+#include "toolbox_hero_ui.hpp"
 #include "toolbox_i18n.hpp"
 #include <max/notify_i18n.h>
 #include <cstdlib>
@@ -305,6 +306,11 @@ static OnPressResult id_quick_menu_shortcut(OnPressContext &ctx) {
   return OnPressResult::Handled;
 }
 
+static OnPressResult id_hero_theme_accent(OnPressContext &ctx) {
+  (void)max::shellui::toolbox_hero::set_accent(ctx.value);
+  return OnPressResult::EarlyReturn;
+}
+
 static const OnPressExactEntry kExact[] = {
     {"id_start_opt", id_start_opt},
     {"id_log_level", id_log_level},
@@ -323,6 +329,7 @@ static const OnPressExactEntry kExact[] = {
     {"id_cheats_shortcut", id_cheats_shortcut},
     {"id_toolbox_shortcut", id_toolbox_shortcut},
     {"id_quick_menu_shortcut", id_quick_menu_shortcut},
+    {"id_hero_theme_accent", id_hero_theme_accent},
 };
 
 const OnPressExactEntry *onpress_system_exact(size_t *count) {

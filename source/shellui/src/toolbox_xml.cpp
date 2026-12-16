@@ -924,30 +924,6 @@ void append_toolbox_network_group(ps5ui::Group& g) {
            "remote_play.xml", toolbox_i18n::tr("remote_play.sub"),
            kIconNetwork);
   }
-  g.group(
-      "id_services_group", "Services & Servers",
-      [](ps5ui::Group& s) {
-        s.toggle("id_svc_ftpsrv", "FTP Server (ftpsrv :2121)",
-                 toolbox_on("id_svc_ftpsrv"),
-                 "Start/stop ftpsrv.elf from /data/MaxHEN/services or /data/MaxHEN/payloads")
-            .toggle("id_svc_klogsrv", "Klog Server (klogsrv :3232)",
-                    toolbox_on("id_svc_klogsrv"),
-                    "Enable/disable kernel log TCP server")
-            .toggle("id_svc_binsrv", "BIN/ELF Loader (binsrv :9090)",
-                    toolbox_on("id_svc_binsrv"),
-                    "Start/stop binldr.elf payload server")
-            .toggle("id_svc_shsrv", "Shell Server (shsrv :2323)",
-                    toolbox_on("id_svc_shsrv"),
-                    "Start/stop shsrv.elf remote shell")
-            .toggle("id_svc_gdbsrv", "GDB Server (gdbsrv :2159)",
-                    toolbox_on("id_svc_gdbsrv"),
-                    "Start/stop gdbsrv.elf debugger")
-            .toggle("id_svc_rpcsrv", "RPC Server (rpcsrv :733)",
-                    toolbox_on("id_svc_rpcsrv"),
-                    "Start/stop rpcsrv.elf RPC server");
-      },
-      "Manage optional payload servers", kIconNetwork,
-      "id_svc_ftpsrv");
 }
 
 void append_toolbox_display_group(ps5ui::Group& g) {
@@ -1188,6 +1164,16 @@ void append_toolbox_preferences_group(ps5ui::Group& g) {
                         "5");
             },
             toolbox_i18n::tr("sc.cheats.sub"), toolbox_val("id_cheats_shortcut"))
+      .list("id_hero_theme_accent", "Command Deck Accent Theme",
+            [](ps5ui::ListBuilder& L) {
+              L.item("id_hero_theme_amber", "Solar Amber (Default)", "amber")
+                  .item("id_hero_theme_ps5", "Cobalt Pro", "ps5")
+                  .item("id_hero_theme_emerald", "Matrix Pulse", "emerald")
+                  .item("id_hero_theme_crimson", "Redline", "crimson")
+                  .item("id_hero_theme_cyan", "Ice Telemetry", "cyan");
+            },
+            "Choose the accent palette for the Toolbox Command Deck (applies on reopen)",
+            toolbox_val("id_hero_theme_accent", "amber"))
       .list("id_quick_menu_shortcut", "Quick Menu Shortcut",
             [](ps5ui::ListBuilder& L) {
               L.item("id_quick_menu_shortcut_0", toolbox_i18n::tr("sc.off"), "0")
@@ -1300,35 +1286,36 @@ void generate_toolbox_xml(std::string& new_xml) {
           "id_pkg_installer_menu")
       .link("id_file_browser", toolbox_i18n::tr("file_browser.title"),
             "file_browser.xml",
-            "Browse, Copy, Move, Delete, Zip & Backup Saves",
+            "Browse drives, install packages, and back up game saves",
             kIconHardDrive)
       .link("id_music_focus", "Music Focus Mode",
             "music_focus.xml",
-            "Music Player view with album art & 8-ch BGM mute",
+            "Now-playing showcase with cover art and 8-channel BGM mute",
             kIconMenuOption)
       .group(
           "id_group_services_top", "Services & Servers",
           [](ps5ui::Group& s) {
             s.toggle("id_svc_ftpsrv", "FTP Server (ftpsrv :2121)",
                      toolbox_on("id_svc_ftpsrv"),
-                     "Start/stop ftpsrv.elf from /data/MaxHEN/services or /data/MaxHEN/payloads")
+                     "Start or stop ftpsrv.elf from /data/MaxHEN/services or payloads")
                 .toggle("id_svc_klogsrv", "Klog Server (klogsrv :3232)",
                         toolbox_on("id_svc_klogsrv"),
-                        "Enable/disable kernel log TCP server")
+                        "Enable or disable the kernel log TCP stream")
                 .toggle("id_svc_binsrv", "BIN/ELF Loader (binsrv :9090)",
                         toolbox_on("id_svc_binsrv"),
-                        "Start/stop binldr.elf payload server")
+                        "Start or stop the binldr.elf payload receiver")
                 .toggle("id_svc_shsrv", "Shell Server (shsrv :2323)",
                         toolbox_on("id_svc_shsrv"),
-                        "Start/stop shsrv.elf remote shell")
+                        "Start or stop the shsrv.elf remote shell")
                 .toggle("id_svc_gdbsrv", "GDB Server (gdbsrv :2159)",
                         toolbox_on("id_svc_gdbsrv"),
-                        "Start/stop gdbsrv.elf debugger")
+                        "Start or stop the gdbsrv.elf debugger")
                 .toggle("id_svc_rpcsrv", "RPC Server (rpcsrv :733)",
                         toolbox_on("id_svc_rpcsrv"),
-                        "Start/stop rpcsrv.elf RPC server");
+                        "Start or stop the rpcsrv.elf RPC server");
           },
-          "Manage optional payload servers", kIconNetwork, "id_svc_ftpsrv")
+          "Manage background payload servers and ports", kIconNetwork,
+          "id_svc_ftpsrv")
       .group(
           "id_group_payloads", toolbox_i18n::tr("group.payloads"),
           [](ps5ui::Group& g) { append_toolbox_payloads_group(g); },

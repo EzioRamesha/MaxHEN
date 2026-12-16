@@ -14,6 +14,7 @@
 #include "plugin_progress.hpp"
 #include "remote_play.hpp"
 #include "music_focus_ui.hpp"
+#include "toolbox_hero_ui.hpp"
 #include "shellui_audio.hpp"
 #include "shellui_state.hpp"
 #include "dynamic_ui_runtime.hpp"
@@ -91,6 +92,8 @@ void SettingListCleanup_Hook(MonoObject *page) {
   if (g_ui.active_page == toolbox::Page::MusicFocus) {
     max::shellui::audio::set_focus_mode(false);
     max::shellui::music_focus::detach_panel();
+  } else if (g_ui.active_page == toolbox::Page::DebugSettings) {
+    max::shellui::toolbox_hero::detach_panel();
   }
   max::shellui::settings::release(page);
   const auto &hooks = max::shellui::runtime().hooks;
