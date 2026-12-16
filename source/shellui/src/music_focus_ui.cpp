@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <mutex>
 #include <pthread.h>
@@ -56,7 +57,52 @@ struct LiveMusicPanel {
   std::string last_time_text;
   int64_t last_cover_mtime = 0;
   uint64_t last_vis_seq = 0;
+  float last_bar_h[max::shellui::audio::kSpectrumBands]{};
+  float last_prog = -1.0f;
+  int last_prog_status = -1;
+  float ambient_phase = 0.0f;
 };
+
+struct Ui3FastMethods {
+  MonoImage *bound_pui = nullptr;
+  MonoMethod *widget_set_y = nullptr;
+  MonoMethod *widget_set_h = nullptr;
+  MonoMethod *prog_set_val = nullptr;
+  MonoMethod *prog_set_status = nullptr;
+  MonoMethod *label_set_text = nullptr;
+};
+
+Ui3FastMethods g_fast{};
+
+void ensure_fast_methods() {
+  MonoImage *pui = max::shellui::runtime().mono.pui_img;
+  if (!pui || !mono_class_from_name || !mono_class_get_property_from_name ||
+      !mono_property_get_set_method)
+    return;
+  if (g_fast.bound_pui == pui)
+    return;
+  g_fast = {};
+  g_fast.bound_pui = pui;
+  auto lookup = [&](const char *cls_name, const char *prop_name) -> MonoMethod * {
+    MonoClass *cls = mono_class_from_name(pui, kPuiUi3Namespace, cls_name);
+    MonoProperty *prop =
+        cls ? mono_class_get_property_from_name(cls, prop_name) : nullptr;
+    return prop ? mono_property_get_set_method(prop) : nullptr;
+  };
+  g_fast.widget_set_y = lookup("Widget", "Y");
+  g_fast.widget_set_h = lookup("Widget", "Height");
+  g_fast.prog_set_val = lookup("ProgressBar", "Progress");
+  g_fast.prog_set_status = lookup("ProgressBar", "Status");
+  g_fast.label_set_text = lookup("Label", "Text");
+}
+
+void invoke_fast(MonoMethod *m, MonoObject *obj, void *arg) {
+  if (!m || !obj || !mono_runtime_invoke)
+    return;
+  void *args[] = {arg};
+  MonoObject *exc = nullptr;
+  mono_runtime_invoke(m, obj, args, &exc);
+}
 
 LiveMusicPanel g_live{};
 
@@ -397,6 +443,10 @@ void detach_panel() {
   g_live.last_time_text.clear();
   g_live.last_cover_mtime = 0;
   g_live.last_vis_seq = 0;
+  for (int i = 0; i < max::shellui::audio::kSpectrumBands; ++i)
+    g_live.last_bar_h[i] = 0.0f;
+  g_live.last_prog = -1.0f;
+  g_live.last_prog_status = -1;
 }
 
 void attach_panel(const std::string &element_id, MonoObject *item) {
@@ -536,10 +586,22 @@ void tick_spectrum_frame() {
   if (!g_live.attached)
     return;
 
+  ensure_fast_methods();
+
   const auto vis = max::shellui::audio::get_vis_snapshot();
   if (vis.seq == g_live.last_vis_seq && !vis.playing)
     return;
   g_live.last_vis_seq = vis.seq;
+
+  // Detect if playing with silent bands (fallback to gentle ambient wave)
+  float max_band = 0.0f;
+  if (vis.playing && !vis.paused) {
+    for (int i = 0; i < max::shellui::audio::kSpectrumBands; ++i)
+      max_band = std::max(max_band, vis.bands[i]);
+  }
+  const bool use_ambient = (vis.playing && !vis.paused && max_band < 0.008f);
+  if (use_ambient)
+    g_live.ambient_phase += 0.09f;
 
   constexpr float kSpecBaseY = 418.0f;
   constexpr float kMinH = 6.0f;
@@ -547,12 +609,20 @@ void tick_spectrum_frame() {
   for (int i = 0; i < max::shellui::audio::kSpectrumBands; ++i) {
     if (!g_live.spec_bars[i])
       continue;
-    const float lvl =
-        (vis.playing && !vis.paused) ? std::clamp(vis.bands[i], 0.0f, 1.0f)
-                                     : 0.0f;
-    const float h = kMinH + lvl * (kMaxH - kMinH);
-    set_float(g_live.spec_bars[i], "Widget", "Y", kSpecBaseY - h);
-    set_float(g_live.spec_bars[i], "Widget", "Height", h);
+    float lvl = 0.0f;
+    if (use_ambient) {
+      const float s = std::sin(g_live.ambient_phase + static_cast<float>(i) * 0.42f);
+      lvl = 0.08f + 0.14f * (0.5f + 0.5f * s);
+    } else if (vis.playing && !vis.paused) {
+      lvl = std::clamp(vis.bands[i], 0.0f, 1.0f);
+    }
+    float h = kMinH + lvl * (kMaxH - kMinH);
+    if (std::fabs(h - g_live.last_bar_h[i]) >= 0.75f) {
+      float y = kSpecBaseY - h;
+      invoke_fast(g_fast.widget_set_y, g_live.spec_bars[i], &y);
+      invoke_fast(g_fast.widget_set_h, g_live.spec_bars[i], &h);
+      g_live.last_bar_h[i] = h;
+    }
   }
 
   if (g_live.prog_bar) {
@@ -562,7 +632,15 @@ void tick_spectrum_frame() {
                             static_cast<float>(vis.duration_ms),
                         0.0f, 1.0f);
     }
-    set_float(g_live.prog_bar, "ProgressBar", "Progress", prog);
+    if (std::fabs(prog - g_live.last_prog) >= 0.001f) {
+      invoke_fast(g_fast.prog_set_val, g_live.prog_bar, &prog);
+      g_live.last_prog = prog;
+    }
+    int status = vis.paused ? 1 : 0;
+    if (status != g_live.last_prog_status) {
+      invoke_fast(g_fast.prog_set_status, g_live.prog_bar, &status);
+      g_live.last_prog_status = status;
+    }
   }
 
   if (g_live.time_lbl) {
@@ -573,7 +651,12 @@ void tick_spectrum_frame() {
                   format_mmss(vis.elapsed_ms).c_str(),
                   format_mmss(vis.duration_ms).c_str(), state, vis.volume);
     if (g_live.last_time_text != tbuf) {
-      (void)set_label_text(g_live.time_lbl, tbuf);
+      MonoDomain *dom = current_domain();
+      MonoString *s = (dom && mono_string_new) ? mono_string_new(dom, tbuf) : nullptr;
+      if (s && g_fast.label_set_text)
+        invoke_fast(g_fast.label_set_text, g_live.time_lbl, s);
+      else
+        (void)set_label_text(g_live.time_lbl, tbuf);
       g_live.last_time_text = tbuf;
     }
   }

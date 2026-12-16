@@ -28,6 +28,15 @@ struct Status {
   std::string port_info;
 };
 
+enum class RemoteCmd : uint8_t {
+  None = 0,
+  TogglePause,
+  Next,
+  Prev,
+};
+
+const char *remote_cmd_name(RemoteCmd cmd) noexcept;
+
 void start(uint64_t gen, const std::string &title, uint64_t duration_ms = 0,
            uint64_t seek_base_ms = 0);
 void pause();
@@ -36,7 +45,7 @@ void toggle_pause();
 void stop();
 void seek_reset(uint64_t new_gen, uint64_t seek_base_ms = 0);
 void set_volume(int vol_0_100);
-void queue_remote_cmd(const std::string &cmd);
+void queue_remote_cmd(RemoteCmd cmd);
 bool push_pcm(uint64_t gen, const uint8_t *data, size_t len_bytes);
 Status status();
 

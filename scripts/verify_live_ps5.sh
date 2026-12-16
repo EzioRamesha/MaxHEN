@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-PS5_IP="192.168.100.13"
+PS5_IP="${MAXHEN_PS5_IP:-}"
 DO_UPDATE=0
 DO_ENABLE_AUTO=0
 
@@ -25,6 +25,11 @@ for arg in "$@"; do
     *) PS5_IP="$arg" ;;
   esac
 done
+
+if [ -z "$PS5_IP" ]; then
+  echo "Usage: $0 <PS5_IP> [--update] [--enable-auto-update] (or set MAXHEN_PS5_IP)" >&2
+  exit 2
+fi
 
 BASE="http://${PS5_IP}:9080"
 PASS=0

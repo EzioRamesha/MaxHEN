@@ -871,7 +871,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       cJSON_Delete(j);
     }
     if (!max::daemon::auto_updater::save_config(cfg)) {
-      send_json(rq.fd, 500, "{\"ok\":false,\"message\":\"Failed to save auto_update.cfg\"}");
+      send_json(rq.fd, 500, "{\"ok\":false,\"message\":\"Failed to save auto-update settings\"}");
       return;
     }
     send_json(rq.fd, 200,
@@ -914,9 +914,14 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       max::daemon::remote_audio::resume();
     } else if (cmd == "toggle_pause") {
       max::daemon::remote_audio::toggle_pause();
-      max::daemon::remote_audio::queue_remote_cmd("toggle_pause");
-    } else if (cmd == "next" || cmd == "prev") {
-      max::daemon::remote_audio::queue_remote_cmd(cmd);
+      max::daemon::remote_audio::queue_remote_cmd(
+          max::daemon::remote_audio::RemoteCmd::TogglePause);
+    } else if (cmd == "next") {
+      max::daemon::remote_audio::queue_remote_cmd(
+          max::daemon::remote_audio::RemoteCmd::Next);
+    } else if (cmd == "prev") {
+      max::daemon::remote_audio::queue_remote_cmd(
+          max::daemon::remote_audio::RemoteCmd::Prev);
     } else if (cmd == "stop") {
       now_playing_clear();
       max::daemon::remote_audio::stop();
@@ -1182,14 +1187,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                  : "{\"ok\":false,\"message\":\"Invalid title ID\"}");
     return;
   });
-  (void)api.register_route("POST", "/api/hero-theme", [](const HttpRequest &rq) {
-    [[maybe_unused]] const int fd = rq.fd;
-    [[maybe_unused]] const std::string &body = rq.body;
-    std::string theme = "sunset";
-    int opacity = 92;
-    bool reset_banner = false;
-
-    // Preserve existing values if partial update
+  auto load_hero_theme_cfg = [](std::string &theme, int &opacity) {
+    theme = "sunset";
+    opacity = 92;
     if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
       char buf[256];
       while (std::fgets(buf, sizeof(buf), fp)) {
@@ -1208,6 +1208,25 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       }
       std::fclose(fp);
     }
+  };
+  auto format_hero_theme_json = [](const std::string &theme, int opacity) {
+    struct stat cst {};
+    const bool has_custom =
+        (::stat("/data/MaxHEN/hero_bg_custom.png", &cst) == 0 &&
+         cst.st_size > 0);
+    return "{\"ok\":true,\"theme\":\"" + json_escape(theme) +
+           "\",\"accent\":\"" + json_escape(theme) +
+           "\",\"opacity\":" + std::to_string(opacity) +
+           ",\"has_custom_banner\":" + (has_custom ? "true" : "false") + "}";
+  };
+
+  (void)api.register_route("POST", "/api/hero-theme", [load_hero_theme_cfg, format_hero_theme_json](const HttpRequest &rq) {
+    [[maybe_unused]] const int fd = rq.fd;
+    [[maybe_unused]] const std::string &body = rq.body;
+    std::string theme;
+    int opacity = 92;
+    bool reset_banner = false;
+    load_hero_theme_cfg(theme, opacity);
 
     if (cJSON *j = cJSON_Parse(body.c_str())) {
       if (const cJSON *t = cJSON_GetObjectItemCaseSensitive(j, "theme");
@@ -1236,16 +1255,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                                  "\nopacity=" + std::to_string(opacity) + "\n";
     if (write_file_atomic("/data/MaxHEN/hero_theme.cfg", cfg_body.data(),
                           cfg_body.size())) {
-      struct stat cst {};
-      const bool has_custom =
-          (::stat("/data/MaxHEN/hero_bg_custom.png", &cst) == 0 &&
-           cst.st_size > 0);
-      send_json(fd, 200,
-                "{\"ok\":true,\"theme\":\"" + json_escape(theme) +
-                    "\",\"accent\":\"" + json_escape(theme) +
-                    "\",\"opacity\":" + std::to_string(opacity) +
-                    ",\"has_custom_banner\":" +
-                    (has_custom ? "true" : "false") + "}");
+      send_json(fd, 200, format_hero_theme_json(theme, opacity));
     } else {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write hero_theme.cfg\"}");
     }
@@ -2892,38 +2902,11 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                              send_json(fd, 200,
                                        max::daemon::game_profiles::get_profile_json(tid));
                              });
-  (void)api.register_route("GET", "/api/hero-theme", [](const HttpRequest &rq) {
-    const int fd = rq.fd;
-    std::string theme = "sunset";
+  (void)api.register_route("GET", "/api/hero-theme", [load_hero_theme_cfg, format_hero_theme_json](const HttpRequest &rq) {
+    std::string theme;
     int opacity = 92;
-    if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "r")) {
-      char buf[256];
-      while (std::fgets(buf, sizeof(buf), fp)) {
-        std::string line(buf);
-        while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
-          line.pop_back();
-        if (line.rfind("theme=", 0) == 0)
-          theme = line.substr(6);
-        else if (line.rfind("accent=", 0) == 0)
-          theme = line.substr(7);
-        else if (line.rfind("opacity=", 0) == 0) {
-          const int p = std::atoi(line.substr(8).c_str());
-          if (p >= 30 && p <= 100)
-            opacity = p;
-        }
-      }
-      std::fclose(fp);
-    }
-    struct stat cst {};
-    const bool has_custom =
-        (::stat("/data/MaxHEN/hero_bg_custom.png", &cst) == 0 &&
-         cst.st_size > 0);
-    send_json(fd, 200,
-              "{\"ok\":true,\"theme\":\"" + json_escape(theme) +
-                  "\",\"accent\":\"" + json_escape(theme) +
-                  "\",\"opacity\":" + std::to_string(opacity) +
-                  ",\"has_custom_banner\":" + (has_custom ? "true" : "false") +
-                  "}");
+    load_hero_theme_cfg(theme, opacity);
+    send_json(rq.fd, 200, format_hero_theme_json(theme, opacity));
   });
   (void)api.register_route("GET", "/", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;

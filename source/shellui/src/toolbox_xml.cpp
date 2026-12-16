@@ -1404,11 +1404,10 @@ void generate_music_focus_xml(std::string& new_xml) {
               "Return to the previous track in Web Studio playlist")
       .list("id_music_focus_volume", "Music Volume",
             [](ps5ui::ListBuilder& L) {
-              L.item("id_music_vol_20", "20%", "20")
-                  .item("id_music_vol_40", "40%", "40")
-                  .item("id_music_vol_60", "60%", "60")
-                  .item("id_music_vol_80", "80%", "80")
-                  .item("id_music_vol_100", "100%", "100");
+              for (int v = 0; v <= 100; v += 10) {
+                const std::string vs = std::to_string(v);
+                L.item("id_music_vol_" + vs, vs + "%", vs);
+              }
             },
             "Adjust PS5 remote music output level",
             toolbox_val("id_music_focus_volume", "80"))

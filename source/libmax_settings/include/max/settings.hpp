@@ -426,6 +426,8 @@ struct Settings {
   bool disc_close_player = false;
   bool disc_eject = false;
   bool ntp_auto_sync = false;
+  bool auto_update_on_boot = false;
+  bool auto_update_apply_on_boot = false;
 
   // [services] (nexHEN-inspired optional payload services)
   bool svc_binsrv = true;

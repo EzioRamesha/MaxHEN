@@ -10,6 +10,7 @@
 #include <max/fs.h>
 #include <max/ipc_client.hpp>
 #include <max/log.h>
+#include <max/settings.hpp>
 #include <max/version.h>
 
 #include <atomic>
@@ -27,7 +28,6 @@
 namespace max::daemon::auto_updater {
 namespace {
 
-constexpr const char *kConfigPath = "/data/MaxHEN/auto_update.cfg";
 constexpr const char *kStagedElfPath = "/data/MaxHEN/updates/MaxHEN.elf";
 std::atomic<bool> g_update_in_progress{false};
 
@@ -127,28 +127,17 @@ void *boot_check_thread_main(void *) {
 } // namespace
 
 AutoUpdateConfig load_config() {
-  AutoUpdateConfig cfg{};
-  if (FILE *fp = std::fopen(kConfigPath, "r")) {
-    char buf[128];
-    while (std::fgets(buf, sizeof(buf), fp)) {
-      std::string line(buf);
-      while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
-        line.pop_back();
-      if (line.rfind("enabled=", 0) == 0)
-        cfg.enabled = (std::atoi(line.substr(8).c_str()) != 0);
-      else if (line.rfind("auto_apply=", 0) == 0)
-        cfg.auto_apply = (std::atoi(line.substr(11).c_str()) != 0);
-    }
-    std::fclose(fp);
-  }
-  return cfg;
+  max::Settings s{};
+  (void)max::load_settings(&s);
+  return {s.auto_update_on_boot, s.auto_update_apply_on_boot};
 }
 
 bool save_config(const AutoUpdateConfig &cfg) {
-  const std::string body =
-      std::string("enabled=") + (cfg.enabled ? "1" : "0") +
-      "\nauto_apply=" + (cfg.auto_apply ? "1" : "0") + "\n";
-  return write_file_atomic(kConfigPath, body.data(), body.size());
+  max::Settings s{};
+  (void)max::load_settings(&s);
+  s.auto_update_on_boot = cfg.enabled;
+  s.auto_update_apply_on_boot = cfg.auto_apply;
+  return max::save_settings(s);
 }
 
 bool run_auto_update(bool apply_now, bool force, std::string &out_json) {

@@ -1,4 +1,5 @@
 #include "shellui_audio.hpp"
+#include <max/audio_relay.h>
 
 #include <max/detour.h>
 #include <max/log.h>
@@ -52,32 +53,19 @@ int sceKernelDlsym(int handle, const char *symbol, void **addr);
 namespace max::shellui::audio {
 namespace {
 
-constexpr uint16_t kAudioPort = 9081;
-constexpr uint32_t kMagic = 0x4D584155u; // "MXAU"
-constexpr uint32_t kCmdPcm = 1;
-constexpr uint32_t kCmdVol = 2;
-constexpr uint32_t kCmdStop = 3;
+constexpr uint16_t kAudioPort = MAX_AUDIO_RELAY_PORT;
+constexpr uint32_t kMagic = MAX_AUDIO_RELAY_MAGIC;
+constexpr uint32_t kCmdPcm = MAX_AUDIO_RELAY_CMD_PCM;
+constexpr uint32_t kCmdVol = MAX_AUDIO_RELAY_CMD_VOL;
+constexpr uint32_t kCmdStop = MAX_AUDIO_RELAY_CMD_STOP;
 constexpr uint32_t kCmdBgmMute = 4;
-constexpr uint32_t kCmdMeta = 5;
+constexpr uint32_t kCmdMeta = MAX_AUDIO_RELAY_CMD_META;
 constexpr uint32_t kFrameSamples = 1024;
 constexpr uint32_t kSampleRate = 48000;
 constexpr size_t kFrameBytes = kFrameSamples * 4;
 
-#pragma pack(push, 1)
-struct PacketHeader {
-  uint32_t magic;
-  uint32_t cmd;
-  uint32_t len;
-};
-struct MetaPayload {
-  uint64_t elapsed_ms;
-  uint64_t duration_ms;
-  uint8_t playing;
-  uint8_t paused;
-  uint8_t volume;
-  uint8_t reserved;
-};
-#pragma pack(pop)
+using PacketHeader = max_audio_relay_header_t;
+using MetaPayload = max_audio_relay_meta_t;
 
 // Lock-free seqlock for 60fps UI3 spectrum & progress readout
 std::atomic<uint64_t> g_vis_seq{0};
@@ -175,7 +163,8 @@ void compute_pcm_spectrum(const uint8_t *pcm_bytes) {
   // Fold 128 positive-frequency bins into 20 logarithmic bands with smooth envelope
   static float smoothed[kSpectrumBands]{};
   static constexpr int kBinEdges[kSpectrumBands + 1] = {
-      1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 19, 24, 30, 38, 48, 60, 75, 92, 110, 128};
+      1,  2,  3,  4,  5,  6,  8,  10, 12, 15, 19,
+      23, 29, 36, 45, 56, 69, 85, 103, 116, 128};
   for (int b = 0; b < kSpectrumBands; ++b) {
     const int lo = kBinEdges[b];
     const int hi = std::max(lo + 1, kBinEdges[b + 1]);

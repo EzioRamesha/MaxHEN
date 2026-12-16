@@ -1285,7 +1285,7 @@ function applyPrefs(){
   $("quickTheme").value=th;
   document.querySelectorAll(".theme-card").forEach(s=>s.classList.toggle("active",s.dataset.t===th));
 }
-$("quickTheme").onchange=()=>{const t=$("quickTheme").value;localStorage.setItem("oh_theme",t);applyPrefs();if(t!=="light")fetch("/api/hero-theme",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({accent:t})}).catch(()=>{});};
+$("quickTheme").onchange=()=>{const t=$("quickTheme").value;localStorage.setItem("oh_theme",t);applyPrefs();};
 let screenTm=null;
 function screenLoad(){$("screenImg").src="/api/screen/latest?t="+Date.now();}
 $("screenRefreshBtn").onclick=screenLoad;
@@ -2990,23 +2990,80 @@ function rmSetArt(url){
   else{img.removeAttribute("src");img.style.display="none";fb.style.display="inline";}
 }
 function rmFmtTime(sec){sec=Math.max(0,Math.floor(sec));const m=Math.floor(sec/60),s=sec%60;return m+":"+(s<10?"0":"")+s;}
-let rmVizTarget=new Float32Array(28),rmVizCur=new Float32Array(28),rmVizPeak=new Float32Array(28),rmVizRaf=null,rmLastRemoteCmdSeq=0,rmSeeking=false;
+const RM_VIZ_BARS=32;
+let rmVizTarget=new Float32Array(RM_VIZ_BARS),rmVizCur=new Float32Array(RM_VIZ_BARS),rmVizPeak=new Float32Array(RM_VIZ_BARS),rmVizRaf=null,rmLastRemoteCmdSeq=0,rmCmdSeqSeeded=false,rmSeeking=false,rmLastPlayedMs=0,rmLastPlayTs=0;
+const rmFftRe=new Float32Array(256),rmFftIm=new Float32Array(256),rmHann=Float32Array.from({length:256},(_,i)=>0.5*(1-Math.cos(2*Math.PI*i/255)));
+function rmComputePcmFft(startFrame){
+  for(let i=0;i<256;i++){
+    const idx=Math.min(rmTotal-1,Math.max(0,startFrame+i));
+    rmFftRe[i]=((rmPcmL[idx]||0)+(rmPcmR?rmPcmR[idx]||0:0))*0.5*rmHann[i];
+    rmFftIm[i]=0;
+  }
+  for(let i=1,j=0;i<256;i++){
+    let bit=128;for(;j&bit;bit>>=1)j^=bit;j^=bit;
+    if(i<j){const tr=rmFftRe[i];rmFftRe[i]=rmFftRe[j];rmFftRe[j]=tr;}
+  }
+  for(let len=2;len<=256;len<<=1){
+    const ang=-2*Math.PI/len,wlr=Math.cos(ang),wli=Math.sin(ang),half=len>>1;
+    for(let i=0;i<256;i+=len){
+      let wr=1,wi=0;
+      for(let j=0;j<half;j++){
+        const ur=rmFftRe[i+j],ui=rmFftIm[i+j];
+        const vr=rmFftRe[i+j+half]*wr-rmFftIm[i+j+half]*wi;
+        const vi=rmFftRe[i+j+half]*wi+rmFftIm[i+j+half]*wr;
+        rmFftRe[i+j]=ur+vr;rmFftIm[i+j]=ui+vi;
+        rmFftRe[i+j+half]=ur-vr;rmFftIm[i+j+half]=ui-vi;
+        const nw=wr*wlr-wi*wli;wi=wr*wli+wi*wlr;wr=nw;
+      }
+    }
+  }
+  for(let b=0;b<RM_VIZ_BARS;b++){
+    const lo=Math.max(1,Math.floor(Math.pow(127,b/RM_VIZ_BARS)));
+    const hi=Math.max(lo+1,Math.min(128,Math.floor(Math.pow(127,(b+1)/RM_VIZ_BARS))));
+    let sum=0;for(let k=lo;k<hi;k++)sum+=Math.hypot(rmFftRe[k],rmFftIm[k]);
+    const avg=sum/(hi-lo);
+    rmVizTarget[b]=Math.max(0.03,Math.min(1,Math.log1p(avg*3.6)/Math.log1p(22)));
+  }
+}
+function rmSampleViz60(){
+  if(rmPaused){rmVizTarget.fill(0.03);return;}
+  if(rmLiveMode&&rmAnalyser){
+    const bins=new Uint8Array(rmAnalyser.frequencyBinCount);
+    rmAnalyser.getByteFrequencyData(bins);
+    for(let b=0;b<RM_VIZ_BARS;b++){
+      const lo=Math.floor(Math.pow(bins.length-1,b/RM_VIZ_BARS));
+      const hi=Math.max(lo+1,Math.min(bins.length,Math.floor(Math.pow(bins.length-1,(b+1)/RM_VIZ_BARS))));
+      let sum=0;for(let k=lo;k<hi;k++)sum+=bins[k];
+      rmVizTarget[b]=Math.max(0.03,Math.min(1,(sum/(hi-lo))/255));
+    }
+  }else if(rmPcmL&&rmTotal>0){
+    const dt=rmLastPlayTs?Math.min(500,performance.now()-rmLastPlayTs):0;
+    const estMs=rmLastPlayedMs+dt;
+    const frame=Math.min(rmTotal-1,Math.max(0,Math.floor(rmBaseFrame+(estMs*48))));
+    rmComputePcmFft(frame);
+  }
+}
 function rmDrawViz(bars){
-  for(let i=0;i<28;i++){
-    const srcIdx=bars&&bars.length?Math.min(bars.length-1,Math.floor(i*bars.length/28)):0;
-    rmVizTarget[i]=(bars&&bars.length)?Math.max(0.03,Math.min(1,bars[srcIdx]||0)):0.03;
+  if(bars&&bars.length){
+    for(let i=0;i<RM_VIZ_BARS;i++){
+      const srcIdx=Math.min(bars.length-1,Math.floor(i*bars.length/RM_VIZ_BARS));
+      rmVizTarget[i]=Math.max(0.03,Math.min(1,bars[srcIdx]||0));
+    }
+  }else if(!bars){
+    rmVizTarget.fill(0.03);
   }
   if(!rmVizRaf)rmVizRaf=requestAnimationFrame(rmVizLoop);
 }
 function rmVizLoop(){
   rmVizRaf=null;
   const cv=$("rmViz");if(!cv)return;
+  if(!rmPaused&&(rmTotal>0||rmLiveMode))rmSampleViz60();
   const dpr=Math.min(2,window.devicePixelRatio||1);
   const cw=Math.max(200,Math.floor(cv.clientWidth||520)),ch=76;
   if(cv.width!==Math.floor(cw*dpr)||cv.height!==Math.floor(ch*dpr)){cv.width=Math.floor(cw*dpr);cv.height=Math.floor(ch*dpr);}
   const ctx=cv.getContext("2d");
   ctx.save();ctx.scale(dpr,dpr);ctx.clearRect(0,0,cw,ch);
-  const n=28,pad=10,bw=(cw-pad*2)/n;
+  const n=RM_VIZ_BARS,pad=10,bw=(cw-pad*2)/n;
   const grad=ctx.createLinearGradient(0,ch,0,4);
   grad.addColorStop(0,"#D8448E");grad.addColorStop(0.55,"#EC7368");grad.addColorStop(1,"#F7D060");
   let active=false;
@@ -3028,20 +3085,45 @@ function rmVizLoop(){
   ctx.restore();
   if(active||(!rmPaused&&(rmTotal>0||rmLiveMode)))rmVizRaf=requestAnimationFrame(rmVizLoop);
 }
+function rmSetSeekPct(val){
+  const el=$("rmSeek");if(!el)return;
+  const pct=Math.max(0,Math.min(100,(Number(val)||0)/10));
+  el.style.setProperty("--pct",pct.toFixed(1)+"%");
+  el.style.background=`linear-gradient(90deg,var(--accent) ${pct.toFixed(1)}%,rgba(255,255,255,.14) ${pct.toFixed(1)}%)`;
+}
 function rmHandleRemoteCmd(st){
-  if(!st||!st.remote_cmd_seq||st.remote_cmd_seq<=rmLastRemoteCmdSeq)return;
+  if(!st)return;
+  if(typeof st.volume==="number"){
+    const vEl=$("rmVol");
+    if(vEl&&Number(vEl.value)!==st.volume){vEl.value=String(st.volume);if($("rmVolVal"))$("rmVolVal").textContent=st.volume+"%";}
+  }
+  if(typeof st.paused==="boolean"&&st.paused!==rmPaused){
+    rmPaused=st.paused;
+    if(rmAudEl){if(rmPaused)rmAudEl.pause();else rmAudEl.play().catch(()=>{});}
+    if(rmPaused)rmKeepAliveStop();else rmKeepAliveStart();
+    $("rmPlayBtn").textContent=rmPaused?"▶️ Resume":"⏸ Pause";
+  }
+  if(!rmCmdSeqSeeded){rmLastRemoteCmdSeq=st.remote_cmd_seq||0;rmCmdSeqSeeded=true;return;}
+  if(!st.remote_cmd_seq||st.remote_cmd_seq<=rmLastRemoteCmdSeq)return;
   rmLastRemoteCmdSeq=st.remote_cmd_seq;
   if(st.remote_cmd==="next")rmNext(false);
   else if(st.remote_cmd==="prev"){if(rmQueue.length)rmPlayIdx((rmIdx-1+rmQueue.length)%rmQueue.length);}
   else if(st.remote_cmd==="toggle_pause"){
     rmPaused=!!st.paused;
     if(rmAudEl){if(rmPaused)rmAudEl.pause();else rmAudEl.play().catch(()=>{});}
+    if(rmPaused)rmKeepAliveStop();else rmKeepAliveStart();
     $("rmPlayBtn").textContent=rmPaused?"▶️ Resume":"⏸ Pause";
   }
 }
 $("rmSeek").addEventListener("pointerdown",()=>{rmSeeking=true;});
 $("rmSeek").addEventListener("pointerup",()=>{rmSeeking=false;});
 $("rmSeek").addEventListener("pointercancel",()=>{rmSeeking=false;});
+$("rmSeek").addEventListener("input",()=>{
+  const v=Number($("rmSeek").value)||0;
+  rmSetSeekPct(v);
+  const totSec=rmLiveMode?(rmAudEl&&rmAudEl.duration||0):(rmTotal/48000);
+  if(totSec>0)$("rmTime").textContent=rmFmtTime((v/1000)*totSec)+" / "+rmFmtTime(totSec);
+});
 rmDrawViz(null);
 function rmBuildEqChain(ctx,src){
   rmEqNodes=rmEqFreqs.map((freq,idx)=>{
@@ -3322,12 +3404,14 @@ async function rmStartLiveFallback(f,myGen){
     rmAudEl.onerror=()=>rej(new Error("Audio element load error"));
   });
   if(myGen!==rmGen)return;
-  const r=await rmStartControl(f,myGen);
+  const durMs=Math.round((rmAudEl.duration||0)*1000);
+  const baseMs=Math.round((rmAudEl.currentTime||0)*1000);
+  const r=await rmStartControl(f,myGen,durMs,baseMs);
   const d=await r.json();if(!d.ok){$("rmState").textContent=d.error||"Audio Error";return toast(d.error||"PS5 AudioOut failed");}
   rmLiveMode=true;rmLiveChunks=[];
   rmSrcNode=ctx.createMediaElementSource(rmAudEl);
   const eqTail=rmBuildEqChain(ctx,rmSrcNode);
-  rmAnalyser=ctx.createAnalyser();rmAnalyser.fftSize=64;
+  rmAnalyser=ctx.createAnalyser();rmAnalyser.fftSize=256;
   rmProcNode=ctx.createScriptProcessor(4096,2,2);
   rmGainNode=ctx.createGain();rmGainNode.gain.value=0;
   const sr=ctx.sampleRate;
@@ -3390,12 +3474,7 @@ async function rmPump(){
   rmBusy=true;
   try{
     if(rmLiveMode){
-      if(rmAnalyser){
-        const bins=new Uint8Array(rmAnalyser.frequencyBinCount);
-        rmAnalyser.getByteFrequencyData(bins);
-        const bars=[];for(let b=0;b<24;b++)bars.push((bins[b%bins.length]||0)/255);
-        rmDrawViz(bars);
-      }
+      if(!rmVizRaf)rmVizRaf=requestAnimationFrame(rmVizLoop);
       if(rmLiveChunks.length){
         const batch=rmLiveChunks.splice(0,rmLiveChunks.length);
         let tot=0;for(const b of batch)tot+=b.length;
@@ -3409,9 +3488,12 @@ async function rmPump(){
       const r=await fetch("/api/audio/status");const st=await r.json();
       if(st.ok&&st.gen===rmGen&&rmAudEl){
         const curSec=rmAudEl.currentTime||0,totSec=rmAudEl.duration||0;
-        $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
+        if(!rmSeeking){
+          $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
+          const sv=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
+          $("rmSeek").value=sv;rmSetSeekPct(sv);
+        }
         $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s"+(rmRateBps>0?" • "+fmtBytes(rmRateBps)+"/s":"");
-        if(!rmSeeking)$("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
         $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing Hi-Res on PS5"+(st.port?" ["+st.port+"]":""));
         rmHandleRemoteCmd(st);
       }
@@ -3420,16 +3502,15 @@ async function rmPump(){
     const r=await fetch("/api/audio/status");const st=await r.json();
     if(!st.ok||!st.playing||st.gen!==rmGen){rmBusy=false;return;}
     rmHandleRemoteCmd(st);
+    rmLastPlayedMs=st.played_ms||0;rmLastPlayTs=performance.now();
     const curSec=(rmBaseFrame/48000)+(st.played_ms/1000),totSec=rmTotal/48000;
-    const playFrame=Math.min(rmTotal-1,Math.floor(curSec*48000));
-    if(rmPcmL&&playFrame>=0&&!st.paused){
-      const bars=[];const step=Math.max(1,Math.floor(512/28));
-      for(let b=0;b<28;b++){const idx=Math.min(rmTotal-1,playFrame+b*step);bars.push(Math.min(1,Math.abs(rmPcmL[idx]||0)*2.6));}
-      rmDrawViz(bars);
+    if(!rmVizRaf)rmVizRaf=requestAnimationFrame(rmVizLoop);
+    if(!rmSeeking){
+      $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
+      const sv=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
+      $("rmSeek").value=sv;rmSetSeekPct(sv);
     }
-    $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
     $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s"+(rmRateBps>0?" • "+fmtBytes(rmRateBps)+"/s":"");
-    if(!rmSeeking)$("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
     $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing on PS5"+(st.port?" ["+st.port+"]":""));
     if(!st.paused&&st.buffered_ms<2500&&rmSent<rmTotal){
       const frames=Math.min(24000,rmTotal-rmSent);

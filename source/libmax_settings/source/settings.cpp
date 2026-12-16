@@ -971,6 +971,11 @@ void apply_doc_fields(const IniDoc *parser, Settings *out) {
       parse_bool(ini_get(parser, "general.disc_eject"), out->disc_eject);
   out->ntp_auto_sync =
       parse_bool(ini_get(parser, "general.ntp_auto_sync"), out->ntp_auto_sync);
+  out->auto_update_on_boot = parse_bool(
+      ini_get(parser, "general.auto_update_on_boot"), out->auto_update_on_boot);
+  out->auto_update_apply_on_boot =
+      parse_bool(ini_get(parser, "general.auto_update_apply_on_boot"),
+                 out->auto_update_apply_on_boot);
   out->svc_binsrv =
       parse_bool(ini_get(parser, "services.binsrv"), out->svc_binsrv);
   out->svc_ftpsrv =
@@ -1329,6 +1334,8 @@ std::string settings_serialize(const Settings &in) {
   b += "disc_close_player=" + bool_text(in.disc_close_player) + "\n";
   b += "disc_eject=" + bool_text(in.disc_eject) + "\n";
   b += "ntp_auto_sync=" + bool_text(in.ntp_auto_sync) + "\n";
+  b += "auto_update_on_boot=" + bool_text(in.auto_update_on_boot) + "\n";
+  b += "auto_update_apply_on_boot=" + bool_text(in.auto_update_apply_on_boot) + "\n";
   b += "\n";
   b += "[services]\n";
   b += "binsrv=" + bool_text(in.svc_binsrv) + "\n";
@@ -1590,6 +1597,11 @@ std::vector<SettingsKeyValue> settings_diff_kv(const Settings &before,
     push("general.disc_eject", bool_text(after.disc_eject));
   if (before.ntp_auto_sync != after.ntp_auto_sync)
     push("general.ntp_auto_sync", bool_text(after.ntp_auto_sync));
+  if (before.auto_update_on_boot != after.auto_update_on_boot)
+    push("general.auto_update_on_boot", bool_text(after.auto_update_on_boot));
+  if (before.auto_update_apply_on_boot != after.auto_update_apply_on_boot)
+    push("general.auto_update_apply_on_boot",
+         bool_text(after.auto_update_apply_on_boot));
   if (before.svc_binsrv != after.svc_binsrv)
     push("services.binsrv", bool_text(after.svc_binsrv));
   if (before.svc_ftpsrv != after.svc_ftpsrv)

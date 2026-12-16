@@ -7,6 +7,7 @@
 #include "remote_audio.hpp"
 #include "daemon_ops.hpp"
 
+#include <max/audio_relay.h>
 #include <max/log.h>
 #include <max/proc_query.h>
 
@@ -55,31 +56,15 @@ constexpr uint32_t kSampleRate = 48000;
 constexpr uint32_t kFrameSamples = 1024;
 constexpr size_t kFrameBytes = kFrameSamples * 4; // S16 stereo = 4 bytes/frame
 constexpr size_t kRingCapacity = 48000 * 4 * 5;   // 5 seconds = 960 KB
-constexpr uint16_t kShelluiAudioPort = 9081;
-constexpr uint32_t kRelayMagic = 0x4D584155u; // "MXAU"
-constexpr uint32_t kRelayCmdPcm = 1;
-constexpr uint32_t kRelayCmdVol = 2;
-constexpr uint32_t kRelayCmdStop = 3;
-constexpr uint32_t kRelayCmdMeta = 5;
+constexpr uint16_t kShelluiAudioPort = MAX_AUDIO_RELAY_PORT;
+constexpr uint32_t kRelayMagic = MAX_AUDIO_RELAY_MAGIC;
+constexpr uint32_t kRelayCmdPcm = MAX_AUDIO_RELAY_CMD_PCM;
+constexpr uint32_t kRelayCmdVol = MAX_AUDIO_RELAY_CMD_VOL;
+constexpr uint32_t kRelayCmdStop = MAX_AUDIO_RELAY_CMD_STOP;
+constexpr uint32_t kRelayCmdMeta = MAX_AUDIO_RELAY_CMD_META;
 
-#pragma pack(push, 1)
-struct RelayMetaPayload {
-  uint64_t elapsed_ms;
-  uint64_t duration_ms;
-  uint8_t playing;
-  uint8_t paused;
-  uint8_t volume;
-  uint8_t reserved;
-};
-#pragma pack(pop)
-
-#pragma pack(push, 1)
-struct RelayHeader {
-  uint32_t magic;
-  uint32_t cmd;
-  uint32_t len;
-};
-#pragma pack(pop)
+using RelayMetaPayload = max_audio_relay_meta_t;
+using RelayHeader = max_audio_relay_header_t;
 
 int g_relay_fd = -1;
 int g_relay_last_vol = -1;
@@ -351,8 +336,12 @@ void audio_worker() {
           g_played_bytes += rem;
           have_audio = true;
         }
+        uint64_t elapsed_ms =
+            g_seek_base_ms + ((g_played_bytes * 1000ULL) / (kSampleRate * 4ULL));
+        if (g_duration_ms > 0 && elapsed_ms > g_duration_ms)
+          elapsed_ms = g_duration_ms;
         const RelayMetaPayload meta{
-            g_seek_base_ms + ((g_played_bytes * 1000ULL) / (kSampleRate * 4ULL)),
+            elapsed_ms,
             g_duration_ms,
             static_cast<uint8_t>(g_playing ? 1 : 0),
             static_cast<uint8_t>(g_paused ? 1 : 0),
@@ -512,9 +501,26 @@ void set_volume(int vol_0_100) {
   apply_hw_volume(g_port_handle, g_volume);
 }
 
-void queue_remote_cmd(const std::string &cmd) {
+const char *remote_cmd_name(RemoteCmd cmd) noexcept {
+  switch (cmd) {
+  case RemoteCmd::TogglePause:
+    return "toggle_pause";
+  case RemoteCmd::Next:
+    return "next";
+  case RemoteCmd::Prev:
+    return "prev";
+  case RemoteCmd::None:
+  default:
+    return "";
+  }
+}
+
+void queue_remote_cmd(RemoteCmd cmd) {
+  const char *name = remote_cmd_name(cmd);
+  if (!name || name[0] == '\0')
+    return;
   std::lock_guard<std::mutex> lk(g_mtx);
-  g_remote_cmd = cmd;
+  g_remote_cmd = name;
   g_remote_cmd_seq += 1;
 }
 
@@ -549,6 +555,8 @@ Status status() {
   s.played_ms = (g_played_bytes * 1000ULL) / (kSampleRate * 4ULL);
   s.duration_ms = g_duration_ms;
   s.elapsed_ms = g_seek_base_ms + s.played_ms;
+  if (s.duration_ms > 0 && s.elapsed_ms > s.duration_ms)
+    s.elapsed_ms = s.duration_ms;
   s.remote_cmd_seq = g_remote_cmd_seq;
   s.remote_cmd = g_remote_cmd;
   s.volume = g_volume;
