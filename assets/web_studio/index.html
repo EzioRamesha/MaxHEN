@@ -3,196 +3,201 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#070b14">
+<meta name="theme-color" content="#0A0D12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="MaxHEN Studio">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
-<title>MaxHEN Studio • Remote PKG &amp; Control</title>
+<title>MaxHEN Studio</title>
 <style>
 :root{
   color-scheme:dark;
-  --bg:#070b14;--panel:rgba(15,21,34,.92);--panel2:rgba(21,29,46,.82);--input:rgba(8,12,20,.9);
-  --border:rgba(255,255,255,.10);--border-strong:rgba(255,255,255,.18);--text:#eef2ff;--muted:#94a3b8;
-  --accent:#38bdf8;--accent2:#818cf8;--glow1:rgba(56,189,248,.16);--glow2:rgba(129,140,248,.12);
-  --ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--pad:18px;--gap:16px;--rad:12px;
+  --bg:#0A0D12;--panel:#111621;--panel2:#182030;--input:#0D121B;
+  --border:rgba(255,255,255,.08);--border-strong:rgba(255,255,255,.16);--text:#F1F5F9;--muted:#8B98AE;
+  --accent:#F5B74F;--accent2:#FFD584;--glow1:rgba(245,183,79,.11);--glow2:rgba(255,213,132,.07);
+  --ok:#34D399;--warn:#F5B74F;--err:#F43F5E;--pad:18px;--gap:16px;--rad:10px;
 }
-[data-theme="ps5"]{--bg:#040919;--panel:rgba(10,20,46,.86);--panel2:rgba(17,32,68,.75);--accent:#0099ff;--accent2:#60a5fa;--glow1:rgba(0,153,255,.22);--glow2:rgba(96,165,250,.18);}
-[data-theme="crimson"]{--bg:#12070d;--panel:rgba(32,14,24,.86);--panel2:rgba(48,20,36,.74);--accent:#fb7185;--accent2:#f43f5e;--glow1:rgba(251,113,133,.20);--glow2:rgba(244,63,94,.16);}
-[data-theme="emerald"]{--bg:#05110d;--panel:rgba(12,30,24,.86);--panel2:rgba(18,44,35,.74);--accent:#34d399;--accent2:#10b981;--glow1:rgba(52,211,153,.20);--glow2:rgba(16,185,129,.16);}
-[data-theme="amber"]{--bg:#120d05;--panel:rgba(32,22,10,.86);--panel2:rgba(46,32,14,.74);--accent:#fbbf24;--accent2:#f97316;--glow1:rgba(251,191,36,.20);--glow2:rgba(249,115,22,.16);}
-[data-theme="violet"]{--bg:#0d0816;--panel:rgba(24,16,42,.86);--panel2:rgba(36,24,62,.74);--accent:#c084fc;--accent2:#8b5cf6;--glow1:rgba(192,132,252,.20);--glow2:rgba(139,92,246,.16);}
+[data-theme="amber"]{--accent:#F5B74F;--accent2:#FFD584;--glow1:rgba(245,183,79,.11);--glow2:rgba(255,213,132,.07);}
+[data-theme="cyan"]{--accent:#22D3EE;--accent2:#67E8F9;--glow1:rgba(34,211,238,.11);--glow2:rgba(103,232,249,.07);}
+[data-theme="ps5"]{--accent:#0A84FF;--accent2:#64D2FF;--glow1:rgba(10,132,255,.13);--glow2:rgba(100,210,255,.08);}
+[data-theme="crimson"]{--accent:#FB7185;--accent2:#FDA4AF;--glow1:rgba(251,113,133,.11);--glow2:rgba(253,164,175,.07);}
+[data-theme="emerald"]{--accent:#34D399;--accent2:#6EE7B7;--glow1:rgba(52,211,153,.11);--glow2:rgba(110,231,183,.07);}
+[data-theme="violet"]{--accent:#C084FC;--accent2:#D8B4FE;--glow1:rgba(192,132,252,.11);--glow2:rgba(216,180,254,.07);}
 [data-theme="light"]{
   color-scheme:light;
-  --bg:#f1f5f9;--panel:rgba(255,255,255,.96);--panel2:rgba(241,245,249,.95);--input:#ffffff;
-  --border:rgba(15,23,42,.12);--border-strong:rgba(15,23,42,.22);--text:#0f172a;--muted:#475569;
-  --accent:#0284c7;--accent2:#6366f1;--glow1:rgba(2,132,199,.10);--glow2:rgba(99,102,241,.08);
+  --bg:#F4F6F9;--panel:#FFFFFF;--panel2:#EEF2F7;--input:#FFFFFF;
+  --border:rgba(15,23,42,.10);--border-strong:rgba(15,23,42,.20);--text:#0F172A;--muted:#526075;
+  --accent:#B45309;--accent2:#D97706;--glow1:rgba(180,83,9,.06);--glow2:rgba(217,119,6,.04);
 }
-[data-density="compact"]{--pad:12px;--gap:10px;--rad:10px;}
+[data-density="compact"]{--pad:12px;--gap:10px;--rad:8px;}
 *{box-sizing:border-box}
 html{overflow-x:hidden}
 .skip-link{
-  position:absolute;left:-9999px;top:8px;z-index:100;padding:8px 14px;border-radius:8px;
-  background:var(--accent);color:#06101c;font-weight:700;font-size:13px;text-decoration:none;
+  position:absolute;left:-9999px;top:8px;z-index:100;padding:8px 14px;border-radius:6px;
+  background:var(--accent);color:#0A0D12;font-weight:700;font-size:13px;text-decoration:none;
 }
 .skip-link:focus{left:12px}
 button,a,select,input,.drop,.chip,.crumb,.theme-card,.mcard{touch-action:manipulation}
 :is(button,a,input,select,textarea,.drop,.chip,.crumb,.theme-card,.mcard):focus-visible{
   outline:2px solid var(--accent);outline-offset:2px;
 }
-::-webkit-scrollbar{width:7px;height:7px}
-::-webkit-scrollbar-thumb{background:rgba(148,163,184,.28);border-radius:999px}
-@keyframes fadeSlideUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@keyframes shimmer{0%{background-position:0% 0%}100%{background-position:200% 0%}}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:rgba(139,152,174,.26);border-radius:999px}
 body{
   margin:0;min-height:100vh;color:var(--text);
-  transition:background-color .25s ease,color .2s ease;
-  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-  background:radial-gradient(900px 420px at 12% -12%,var(--glow1),transparent 62%),var(--bg);
+  transition:background-color .2s ease,color .18s ease;
+  font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  background:radial-gradient(960px 380px at 8% -10%,var(--glow1),transparent 60%),var(--bg);
 }
 .wrap{
-  max-width:1220px;margin:0 auto;
-  padding:20px max(16px,env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  max-width:1240px;margin:0 auto;
+  padding:20px max(18px,env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));
 }
 .top{
-  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
-  margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--border);
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;
+  margin-bottom:14px;padding-bottom:16px;border-bottom:1px solid var(--border);
 }
 .brand{display:flex;align-items:center;gap:12px}
 .logo{
-  width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-weight:800;
-  background:var(--accent);color:#06101c;font-size:18px;letter-spacing:-.03em;
-  border:1px solid rgba(255,255,255,.18);
-  transition:transform .18s ease;
+  width:38px;height:38px;border-radius:8px;display:grid;place-items:center;font-weight:800;
+  background:var(--panel2);color:var(--accent);font-size:17px;letter-spacing:-.04em;
+  border:1px solid var(--border-strong);box-shadow:inset 0 1px 0 rgba(255,255,255,.10);
 }
-.logo:hover{transform:scale(1.04)}
-.title{margin:0;font-size:19px;font-weight:700;letter-spacing:-.02em;text-wrap:balance}
-.sub{font-size:12px;color:var(--muted)}
-.pills{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.title{margin:0;font-size:18px;font-weight:700;letter-spacing:-.025em;text-wrap:balance}
+.sub{font-size:12px;color:var(--muted);margin-top:1px}
+.pills{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .pill{
-  font-size:12px;padding:5px 10px;border-radius:8px;background:var(--panel);
+  font-size:12px;padding:5px 10px;border-radius:6px;background:var(--panel);
   border:1px solid var(--border);color:var(--muted);
   font-variant-numeric:tabular-nums;
-  transition:border-color .16s ease,color .16s ease,background-color .16s ease;
+  transition:border-color .14s ease,color .14s ease,background-color .14s ease;
 }
-.pill b{color:var(--text)}
-.tabs{display:flex;gap:6px;margin-bottom:18px;flex-wrap:wrap}
+.pill:hover{border-color:var(--border-strong);color:var(--text)}
+.pill b{color:var(--text);font-weight:600}
+.tabs{
+  display:flex;gap:2px;margin-bottom:20px;overflow-x:auto;scrollbar-width:none;
+  border-bottom:1px solid var(--border);padding-bottom:0;
+}
+.tabs::-webkit-scrollbar{display:none}
 .tab{
-  border:1px solid var(--border);background:var(--panel);color:var(--muted);
-  padding:8px 13px;border-radius:9px;cursor:pointer;font-weight:600;font-size:13px;
-  transition:border-color .16s ease,background-color .16s ease,color .16s ease;
+  border:none;border-bottom:2px solid transparent;background:transparent;color:var(--muted);
+  padding:10px 13px;border-radius:6px 6px 0 0;cursor:pointer;font-weight:500;font-size:13px;
+  white-space:nowrap;flex-shrink:0;
+  transition:color .14s ease,border-color .14s ease,background-color .14s ease;
 }
-.tab:hover{border-color:var(--accent);color:var(--text)}
+.tab:hover{color:var(--text);background:rgba(255,255,255,.03)}
 .tab.active{
-  background:var(--accent);color:#06101c;border-color:transparent;font-weight:700;
+  color:var(--accent);border-bottom-color:var(--accent);font-weight:600;background:transparent;
 }
-.grid{display:grid;grid-template-columns:1fr;gap:var(--gap);animation:fadeSlideUp .18s ease}
+.grid{display:grid;grid-template-columns:1fr;gap:var(--gap)}
 @media(min-width:760px){.grid.two{grid-template-columns:1.15fr .85fr}}
 .card{
   background:var(--panel);border:1px solid var(--border);
   border-radius:var(--rad);padding:var(--pad);
-  box-shadow:0 4px 18px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.05);
-  transition:border-color .18s ease;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
+  transition:border-color .16s ease;
 }
 .card:hover{border-color:var(--border-strong)}
-.card h2{margin:0 0 12px;font-size:15px;font-weight:700;letter-spacing:-.01em;text-wrap:balance;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.card h2{margin:0 0 14px;font-size:15px;font-weight:600;letter-spacing:-.015em;text-wrap:balance;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .drop{
-  border:1.5px dashed var(--border-strong);border-radius:10px;padding:26px 16px;text-align:center;
+  border:1.5px dashed var(--border-strong);border-radius:8px;padding:26px 16px;text-align:center;
   cursor:pointer;background:var(--panel2);
-  transition:border-color .18s ease,background-color .18s ease;
+  transition:border-color .16s ease,background-color .16s ease;
 }
 .drop:hover,.drop.over{border-color:var(--accent);background:var(--panel)}
 .drop p{margin:6px 0 0;font-size:12px;color:var(--muted)}
 .btn{
-  border:1px solid transparent;border-radius:8px;padding:9px 14px;font-weight:600;font-size:13px;cursor:pointer;
-  background:var(--accent);color:#06101c;
-  transition:transform .12s ease,filter .15s ease,border-color .15s ease,background-color .15s ease;
+  border:1px solid transparent;border-radius:7px;padding:8px 14px;font-weight:600;font-size:13px;cursor:pointer;
+  background:var(--accent);color:#0A0D12;
+  transition:filter .14s ease,border-color .14s ease,background-color .14s ease;
 }
-.btn:hover:not(:disabled){filter:brightness(1.08)}
-.btn:active:not(:disabled){transform:scale(.98)}
+.btn:hover:not(:disabled){filter:brightness(1.07)}
+.btn:active:not(:disabled){filter:brightness(.96)}
 .btn:disabled{opacity:.42;cursor:not-allowed}
-.btn.sec{background:rgba(148,163,184,.12);color:var(--text);border:1px solid var(--border)}
-.btn.sec:hover:not(:disabled){border-color:var(--border-strong);background:rgba(148,163,184,.18)}
-.btn.danger{background:rgba(239,68,68,.15);color:#fca5a5;border:1px solid rgba(239,68,68,.35)}
-[data-theme="light"] .btn.danger{color:#dc2626}
+.btn.sec{background:var(--panel2);color:var(--text);border:1px solid var(--border)}
+.btn.sec:hover:not(:disabled){border-color:var(--border-strong);background:rgba(255,255,255,.07)}
+.btn.danger{background:rgba(244,63,94,.14);color:#FDA4AF;border:1px solid rgba(244,63,94,.32)}
+[data-theme="light"] .btn{color:#FFFFFF}
+[data-theme="light"] .btn.sec{color:var(--text)}
+[data-theme="light"] .btn.danger{color:#DC2626}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 input[type=text],input[type=url],select,textarea{
-  background-color:var(--input);color:var(--text);border:1px solid var(--border);border-radius:8px;
+  background-color:var(--input);color:var(--text);border:1px solid var(--border);border-radius:7px;
 }
-input[type=text],input[type=url]{width:100%;padding:9px 12px;font-size:13px;transition:border-color .16s ease,box-shadow .16s ease}
+input[type=text],input[type=url]{width:100%;padding:9px 12px;font-size:13px;transition:border-color .14s ease,box-shadow .14s ease}
 input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--glow1);outline:none}
-.bar{height:8px;border-radius:999px;background:rgba(148,163,184,.16);overflow:hidden;margin:10px 0 6px}
+.bar{height:6px;border-radius:999px;background:rgba(139,152,174,.16);overflow:hidden;margin:10px 0 6px}
 .bar>i{
   display:block;height:100%;width:0%;transition:width .2s ease;
-  background:linear-gradient(90deg,var(--accent),var(--accent2),var(--accent));background-size:200% 100%;
-  animation:shimmer 1.8s linear infinite;
+  background:var(--accent);
 }
 .list{display:flex;flex-direction:column;gap:8px;max-height:380px;overflow:auto;overscroll-behavior:contain}
 .item{
   display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;
-  padding:10px 12px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);
-  transition:border-color .16s ease,background-color .16s ease;
+  padding:10px 12px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);
+  transition:border-color .14s ease,background-color .14s ease;
 }
 .item>div{min-width:0}
-.item:hover{border-color:var(--accent)}
+.item:hover{border-color:var(--border-strong)}
 .item .name{font-size:13px;font-weight:600;word-break:break-word}
 .item .meta{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-.theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:8px;width:100%}
+.theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:8px;width:100%}
 .theme-card{
-  padding:10px 12px;border-radius:10px;border:1.5px solid var(--border);background:var(--panel2);
+  padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);
   cursor:pointer;display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;
-  transition:border-color .16s ease,background-color .16s ease;
+  transition:border-color .14s ease,background-color .14s ease;
 }
 .theme-card:hover{border-color:var(--accent)}
 .theme-card.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--glow1)}
-.theme-dot{width:22px;height:22px;border-radius:999px;flex-shrink:0}
+.theme-dot{width:18px;height:18px;border-radius:999px;flex-shrink:0}
 .switch{display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px}
 .switch:last-child{border-bottom:0}
 .swatches{display:flex;gap:10px;flex-wrap:wrap}
 .swatch{
-  width:30px;height:30px;border-radius:999px;cursor:pointer;border:2px solid transparent;
+  width:28px;height:28px;border-radius:999px;cursor:pointer;border:2px solid transparent;
 }
-.swatch.active{border-color:#fff;transform:scale(1.1)}
+.swatch.active{border-color:#fff}
 .toast{
-  position:fixed;right:16px;bottom:16px;background:#111827;border:1px solid var(--border);
-  padding:11px 14px;border-radius:12px;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.45);
+  position:fixed;right:16px;bottom:16px;background:var(--panel);border:1px solid var(--border-strong);
+  padding:11px 14px;border-radius:8px;font-size:13px;box-shadow:0 12px 32px rgba(0,0,0,.45);
   display:none;z-index:50;max-width:340px;
 }
 .fm-panes{display:grid;grid-template-columns:1fr;gap:14px}
 .fm-panes.dual{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
-.fm-pane{border:1px solid var(--border);border-radius:14px;padding:12px;background:rgba(8,12,20,.45)}
+.fm-pane{border:1px solid var(--border);border-radius:10px;padding:12px;background:rgba(10,13,18,.55)}
 .fm-pane.active{border-color:var(--accent)}
-.fm-pane.dropover{border-color:var(--accent);background:rgba(56,189,248,.08)}
+.fm-pane.dropover{border-color:var(--accent);background:var(--glow1)}
 .chip{
-  display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;
-  font-size:11px;font-weight:600;background:rgba(255,255,255,.07);border:1px solid var(--border);
+  display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:6px;
+  font-size:11px;font-weight:600;background:var(--panel2);border:1px solid var(--border);
   color:var(--text);cursor:pointer;
 }
-.chip.usb{border-color:rgba(52,211,153,.45);color:#6ee7b7}
-.chip.cur{border-color:var(--accent);background:rgba(56,189,248,.16)}
-.item.sel{border-color:var(--accent);background:rgba(56,189,248,.10)}
+.chip.usb{border-color:rgba(52,211,153,.4);color:#6EE7B7}
+.chip.cur{border-color:var(--accent);background:var(--glow1)}
+.item.sel{border-color:var(--accent);background:var(--glow1)}
 .crumbs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:8px;font-size:12px}
 .crumb{
-  padding:3px 8px;border-radius:7px;background:rgba(255,255,255,.06);border:1px solid var(--border);
+  padding:3px 8px;border-radius:6px;background:var(--panel2);border:1px solid var(--border);
   color:var(--text);cursor:pointer;font-weight:600;
 }
 .crumb:hover{border-color:var(--accent)}
 .crumb-sep{color:var(--muted);font-size:11px}
 .hidden{display:none!important}
 .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
-.gcard{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;transition:transform .15s,border-color .15s}
-.gcard:hover{transform:translateY(-2px);border-color:var(--accent)}
+.gcard{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;transition:border-color .14s}
+.gcard:hover{border-color:var(--accent)}
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
-.mcard{background:var(--panel2);border:1px solid var(--border);border-radius:12px;overflow:hidden;cursor:pointer;transition:transform .15s,border-color .15s}
-.mcard:hover{transform:translateY(-2px);border-color:var(--accent)}
+.mcard{background:var(--panel2);border:1px solid var(--border);border-radius:8px;overflow:hidden;cursor:pointer;transition:border-color .14s}
+.mcard:hover{border-color:var(--accent)}
 .mob-bar{
   display:none;position:fixed;bottom:0;left:0;right:0;z-index:75;
   background:var(--panel);border-top:1px solid var(--border);
   padding:6px 8px calc(6px + env(safe-area-inset-bottom));justify-content:space-around;
 }
 .mob-bar button{background:none;border:none;color:var(--muted);font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
-.mob-bar button.active{color:var(--accent);font-weight:700}
+.mob-bar button.active{color:var(--accent);font-weight:600}
 @media(max-width:720px){.mob-bar{display:flex}body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
@@ -207,54 +212,53 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
       <div class="logo" aria-hidden="true">M</div>
       <div>
         <h1 class="title" translate="no">MaxHEN Studio</h1>
-        <div class="sub" id="subInfo">PS5 Remote PKG Installer &amp; Live Customizer</div>
+        <div class="sub" id="subInfo">Console control workstation</div>
       </div>
     </div>
     <div class="pills">
-      <div class="pill"><span aria-hidden="true">🎮</span> <b id="gameState">Home</b></div>
-      <div class="pill"><span aria-hidden="true">🌡️</span> <b id="tempState">--</b></div>
-      <div class="pill"><span aria-hidden="true">💾</span> <b id="freeSpace">--</b></div>
-      <div class="pill"><span aria-hidden="true">🧩</span> <b id="bridgeState">--</b></div>
-      <a id="ps4mPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">🔗 PS4Mount :8770</a>
-      <a id="pldMgrPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">🚀 Payload Manager :8084</a>
-      <a id="cheatRunPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent2);color:var(--accent2)">🎯 CheatRunner :9999</a>
-      <button id="safetyPill" class="pill hidden" aria-label="Safety status" style="cursor:pointer;border-color:#ef4444;color:#fca5a5"></button>
-      <button id="qrBtn" class="pill" aria-label="Open Mobile QR Quick Connect" style="cursor:pointer" title="Mobile QR Quick Connect">📱 QR</button>
-      <button id="guideBtn" class="pill" aria-label="Open Quick Start Guide" style="cursor:pointer" title="1-Minute Quick Start Guide">❓ Guide</button>
-      <button id="cmdBtn" class="pill" aria-label="Open Command Palette" style="cursor:pointer" title="Command Palette (Ctrl+K)">⌘</button>
-      <select id="langSel" aria-label="Language" title="Language" style="padding:5px 8px;font-size:12px;border-radius:8px;cursor:pointer">
-        <option value="en">🌐 EN</option>
-        <option value="zh">🌐 中文</option>
-        <option value="es">🌐 ES</option>
+      <div class="pill">App <b id="gameState">Home</b></div>
+      <div class="pill">Temp <b id="tempState">--</b></div>
+      <div class="pill">Free <b id="freeSpace">--</b></div>
+      <div class="pill">Bridge <b id="bridgeState">--</b></div>
+      <a id="ps4mPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">PS4Mount :8770</a>
+      <a id="pldMgrPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">Payloads :8084</a>
+      <a id="cheatRunPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent2);color:var(--accent2)">CheatRunner :9999</a>
+      <button id="safetyPill" class="pill hidden" aria-label="Safety status" style="cursor:pointer;border-color:#F43F5E;color:#FDA4AF"></button>
+      <button id="qrBtn" class="pill" aria-label="Open Mobile QR Quick Connect" style="cursor:pointer" title="Mobile QR Quick Connect">QR</button>
+      <button id="guideBtn" class="pill" aria-label="Open Quick Start Guide" style="cursor:pointer" title="Quick Start Guide">Guide</button>
+      <button id="cmdBtn" class="pill" aria-label="Open Command Palette" style="cursor:pointer" title="Command Palette (Ctrl+K)">⌘K</button>
+      <select id="langSel" aria-label="Language" title="Language" style="padding:5px 8px;font-size:12px;border-radius:6px;cursor:pointer">
+        <option value="en">EN</option>
+        <option value="zh">中文</option>
+        <option value="es">ES</option>
       </select>
-      <select id="quickTheme" aria-label="Theme" title="Switch Theme" style="padding:5px 9px;font-size:12px;border-radius:8px;cursor:pointer">
-        <option value="cyan">🎨 Cyber Cyan</option>
-        <option value="ps5">💙 PS5 Cobalt</option>
-        <option value="crimson">❤️ Crimson</option>
-        <option value="emerald">💚 Emerald</option>
-        <option value="amber">🧡 Sunset</option>
-        <option value="violet">💜 Violet</option>
-        <option value="light">☀️ Light Frost</option>
+      <select id="quickTheme" aria-label="Theme" title="Switch Theme" style="padding:5px 9px;font-size:12px;border-radius:6px;cursor:pointer">
+        <option value="amber">Solar Amber</option>
+        <option value="ps5">Cobalt Pro</option>
+        <option value="emerald">Matrix Pulse</option>
+        <option value="crimson">Redline</option>
+        <option value="cyan">Ice Telemetry</option>
+        <option value="light">Light Frost</option>
       </select>
-      <button class="btn sec" style="padding:6px 10px;font-size:12px" id="installShortcutBtn" aria-label="Create App Shortcut" title="Create Desktop/Phone App Shortcut">📌 Shortcut</button>
+      <button class="btn sec" style="padding:5px 10px;font-size:12px" id="installShortcutBtn" aria-label="Create App Shortcut" title="Create Desktop/Phone App Shortcut">Shortcut</button>
     </div>
   </header>
 
   <nav class="tabs" aria-label="Studio sections">
-    <button class="tab active" data-tab="pkg">📦 Remote PKG</button>
-    <button class="tab" data-tab="fm">📂 File Manager</button>
-    <button class="tab" data-tab="bridge">🌉 Bridge</button>
-    <button class="tab" data-tab="games">🕹️ Games</button>
-    <button class="tab" data-tab="saves">💾 Saves</button>
-    <button class="tab" data-tab="media">📸 Media</button>
-    <button class="tab" data-tab="music">🎵 Remote Music</button>
-    <button class="tab" data-tab="cheats">🎮 Cheats &amp; Patches</button>
-    <button class="tab" data-tab="tools">🔌 Payloads &amp; Plugins</button>
-    <button class="tab" data-tab="logs">📜 Logs</button>
-    <button class="tab" data-tab="cfg">⚙️ Console Settings</button>
-    <button class="tab" data-tab="ui">🎨 Themes &amp; UI</button>
-    <button class="tab" data-tab="screen">📺 Screen</button>
-    <button class="tab" data-tab="browser">🌐 Browser</button>
+    <button class="tab active" data-tab="pkg">Remote PKG</button>
+    <button class="tab" data-tab="fm">File Manager</button>
+    <button class="tab" data-tab="bridge">Bridge</button>
+    <button class="tab" data-tab="games">Games</button>
+    <button class="tab" data-tab="saves">Saves</button>
+    <button class="tab" data-tab="media">Media</button>
+    <button class="tab" data-tab="music">Remote Music</button>
+    <button class="tab" data-tab="cheats">Cheats &amp; Patches</button>
+    <button class="tab" data-tab="tools">Payloads &amp; Plugins</button>
+    <button class="tab" data-tab="logs">Logs</button>
+    <button class="tab" data-tab="cfg">Console Settings</button>
+    <button class="tab" data-tab="ui">Themes &amp; UI</button>
+    <button class="tab" data-tab="screen">Screen</button>
+    <button class="tab" data-tab="browser">Browser</button>
   </nav>
 
   <main id="mainContent">
@@ -573,9 +577,9 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
   <div id="tab-saves" class="grid two hidden">
     <div class="card">
       <h2>
-        <span>🎮 Console Save Data</span>
+        <span>Console Save Data</span>
         <span class="row">
-          <select id="savUidSel" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px"><option value="">All Users</option></select>
+          <select id="savUidSel" style="padding:5px 8px;border-radius:7px;font-size:12px"><option value="">All users</option></select>
           <input id="savSearch" type="text" placeholder="Filter CUSA / PPSA..." style="width:140px;padding:5px 9px;font-size:12px">
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savPageRefreshBtn">Refresh</button>
         </span>
@@ -584,52 +588,52 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
     </div>
     <div class="card">
       <h2>
-        <span>🔄 PS4 → PS5 Save Restore &amp; Import</span>
-        <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savScanUsbBtn">🔍 Scan USB PS4 Saves</button>
+        <span>PS4 to PS5 Save Import</span>
+        <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savScanUsbBtn">Scan USB saves</button>
       </h2>
-      <div class="sub" style="margin-bottom:8px">Import a PS4 save (<b>CUSA*</b>) from USB or a <b>.zip</b> directly onto PS5 for PS4 games.</div>
+      <div class="sub" style="margin-bottom:8px">Import a PS4 save (<b>CUSA*</b>) from USB or a <b>.zip</b> archive directly onto PS5.</div>
       <div class="row" style="margin-bottom:8px;flex-wrap:wrap">
-        <select id="savTargetUid" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:6px 8px;border-radius:8px;font-size:12px"></select>
+        <select id="savTargetUid" style="padding:6px 8px;border-radius:7px;font-size:12px"></select>
         <input id="savImportTid" type="text" placeholder="Title ID (e.g. CUSA00001)" style="max-width:170px;padding:6px 9px;font-size:12px">
-        <button class="btn" style="padding:6px 11px;font-size:12px" id="savZipUpBtn">📤 Import .zip</button>
+        <button class="btn" style="padding:6px 11px;font-size:12px" id="savZipUpBtn">Import .zip</button>
         <input id="savZipUpIn" type="file" accept=".zip" class="hidden">
       </div>
       <div class="list" id="savUsbList" style="max-height:260px"></div>
     </div>
     <div class="card" style="grid-column:1/-1">
       <h2>
-        <span>☁️ Auto Save Vault &amp; Backups (Cloud-Style Reinstall Protection)</span>
+        <span>Auto Save Vault</span>
         <span class="row">
-          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savMirrorUsbBtn">💾 Mirror Vault → USB</button>
-          <button class="btn" style="padding:5px 10px;font-size:12px" id="savVaultAllBtn">☁️ Backup All Saves Now</button>
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savMirrorUsbBtn">Mirror vault to USB</button>
+          <button class="btn" style="padding:5px 10px;font-size:12px" id="savVaultAllBtn">Back up all saves</button>
         </span>
       </h2>
-      <div class="sub" style="margin-bottom:8px">Saves are auto-backed up when games exit and auto-restored if you delete &amp; reinstall via PKG or ps4mount/folder mount.</div>
+      <div class="sub" style="margin-bottom:8px">Saves back up automatically when games exit and restore automatically after reinstalls via PKG or folder mount.</div>
       <div class="list" id="savPageVaultList" style="max-height:240px"></div>
     </div>
     <div class="card" style="grid-column:1/-1">
       <h2>
-        <span>🔐 Google Drive Cloud Save Backup (Single Sign-In)</span>
+        <span>Google Drive Save Backup</span>
         <span class="row">
           <span class="pill" id="gdStatePill">Not Connected</span>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="gdRefreshBtn">Refresh</button>
         </span>
       </h2>
       <div class="sub" style="margin-bottom:10px">
-        1-click Google Sign-In using restricted <code>drive.file</code> scope (MaxHEN can only access files it creates in <code>MaxHEN_Saves/</code>, never your personal Drive). Tokens stay locally on your PS5.
+        Uses restricted <code>drive.file</code> scope so MaxHEN can only access archives inside <code>MaxHEN_Saves/</code>. Tokens remain local on your console.
       </div>
       <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center">
-        <button class="btn" style="padding:8px 16px;font-size:13px;font-weight:700" id="gdConnectBtn">G &nbsp;Sign in with Google</button>
-        <button class="btn hidden" style="padding:7px 13px;font-size:12px" id="gdBackupAllBtn">☁️ Backup All Saves → Drive</button>
-        <button class="btn sec hidden" style="padding:7px 13px;font-size:12px" id="gdLoadFilesBtn">☁️↓ Refresh / Restore from Drive</button>
+        <button class="btn" style="padding:8px 16px;font-size:13px;font-weight:700" id="gdConnectBtn">Sign in with Google</button>
+        <button class="btn hidden" style="padding:7px 13px;font-size:12px" id="gdBackupAllBtn">Back up all to Drive</button>
+        <button class="btn sec hidden" style="padding:7px 13px;font-size:12px" id="gdLoadFilesBtn">Refresh Drive backups</button>
         <label id="gdAutoSyncLbl" class="hidden" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
-          <input type="checkbox" id="gdAutoSyncChk"> Auto-Sync All Saves Every 10 Min
+          <input type="checkbox" id="gdAutoSyncChk"> Auto-sync every 10 minutes
         </label>
-        <button class="btn danger hidden" style="padding:7px 13px;font-size:12px" id="gdDisconnectBtn">Sign Out</button>
+        <button class="btn danger hidden" style="padding:7px 13px;font-size:12px" id="gdDisconnectBtn">Sign out</button>
       </div>
-      <div id="gdCloudHeader" class="hidden" style="font-size:12px;font-weight:700;margin-bottom:6px;color:var(--accent)">☁️ Google Drive Cloud Backups (Click 📥 Restore to restore any save to PS5)</div>
+      <div id="gdCloudHeader" class="hidden" style="font-size:12px;font-weight:600;margin-bottom:6px;color:var(--accent)">Google Drive backups — select Restore on any archive to write it back to the console</div>
       <details id="gdSetupDetails" style="margin-bottom:10px;font-size:12px;color:var(--muted)">
-        <summary style="cursor:pointer;color:var(--accent);font-weight:600">⚙️ OAuth Credentials (Optional — Use Your Own Google Cloud App)</summary>
+        <summary style="cursor:pointer;color:var(--accent);font-weight:600">OAuth credentials (optional custom Google Cloud app)</summary>
         <div style="margin-top:6px;line-height:1.5;margin-bottom:8px">
           1. Go to <b>console.cloud.google.com</b> → Enable <b>Google Drive API</b> → <b>Credentials → Create OAuth client ID</b> (type: <b>TVs and Limited Input devices</b>).<br>
           2. Paste your Client ID &amp; Secret once below (or set <code>MAXHEN_GDRIVE_CLIENT_ID</code> / <code>MAXHEN_GDRIVE_CLIENT_SECRET</code> in GitHub Secrets for zero-config builds).
@@ -1061,17 +1065,16 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
 
   <div id="tab-ui" class="grid hidden">
     <div class="card">
-      <h2>🎨 Web UI Themes &amp; Appearance</h2>
+      <h2>Appearance &amp; Theme</h2>
       <div style="margin-bottom:14px">
-        <div style="font-size:13px;font-weight:600;margin-bottom:6px">Select Theme</div>
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px">Obsidian Atelier Accent (syncs with Console Command Deck)</div>
         <div class="theme-grid" id="swatches">
-          <div class="theme-card" data-t="cyan"><span class="theme-dot" style="background:linear-gradient(135deg,#38bdf8,#818cf8)"></span>Cyber Cyan</div>
-          <div class="theme-card" data-t="ps5"><span class="theme-dot" style="background:linear-gradient(135deg,#0099ff,#60a5fa)"></span>PS5 Cobalt</div>
-          <div class="theme-card" data-t="crimson"><span class="theme-dot" style="background:linear-gradient(135deg,#fb7185,#f43f5e)"></span>Crimson Neon</div>
-          <div class="theme-card" data-t="emerald"><span class="theme-dot" style="background:linear-gradient(135deg,#34d399,#10b981)"></span>Emerald</div>
-          <div class="theme-card" data-t="amber"><span class="theme-dot" style="background:linear-gradient(135deg,#fbbf24,#f97316)"></span>Sunset Amber</div>
-          <div class="theme-card" data-t="violet"><span class="theme-dot" style="background:linear-gradient(135deg,#c084fc,#8b5cf6)"></span>Royal Violet</div>
-          <div class="theme-card" data-t="light"><span class="theme-dot" style="background:linear-gradient(135deg,#e2e8f0,#0284c7)"></span>Light Frost</div>
+          <div class="theme-card" data-t="amber"><span class="theme-dot" style="background:#F5B74F"></span>Solar Amber</div>
+          <div class="theme-card" data-t="ps5"><span class="theme-dot" style="background:#0A84FF"></span>Cobalt Pro</div>
+          <div class="theme-card" data-t="emerald"><span class="theme-dot" style="background:#34D399"></span>Matrix Pulse</div>
+          <div class="theme-card" data-t="crimson"><span class="theme-dot" style="background:#FB7185"></span>Redline</div>
+          <div class="theme-card" data-t="cyan"><span class="theme-dot" style="background:#22D3EE"></span>Ice Telemetry</div>
+          <div class="theme-card" data-t="light"><span class="theme-dot" style="background:#E2E8F0;border:1px solid #94A3B8"></span>Light Frost</div>
         </div>
       </div>
       <div class="switch">
@@ -1213,12 +1216,12 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
     <div class="list" id="cmdList" style="max-height:260px"></div>
   </div>
 </div>
-<nav class="mob-bar" id="mobBar">
-  <button data-mt="pkg" class="active"><span>📦</span>PKG</button>
-  <button data-mt="fm"><span>📂</span>Files</button>
-  <button data-mt="games"><span>🕹️</span>Games</button>
-  <button data-mt="media"><span>📸</span>Media</button>
-  <button data-mt="tools"><span>🔌</span>Tools</button>
+<nav class="mob-bar" id="mobBar" aria-label="Quick navigation">
+  <button data-mt="pkg" class="active">PKG</button>
+  <button data-mt="fm">Files</button>
+  <button data-mt="games">Games</button>
+  <button data-mt="saves">Saves</button>
+  <button data-mt="tools">Tools</button>
 </nav>
 <script>
 const $=id=>document.getElementById(id);
@@ -1226,7 +1229,7 @@ const escHtml=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replac
 function toast(msg){const t=$("toast");t.textContent=msg;t.style.display="block";clearTimeout(t._tm);t._tm=setTimeout(()=>t.style.display="none",3500);}
 function fmtBytes(b){if(!b)return"0 B";const u=["B","KB","MB","GB","TB"];const i=Math.min(u.length-1,Math.floor(Math.log(b)/Math.log(1024)));return(b/Math.pow(1024,i)).toFixed(i>1?2:0)+" "+u[i];}
 function applyPrefs(){
-  const th=localStorage.getItem("oh_theme")||"cyan";
+  const th=localStorage.getItem("oh_theme")||"amber";
   const dn=localStorage.getItem("oh_density")||"comfortable";
   document.documentElement.dataset.theme=th;
   document.documentElement.dataset.density=dn;
@@ -1234,7 +1237,7 @@ function applyPrefs(){
   $("quickTheme").value=th;
   document.querySelectorAll(".theme-card").forEach(s=>s.classList.toggle("active",s.dataset.t===th));
 }
-$("quickTheme").onchange=()=>{localStorage.setItem("oh_theme",$("quickTheme").value);applyPrefs();};
+$("quickTheme").onchange=()=>{const t=$("quickTheme").value;localStorage.setItem("oh_theme",t);applyPrefs();if(t!=="light")fetch("/api/hero-theme",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({accent:t})}).catch(()=>{});};
 let screenTm=null;
 function screenLoad(){$("screenImg").src="/api/screen/latest?t="+Date.now();}
 $("screenRefreshBtn").onclick=screenLoad;
