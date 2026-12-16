@@ -548,45 +548,6 @@ MonoObject *get_widget_prop(MonoObject *obj, const char *prop_name) {
   return exc ? nullptr : res;
 }
 
-bool prepend_child(MonoObject *parent, MonoObject *child) {
-  MonoImage *pui = max::shellui::runtime().mono.pui_img;
-  if (!pui || !parent || !child || !mono_class_from_name ||
-      !mono_class_get_method_from_name || !mono_runtime_invoke) {
-    return false;
-  }
-  MonoClass *wcls = mono_class_from_name(pui, kPuiUi3Namespace, "Widget");
-  if (!wcls)
-    return false;
-  if (MonoMethod *ins_idx =
-          mono_class_get_method_from_name(wcls, "InsertChild", 2)) {
-    int zero = 0;
-    void *args[] = {child, &zero};
-    MonoObject *exc = nullptr;
-    mono_runtime_invoke(ins_idx, parent, args, &exc);
-    if (!exc)
-      return true;
-  }
-  if (MonoMethod *prep = mono_class_get_method_from_name(wcls, "PrependChild", 1)) {
-    void *args[] = {child};
-    MonoObject *exc = nullptr;
-    mono_runtime_invoke(prep, parent, args, &exc);
-    if (!exc)
-      return true;
-  }
-  MonoObject *first = get_widget_prop(parent, "FirstChild");
-  if (first) {
-    if (MonoMethod *ins =
-            mono_class_get_method_from_name(wcls, "InsertChildBefore", 2)) {
-      void *args[] = {child, first};
-      MonoObject *exc = nullptr;
-      mono_runtime_invoke(ins, parent, args, &exc);
-      if (!exc)
-        return true;
-    }
-  }
-  return false;
-}
-
 void remove_from_parent(MonoObject *widget) {
   MonoImage *pui = max::shellui::runtime().mono.pui_img;
   if (!pui || !widget || !mono_class_from_name ||
@@ -926,8 +887,7 @@ void shutdown() {
 }
 
 static void try_attach_fullscreen_bg(const HeroTelemetrySnapshot &snap) {
-  if (g_live.fullscreen_bg.obj || g_live.themed_root_panel.obj ||
-      !g_live.host_item.obj)
+  if (g_live.themed_root_panel.obj || !g_live.host_item.obj)
     return;
   MonoObject *top_root = g_live.host_item.obj;
   MonoObject *prev_root = nullptr;
@@ -947,41 +907,9 @@ static void try_attach_fullscreen_bg(const HeroTelemetrySnapshot &snap) {
     return;
   }
 
-  const HeroPalette &pal = snap.palette;
-  const AccentRgb &acc = pal.rgb;
-  MonoObject *fs_bg = make_rect_panel(0.0f, 0.0f, 1920.0f, 1080.0f, acc.card_r,
-                                      acc.card_g, acc.card_b, 0.94f);
-  if (fs_bg) {
-    if (MonoObject *fs_img = new_ui3_object("ImageBox")) {
-      call_init_elements(fs_img, "ImageBox");
-      set_float(fs_img, "Widget", "X", 0.0f);
-      set_float(fs_img, "Widget", "Y", 0.0f);
-      set_float(fs_img, "Widget", "Width", 1920.0f);
-      set_float(fs_img, "Widget", "Height", 1080.0f);
-      set_int(fs_img, "ImageBox", "ImageScaleType", 2);
-      if (!pal.bg_image.empty())
-        load_image_async(fs_img, pal.bg_image);
-      append_child(fs_bg, fs_img);
-      g_live.fs_bg_img.pin(fs_img);
-    }
-    if (MonoObject *fs_scrim = make_rect_panel(
-            0.0f, 0.0f, 1920.0f, 1080.0f, acc.card_r, acc.card_g, acc.card_b,
-            std::clamp(acc.scrim_a + 0.24f, 0.22f, 0.68f))) {
-      append_child(fs_bg, fs_scrim);
-      g_live.fs_bg_scrim.pin(fs_scrim);
-    }
-    if (prepend_child(top_root, fs_bg) ||
-        (prev_root && prepend_child(prev_root, fs_bg))) {
-      g_live.fullscreen_bg.pin(fs_bg);
-      LOG_INFO("[toolbox_hero] attached fullscreen 1920x1080 bg (hops=%d, img=%s)",
-               hops, pal.bg_image.c_str());
-      return;
-    }
-  }
-
-  // Fallback: tint the top-level Settings Panel directly if child-prepend is
-  // not exposed on this UI3 container. Enable BackgroundVisibility + Style so
-  // Sony's container actually renders BackgroundColor.
+  const AccentRgb &acc = snap.palette.rgb;
+  // Safe full-screen tint on the top-level Settings Panel (avoids mutating
+  // Sony's internal UI3 child list which can freeze SceShellUI).
   auto apply_root_bg = [&](MonoObject *target, const char *label) -> bool {
     if (!target)
       return false;
