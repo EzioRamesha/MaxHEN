@@ -6,7 +6,7 @@
 #include "daemon_auto_updater.hpp"
 
 #include <cJSON.hpp>
-#include <max/elfldr_remote.h>
+#include <elfldr_remote.h>
 #include <max/fs.h>
 #include <max/ipc_client.hpp>
 #include <max/log.h>
