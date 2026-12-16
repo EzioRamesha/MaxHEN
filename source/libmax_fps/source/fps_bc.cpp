@@ -22,14 +22,34 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <signal.h>
 #include <string_view>
 #include <sys/mman.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#include <unistd.h>
 #include <vector>
 
 namespace max {
 namespace fps {
 
 namespace {
+
+bool stop_and_wait_stopped(pid_t pid, int timeout_ms = 100) {
+  if (kill(pid, SIGSTOP) != 0)
+    return false;
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+  for (int elapsed = 0; elapsed < timeout_ms; ++elapsed) {
+    struct kinfo_proc kp{};
+    size_t len = sizeof(kp);
+    if (sysctl(mib, 4, &kp, &len, nullptr, 0) == 0 && len >= sizeof(kp) &&
+        kp.ki_stat == SSTOP) {
+      return true;
+    }
+    usleep(1000);
+  }
+  return false;
+}
 
 /* Smallest prologue etaHEN-style detours accept. */
 constexpr uint32_t kHookMin = 14;
@@ -333,9 +353,13 @@ BcHookStatus BcGnmHook::install(pid_t pid, size_t nid_start_idx) {
 
   uint8_t patch[kJmpBytes] = {0xFF, 0x25, 0, 0, 0, 0};
   std::memcpy(patch + 6, &tramp_code, sizeof(tramp_code));
-  if (max_proc_copyin(pid, fn, patch, sizeof(patch)) != 0) {
-    LOG_WARN("fps-bc: entry patch failed @0x%llx",
-             static_cast<unsigned long long>(fn));
+  const bool stopped = stop_and_wait_stopped(pid);
+  const bool patched =
+      stopped && (max_proc_copyin(pid, fn, patch, sizeof(patch)) == 0);
+  (void)kill(pid, SIGCONT);
+  if (!patched) {
+    LOG_WARN("fps-bc: entry patch failed @0x%llx (stopped=%d)",
+             static_cast<unsigned long long>(fn), stopped ? 1 : 0);
     (void)kernel_mprotect(pid, fn_page, fn_prot_len, kRx);
     reset();
     return BcHookStatus::WriteFailed;

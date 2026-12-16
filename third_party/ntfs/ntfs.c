@@ -870,7 +870,9 @@ fail:
 
 void ntfs_umount(ntfs_vol_t *v) {
   if (!v) return;
-  if (v->rw_ready) bdev_flush(v->dev);
+  if (v->rw_ready && bdev_flush(v->dev) == 0) {
+    (void)ntfs_set_volume_dirty(v, 0);
+  }
   attr_free(&v->cbmp);
   bdev_close(v->dev);
   attr_free(&v->mft);

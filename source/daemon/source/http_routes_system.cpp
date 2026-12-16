@@ -1129,9 +1129,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
     (void)::mkdir("/data/MaxHEN", 0777);
-    if (FILE *fp = std::fopen("/data/MaxHEN/hero_theme.cfg", "w")) {
-      std::fprintf(fp, "accent=%s\n", accent.c_str());
-      std::fclose(fp);
+    const std::string cfg_body = "accent=" + accent + "\n";
+    if (write_file_atomic("/data/MaxHEN/hero_theme.cfg", cfg_body.data(),
+                          cfg_body.size())) {
       send_json(fd, 200, "{\"ok\":true,\"accent\":\"" + json_escape(accent) + "\"}");
     } else {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to write hero_theme.cfg\"}");

@@ -1123,6 +1123,16 @@ bool write_path(const char *path, const std::string &body) {
     (void)unlink(tmp_path.c_str());
     return false;
   }
+  const std::string pstr(path);
+  const size_t sl = pstr.find_last_of('/');
+  if (sl != std::string::npos) {
+    const std::string dir = (sl == 0) ? "/" : pstr.substr(0, sl);
+    const int dfd = open(dir.c_str(), O_RDONLY);
+    if (dfd >= 0) {
+      (void)fsync(dfd);
+      (void)close(dfd);
+    }
+  }
   return true;
 }
 

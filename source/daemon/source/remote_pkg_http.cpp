@@ -1540,13 +1540,11 @@ std::string g_np_album;
 std::string g_np_cover;
 
 void write_now_playing_locked() {
-  if (FILE *fp = std::fopen("/data/MaxHEN/now_playing.txt.tmp", "w")) {
-    std::fprintf(fp, "%s\n%s\n%s\n%s\n", g_np_title.c_str(),
-                 g_np_artist.c_str(), g_np_album.c_str(), g_np_cover.c_str());
-    std::fclose(fp);
-    (void)::chmod("/data/MaxHEN/now_playing.txt.tmp", 0666);
-    (void)::rename("/data/MaxHEN/now_playing.txt.tmp",
-                   "/data/MaxHEN/now_playing.txt");
+  const std::string body =
+      g_np_title + "\n" + g_np_artist + "\n" + g_np_album + "\n" + g_np_cover + "\n";
+  if (write_file_atomic("/data/MaxHEN/now_playing.txt", body.data(),
+                        body.size())) {
+    (void)::chmod("/data/MaxHEN/now_playing.txt", 0666);
   }
 }
 
@@ -1576,20 +1574,9 @@ void now_playing_set_cover(const std::vector<uint8_t> &img) {
     char dest[128]{};
     std::snprintf(dest, sizeof(dest), "/data/MaxHEN/now_playing_cover_%u.%s",
                   slot, is_png ? "png" : "jpg");
-    const int cfd = ::open(dest, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (cfd >= 0) {
-      size_t off = 0;
-      while (off < img.size()) {
-        const ssize_t w = ::write(cfd, img.data() + off, img.size() - off);
-        if (w <= 0)
-          break;
-        off += static_cast<size_t>(w);
-      }
-      ::close(cfd);
-      if (off == img.size()) {
-        (void)::chmod(dest, 0666);
-        g_np_cover = std::string("/user") + dest;
-      }
+    if (write_file_atomic(dest, img.data(), img.size())) {
+      (void)::chmod(dest, 0666);
+      g_np_cover = std::string("/user") + dest;
     }
   }
   if (!g_np_title.empty() || !g_np_cover.empty())
@@ -1745,8 +1732,12 @@ void *server_loop(void *) {
     if (pthread_create(&ct, &attr, client_worker,
                        reinterpret_cast<void *>(static_cast<intptr_t>(cfd))) != 0) {
       g_active_conns.fetch_sub(1, std::memory_order_acq_rel);
-      tune_socket(cfd);
-      handle_client(cfd);
+      static constexpr const char kBusyResp[] =
+          "HTTP/1.1 503 Service Unavailable\r\n"
+          "Content-Type: application/json\r\n"
+          "Connection: close\r\n\r\n"
+          "{\"ok\":false,\"message\":\"Server busy (thread limit)\"}";
+      (void)send(cfd, kBusyResp, sizeof(kBusyResp) - 1, 0);
       close(cfd);
     }
     pthread_attr_destroy(&attr);

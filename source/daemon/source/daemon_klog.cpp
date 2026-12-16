@@ -3,6 +3,7 @@
 #include "globalconf.hpp"
 #include "klog_ring_analyzer.hpp"
 
+#include <max/fs.h>
 #include <max/log.h>
 #include <max/settings.hpp>
 
@@ -13,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <dirent.h>
 #include <fcntl.h>
 #include <mutex>
 #include <netinet/in.h>
@@ -24,7 +26,41 @@
 #include <vector>
 
 namespace max::daemon::klog {
+
+#if !defined(__ORBIS__) && !defined(PS4)
+extern "C" int get_page_table_stats(int vm, int type, int *total, int *free)
+    __attribute__((weak));
+#endif
+
 namespace {
+
+void maybe_write_flight_recorder(std::time_t now, std::time_t &last_flight_ts) {
+  if (last_flight_ts != 0 && (now - last_flight_ts) < 30)
+    return;
+  last_flight_ts = now;
+  int pt_total = 0;
+  int pt_free = 0;
+#if !defined(__ORBIS__) && !defined(PS4)
+  if (get_page_table_stats &&
+      get_page_table_stats(0, 0, &pt_total, &pt_free) == 0 && pt_total > 0) {
+    if (pt_free * 10 < pt_total) {
+      LOG_WARN("[flight] low CPU page-table headroom: free=%d/%d (<10%%)",
+               pt_free, pt_total);
+    }
+  }
+#endif
+  char json[320]{};
+  const int n = std::snprintf(
+      json, sizeof(json),
+      "{\"ts\":%lld,\"unmount_deadlock\":%s,\"cpu_pt_total\":%d,\"cpu_pt_free\":%d}\n",
+      static_cast<long long>(now),
+      g_unmount_deadlock.load(std::memory_order_acquire) ? "true" : "false",
+      pt_total, pt_free);
+  if (n > 0) {
+    (void)write_file_atomic("/data/MaxHEN/last_flight.json", json,
+                            static_cast<size_t>(n));
+  }
+}
 
 constexpr size_t kRingCap = 128 * 1024;
 constexpr uint16_t kKlogTcpPort = 3232;
@@ -49,25 +85,37 @@ bool g_thread_started = false;
 
 std::string write_crash_file(const std::string &reason,
                              const std::vector<char> &snap) {
+  static std::atomic<uint32_t> s_crash_seq{0};
   (void)::mkdir("/data/MaxHEN", 0777);
   (void)::mkdir("/data/MaxHEN/crashes", 0777);
   const std::time_t now = std::time(nullptr);
-  char path[128]{};
-  std::snprintf(path, sizeof(path), "/data/MaxHEN/crashes/crash_%lld.log",
-                static_cast<long long>(now));
-  const int fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-  if (fd < 0)
+  const uint32_t seq = s_crash_seq.fetch_add(1, std::memory_order_relaxed);
+  char path[160]{};
+  std::snprintf(path, sizeof(path), "/data/MaxHEN/crashes/crash_%lld_%u.log",
+                static_cast<long long>(now), static_cast<unsigned>(seq));
+  std::string body = "# MaxHEN Crash Blackbox (" + reason + ")\n";
+  body.append(snap.data(), snap.size());
+  if (!write_file_atomic(path, body.data(), body.size()))
     return {};
-  const std::string hdr = "# MaxHEN Crash Blackbox (" + reason + ")\n";
-  (void)::write(fd, hdr.data(), hdr.size());
-  size_t off = 0;
-  while (off < snap.size()) {
-    const ssize_t nw = ::write(fd, snap.data() + off, snap.size() - off);
-    if (nw <= 0)
-      break;
-    off += static_cast<size_t>(nw);
+
+  // Bounded retention: keep newest 20 crash_*.log files.
+  DIR *d = ::opendir("/data/MaxHEN/crashes");
+  if (d) {
+    std::vector<std::string> names;
+    while (struct dirent *ent = ::readdir(d)) {
+      if (std::strncmp(ent->d_name, "crash_", 6) == 0)
+        names.emplace_back(ent->d_name);
+    }
+    ::closedir(d);
+    if (names.size() > 20) {
+      std::sort(names.begin(), names.end());
+      const size_t to_del = names.size() - 20;
+      for (size_t i = 0; i < to_del; ++i) {
+        const std::string old = "/data/MaxHEN/crashes/" + names[i];
+        (void)::unlink(old.c_str());
+      }
+    }
   }
-  ::close(fd);
   return path;
 }
 
@@ -185,6 +233,10 @@ void *klog_worker(void *) {
         break;
       }
     }
+
+    const std::time_t loop_now = std::time(nullptr);
+    static std::time_t s_last_flight_ts = 0;
+    maybe_write_flight_recorder(loop_now, s_last_flight_ts);
 
     const bool want_tcp =
         g_tcp_enabled.load(std::memory_order_acquire) && (proxy_fd < 0);

@@ -19,13 +19,45 @@
 #include <max/net.h>
 #include <max/settings.hpp>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <memory>
+#include <mutex>
+#include <pthread.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
+
+namespace {
+std::atomic<bool> g_vr_active_flag{false};
+std::once_flag g_vr_poller_once;
+
+void *vr_active_poller_thread(void *) {
+  for (;;) {
+    bool next_vr = false;
+    const int vfd = ::open("/user/data/MaxHEN/tmp/vr_active", O_RDONLY);
+    if (vfd >= 0) {
+      char ch = '0';
+      if (::read(vfd, &ch, 1) == 1 && ch == '1')
+        next_vr = true;
+      ::close(vfd);
+    }
+    g_vr_active_flag.store(next_vr, std::memory_order_relaxed);
+    ::usleep(1000000);
+  }
+  return nullptr;
+}
+
+void ensure_vr_poller_started() {
+  std::call_once(g_vr_poller_once, []() {
+    pthread_t th{};
+    if (pthread_create(&th, nullptr, vr_active_poller_thread, nullptr) == 0)
+      pthread_detach(th);
+  });
+}
+} // namespace
 
 using OrbisKernelTimespec = max::overlay::KernelTimespec;
 using ProcStats = max::overlay::ProcStats;
@@ -558,17 +590,11 @@ void OnRender_Hook(MonoObject *instance) {
   }
 
   const max::Settings &cfg = snap.settings;
+  ensure_vr_poller_started();
   if (g_overlay.frames_until_vr_check <= 0) {
     g_overlay.frames_until_vr_check = kOverlayUpdateIntervalFrames;
     max::shellui::music_focus::poll_live_update();
-    bool next_vr = false;
-    const int vfd = ::open("/user/data/MaxHEN/tmp/vr_active", O_RDONLY);
-    if (vfd >= 0) {
-      char ch = '0';
-      if (::read(vfd, &ch, 1) == 1 && ch == '1')
-        next_vr = true;
-      ::close(vfd);
-    }
+    const bool next_vr = g_vr_active_flag.load(std::memory_order_relaxed);
     if (next_vr != g_overlay.vr_hidden) {
       g_overlay.vr_hidden = next_vr;
       if (next_vr) {

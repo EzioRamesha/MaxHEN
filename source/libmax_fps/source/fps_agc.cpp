@@ -3,6 +3,7 @@
 
 #include <max/log.h>
 #include <max/proc_dmap.h>
+#include <max/proc_query.h>
 
 #include <max/kernel_sdk.h>
 
@@ -93,9 +94,11 @@ bool AgcSources::sample_ring(pid_t pid, uint64_t *count,
     return false;
   }
 
-  if (pid_ != pid) {
+  const uint64_t cur_gen = max_proc_generation(pid);
+  if (pid_ != pid || (cur_gen != 0 && pid_gen_ != cur_gen)) {
     reset();
     pid_ = pid;
+    pid_gen_ = cur_gen;
   }
   if (dmap_.pid != pid && max_proc_dmap_init(pid, &dmap_) != 0) {
     set_status(status, AgcSampleStatus::DmapInitFailed);
@@ -207,9 +210,11 @@ bool AgcSources::sample_global(pid_t pid, uint64_t *count,
     set_status(status, AgcSampleStatus::InvalidArgument);
     return false;
   }
-  if (pid_ != pid) {
+  const uint64_t cur_gen = max_proc_generation(pid);
+  if (pid_ != pid || (cur_gen != 0 && pid_gen_ != cur_gen)) {
     reset();
     pid_ = pid;
+    pid_gen_ = cur_gen;
   }
   if (dmap_.pid != pid && max_proc_dmap_init(pid, &dmap_) != 0) {
     set_status(status, AgcSampleStatus::DmapInitFailed);

@@ -76,15 +76,24 @@ pt_resolve(pid_t pid, const char* nid) {
 }
 
 
+static pid_t g_cached_syscall_pid = -1;
+static intptr_t g_cached_syscall_addr = 0;
+
 int
 pt_attach(pid_t pid) {
   int status = 0;
+  pid_t wrc = -1;
 
   if (sys_ptrace(PT_ATTACH, pid, 0, 0) == -1) {
     return -1;
   }
 
-  if (waitpid(pid, &status, WUNTRACED) == -1) {
+  do {
+    wrc = waitpid(pid, &status, WUNTRACED);
+  } while (wrc == -1 && errno == EINTR);
+
+  if (wrc == -1) {
+    (void)sys_ptrace(PT_DETACH, pid, 0, 0);
     return -1;
   }
 
@@ -92,6 +101,7 @@ pt_attach(pid_t pid) {
    * registers or its address space.  A plain waitpid success is not enough:
    * an exit/continued event must never be treated as the attach stop. */
   if (!WIFSTOPPED(status)) {
+    (void)sys_ptrace(PT_DETACH, pid, 0, 0);
     errno = ESRCH;
     return -1;
   }
@@ -102,6 +112,10 @@ pt_attach(pid_t pid) {
 
 int
 pt_detach(pid_t pid, int sig) {
+  if (pid == g_cached_syscall_pid) {
+    g_cached_syscall_pid = -1;
+    g_cached_syscall_addr = 0;
+  }
   if(sys_ptrace(PT_DETACH, pid, 0, sig) == -1) {
     return -1;
   }
@@ -112,11 +126,18 @@ pt_detach(pid_t pid, int sig) {
 
 int
 pt_step(int pid) {
+  int status = 0;
+  pid_t wrc = -1;
+
   if(sys_ptrace(PT_STEP, pid, (caddr_t)1, 0)) {
     return -1;
   }
 
-  if(waitpid(pid, 0, 0) < 0) {
+  do {
+    wrc = waitpid(pid, &status, 0);
+  } while (wrc == -1 && errno == EINTR);
+
+  if(wrc < 0 || !WIFSTOPPED(status)) {
     return -1;
   }
 
@@ -281,8 +302,15 @@ pt_call(pid_t pid, intptr_t addr, ...) {
   }
 
   /* Single-step until the remote function's final `ret` raises rsp past entry. */
+  enum { kMaxCallSteps = 200000 };
+  int steps = 0;
   while((uintptr_t)jmp_reg.r_rsp <= entry_rsp) {
-    if(pt_step(pid) || pt_getregs(pid, &jmp_reg)) {
+    if(++steps > kMaxCallSteps || pt_step(pid) || pt_getregs(pid, &jmp_reg)) {
+      if(steps > kMaxCallSteps) {
+        LOG_ERROR("[DEBUG-PT] pt_call step cap exceeded pid=%d addr=%#lx",
+                  pid, (unsigned long)addr);
+        errno = ETIMEDOUT;
+      }
       if(have_fpreg) {
         (void)pt_setfpregs(pid, &bak_fpreg);
       }
@@ -355,21 +383,48 @@ pt_call2(pid_t pid, intptr_t addr, ...)
 
   /*
    * CRITICAL (kylin-core): wait for the target to actually stop on int3 before
-   * restoring registers. Without waitpid, bak_reg is restored while bootstrap
-   * is still running inside SceShellUI → crash / freeze / hard reboot.
+   * restoring registers. Re-deliver benign async signals (SIGALRM/SIGUSR/etc.)
+   * up to 16 times; on any fatal or unexpected stop, restore bak_reg before
+   * returning so caller detach never resumes the tracee with clobbered state.
    */
   int status = 0;
-  if (waitpid(pid, &status, 0) == -1) {
-    return -1;
+  int got_trap = 0;
+  for (int attempt = 0; attempt < 16; ++attempt) {
+    pid_t wrc = -1;
+    do {
+      wrc = waitpid(pid, &status, 0);
+    } while (wrc == -1 && errno == EINTR);
+    if (wrc == -1) {
+      break;
+    }
+    if (!WIFSTOPPED(status)) {
+      break;
+    }
+    const int sig = WSTOPSIG(status);
+    if (sig == SIGTRAP) {
+      got_trap = 1;
+      break;
+    }
+    if (sig == SIGSEGV || sig == SIGBUS || sig == SIGILL || sig == SIGABRT ||
+        sig == SIGFPE) {
+      LOG_ERROR("[DEBUG-PT] fatal stager signal pid=%d sig=%d", pid, sig);
+      break;
+    }
+    if (pt_continue(pid, sig) != 0) {
+      break;
+    }
   }
 
-  /* Only the stager's terminal INT3 is a valid synchronization point.  If
-   * another stop/termination is observed, fail closed and never restore the
-   * old register set while bootstrap code may still be executing. */
-  if (!WIFSTOPPED(status) || WSTOPSIG(status) != SIGTRAP) {
+  if (!got_trap) {
     LOG_ERROR("[DEBUG-PT] unexpected stager wait status=0x%x stopped=%d sig=%d",
                 status, WIFSTOPPED(status),
                 WIFSTOPPED(status) ? WSTOPSIG(status) : -1);
+    if (WIFSTOPPED(status)) {
+      if (have_fpreg) {
+        (void)pt_setfpregs(pid, &bak_fpreg);
+      }
+      (void)pt_setregs(pid, &bak_reg);
+    }
     errno = EPROTO;
     return -1;
   }
@@ -389,7 +444,14 @@ pt_call2(pid_t pid, intptr_t addr, ...)
 
 long
 pt_syscall(pid_t pid, int sysno, ...) {
-  intptr_t addr = pt_resolve(pid, "HoLVWNanBBc");
+  intptr_t addr = (pid == g_cached_syscall_pid) ? g_cached_syscall_addr : 0;
+  if (!addr) {
+    addr = pt_resolve(pid, "HoLVWNanBBc");
+    if (addr) {
+      g_cached_syscall_pid = pid;
+      g_cached_syscall_addr = addr;
+    }
+  }
   struct reg jmp_reg;
   struct reg bak_reg;
   struct fpreg bak_fpreg;
@@ -435,8 +497,15 @@ pt_syscall(pid_t pid, int sysno, ...) {
   }
 
   /* Single-step until the syscall stub's final `ret` raises rsp past entry. */
+  enum { kMaxSyscallSteps = 1024 };
+  int steps = 0;
   while((uintptr_t)jmp_reg.r_rsp <= entry_rsp) {
-    if(pt_step(pid) || pt_getregs(pid, &jmp_reg)) {
+    if(++steps > kMaxSyscallSteps || pt_step(pid) || pt_getregs(pid, &jmp_reg)) {
+      if(steps > kMaxSyscallSteps) {
+        LOG_ERROR("[DEBUG-PT] pt_syscall step cap exceeded pid=%d sysno=%d",
+                  pid, sysno);
+        errno = ETIMEDOUT;
+      }
       if(have_fpreg) {
         (void)pt_setfpregs(pid, &bak_fpreg);
       }

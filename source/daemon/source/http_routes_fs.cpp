@@ -305,10 +305,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path or payload\"}");
       return;
     }
-    const int out_fd = ::open(fpath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    bool ok = out_fd >= 0 && FsTaskQueue::write_all_fd(out_fd, content.data(), content.size());
-    if (out_fd >= 0 && ::close(out_fd) != 0)
-      ok = false;
+    const bool ok =
+        write_file_atomic(fpath.c_str(), content.data(), content.size());
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
   });

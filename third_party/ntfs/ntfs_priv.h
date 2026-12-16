@@ -123,6 +123,7 @@ ssize_t  attr_pread(ntfs_vol_t *v, attr_t *a, uint64_t off, void *out, size_t le
 int      read_record(ntfs_vol_t *v, uint64_t inode, uint8_t *buf);
 /* Like read_record but also accepts records that are not in use. */
 int      read_record_any(ntfs_vol_t *v, uint64_t inode, uint8_t *buf);
+int      ntfs_set_volume_dirty(ntfs_vol_t *v, int dirty);
 const uint8_t *next_attr(const uint8_t *rec, uint32_t rec_size, uint32_t *pos);
 int      attr_name_eq(const uint8_t *at, const uint16_t *name, int nlen);
 int      absorb(attr_t *a, const uint8_t *at, uint32_t at_len, int first);

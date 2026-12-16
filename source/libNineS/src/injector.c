@@ -76,6 +76,7 @@ int inject_elf(pid_t pid, void* elf)
     int status = true;
     int ptrace_auth_acquired = 0;
     int attached = 0;
+    bool stager_invoked = false;
     intptr_t args = 0;
     uint64_t bootstrap = 0;
     uint64_t sce_ptr_mem = 0;
@@ -198,6 +199,7 @@ int inject_elf(pid_t pid, void* elf)
     //
     // Call until hit a breakpoint (stager ends with int3; pt_call2 waits)
     //
+    stager_invoked = true;
     if (pt_call2(pid, bootstrap, sce_ptr_mem, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL) == -1)
     {
         LOG_ERROR("[-] pt_call2 failed pid=%d errno=%d", pid, errno);
@@ -208,12 +210,18 @@ int inject_elf(pid_t pid, void* elf)
 detach:
     if (!status && attached)
     {
-        if (sce_ptr_mem)
-            (void)pt_munmap(pid, sce_ptr_mem, sizeof(sce_functions));
-        if (bootstrap)
-            (void)pt_munmap(pid, bootstrap, shellcode_size);
+        /* Only unmap bootstrap/sce_ptr_mem if the stager was never entered;
+         * if pt_call2 failed mid-stager, leaving the page mapped avoids
+         * unmapping executable code out from under a resumed tracee. */
+        if (!stager_invoked)
+        {
+            if (sce_ptr_mem)
+                (void)pt_munmap(pid, sce_ptr_mem, sizeof(sce_functions));
+            if (bootstrap)
+                (void)pt_munmap(pid, bootstrap, shellcode_size);
+        }
         if (args > 0)
-            (void)pt_munmap(pid, args, 0x4000);
+            (void)pt_munmap(pid, args, PAGE_SIZE);
     }
     if (attached)
     {

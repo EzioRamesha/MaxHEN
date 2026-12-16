@@ -50,6 +50,7 @@ private:
   void invalidate_cached_map();
 
   pid_t pid_ = -1;
+  uint64_t pid_gen_ = 0;
   uint64_t global_va_ = 0;
   uint64_t global_phys_ = 0;
   uint64_t ring_size_phys_ = 0;

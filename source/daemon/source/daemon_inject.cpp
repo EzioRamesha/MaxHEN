@@ -265,6 +265,31 @@ bool toolbox_inject_rest(pid_t exec_pid, pid_t previous_pid, uint32_t gen,
             static_cast<int>(exec_pid), static_cast<int>(previous_pid), gen,
             from_resume ? 1 : 0);
   const bool replacement = previous_pid > 1 && previous_pid != exec_pid;
+  // ShellUI crash-loop Safe Mode circuit breaker: if SceShellUI unexpectedly
+  // dies and respawns within 20s of injection twice in a row (not Rest Mode),
+  // skip re-injection so the console UI stays usable.
+  {
+    static std::mutex s_guard_mu;
+    static int s_rapid_crashes = 0;
+    static struct timespec s_last_inject_ts{};
+    struct timespec now_ts{};
+    clock_gettime(CLOCK_MONOTONIC, &now_ts);
+    std::lock_guard<std::mutex> lk(s_guard_mu);
+    if (replacement && !from_resume && s_last_inject_ts.tv_sec > 0 &&
+        (now_ts.tv_sec - s_last_inject_ts.tv_sec) <= 20) {
+      ++s_rapid_crashes;
+      if (s_rapid_crashes >= 2) {
+        LOG_ERROR("safe-mode: SceShellUI respawned %d times within 20s of "
+                  "injection; tripping Safe Mode (skipping Toolbox injection)",
+                  s_rapid_crashes);
+        return false;
+      }
+    } else if (!replacement || from_resume ||
+               (now_ts.tv_sec - s_last_inject_ts.tv_sec) > 20) {
+      s_rapid_crashes = 0;
+    }
+    s_last_inject_ts = now_ts;
+  }
   LOG_DEBUG("rest: shellui pid %d -> %d, wait trophy sprx",
             static_cast<int>(previous_pid), static_cast<int>(exec_pid));
   if (!toolbox_wait_shellui_sprx(exec_pid, gen)) {

@@ -118,15 +118,23 @@ extern "C" {
 
 static constexpr auto DEFAULT_PRIORITY = 256;
 
-static void sig_handler(int signo);
+static void sig_handler(int signo, siginfo_t *info, void *uctx);
 
 namespace {
 
+alignas(16) unsigned char g_sig_altstack[65536];
+
 void install_crash_handlers() {
+  stack_t ss{};
+  ss.ss_sp = g_sig_altstack;
+  ss.ss_size = sizeof(g_sig_altstack);
+  ss.ss_flags = 0;
+  (void)sigaltstack(&ss, nullptr);
+
   struct sigaction action {};
-  action.sa_handler = sig_handler;
+  action.sa_sigaction = sig_handler;
   sigemptyset(&action.sa_mask);
-  action.sa_flags = 0;
+  action.sa_flags = SA_SIGINFO | SA_ONSTACK;
   int signals[16] = {};
   const size_t count =
       max_fault_fatal_signals(signals, sizeof(signals) / sizeof(signals[0]));
@@ -209,14 +217,18 @@ bool start_daemon_services() {
 
 } // namespace
 
-static void sig_handler(int signo) {
+static void sig_handler(int signo, siginfo_t *info, void *uctx) {
+    (void)uctx;
     /* Disarm immediately so disabled or re-entrant faults never return to the
      * faulting instruction (which would spin forever on SIGSEGV/SIGBUS/SIGILL). */
     if (!is_handler_enabled.exchange(false, std::memory_order_acq_rel)) {
         max_log_emergency("signal handler disabled, exiting on signal %d", signo);
         _exit(max_fault_exit_code(signo));
     }
-    max_log_emergency("signal %d received; main MaxHEN has crashed", signo);
+    const void *fault_addr = info ? info->si_addr : nullptr;
+    const int fault_code = info ? info->si_code : 0;
+    max_log_emergency("signal %d (code=%d addr=%p) received; main MaxHEN has crashed",
+                      signo, fault_code, fault_addr);
     max_print_backtrace(max_log_emergency);
     (void)max_ready_clear(MAX_READY_DAEMON);
     max_notify_emergency(1, "notify.crash.main");

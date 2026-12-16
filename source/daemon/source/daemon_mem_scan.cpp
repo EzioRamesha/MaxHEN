@@ -37,7 +37,14 @@ public:
 
   bool write(pid_t pid, uint64_t addr, const void *src,
              size_t len) const override {
-    return max_proc_copyin(pid, addr, src, len) == 0;
+    if (!max_proc_is_alive(pid))
+      return false;
+    const uint64_t gen_before = max_proc_generation(pid);
+    if (gen_before == 0)
+      return false;
+    if (max_proc_copyin(pid, addr, src, len) != 0)
+      return false;
+    return max_proc_generation(pid) == gen_before;
   }
 
   bool is_process_alive(pid_t pid) const override {

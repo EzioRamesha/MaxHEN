@@ -59,6 +59,8 @@ extern "C" {
 #include <string>
 #include <string_view>
 #include <sys/mman.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
 #include <unistd.h>
 #include <unordered_map>
 #include <vector>
@@ -67,6 +69,23 @@ namespace max::daemon::force_120hz {
 namespace {
 
 constexpr int kProtRx = PROT_READ | PROT_EXEC;
+constexpr int kProtRw = PROT_READ | PROT_WRITE;
+
+bool stop_and_wait_stopped(pid_t pid, int timeout_ms = 100) {
+  if (kill(pid, SIGSTOP) != 0)
+    return false;
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+  for (int elapsed = 0; elapsed < timeout_ms; ++elapsed) {
+    struct kinfo_proc kp{};
+    size_t len = sizeof(kp);
+    if (sysctl(mib, 4, &kp, &len, nullptr, 0) == 0 && len >= sizeof(kp) &&
+        kp.ki_stat == SSTOP) {
+      return true;
+    }
+    usleep(1000);
+  }
+  return false;
+}
 constexpr int kProtRwx = PROT_READ | PROT_WRITE | PROT_EXEC;
 
 constexpr uint32_t kShellCoreMagic = 0x3032314Fu; // "O120"
@@ -539,10 +558,16 @@ bool ensure_shellcore_patch_locked(bool enabled) {
   uint8_t new_call[5] = {0xE8u, 0, 0, 0, 0};
   std::memcpy(new_call + 1, &hook_rel32, sizeof(hook_rel32));
 
-  (void)kill(pid, SIGSTOP);
-  const bool wrote_stub = write_proc_mem(pid, stub_va, stub.data(), stub.size());
-  const bool wrote_call =
-      wrote_stub && write_proc_mem(pid, call_site, new_call, sizeof(new_call));
+  const bool stopped = stop_and_wait_stopped(pid);
+  bool wrote_call = false;
+  if (stopped) {
+    const bool wrote_stub =
+        write_proc_mem(pid, stub_va, stub.data(), stub.size());
+    wrote_call =
+        wrote_stub && write_proc_mem(pid, call_site, new_call, sizeof(new_call));
+  } else {
+    LOG_WARN("[120hz] SceShellCore did not reach SSTOP; skipping live patch");
+  }
   if (!space.overlaps_allocated_pages(call_site, sizeof(new_call)))
     (void)mprotect_range(pid, call_site, sizeof(new_call), kProtRx);
   (void)mprotect_range(pid, stub_va, stub.size(), kProtRx);
@@ -744,14 +769,14 @@ GamePatchAttemptResult try_hook_game_process(pid_t pid,
       [pid](const std::vector<GotSlotPatch> &patches) -> bool {
     for (const auto &p : patches) {
       const uint64_t val = p.hook_va;
-      (void)mprotect_range(pid, p.slot_va, sizeof(val), kProtRwx);
+      (void)mprotect_range(pid, p.slot_va, sizeof(val), kProtRw);
       if (!write_proc_mem(pid, p.slot_va, &val, sizeof(val)))
         return false;
     }
     return true;
   };
 
-  (void)kill(pid, SIGSTOP);
+  (void)stop_and_wait_stopped(pid);
   bool ok = true;
   if (!state.vo_hooked) {
     ok = write_proc_mem(pid, stub_va, stub.data(), stub.size()) &&

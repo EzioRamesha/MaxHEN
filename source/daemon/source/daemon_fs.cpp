@@ -3,6 +3,8 @@
 #include "daemon_headset.hpp"
 #include "daemon_housekeeping.hpp"
 #include "daemon_klog.hpp"
+#include "daemon_mem_scan.hpp"
+#include "daemon_ntfs.hpp"
 #include "daemon_ops.hpp"
 #include "remote_pkg_http.hpp"
 #include "plugin_ipc_server.hpp"
@@ -319,6 +321,11 @@ static void shutdown_restart_shellui(void) {
    */
   g_stack_shutting_down.store(true, std::memory_order_release);
   is_handler_enabled.store(false, std::memory_order_release);
+
+  /* Quiesce memory freezes and flush NTFS/FS before tearing down services. */
+  max::daemon::mem_scan::clear_freezes();
+  max::daemon::ntfs_mgr::unmount_all();
+  ::sync();
 
   /* Join all daemon background services deterministically in reverse order. */
   toolbox_inject_stop();

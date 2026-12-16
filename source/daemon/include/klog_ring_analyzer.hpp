@@ -59,6 +59,7 @@ private:
   bool unmount_deadlock_ = false;
   std::string unmount_tid_;
   std::string last_crash_reason_;
+  std::string carry_;
 };
 
 } // namespace max::daemon

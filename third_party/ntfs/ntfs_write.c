@@ -2259,9 +2259,10 @@ int ntfs_unlink(ntfs_vol_t *v, uint64_t parent, const char *name) {
   for (int i = 0; i < nnames && !rc; i++)
     if (remove[i]) rc = index_remove(v, names[i].parent, names[i].name, names[i].nlen, ino);
   if (rc) goto out;
-  bdev_flush(v->dev);
+  rc = bdev_flush(v->dev);
+  if (rc) goto out;
   rc = free_inode(v, recs, nrecs);
-  bdev_flush(v->dev);
+  if (!rc) rc = bdev_flush(v->dev);
 
 out:
   free(rec);
@@ -2385,8 +2386,8 @@ static int finish_record(ntfs_vol_t *v, uint64_t parent, uint64_t ino, uint64_t 
   int rc = write_record(v, ino, rec);
   if (!rc) rc = index_insert(v, parent, key, klen, ref);
   if (rc) release_record(v, ino);
-  bdev_flush(v->dev);
-  return rc;
+  int frc = bdev_flush(v->dev);
+  return rc ? rc : frc;
 }
 
 int ntfs_mkdir(ntfs_vol_t *v, uint64_t parent, const char *name, int64_t mtime,
@@ -2540,8 +2541,8 @@ int ntfs_wwrite(ntfs_wfile_t *f, const void *buf, size_t len) {
   if (!rc) {
     f->pos += len;
     if (f->pos - f->flushed >= INIT_FLUSH_EVERY) {
-      bdev_flush(v->dev);
-      rc = store_init(f);
+      rc = bdev_flush(v->dev);
+      if (!rc) rc = store_init(f);
     }
   }
   pthread_mutex_unlock(&v->lock);
@@ -2552,9 +2553,9 @@ int ntfs_wclose(ntfs_wfile_t *f) {
   if (!f) return 0;
   ntfs_vol_t *v = f->v;
   pthread_mutex_lock(&v->lock);
-  bdev_flush(v->dev);
-  int rc = store_init(f);
-  bdev_flush(v->dev);
+  int rc = bdev_flush(v->dev);
+  if (!rc) rc = store_init(f);
+  if (!rc) rc = bdev_flush(v->dev);
   pthread_mutex_unlock(&v->lock);
   attr_free(&f->a);
   free(f);
@@ -2649,6 +2650,42 @@ int ntfs_can_write(ntfs_vol_t *v, char *why, size_t len) {
  * allocation bitmap and empty the journal. Deferred until the first write so
  * that drives which are only browsed are never modified. Caller holds the
  * volume lock. */
+int ntfs_set_volume_dirty(ntfs_vol_t *v, int dirty) {
+  uint8_t *rec = malloc(v->rec_size);
+  if (!rec) return -ENOMEM;
+  int rc = read_record(v, INODE_VOLUME, rec);
+  if (!rc) {
+    uint32_t off = le16(rec + 0x14);
+    int updated = 0;
+    while (off + 8 <= v->rec_size) {
+      uint32_t type = le32(rec + off);
+      if (type == 0xFFFFFFFFu) break;
+      uint32_t alen = le32(rec + off + 4);
+      if (alen < 16 || off + alen > v->rec_size) break;
+      if (type == AT_VOLUME_INFORMATION && rec[off + 8] == 0) {
+        uint32_t vlen = le32(rec + off + 16);
+        uint16_t voff = le16(rec + off + 20);
+        if (vlen >= 12 && (uint32_t)voff + vlen <= alen) {
+          uint16_t flags = le16(rec + off + voff + 10);
+          if (dirty) flags |= 0x0001u;
+          else flags &= (uint16_t)~0x0001u;
+          put_le16(rec + off + voff + 10, flags);
+          updated = 1;
+          break;
+        }
+      }
+      off += alen;
+    }
+    if (updated) {
+      rc = write_record(v, INODE_VOLUME, rec);
+      if (!rc) rc = bdev_flush(v->dev);
+      if (!rc) v->dirty = dirty ? 1 : 0;
+    }
+  }
+  free(rec);
+  return rc;
+}
+
 static int prepare_locked(ntfs_vol_t *v) {
   if (v->rw_ready) return 0;
   int rc = bdev_enable_write(v->dev);
@@ -2664,6 +2701,11 @@ static int prepare_locked(ntfs_vol_t *v) {
   if (!rc && attr_find(v, INODE_MFTMIRR, AT_DATA, NULL, 0, &mirr) == 0) {
     v->mirr_recs = (uint32_t)(mirr.size / v->rec_size);
     attr_free(&mirr);
+  }
+  if (!rc) {
+    /* Bracket write mode with VOLUME_IS_DIRTY before wiping $LogFile so a
+     * sudden power loss or USB pull forces Windows chkdsk on next mount. */
+    rc = ntfs_set_volume_dirty(v, 1);
   }
   if (!rc) {
     /* Empty the journal like ntfs-3g does, so Windows starts a fresh log
@@ -2683,6 +2725,7 @@ static int prepare_locked(ntfs_vol_t *v) {
       attr_free(&lf);
     }
   }
+  if (!rc) rc = bdev_flush(v->dev);
   if (rc) {
     attr_free(&v->cbmp);
     snprintf(v->write_err, sizeof v->write_err,
@@ -2694,7 +2737,6 @@ static int prepare_locked(ntfs_vol_t *v) {
   if (v->alloc_hint >= v->total_clusters) v->alloc_hint = 0;
   v->mft_hint = FIRST_FREE_RECORD;
   v->rw_ready = 1;
-  bdev_flush(v->dev);
   return 0;
 }
 

@@ -288,7 +288,11 @@ bool FsTaskQueue::copy_file(const std::string &src, const std::string &dst,
   (void)posix_fadvise(in_fd, 0, 0, POSIX_FADV_SEQUENTIAL);
 #endif
 
-  const int out_fd = ::open(dst.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  static std::atomic<uint32_t> s_copy_seq{0};
+  const std::string tmp_dst =
+      dst + ".maxtmp." + std::to_string(static_cast<long>(::getpid())) + "." +
+      std::to_string(s_copy_seq.fetch_add(1, std::memory_order_relaxed));
+  const int out_fd = ::open(tmp_dst.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
   if (out_fd < 0) {
     ::close(in_fd);
     return false;
@@ -342,7 +346,7 @@ bool FsTaskQueue::copy_file(const std::string &src, const std::string &dst,
     if (pthread_create(&rt, nullptr, copy_reader_thread, &ring) != 0) {
       ::close(out_fd);
       ::close(in_fd);
-      (void)::unlink(dst.c_str());
+      (void)::unlink(tmp_dst.c_str());
       return false;
     }
 
@@ -414,10 +418,17 @@ bool FsTaskQueue::copy_file(const std::string &src, const std::string &dst,
     }
   }
 
-  ::close(out_fd);
+  if (ok && src_size < static_cast<off_t>(kCopyBufBytes)) {
+    if (::fsync(out_fd) != 0)
+      ok = false;
+  }
+  if (::close(out_fd) != 0)
+    ok = false;
   ::close(in_fd);
+  if (ok && ::rename(tmp_dst.c_str(), dst.c_str()) != 0)
+    ok = false;
   if (!ok) {
-    (void)::unlink(dst.c_str());
+    (void)::unlink(tmp_dst.c_str());
   } else if (track_task) {
     add_progress(0, 1);
   }

@@ -521,5 +521,6 @@ void max_log_emergency(const char *fmt, ...) {
   }
   if (g_crash_fd >= 0) {
     (void)!write(g_crash_fd, msg, len);
+    (void)fsync(g_crash_fd);
   }
 }

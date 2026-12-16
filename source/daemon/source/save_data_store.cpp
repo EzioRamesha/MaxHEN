@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 namespace max::daemon {
@@ -483,6 +484,66 @@ SaveDataStore::resolve_primary_save_dir(const std::string &uid,
   return {};
 }
 
+// Atomically stage a coupled (savedata + savedata_meta) pair into a sibling
+// staging directory and swap it into dst_base so a mid-copy crash never leaves
+// mixed-generation saves or stale orphan files.
+bool sync_pair_atomic(const std::string &live_sd, const std::string &live_md,
+                      const char *data_sub, const char *meta_sub,
+                      const std::string &dst_base) {
+  static std::atomic<uint32_t> s_stage_seq{0};
+  const std::string suffix =
+      "." + std::to_string(static_cast<long>(::getpid())) + "." +
+      std::to_string(s_stage_seq.fetch_add(1, std::memory_order_relaxed));
+  const std::string stage = dst_base + ".stage" + suffix;
+  const std::string old = dst_base + ".old" + suffix;
+
+  const size_t sl = dst_base.find_last_of('/');
+  if (sl != std::string::npos && sl > 0)
+    mkdir_p(dst_base.substr(0, sl));
+
+  bool ok = SaveDataStore::copy_dir_recursive(live_sd, stage + "/" + data_sub);
+  if (ok && SaveDataStore::dir_has_files(live_md)) {
+    ok = SaveDataStore::copy_dir_recursive(live_md, stage + "/" + meta_sub);
+  }
+  if (!ok) {
+    (void)rmtree(stage.c_str());
+    return false;
+  }
+
+  struct stat st {};
+  const bool had_dst = (::stat(dst_base.c_str(), &st) == 0);
+  if (had_dst && ::rename(dst_base.c_str(), old.c_str()) != 0) {
+    (void)rmtree(stage.c_str());
+    return false;
+  }
+  if (::rename(stage.c_str(), dst_base.c_str()) != 0) {
+    if (had_dst)
+      (void)::rename(old.c_str(), dst_base.c_str());
+    (void)rmtree(stage.c_str());
+    return false;
+  }
+  if (had_dst)
+    (void)rmtree(old.c_str());
+  if (sl != std::string::npos) {
+    const std::string parent = (sl == 0) ? "/" : dst_base.substr(0, sl);
+    const int dfd = ::open(parent.c_str(), O_RDONLY);
+    if (dfd >= 0) {
+      (void)::fsync(dfd);
+      ::close(dfd);
+    }
+  }
+  return true;
+}
+
+bool usb_has_headroom(const std::string &usb_root) {
+  struct statvfs sv {};
+  if (::statvfs(usb_root.c_str(), &sv) != 0)
+    return false;
+  const uint64_t avail =
+      static_cast<uint64_t>(sv.f_bavail) * static_cast<uint64_t>(sv.f_frsize);
+  return avail >= (64ull * 1024ull * 1024ull);
+}
+
 VaultSyncResult
 SaveDataStore::sync_title_to_vault(const std::string &title_id,
                                    bool allow_restore,
@@ -504,17 +565,14 @@ SaveDataStore::sync_title_to_vault(const std::string &title_id,
       if (dir_has_files(live_sd)) {
         if (allow_restore)
           continue; // Skip slow backup copy on synchronous game-launch path.
-        bool ok_sync = copy_dir_recursive(live_sd, vault_sd);
-        if (ok_sync && dir_has_files(live_md))
-          ok_sync = copy_dir_recursive(live_md, vault_md);
+        const bool ok_sync = sync_pair_atomic(live_sd, live_md, pair.data_sub,
+                                              pair.meta_sub, vault_base);
         if (ok_sync) {
-          if (!usb_vault_root.empty()) {
+          if (!usb_vault_root.empty() && usb_has_headroom(usb_vault_root)) {
             const std::string usb_base =
                 usb_vault_root + "/" + uid + "/" + title_id;
-            if (copy_dir_recursive(live_sd, usb_base + "/" + pair.data_sub) &&
-                dir_has_files(live_md)) {
-              (void)copy_dir_recursive(live_md, usb_base + "/" + pair.meta_sub);
-            }
+            (void)sync_pair_atomic(live_sd, live_md, pair.data_sub,
+                                   pair.meta_sub, usb_base);
           }
           ++res.synced_profiles;
         }
@@ -549,12 +607,10 @@ int SaveDataStore::sync_all_to_vault() const {
         if (!dir_has_files(live_sd))
           continue;
         const std::string vault_base = vault_root_ + "/" + uid + "/" + tid;
-        bool ok_sync = copy_dir_recursive(live_sd, vault_base + "/" + pair.data_sub);
         const std::string live_md =
             home_root_ + "/" + uid + "/" + pair.meta_sub + "/" + tid;
-        if (ok_sync && dir_has_files(live_md))
-          ok_sync = copy_dir_recursive(live_md, vault_base + "/" + pair.meta_sub);
-        if (ok_sync)
+        if (sync_pair_atomic(live_sd, live_md, pair.data_sub, pair.meta_sub,
+                             vault_base))
           ++count;
       }
       ::closedir(sd);
@@ -567,6 +623,8 @@ int SaveDataStore::mirror_vault_to_usb(const std::string &usb_vault_root) const 
   if (usb_vault_root.empty())
     return -1;
   mkdir_p(usb_vault_root);
+  if (!usb_has_headroom(usb_vault_root))
+    return -1;
   int count = 0;
   DIR *vd = ::opendir(vault_root_.c_str());
   if (!vd)
@@ -609,7 +667,10 @@ bool SaveDataStore::archive_tar(const std::string &src_dir,
     char trailer[1024]{};
     ok = write_all(out_fd, trailer, sizeof(trailer));
   }
-  ::close(out_fd);
+  if (ok && ::fsync(out_fd) != 0)
+    ok = false;
+  if (::close(out_fd) != 0)
+    ok = false;
   if (!ok)
     (void)::unlink(tar_path.c_str());
   return ok;

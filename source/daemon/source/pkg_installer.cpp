@@ -240,25 +240,11 @@ public:
       }
       if (s_ready) {
         struct AppInstAuthGuard {
-          uintptr_t ucred_addr = 0;
-          uintptr_t orig_authid = 0;
           bool active = false;
-          AppInstAuthGuard() {
-            ucred_addr = static_cast<uintptr_t>(kernel_get_proc_ucred(getpid()));
-            if (ucred_addr == 0)
-              return;
-            if (kernel_copyout(ucred_addr + 0x58, &orig_authid,
-                               sizeof(uintptr_t)) != 0 ||
-                orig_authid == 0)
-              return;
-            uintptr_t elevated = 0x3800000000000010ULL; // SHELLCORE_AUTH_ID
-            active = (kernel_copyin(&elevated, ucred_addr + 0x58,
-                                    sizeof(uintptr_t)) == 0);
-          }
+          AppInstAuthGuard() { active = max_auth_acquire(SHELLCORE_AUTHID); }
           ~AppInstAuthGuard() {
             if (active)
-              (void)kernel_copyin(&orig_authid, ucred_addr + 0x58,
-                                  sizeof(uintptr_t));
+              max_auth_release();
           }
         };
 

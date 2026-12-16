@@ -6,9 +6,11 @@
  */
 
 #include "daemon_housekeeping.hpp"
+#include "daemon_mem_scan.hpp"
 #include "daemon_ntfs.hpp"
 #include "daemon_ops.hpp"
 #include "daemon_power_state.hpp"
+#include "game_profiles.hpp"
 #include "plugin_ipc_server.hpp"
 #include "plugin_manager_runtime.hpp"
 #include "sprx_plugin_manager_runtime.hpp"
@@ -23,7 +25,7 @@ namespace {
 
 constexpr uint32_t kAwakeCheckMs = 1000;
 constexpr uint32_t kStandbyCheckMs = 250;
-constexpr uint32_t kSettleDelayMs = 1000;
+constexpr uint32_t kSettleDelayMs = 2500;
 constexpr uint32_t kListenerPollMs = 100;
 constexpr int kMaxListenerWaitTicks = 30;
 
@@ -61,7 +63,8 @@ void finish_listener_recovery(bool ready) {
     max::daemon::sprx_plugins::reconcile();
   }
 
-  /* NOTE_EXEC remains authoritative; this is only compensation. */
+  /* Re-assert fan threshold on resume and compensate toolbox if needed. */
+  fan_maintenance_notify_config_changed();
   toolbox_on_resume();
 }
 
@@ -77,7 +80,9 @@ void on_resume_timer(uintptr_t, void *opaque) {
     const DaemonPowerState power_state = daemon_power_state_get();
     const bool sleeping = daemon_power_state_is_sleeping(power_state);
     if (sleeping && !self->was_sleeping) {
-      LOG_INFO("rest: entering standby; flushing NTFS volumes and syncing FS");
+      LOG_INFO("rest: entering standby; pausing freezes, flushing NTFS/playtime, syncing FS");
+      max::daemon::mem_scan::clear_freezes();
+      max::daemon::profiles::on_game_exit("");
       max::daemon::ntfs_mgr::unmount_all();
       ::sync();
     }

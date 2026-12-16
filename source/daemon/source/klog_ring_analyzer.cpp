@@ -35,6 +35,16 @@ std::string KlogRingAnalyzer::detect_crash_reason(std::string_view s) {
     return "Fatal trap";
   if (s.find("Fatal error") != std::string_view::npos)
     return "Fatal error";
+  if (s.find("GPU hang") != std::string_view::npos ||
+      s.find("ring timeout") != std::string_view::npos)
+    return "GPU hang";
+  if (s.find("thermal shutdown") != std::string_view::npos)
+    return "thermal shutdown";
+  if (s.find("Out of memory") != std::string_view::npos ||
+      s.find("kmem_malloc") != std::string_view::npos)
+    return "OOM / kernel memory exhaustion";
+  if (s.find("CAM status: CCB request") != std::string_view::npos)
+    return "USB CAM I/O error";
   if (is_real_sigsegv(s))
     return "SIGSEGV";
   return {};
@@ -98,11 +108,45 @@ KlogAction KlogRingAnalyzer::ingest(std::string_view chunk, std::time_t now) {
     return act;
 
   append_bytes(chunk);
-  std::string crash_reason = detect_crash_reason(chunk);
-  if (crash_reason == "kernel panic" || crash_reason == "Fatal trap")
+
+  // Scan overlap (carry_ + chunk) so markers split across read() boundaries
+  // are never missed.
+  const size_t carry_len = carry_.size();
+  std::string scan_buf;
+  std::string_view scan_view = chunk;
+  if (carry_len > 0) {
+    scan_buf.reserve(carry_len + chunk.size());
+    scan_buf.append(carry_);
+    scan_buf.append(chunk.data(), chunk.size());
+    scan_view = scan_buf;
+  }
+
+  // Update carry_ with up to 64 trailing bytes of the combined buffer.
+  constexpr size_t kCarryMax = 64;
+  if (scan_view.size() <= kCarryMax) {
+    carry_.assign(scan_view.data(), scan_view.size());
+  } else {
+    carry_.assign(scan_view.data() + (scan_view.size() - kCarryMax), kCarryMax);
+  }
+
+  std::string crash_reason = detect_crash_reason(scan_view);
+  if (crash_reason == "kernel panic" || crash_reason == "Fatal trap" ||
+      crash_reason == "GPU hang" || crash_reason == "thermal shutdown")
     act.severe_freeze = true;
 
-  const int um_hits = count_unmount_markers(chunk);
+  // Count unmount markers that end within the new chunk (avoid double-counting
+  // markers that already ended inside carry_).
+  int um_hits = 0;
+  for (const char *pat :
+       {"ppr_pfs_unmount()", "skip unmount.", "sceSblPfsClearKey("}) {
+    const size_t plen = std::strlen(pat);
+    size_t pos = 0;
+    while ((pos = scan_view.find(pat, pos)) != std::string_view::npos) {
+      if (pos + plen > carry_len)
+        ++um_hits;
+      pos += plen;
+    }
+  }
   if (um_hits > 0) {
     if (unmount_win_ts_ == 0 || (now - unmount_win_ts_ > 5)) {
       unmount_win_ts_ = now;
@@ -112,7 +156,7 @@ KlogAction KlogRingAnalyzer::ingest(std::string_view chunk, std::time_t now) {
     }
     if (unmount_win_hits_ >= 12) {
       unmount_deadlock_ = true;
-      const std::string tid = extract_tid_from_chunk(chunk);
+      const std::string tid = extract_tid_from_chunk(scan_view);
       if (!tid.empty())
         unmount_tid_ = tid;
       if (crash_reason.empty()) {
@@ -167,6 +211,9 @@ std::vector<char> KlogRingAnalyzer::recent_snapshot(size_t max_bytes) const {
                            ring_.end());
 }
 
-void KlogRingAnalyzer::clear() { ring_.clear(); }
+void KlogRingAnalyzer::clear() {
+  ring_.clear();
+  carry_.clear();
+}
 
 } // namespace max::daemon
