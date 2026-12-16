@@ -67,8 +67,6 @@ extern const uint8_t ps4_shellui_elf_start[];
 extern const int ps4_shellui_elf_size;
 extern const uint8_t ps4_daemon_elf_start[];
 extern const int ps4_daemon_elf_size;
-int32_t sceKernelSendNotificationRequest(int32_t device, void *req, size_t size,
-                                         int32_t blocking);
 }
 
 namespace {
@@ -78,8 +76,6 @@ constexpr size_t kPs4PageSize = 0x4000;
 constexpr uint64_t kPs4PtraceAuthId = 0x3801000000000013ULL;
 constexpr const char *kBaseDir = "/data/MaxHEN";
 constexpr const char *kStageDir = "/data/MaxHEN/bin";
-constexpr const char *kLogDir = "/data/MaxHEN/logs";
-constexpr const char *kBootstrapLog = "/data/MaxHEN/logs/bootstrapper.log";
 constexpr const char *kStageShellui = "/data/MaxHEN/bin/shellui.elf";
 constexpr const char *kStageDaemon = "/data/MaxHEN/bin/daemon.elf";
 
@@ -159,20 +155,6 @@ struct ScopedPs4Privilege {
       (void)kernel_set_proc_currdir(-1, currdir);
   }
 };
-
-void append_boot_log(const char *msg) {
-  (void)::mkdir(kBaseDir, 0777);
-  (void)::mkdir(kLogDir, 0777);
-  const int fd =
-      ::open(kBootstrapLog, O_WRONLY | O_CREAT | O_APPEND, 0666);
-  if (fd < 0)
-    return;
-  const size_t len = std::strlen(msg);
-  if (len > 0)
-    (void)::write(fd, msg, len);
-  (void)::write(fd, "\n", 1);
-  ::close(fd);
-}
 
 size_t align_up(size_t v, size_t a) { return (v + a - 1) & ~(a - 1); }
 
@@ -509,68 +491,50 @@ bool inject_elf_into_shellui(pid_t pid, const uint8_t *elf, size_t elf_size) {
 
 int main(void) {
   ScopedPs4Privilege priv;
-  max_notify_set_send(sceKernelSendNotificationRequest);
+  (void)::mkdir(kBaseDir, 0777);
+  max_log_configure("Bootstrapper", "/data/MaxHEN/MaxHEN.log");
 
   const uint16_t fw = max::ps4::detect_fw_hex();
   const auto *fw_info = max::ps4::lookup_fw(fw);
   const char *fw_label = fw_info ? fw_info->label : "generic";
-  klog_printf("[MaxHEN-PS4] Starting %s %s on FW 0x%04x (%s) — Made by Ezio/Ramesh\n",
-              MAX_CONSOLE_NAME, MAXHEN_VERSION, fw, fw_label);
-
-  char line[256];
-  std::snprintf(line, sizeof(line), "Starting %s %s on FW 0x%04x (%s)",
-                MAX_CONSOLE_NAME, MAXHEN_VERSION, fw, fw_label);
-  append_boot_log(line);
+  LOG_INFO("[MaxHEN-PS4] Starting %s %s on FW 0x%04x (%s) — Made by Ezio/Ramesh",
+           MAX_CONSOLE_NAME, MAXHEN_VERSION, fw, fw_label);
 
   if (!stage_shellui_elf() || !stage_daemon_elf()) {
-    klog_printf("[MaxHEN-PS4] ERROR: failed to stage PS4 binaries\n");
-    append_boot_log("ERROR: failed to stage PS4 binaries");
-    max_notify(1, "PS4 staging failed (/data/MaxHEN)");
+    LOG_ERROR("[MaxHEN-PS4] failed to stage PS4 binaries");
     return 1;
   }
-  klog_printf("[MaxHEN-PS4] Staged shellui.elf (%d B) + daemon.elf (%d B)\n",
-              ps4_shellui_elf_size, ps4_daemon_elf_size);
-  append_boot_log("Staged shellui.elf + daemon.elf");
+  LOG_INFO("[MaxHEN-PS4] Staged shellui.elf (%d B) + daemon.elf (%d B)",
+           ps4_shellui_elf_size, ps4_daemon_elf_size);
 
   if (elfldr_remote_send_bytes_to(9021, ps4_daemon_elf_start,
                                   static_cast<size_t>(ps4_daemon_elf_size))) {
-    klog_printf("[MaxHEN-PS4] Launched daemon.elf (WebUI :9080, FTP, PKG, Fan, Music)\n");
-    append_boot_log("Launched daemon.elf via :9021");
+    LOG_INFO("[MaxHEN-PS4] Launched daemon.elf (WebUI :9080, FTP, PKG, Fan, Music)");
   } else {
-    klog_printf("[MaxHEN-PS4] Note: :9021 elfldr unavailable; daemon.elf staged at %s\n",
-                kStageDaemon);
-    append_boot_log("Note: :9021 elfldr unavailable; daemon.elf staged");
+    LOG_INFO("[MaxHEN-PS4] :9021 elfldr unavailable; daemon.elf staged at %s",
+             kStageDaemon);
   }
 
   if (probe_shellui_guard()) {
-    klog_printf("[MaxHEN-PS4] ShellUI toolbox already active on :%u\n",
-                kGuardPort);
-    append_boot_log("ShellUI toolbox already active");
-    max_notify(1, "Already running (FW %s)", fw_label);
+    LOG_INFO("[MaxHEN-PS4] ShellUI toolbox already active on :%u", kGuardPort);
     return 0;
   }
 
   const pid_t ui_pid = find_shellui_pid();
   if (ui_pid < 0) {
-    klog_printf("[MaxHEN-PS4] SceShellUI PID not found yet\n");
-    append_boot_log("ERROR: SceShellUI PID not found");
-    max_notify(1, "SceShellUI PID not found (FW %s)", fw_label);
+    LOG_ERROR("[MaxHEN-PS4] SceShellUI PID not found yet");
     return 1;
   }
 
-  klog_printf("[MaxHEN-PS4] Injecting shellui.elf into SceShellUI pid=%d\n",
-              static_cast<int>(ui_pid));
+  LOG_INFO("[MaxHEN-PS4] Injecting shellui.elf into SceShellUI pid=%d",
+           static_cast<int>(ui_pid));
   if (!inject_elf_into_shellui(ui_pid, ps4_shellui_elf_start,
                                static_cast<size_t>(ps4_shellui_elf_size))) {
-    klog_printf("[MaxHEN-PS4] Injection failed for pid=%d\n",
-                static_cast<int>(ui_pid));
-    append_boot_log("ERROR: SceShellUI injection failed");
-    max_notify(1, "ShellUI injection failed (pid %d)", static_cast<int>(ui_pid));
+    LOG_ERROR("[MaxHEN-PS4] Injection failed for pid=%d",
+              static_cast<int>(ui_pid));
     return 1;
   }
 
-  klog_printf("[MaxHEN-PS4] Toolbox injected successfully!\n");
-  append_boot_log("Toolbox injected successfully");
-  max_notify(1, "%s loaded (FW %s)", MAXHEN_VERSION, fw_label);
+  LOG_INFO("[MaxHEN-PS4] Toolbox injected successfully!");
   return 0;
 }

@@ -27,41 +27,40 @@ public:
 
   bool request(const std::string &method, const std::string &url,
                const std::string &bearer, const std::string &content_type,
-               const std::string &body, long &out_code, std::string &out_resp,
-               std::string &out_err) override {
+               const std::string &body, HttpResponse &out) override {
     (void)bearer;
     (void)content_type;
-    (void)out_err;
+    out = {};
     if (url == "https://oauth2.googleapis.com/token") {
       ++token_refresh_calls;
-      out_code = 200;
-      out_resp = "{\"access_token\":\"tok_fresh\",\"expires_in\":3600}";
+      out.status = 200;
+      out.body = "{\"access_token\":\"tok_fresh\",\"expires_in\":3600}";
       return true;
     }
     if (method == "GET" &&
         url.find("googleapis.com/drive/v3/files?q=name") != std::string::npos) {
-      out_code = 200;
-      out_resp = "{\"files\":[]}";
+      out.status = 200;
+      out.body = "{\"files\":[]}";
       return true;
     }
     if (method == "POST" &&
         url == "https://www.googleapis.com/drive/v3/files?fields=id") {
       ++folder_create_calls;
-      out_code = 200;
-      out_resp = "{\"id\":\"folder_123\"}";
+      out.status = 200;
+      out.body = "{\"id\":\"folder_123\"}";
       return true;
     }
     if (method == "GET" &&
         url.find("googleapis.com/drive/v3/files/folder_123") !=
             std::string::npos) {
-      out_code = 200;
-      out_resp = "{\"id\":\"folder_123\",\"trashed\":false}";
+      out.status = 200;
+      out.body = "{\"id\":\"folder_123\",\"trashed\":false}";
       return true;
     }
     if (method == "GET" &&
         url.find("in%20parents") != std::string::npos) {
-      out_code = 200;
-      out_resp = "{\"files\":[{\"id\":\"f1\",\"name\":\"save.tar\"}]}";
+      out.status = 200;
+      out.body = "{\"files\":[{\"id\":\"f1\",\"name\":\"save.tar\"}]}";
       return true;
     }
     if (method == "POST" &&
@@ -72,43 +71,45 @@ public:
       const size_t e = body.rfind("\r\n--maxhen_gdrive_boundary_9080--");
       if (p != std::string::npos && e != std::string::npos && e > p + marker.size())
         uploaded_tar = body.substr(p + marker.size(), e - (p + marker.size()));
-      out_code = 200;
-      out_resp = "{\"id\":\"f1\",\"name\":\"save.tar\"}";
+      out.status = 200;
+      out.body = "{\"id\":\"f1\",\"name\":\"save.tar\"}";
       return true;
     }
-    out_code = 404;
-    out_resp = "{}";
+    out.status = 404;
+    out.body = "{}";
     return true;
   }
 
   bool download_to_file(const std::string &url, const std::string &bearer,
-                        const std::string &dest_path, long &out_code,
-                        std::string &out_err) override {
+                        const std::string &dest_path,
+                        HttpResponse &out) override {
     (void)url;
     (void)bearer;
+    out = {};
     ++download_calls;
     if (!write_file_atomic(dest_path.c_str(), uploaded_tar.data(),
                            uploaded_tar.size())) {
-      out_err = "write failed";
+      out.error = "write failed";
       return false;
     }
-    out_code = 200;
+    out.status = 200;
     return true;
   }
 
   bool upload_resumable(const std::string &init_url, const std::string &bearer,
                         const std::string &metadata_json,
                         const std::string &file_content_type,
-                        const std::string &file_path, long &out_code,
-                        std::string &out_resp, std::string &out_err) override {
+                        const std::string &file_path,
+                        HttpResponse &out) override {
     (void)init_url;
     (void)bearer;
     (void)metadata_json;
     (void)file_content_type;
+    out = {};
     ++upload_calls;
     FILE *f = std::fopen(file_path.c_str(), "rb");
     if (!f) {
-      out_err = "cannot open tar";
+      out.error = "cannot open tar";
       return false;
     }
     std::fseek(f, 0, SEEK_END);
@@ -116,18 +117,18 @@ public:
     std::fseek(f, 0, SEEK_SET);
     if (sz <= 0) {
       std::fclose(f);
-      out_err = "empty tar";
+      out.error = "empty tar";
       return false;
     }
     uploaded_tar.resize(static_cast<size_t>(sz));
     const size_t nr = std::fread(uploaded_tar.data(), 1, uploaded_tar.size(), f);
     std::fclose(f);
     if (nr != uploaded_tar.size()) {
-      out_err = "short read";
+      out.error = "short read";
       return false;
     }
-    out_code = 200;
-    out_resp = "{\"id\":\"f1\",\"name\":\"save.tar\"}";
+    out.status = 200;
+    out.body = "{\"id\":\"f1\",\"name\":\"save.tar\"}";
     return true;
   }
 };
@@ -218,10 +219,30 @@ static int test_gdrive_oauth_backup_and_restore(void) {
   return 0;
 }
 
+static int test_gdrive_parse_resumable_location(void) {
+  const std::string loc1 = parse_resumable_location(
+      "Location: https://www.googleapis.com/upload/drive/v3/files?upload_id=abc\r\n");
+  TEST_ASSERT_STREQ(
+      "https://www.googleapis.com/upload/drive/v3/files?upload_id=abc",
+      loc1.c_str());
+  const std::string loc2 =
+      parse_resumable_location("location:\t  https://example.test/session/1 \r\n");
+  TEST_ASSERT_STREQ("https://example.test/session/1", loc2.c_str());
+  const std::string loc3 =
+      parse_resumable_location("Content-Type: application/json\r\n");
+  TEST_ASSERT_STREQ("", loc3.c_str());
+  const std::string loc4 = parse_resumable_location("Location:   \r\n");
+  TEST_ASSERT_STREQ("", loc4.c_str());
+  const std::string loc5 = parse_resumable_location("short");
+  TEST_ASSERT_STREQ("", loc5.c_str());
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_gdrive_sync_suite(void) {
   int failures = 0;
+  failures += max_test_run("gdrive_parse_resumable_location", test_gdrive_parse_resumable_location);
   failures += max_test_run("gdrive_oauth_backup_and_restore", test_gdrive_oauth_backup_and_restore);
   return failures;
 }

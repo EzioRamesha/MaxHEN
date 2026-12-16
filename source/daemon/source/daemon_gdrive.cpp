@@ -94,8 +94,12 @@ bool http_request(const std::string &method, const std::string &url,
     out_err = "Google Drive HTTP transport unavailable";
     return false;
   }
-  return client->request(method, url, bearer, content_type, body, out_code,
-                         out_resp, out_err);
+  HttpResponse res;
+  const bool ok = client->request(method, url, bearer, content_type, body, res);
+  out_code = res.status;
+  out_resp = std::move(res.body);
+  out_err = std::move(res.error);
+  return ok;
 }
 
 bool http_download_to_file(const std::string &url, const std::string &bearer,
@@ -107,7 +111,11 @@ bool http_download_to_file(const std::string &url, const std::string &bearer,
     out_err = "Google Drive HTTP transport unavailable";
     return false;
   }
-  return client->download_to_file(url, bearer, dest_path, out_code, out_err);
+  HttpResponse res;
+  const bool ok = client->download_to_file(url, bearer, dest_path, res);
+  out_code = res.status;
+  out_err = std::move(res.error);
+  return ok;
 }
 
 bool http_upload_resumable(const std::string &init_url,
@@ -123,9 +131,13 @@ bool http_upload_resumable(const std::string &init_url,
     out_err = "Google Drive HTTP transport unavailable";
     return false;
   }
-  return client->upload_resumable(init_url, bearer, metadata_json,
-                                  file_content_type, file_path, out_code,
-                                  out_resp, out_err);
+  HttpResponse res;
+  const bool ok = client->upload_resumable(init_url, bearer, metadata_json,
+                                           file_content_type, file_path, res);
+  out_code = res.status;
+  out_resp = std::move(res.body);
+  out_err = std::move(res.error);
+  return ok;
 }
 
 bool read_file_str(const std::string &path, std::string &out) {
@@ -412,6 +424,24 @@ bool ensure_saves_folder(const std::string &token, std::string &out_folder_id,
 }
 
 } // namespace
+
+std::string parse_resumable_location(const std::string &header_line) {
+  if (header_line.size() < 9)
+    return {};
+  std::string prefix = header_line.substr(0, 9);
+  for (char &c : prefix)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  if (prefix != "location:")
+    return {};
+  std::string val = header_line.substr(9);
+  while (!val.empty() && (val.front() == ' ' || val.front() == '\t'))
+    val.erase(val.begin());
+  while (!val.empty() &&
+         (val.back() == '\r' || val.back() == '\n' || val.back() == ' ' ||
+          val.back() == '\t'))
+    val.pop_back();
+  return val;
+}
 
 void set_http_client(HttpClient *client) {
   g_http_client.store(client, std::memory_order_release);
@@ -747,12 +777,8 @@ bool backup_dir(const std::string &src_dir, const std::string &archive_name,
       return false;
     }
     struct stat tst {};
-    if (::stat(tmp_tar.c_str(), &tst) != 0 || tst.st_size <= 0) {
-      (void)::unlink(tmp_tar.c_str());
-      out_msg = "Save archive is empty or unreadable";
-      return false;
-    }
-    tar_size = static_cast<uint64_t>(tst.st_size);
+    if (::stat(tmp_tar.c_str(), &tst) == 0 && tst.st_size > 0)
+      tar_size = static_cast<uint64_t>(tst.st_size);
   }
 
   const std::string meta = "{\"name\":\"" + http::json_escape(archive_name) +

@@ -8,6 +8,20 @@ class SaveDataStore;
 
 namespace max::daemon::gdrive {
 
+/** HTTP transport result shared across HttpClient operations. */
+struct HttpResponse {
+  long status = 0;
+  std::string body;
+  std::string error;
+};
+
+/**
+ * Extracts the upload session URI from an HTTP response header line
+ * (case-insensitive "Location:" match with whitespace/CRLF trimming).
+ * Returns empty string if the line is not a non-empty Location header.
+ */
+std::string parse_resumable_location(const std::string &header_line);
+
 /**
  * Seam separating Google Drive OAuth/sync logic from HTTP transport.
  * Satisfied by CurlHttpAdapter in production and an in-memory adapter in tests.
@@ -18,19 +32,17 @@ public:
   virtual bool request(const std::string &method, const std::string &url,
                        const std::string &bearer,
                        const std::string &content_type, const std::string &body,
-                       long &out_code, std::string &out_resp,
-                       std::string &out_err) = 0;
+                       HttpResponse &out) = 0;
   virtual bool download_to_file(const std::string &url,
                                 const std::string &bearer,
-                                const std::string &dest_path, long &out_code,
-                                std::string &out_err) = 0;
+                                const std::string &dest_path,
+                                HttpResponse &out) = 0;
   virtual bool upload_resumable(const std::string &init_url,
                                 const std::string &bearer,
                                 const std::string &metadata_json,
                                 const std::string &file_content_type,
-                                const std::string &file_path, long &out_code,
-                                std::string &out_resp,
-                                std::string &out_err) = 0;
+                                const std::string &file_path,
+                                HttpResponse &out) = 0;
 };
 
 /** Production CurlHttpAdapter (returns nullptr when built without libcurl). */

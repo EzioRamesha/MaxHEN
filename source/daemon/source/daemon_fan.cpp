@@ -272,10 +272,6 @@ void stop_failsafe_fan_payloads(FanMaintainer *self) {
   static constexpr const char *kFailsafeFanNames[] = {
       "fan_target.elf",
       "fan_target",
-      "ps5-fan-control.elf",
-      "ps5-fan-control",
-      "fan_control.elf",
-      "fan_control",
   };
   const pid_t my_pid = getpid();
   pid_t still_alive_pid = -1;
@@ -289,6 +285,7 @@ void stop_failsafe_fan_payloads(FanMaintainer *self) {
                name, static_cast<int>(pid), sig);
       still_alive_pid = (sig == SIGTERM) ? pid : -1;
     }
+    break;
   }
   self->last_termed_fan_pid = still_alive_pid;
 }

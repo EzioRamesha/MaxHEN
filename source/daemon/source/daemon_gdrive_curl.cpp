@@ -4,9 +4,7 @@
 
 #include <curl/curl.h>
 
-#include <cctype>
 #include <cstdio>
-#include <cstring>
 #include <mutex>
 #include <string>
 #include <sys/stat.h>
@@ -55,29 +53,26 @@ size_t curl_read_file(char *ptr, size_t size, size_t nmemb, void *userdata) {
 size_t curl_capture_location(char *buffer, size_t size, size_t nitems,
                              void *userdata) {
   const size_t total = size * nitems;
-  std::string line(buffer, total);
-  if (line.size() >= 9) {
-    std::string prefix = line.substr(0, 9);
-    for (char &c : prefix)
-      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (prefix == "location:") {
-      std::string val = line.substr(9);
-      while (!val.empty() && (val.front() == ' ' || val.front() == '\t'))
-        val.erase(val.begin());
-      while (!val.empty() &&
-             (val.back() == '\r' || val.back() == '\n' || val.back() == ' '))
-        val.pop_back();
-      if (!val.empty())
-        *static_cast<std::string *>(userdata) = val;
-    }
-  }
+  const std::string loc = parse_resumable_location(std::string(buffer, total));
+  if (!loc.empty())
+    *static_cast<std::string *>(userdata) = loc;
   return total;
 }
 
-void setup_curl_common(CURL *curl) {
+CURL *create_curl_handle(const std::string &url, long timeout_sec,
+                         HttpResponse &out) {
+  if (!ensure_curl_ready()) {
+    out.error = "libcurl init failed";
+    return nullptr;
+  }
+  CURL *curl = curl_easy_init();
+  if (!curl) {
+    out.error = "curl_easy_init failed";
+    return nullptr;
+  }
   curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
   curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
-  curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
+  curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout_sec);
   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
   struct curl_blob ca_blob {};
@@ -86,127 +81,98 @@ void setup_curl_common(CURL *curl) {
                                     max_daemon_ca_bundle_start);
   ca_blob.flags = CURL_BLOB_NOCOPY;
   curl_easy_setopt(curl, CURLOPT_CAINFO_BLOB, &ca_blob);
+  curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+  return curl;
+}
+
+bool perform_and_cleanup(CURL *curl, struct curl_slist *headers,
+                         HttpResponse &out) {
+  if (headers)
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+  const CURLcode rc = curl_easy_perform(curl);
+  curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out.status);
+  if (headers)
+    curl_slist_free_all(headers);
+  curl_easy_cleanup(curl);
+  if (rc != CURLE_OK) {
+    out.error = curl_easy_strerror(rc);
+    return false;
+  }
+  return true;
 }
 
 class CurlHttpAdapter final : public HttpClient {
 public:
   bool request(const std::string &method, const std::string &url,
                const std::string &bearer, const std::string &content_type,
-               const std::string &body, long &out_code, std::string &out_resp,
-               std::string &out_err) override {
-    out_code = 0;
-    out_resp.clear();
-    if (!ensure_curl_ready()) {
-      out_err = "libcurl init failed";
+               const std::string &body, HttpResponse &out) override {
+    out = {};
+    const long timeout = (method == "POST" && body.size() > 65536) ? 600L : 120L;
+    CURL *curl = create_curl_handle(url, timeout, out);
+    if (!curl)
       return false;
-    }
-    CURL *curl = curl_easy_init();
-    if (!curl) {
-      out_err = "curl_easy_init failed";
-      return false;
-    }
-    setup_curl_common(curl);
-    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_str);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out_resp);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out.body);
 
     struct curl_slist *headers = nullptr;
     if (!bearer.empty()) {
-      std::string auth = "Authorization: Bearer " + bearer;
+      const std::string auth = "Authorization: Bearer " + bearer;
       headers = curl_slist_append(headers, auth.c_str());
     }
     if (!content_type.empty()) {
-      std::string ct = "Content-Type: " + content_type;
+      const std::string ct = "Content-Type: " + content_type;
       headers = curl_slist_append(headers, ct.c_str());
     }
-    if (headers)
-      curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 
     if (method == "POST") {
       curl_easy_setopt(curl, CURLOPT_POST, 1L);
       curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
       curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE,
                        static_cast<curl_off_t>(body.size()));
-      if (body.size() > 65536)
-        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 600L);
     } else if (method != "GET") {
       curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
     }
-
-    const CURLcode rc = curl_easy_perform(curl);
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out_code);
-    if (headers)
-      curl_slist_free_all(headers);
-    curl_easy_cleanup(curl);
-
-    if (rc != CURLE_OK) {
-      out_err = curl_easy_strerror(rc);
-      return false;
-    }
-    return true;
+    return perform_and_cleanup(curl, headers, out);
   }
 
   bool download_to_file(const std::string &url, const std::string &bearer,
-                        const std::string &dest_path, long &out_code,
-                        std::string &out_err) override {
-    out_code = 0;
-    if (!ensure_curl_ready()) {
-      out_err = "libcurl init failed";
-      return false;
-    }
+                        const std::string &dest_path,
+                        HttpResponse &out) override {
+    out = {};
     FILE *f = std::fopen(dest_path.c_str(), "wb");
     if (!f) {
-      out_err = "Failed to open temp file for download";
+      out.error = "Failed to open temp file for download";
       return false;
     }
-    CURL *curl = curl_easy_init();
+    CURL *curl = create_curl_handle(url, 600L, out);
     if (!curl) {
       std::fclose(f);
-      out_err = "curl_easy_init failed";
       return false;
     }
-    setup_curl_common(curl);
-    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 600L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_file);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, f);
 
     struct curl_slist *headers = nullptr;
     if (!bearer.empty()) {
-      std::string auth = "Authorization: Bearer " + bearer;
+      const std::string auth = "Authorization: Bearer " + bearer;
       headers = curl_slist_append(headers, auth.c_str());
-      curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     }
 
-    const CURLcode rc = curl_easy_perform(curl);
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out_code);
-    if (headers)
-      curl_slist_free_all(headers);
-    curl_easy_cleanup(curl);
+    const bool ok = perform_and_cleanup(curl, headers, out);
     std::fclose(f);
-
-    if (rc != CURLE_OK) {
-      out_err = curl_easy_strerror(rc);
-      return false;
-    }
-    return true;
+    return ok;
   }
 
   bool upload_resumable(const std::string &init_url, const std::string &bearer,
                         const std::string &metadata_json,
                         const std::string &file_content_type,
-                        const std::string &file_path, long &out_code,
-                        std::string &out_resp, std::string &out_err) override {
-    out_code = 0;
-    out_resp.clear();
-    if (!ensure_curl_ready()) {
-      out_err = "libcurl init failed";
-      return false;
-    }
-
+                        const std::string &file_path,
+                        HttpResponse &out) override {
+    out = {};
     struct stat st {};
     if (::stat(file_path.c_str(), &st) != 0 || st.st_size <= 0) {
-      out_err = "Save archive is empty or unreadable";
+      out.error = "Save archive is empty or unreadable";
       return false;
     }
     const auto file_size = static_cast<curl_off_t>(st.st_size);
@@ -214,92 +180,67 @@ public:
     // Step 1: Initiate Google Drive resumable upload session.
     std::string session_uri;
     {
-      CURL *curl = curl_easy_init();
-      if (!curl) {
-        out_err = "curl_easy_init failed";
+      CURL *curl = create_curl_handle(init_url, 120L, out);
+      if (!curl)
         return false;
-      }
-      setup_curl_common(curl);
-      curl_easy_setopt(curl, CURLOPT_URL, init_url.c_str());
       curl_easy_setopt(curl, CURLOPT_POST, 1L);
       curl_easy_setopt(curl, CURLOPT_POSTFIELDS, metadata_json.data());
       curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE,
                        static_cast<curl_off_t>(metadata_json.size()));
       curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_str);
-      curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out_resp);
+      curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out.body);
       curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, curl_capture_location);
       curl_easy_setopt(curl, CURLOPT_HEADERDATA, &session_uri);
 
       struct curl_slist *headers = nullptr;
       if (!bearer.empty()) {
-        std::string auth = "Authorization: Bearer " + bearer;
+        const std::string auth = "Authorization: Bearer " + bearer;
         headers = curl_slist_append(headers, auth.c_str());
       }
       headers = curl_slist_append(
           headers, "Content-Type: application/json; charset=UTF-8");
-      std::string x_ct = "X-Upload-Content-Type: " + file_content_type;
+      const std::string x_ct = "X-Upload-Content-Type: " + file_content_type;
       headers = curl_slist_append(headers, x_ct.c_str());
-      std::string x_len =
+      const std::string x_len =
           "X-Upload-Content-Length: " + std::to_string(st.st_size);
       headers = curl_slist_append(headers, x_len.c_str());
-      curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 
-      const CURLcode rc = curl_easy_perform(curl);
-      curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out_code);
-      curl_slist_free_all(headers);
-      curl_easy_cleanup(curl);
-
-      if (rc != CURLE_OK) {
-        out_err = curl_easy_strerror(rc);
+      if (!perform_and_cleanup(curl, headers, out))
         return false;
-      }
-      if (out_code != 200 || session_uri.empty()) {
-        if (session_uri.empty() && out_code == 200)
-          out_err = "Missing resumable upload Location header";
-        return out_code != 200; // Let caller format HTTP error response
+      if (out.status != 200 || session_uri.empty()) {
+        if (session_uri.empty() && out.status == 200)
+          out.error = "Missing resumable upload Location header";
+        return out.status != 200; // Let caller format HTTP error response
       }
     }
 
     // Step 2: Stream file directly from disk via PUT (zero full-file RAM copy).
     FILE *f = std::fopen(file_path.c_str(), "rb");
     if (!f) {
-      out_err = "Failed to open archive for streaming upload";
+      out.error = "Failed to open archive for streaming upload";
       return false;
     }
-    CURL *curl = curl_easy_init();
+    out = {};
+    CURL *curl = create_curl_handle(session_uri, 1800L, out);
     if (!curl) {
       std::fclose(f);
-      out_err = "curl_easy_init failed";
       return false;
     }
-    out_resp.clear();
-    setup_curl_common(curl);
-    curl_easy_setopt(curl, CURLOPT_URL, session_uri.c_str());
     curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 1800L);
     curl_easy_setopt(curl, CURLOPT_READFUNCTION, curl_read_file);
     curl_easy_setopt(curl, CURLOPT_READDATA, f);
     curl_easy_setopt(curl, CURLOPT_INFILESIZE_LARGE, file_size);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_write_str);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out_resp);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out.body);
 
     struct curl_slist *headers = nullptr;
-    std::string ct = "Content-Type: " + file_content_type;
+    const std::string ct = "Content-Type: " + file_content_type;
     headers = curl_slist_append(headers, ct.c_str());
     headers = curl_slist_append(headers, "Expect:");
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 
-    const CURLcode rc = curl_easy_perform(curl);
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out_code);
-    curl_slist_free_all(headers);
-    curl_easy_cleanup(curl);
+    const bool ok = perform_and_cleanup(curl, headers, out);
     std::fclose(f);
-
-    if (rc != CURLE_OK) {
-      out_err = curl_easy_strerror(rc);
-      return false;
-    }
-    return true;
+    return ok;
   }
 };
 
