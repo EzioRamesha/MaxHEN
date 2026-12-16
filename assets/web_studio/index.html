@@ -736,7 +736,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
           </div>
           <button type="button" class="btn sec" id="rmFavNowBtn" title="Favorite" style="padding:4px 9px;font-size:13px">🤍</button>
         </div>
-        <canvas id="rmViz" width="420" height="44" style="width:100%;height:44px;border-radius:8px;background:rgba(0,0,0,.22);margin:6px 0;display:block"></canvas>
+        <canvas id="rmViz" width="520" height="76" style="width:100%;height:76px;border-radius:10px;background:rgba(10,13,18,.38);border:1px solid var(--border);margin:8px 0;display:block"></canvas>
         <div class="row" style="justify-content:space-between;margin-bottom:6px">
           <span class="sub" id="rmTime">0:00 / 0:00</span>
           <span class="sub" id="rmBuf">Buffer: 0.0s</span>
@@ -2990,18 +2990,58 @@ function rmSetArt(url){
   else{img.removeAttribute("src");img.style.display="none";fb.style.display="inline";}
 }
 function rmFmtTime(sec){sec=Math.max(0,Math.floor(sec));const m=Math.floor(sec/60),s=sec%60;return m+":"+(s<10?"0":"")+s;}
+let rmVizTarget=new Float32Array(28),rmVizCur=new Float32Array(28),rmVizPeak=new Float32Array(28),rmVizRaf=null,rmLastRemoteCmdSeq=0,rmSeeking=false;
 function rmDrawViz(bars){
+  for(let i=0;i<28;i++){
+    const srcIdx=bars&&bars.length?Math.min(bars.length-1,Math.floor(i*bars.length/28)):0;
+    rmVizTarget[i]=(bars&&bars.length)?Math.max(0.03,Math.min(1,bars[srcIdx]||0)):0.03;
+  }
+  if(!rmVizRaf)rmVizRaf=requestAnimationFrame(rmVizLoop);
+}
+function rmVizLoop(){
+  rmVizRaf=null;
   const cv=$("rmViz");if(!cv)return;
-  const ctx=cv.getContext("2d"),w=cv.width,h=cv.height;
-  ctx.clearRect(0,0,w,h);
-  const n=24,bw=(w-16)/n;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  const cw=Math.max(200,Math.floor(cv.clientWidth||520)),ch=76;
+  if(cv.width!==Math.floor(cw*dpr)||cv.height!==Math.floor(ch*dpr)){cv.width=Math.floor(cw*dpr);cv.height=Math.floor(ch*dpr);}
+  const ctx=cv.getContext("2d");
+  ctx.save();ctx.scale(dpr,dpr);ctx.clearRect(0,0,cw,ch);
+  const n=28,pad=10,bw=(cw-pad*2)/n;
+  const grad=ctx.createLinearGradient(0,ch,0,4);
+  grad.addColorStop(0,"#D8448E");grad.addColorStop(0.55,"#EC7368");grad.addColorStop(1,"#F7D060");
+  let active=false;
   for(let i=0;i<n;i++){
-    const v=bars?bars[i]:0.06;
-    const bh=Math.max(3,Math.min(h-6,v*(h-6)));
-    ctx.fillStyle=i%2?"rgba(56,189,248,0.85)":"rgba(129,140,248,0.85)";
-    ctx.fillRect(8+i*bw+1,h-3-bh,Math.max(2,bw-3),bh);
+    const t=rmVizTarget[i];
+    if(t>rmVizCur[i])rmVizCur[i]+=(t-rmVizCur[i])*0.42;
+    else rmVizCur[i]+=(t-rmVizCur[i])*0.16;
+    if(rmVizCur[i]>rmVizPeak[i])rmVizPeak[i]=rmVizCur[i];
+    else rmVizPeak[i]=Math.max(0.03,rmVizPeak[i]-0.012);
+    if(rmVizCur[i]>0.04||rmVizPeak[i]>0.04)active=true;
+    const bh=Math.max(3,rmVizCur[i]*(ch-14));
+    const py=ch-5-Math.max(3,rmVizPeak[i]*(ch-14));
+    const x=pad+i*bw+1.5,w=Math.max(3,bw-3.5);
+    ctx.fillStyle=grad;
+    ctx.fillRect(x,ch-4-bh,w,bh);
+    ctx.fillStyle="rgba(255,245,180,0.92)";
+    ctx.fillRect(x,py-2,w,2);
+  }
+  ctx.restore();
+  if(active||(!rmPaused&&(rmTotal>0||rmLiveMode)))rmVizRaf=requestAnimationFrame(rmVizLoop);
+}
+function rmHandleRemoteCmd(st){
+  if(!st||!st.remote_cmd_seq||st.remote_cmd_seq<=rmLastRemoteCmdSeq)return;
+  rmLastRemoteCmdSeq=st.remote_cmd_seq;
+  if(st.remote_cmd==="next")rmNext(false);
+  else if(st.remote_cmd==="prev"){if(rmQueue.length)rmPlayIdx((rmIdx-1+rmQueue.length)%rmQueue.length);}
+  else if(st.remote_cmd==="toggle_pause"){
+    rmPaused=!!st.paused;
+    if(rmAudEl){if(rmPaused)rmAudEl.pause();else rmAudEl.play().catch(()=>{});}
+    $("rmPlayBtn").textContent=rmPaused?"▶️ Resume":"⏸ Pause";
   }
 }
+$("rmSeek").addEventListener("pointerdown",()=>{rmSeeking=true;});
+$("rmSeek").addEventListener("pointerup",()=>{rmSeeking=false;});
+$("rmSeek").addEventListener("pointercancel",()=>{rmSeeking=false;});
 rmDrawViz(null);
 function rmBuildEqChain(ctx,src){
   rmEqNodes=rmEqFreqs.map((freq,idx)=>{
@@ -3258,12 +3298,14 @@ async function rmSyncCover(f){
     }
   }catch(_){}
 }
-async function rmStartControl(f,gen){
+async function rmStartControl(f,gen,durationMs,seekBaseMs){
   const m=await rmReadTags(f).catch(()=>null);
   const title=(m&&m.title)?m.title:f.name;
   const artist=(m&&m.artist)?m.artist:"";
   const album=(m&&m.album)?m.album:"";
-  const r=await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"start",gen,title,artist,album})});
+  const dur=Math.max(0,Math.floor(durationMs||(rmTotal>0?(rmTotal*1000/48000):0)));
+  const base=Math.max(0,Math.floor(seekBaseMs||(rmBaseFrame>0?(rmBaseFrame*1000/48000):0)));
+  const r=await fetch("/api/audio/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:"start",gen,title,artist,album,duration_ms:dur,seek_base_ms:base})});
   rmSyncCover(f);
   return r;
 }
@@ -3369,23 +3411,25 @@ async function rmPump(){
         const curSec=rmAudEl.currentTime||0,totSec=rmAudEl.duration||0;
         $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
         $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s"+(rmRateBps>0?" • "+fmtBytes(rmRateBps)+"/s":"");
-        $("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
+        if(!rmSeeking)$("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
         $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing Hi-Res on PS5"+(st.port?" ["+st.port+"]":""));
+        rmHandleRemoteCmd(st);
       }
       rmBusy=false;return;
     }
     const r=await fetch("/api/audio/status");const st=await r.json();
     if(!st.ok||!st.playing||st.gen!==rmGen){rmBusy=false;return;}
+    rmHandleRemoteCmd(st);
     const curSec=(rmBaseFrame/48000)+(st.played_ms/1000),totSec=rmTotal/48000;
     const playFrame=Math.min(rmTotal-1,Math.floor(curSec*48000));
     if(rmPcmL&&playFrame>=0&&!st.paused){
-      const bars=[];const step=Math.max(1,Math.floor(512/24));
-      for(let b=0;b<24;b++){const idx=Math.min(rmTotal-1,playFrame+b*step);bars.push(Math.min(1,Math.abs(rmPcmL[idx]||0)*2.4));}
+      const bars=[];const step=Math.max(1,Math.floor(512/28));
+      for(let b=0;b<28;b++){const idx=Math.min(rmTotal-1,playFrame+b*step);bars.push(Math.min(1,Math.abs(rmPcmL[idx]||0)*2.6));}
       rmDrawViz(bars);
     }
     $("rmTime").textContent=rmFmtTime(curSec)+" / "+rmFmtTime(totSec);
     $("rmBuf").textContent="Buffer: "+(st.buffered_ms/1000).toFixed(1)+"s"+(rmRateBps>0?" • "+fmtBytes(rmRateBps)+"/s":"");
-    $("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
+    if(!rmSeeking)$("rmSeek").value=totSec>0?Math.min(1000,Math.floor(curSec*1000/totSec)):0;
     $("rmState").textContent=st.paused?"Paused":(st.error?"Error: "+st.error:"Playing on PS5"+(st.port?" ["+st.port+"]":""));
     if(!st.paused&&st.buffered_ms<2500&&rmSent<rmTotal){
       const frames=Math.min(24000,rmTotal-rmSent);

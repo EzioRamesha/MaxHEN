@@ -60,6 +60,18 @@ constexpr uint32_t kRelayMagic = 0x4D584155u; // "MXAU"
 constexpr uint32_t kRelayCmdPcm = 1;
 constexpr uint32_t kRelayCmdVol = 2;
 constexpr uint32_t kRelayCmdStop = 3;
+constexpr uint32_t kRelayCmdMeta = 5;
+
+#pragma pack(push, 1)
+struct RelayMetaPayload {
+  uint64_t elapsed_ms;
+  uint64_t duration_ms;
+  uint8_t playing;
+  uint8_t paused;
+  uint8_t volume;
+  uint8_t reserved;
+};
+#pragma pack(pop)
 
 #pragma pack(push, 1)
 struct RelayHeader {
@@ -142,6 +154,10 @@ size_t g_used = 0;
 
 uint64_t g_gen = 0;
 uint64_t g_played_bytes = 0;
+uint64_t g_duration_ms = 0;
+uint64_t g_seek_base_ms = 0;
+uint64_t g_remote_cmd_seq = 0;
+std::string g_remote_cmd;
 bool g_playing = false;
 bool g_paused = false;
 int g_volume = 85;
@@ -335,7 +351,21 @@ void audio_worker() {
           g_played_bytes += rem;
           have_audio = true;
         }
+        const RelayMetaPayload meta{
+            g_seek_base_ms + ((g_played_bytes * 1000ULL) / (kSampleRate * 4ULL)),
+            g_duration_ms,
+            static_cast<uint8_t>(g_playing ? 1 : 0),
+            static_cast<uint8_t>(g_paused ? 1 : 0),
+            static_cast<uint8_t>(std::clamp(cur_vol, 0, 100)),
+            0,
+        };
         lk.unlock();
+
+        static int meta_div = 0;
+        if (++meta_div >= 8) {
+          meta_div = 0;
+          (void)send_relay_pkt(relay, kRelayCmdMeta, &meta, sizeof(meta));
+        }
 
         if (cur_vol != g_relay_last_vol) {
           const int32_t v32 = cur_vol;
@@ -413,11 +443,14 @@ void ensure_thread_locked() {
 
 } // namespace
 
-void start(uint64_t gen, const std::string &title) {
+void start(uint64_t gen, const std::string &title, uint64_t duration_ms,
+           uint64_t seek_base_ms) {
   std::lock_guard<std::mutex> lk(g_mtx);
   ensure_thread_locked();
   g_gen = gen;
   g_title = title;
+  g_duration_ms = duration_ms;
+  g_seek_base_ms = seek_base_ms;
   g_rpos = 0;
   g_wpos = 0;
   g_used = 0;
@@ -439,6 +472,15 @@ void resume() {
   g_cv.notify_all();
 }
 
+void toggle_pause() {
+  std::lock_guard<std::mutex> lk(g_mtx);
+  if (!g_playing)
+    return;
+  g_paused = !g_paused;
+  if (!g_paused)
+    g_cv.notify_all();
+}
+
 void stop() {
   std::lock_guard<std::mutex> lk(g_mtx);
   g_playing = false;
@@ -447,13 +489,17 @@ void stop() {
   g_wpos = 0;
   g_used = 0;
   g_played_bytes = 0;
+  g_duration_ms = 0;
+  g_seek_base_ms = 0;
   g_title.clear();
   g_cv.notify_all();
 }
 
-void seek_reset(uint64_t new_gen) {
+void seek_reset(uint64_t new_gen, uint64_t seek_base_ms) {
   std::lock_guard<std::mutex> lk(g_mtx);
   g_gen = new_gen;
+  g_seek_base_ms = seek_base_ms;
+  g_played_bytes = 0;
   g_rpos = 0;
   g_wpos = 0;
   g_used = 0;
@@ -464,6 +510,12 @@ void set_volume(int vol_0_100) {
   std::lock_guard<std::mutex> lk(g_mtx);
   g_volume = std::clamp(vol_0_100, 0, 100);
   apply_hw_volume(g_port_handle, g_volume);
+}
+
+void queue_remote_cmd(const std::string &cmd) {
+  std::lock_guard<std::mutex> lk(g_mtx);
+  g_remote_cmd = cmd;
+  g_remote_cmd_seq += 1;
 }
 
 bool push_pcm(uint64_t gen, const uint8_t *data, size_t len_bytes) {
@@ -495,6 +547,10 @@ Status status() {
   s.gen = g_gen;
   s.buffered_ms = (g_used * 1000ULL) / (kSampleRate * 4ULL);
   s.played_ms = (g_played_bytes * 1000ULL) / (kSampleRate * 4ULL);
+  s.duration_ms = g_duration_ms;
+  s.elapsed_ms = g_seek_base_ms + s.played_ms;
+  s.remote_cmd_seq = g_remote_cmd_seq;
+  s.remote_cmd = g_remote_cmd;
   s.volume = g_volume;
   s.title = g_title;
   s.error = g_error;

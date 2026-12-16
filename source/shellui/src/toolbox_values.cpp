@@ -161,6 +161,12 @@ const ExactValueEntry kExactValues[] = {
      +[]() -> std::string {
        return bool_str(max::shellui::audio::is_bgm_mute_locked());
      }},
+    {"id_music_focus_volume",
+     +[]() -> std::string {
+       const int v = max::shellui::audio::get_vis_snapshot().volume;
+       const int snapped = ((v + 10) / 20) * 20;
+       return int_str(snapped < 20 ? 20 : (snapped > 100 ? 100 : snapped));
+     }},
     {"id_overlay_fps_order",
      +[]() -> std::string {
        return int_str(

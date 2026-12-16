@@ -9,6 +9,7 @@
 #include <arpa/inet.h>
 #include <atomic>
 #include <cerrno>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -57,6 +58,7 @@ constexpr uint32_t kCmdPcm = 1;
 constexpr uint32_t kCmdVol = 2;
 constexpr uint32_t kCmdStop = 3;
 constexpr uint32_t kCmdBgmMute = 4;
+constexpr uint32_t kCmdMeta = 5;
 constexpr uint32_t kFrameSamples = 1024;
 constexpr uint32_t kSampleRate = 48000;
 constexpr size_t kFrameBytes = kFrameSamples * 4;
@@ -67,7 +69,131 @@ struct PacketHeader {
   uint32_t cmd;
   uint32_t len;
 };
+struct MetaPayload {
+  uint64_t elapsed_ms;
+  uint64_t duration_ms;
+  uint8_t playing;
+  uint8_t paused;
+  uint8_t volume;
+  uint8_t reserved;
+};
 #pragma pack(pop)
+
+// Lock-free seqlock for 60fps UI3 spectrum & progress readout
+std::atomic<uint64_t> g_vis_seq{0};
+AudioVisSnapshot g_vis_data{};
+
+void publish_vis_bands(const float (&bands)[kSpectrumBands], bool playing) {
+  const uint64_t s = g_vis_seq.load(std::memory_order_relaxed);
+  g_vis_seq.store(s + 1, std::memory_order_release); // odd = writing
+  for (int i = 0; i < kSpectrumBands; ++i)
+    g_vis_data.bands[i] = bands[i];
+  g_vis_data.playing = playing;
+  g_vis_data.seq = (s + 2) >> 1;
+  g_vis_seq.store(s + 2, std::memory_order_release); // even = stable
+}
+
+void publish_vis_meta(const MetaPayload &m) {
+  const uint64_t s = g_vis_seq.load(std::memory_order_relaxed);
+  g_vis_seq.store(s + 1, std::memory_order_release);
+  g_vis_data.elapsed_ms = m.elapsed_ms;
+  g_vis_data.duration_ms = m.duration_ms;
+  g_vis_data.playing = (m.playing != 0);
+  g_vis_data.paused = (m.paused != 0);
+  g_vis_data.volume = static_cast<int>(m.volume);
+  g_vis_data.seq = (s + 2) >> 1;
+  g_vis_seq.store(s + 2, std::memory_order_release);
+}
+
+void clear_vis_state() {
+  const uint64_t s = g_vis_seq.load(std::memory_order_relaxed);
+  g_vis_seq.store(s + 1, std::memory_order_release);
+  for (int i = 0; i < kSpectrumBands; ++i)
+    g_vis_data.bands[i] = 0.0f;
+  g_vis_data.playing = false;
+  g_vis_data.paused = false;
+  g_vis_data.elapsed_ms = 0;
+  g_vis_data.duration_ms = 0;
+  g_vis_data.seq = (s + 2) >> 1;
+  g_vis_seq.store(s + 2, std::memory_order_release);
+}
+
+void compute_pcm_spectrum(const uint8_t *pcm_bytes) {
+  // In-place 256-point radix-2 FFT on mono mixdown (decimated 4:1 from 1024)
+  constexpr int N = 256;
+  constexpr float kPi = 3.14159265358979323846f;
+  float re[N];
+  float im[N];
+  const auto *samples = reinterpret_cast<const int16_t *>(pcm_bytes);
+  for (int i = 0; i < N; ++i) {
+    const int idx = i * 4;
+    const float mono =
+        (static_cast<float>(samples[idx * 2]) +
+         static_cast<float>(samples[idx * 2 + 1])) *
+        (0.5f / 32768.0f);
+    const float win = 0.5f * (1.0f - std::cos(2.0f * kPi * i / (N - 1)));
+    re[i] = mono * win;
+    im[i] = 0.0f;
+  }
+
+  // Bit-reversal permutation
+  for (int i = 1, j = 0; i < N; ++i) {
+    int bit = N >> 1;
+    for (; j & bit; bit >>= 1)
+      j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      std::swap(re[i], re[j]);
+      std::swap(im[i], im[j]);
+    }
+  }
+
+  // Butterfly stages
+  for (int len = 2; len <= N; len <<= 1) {
+    const float ang = -2.0f * kPi / static_cast<float>(len);
+    const float wlen_r = std::cos(ang);
+    const float wlen_i = std::sin(ang);
+    for (int i = 0; i < N; i += len) {
+      float wr = 1.0f, wi = 0.0f;
+      const int half = len >> 1;
+      for (int j = 0; j < half; ++j) {
+        const float ur = re[i + j];
+        const float ui = im[i + j];
+        const float vr = re[i + j + half] * wr - im[i + j + half] * wi;
+        const float vi = re[i + j + half] * wi + im[i + j + half] * wr;
+        re[i + j] = ur + vr;
+        im[i + j] = ui + vi;
+        re[i + j + half] = ur - vr;
+        im[i + j + half] = ui - vi;
+        const float nwr = wr * wlen_r - wi * wlen_i;
+        wi = wr * wlen_i + wi * wlen_r;
+        wr = nwr;
+      }
+    }
+  }
+
+  // Fold 128 positive-frequency bins into 20 logarithmic bands with smooth envelope
+  static float smoothed[kSpectrumBands]{};
+  static constexpr int kBinEdges[kSpectrumBands + 1] = {
+      1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 19, 24, 30, 38, 48, 60, 75, 92, 110, 128};
+  for (int b = 0; b < kSpectrumBands; ++b) {
+    const int lo = kBinEdges[b];
+    const int hi = std::max(lo + 1, kBinEdges[b + 1]);
+    float sum = 0.0f;
+    for (int k = lo; k < hi && k < N / 2; ++k) {
+      sum += std::sqrt(re[k] * re[k] + im[k] * im[k]);
+    }
+    const float avg = sum / static_cast<float>(hi - lo);
+    // Log-compressed perceptual level in [0..1]
+    const float norm =
+        std::clamp(std::log1pf(avg * 3.8f) / std::log1pf(24.0f), 0.0f, 1.0f);
+    if (norm > smoothed[b])
+      smoothed[b] = smoothed[b] * 0.40f + norm * 0.60f; // crisp attack
+    else
+      smoothed[b] = smoothed[b] * 0.80f + norm * 0.20f; // smooth decay
+  }
+  publish_vis_bands(smoothed, true);
+}
 
 std::atomic<bool> g_running{false};
 std::atomic<bool> g_remote_playing{false};
@@ -370,6 +496,7 @@ void *audio_server_worker(void *) {
       if (hdr.cmd == kCmdPcm && hdr.len == kFrameBytes) {
         install_bgm_mute_hook();
         g_remote_playing.store(true, std::memory_order_release);
+        compute_pcm_spectrum(buf.data());
         const int h = ensure_audio_port();
         if (h >= 0) {
           const int rc = g_orig_audio_out ? g_orig_audio_out(h, buf.data())
@@ -377,6 +504,10 @@ void *audio_server_worker(void *) {
           if (rc < 0)
             close_audio_port();
         }
+      } else if (hdr.cmd == kCmdMeta && hdr.len == sizeof(MetaPayload)) {
+        MetaPayload mp{};
+        std::memcpy(&mp, buf.data(), sizeof(mp));
+        publish_vis_meta(mp);
       } else if (hdr.cmd == kCmdVol && hdr.len == sizeof(int32_t)) {
         int32_t v = 85;
         std::memcpy(&v, buf.data(), sizeof(v));
@@ -384,6 +515,7 @@ void *audio_server_worker(void *) {
         g_volume.store(clamped, std::memory_order_release);
         apply_volume(g_port_handle, clamped);
       } else if (hdr.cmd == kCmdStop) {
+        clear_vis_state();
         close_audio_port();
       } else if (hdr.cmd == kCmdBgmMute && hdr.len == sizeof(int32_t)) {
         int32_t m = 0;
@@ -393,6 +525,7 @@ void *audio_server_worker(void *) {
     }
     g_client_fd.store(-1, std::memory_order_release);
     ::close(cfd);
+    clear_vis_state();
     close_audio_port();
   }
 
@@ -436,6 +569,20 @@ void set_bgm_mute_locked(bool locked) noexcept {
 
 bool is_bgm_mute_locked() noexcept {
   return g_bgm_mute_lock.load(std::memory_order_acquire);
+}
+
+AudioVisSnapshot get_vis_snapshot() noexcept {
+  AudioVisSnapshot out{};
+  for (int tries = 0; tries < 4; ++tries) {
+    const uint64_t s1 = g_vis_seq.load(std::memory_order_acquire);
+    if (s1 & 1u)
+      continue;
+    out = g_vis_data;
+    const uint64_t s2 = g_vis_seq.load(std::memory_order_acquire);
+    if (s1 == s2)
+      return out;
+  }
+  return out;
 }
 
 void stop() noexcept {

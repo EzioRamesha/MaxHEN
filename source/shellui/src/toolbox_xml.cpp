@@ -1394,10 +1394,26 @@ void generate_quick_menu_xml(std::string& new_xml) {
 void generate_music_focus_xml(std::string& new_xml) {
   ps5ui::Page page("id_music_focus_page", "MaxHEN Music Player");
   page.root_list_size("1340,740")
-      .root_focus("id_music_focus_bgm_mute")
+      .root_focus("id_music_focus_play_pause")
+      .user_custom("id_music_focus_art")
+      .button("id_music_focus_play_pause", "Play / Pause",
+              "Toggle remote music playback")
+      .button("id_music_focus_next", "Next Track",
+              "Advance to the next track in Web Studio playlist")
+      .button("id_music_focus_prev", "Previous Track",
+              "Return to the previous track in Web Studio playlist")
+      .list("id_music_focus_volume", "Music Volume",
+            [](ps5ui::ListBuilder& L) {
+              L.item("id_music_vol_20", "20%", "20")
+                  .item("id_music_vol_40", "40%", "40")
+                  .item("id_music_vol_60", "60%", "60")
+                  .item("id_music_vol_80", "80%", "80")
+                  .item("id_music_vol_100", "100%", "100");
+            },
+            "Adjust PS5 remote music output level",
+            toolbox_val("id_music_focus_volume", "80"))
       .toggle("id_music_focus_bgm_mute", "Mute PS5 Home & Game BGM",
               toolbox_on("id_music_focus_bgm_mute"),
-              "Keep 8-channel BGM muted even when browsing the PS5 Home Screen")
-      .user_custom("id_music_focus_art");
+              "Keep 8-channel BGM muted even when browsing the PS5 Home Screen");
   new_xml = page.build();
 }

@@ -2,7 +2,13 @@
 #include "onpress.hpp"
 #include "overlay_runtime.hpp"
 #include "shellui_audio.hpp"
+#include <arpa/inet.h>
+#include <cstdio>
 #include <cstdlib>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <string>
+#include <sys/socket.h>
 #include <unistd.h>
 
 /** Tear down all segments, recompute horizontal packing, rebuild enabled ones. */
@@ -267,9 +273,79 @@ static OnPressResult id_svc_gdbsrv(OnPressContext &ctx) {
 static OnPressResult id_svc_rpcsrv(OnPressContext &ctx) {
   return toggle_service_flag(ctx, ctx.pending.svc_rpcsrv);
 }
+static void post_audio_control_async(const std::string &json_body) {
+  auto *payload = new std::string(json_body);
+  pthread_t th{};
+  if (pthread_create(
+          &th, nullptr,
+          [](void *arg) -> void * {
+            std::string body;
+            if (auto *p = static_cast<std::string *>(arg)) {
+              body = std::move(*p);
+              delete p;
+            }
+            const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+            if (s < 0)
+              return nullptr;
+            struct timeval tv {
+              3, 0
+            };
+            (void)::setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            (void)::setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+            sockaddr_in addr{};
+            addr.sin_family = AF_INET;
+            addr.sin_port = htons(9080);
+            (void)::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+            if (::connect(s, reinterpret_cast<const sockaddr *>(&addr),
+                          sizeof(addr)) == 0) {
+              char hdr[256];
+              const int n = std::snprintf(
+                  hdr, sizeof(hdr),
+                  "POST /api/audio/control HTTP/1.1\r\n"
+                  "Host: 127.0.0.1:9080\r\n"
+                  "Content-Type: application/json\r\n"
+                  "Content-Length: %zu\r\n"
+                  "Connection: close\r\n\r\n",
+                  body.size());
+              if (n > 0) {
+                (void)::send(s, hdr, static_cast<size_t>(n), 0);
+                (void)::send(s, body.data(), body.size(), 0);
+                char resp[128];
+                (void)::recv(s, resp, sizeof(resp), 0);
+              }
+            }
+            ::close(s);
+            return nullptr;
+          },
+          payload) == 0) {
+    pthread_detach(th);
+  } else {
+    delete payload;
+  }
+}
+
 static OnPressResult id_music_focus_bgm_mute(OnPressContext &ctx) {
   const bool next = atoi(ctx.value.c_str()) != 0;
   max::shellui::audio::set_bgm_mute_locked(next);
+  return OnPressResult::EarlyReturn;
+}
+static OnPressResult id_music_focus_play_pause(OnPressContext &) {
+  post_audio_control_async("{\"cmd\":\"toggle_pause\"}");
+  return OnPressResult::EarlyReturn;
+}
+static OnPressResult id_music_focus_next(OnPressContext &) {
+  post_audio_control_async("{\"cmd\":\"next\"}");
+  return OnPressResult::EarlyReturn;
+}
+static OnPressResult id_music_focus_prev(OnPressContext &) {
+  post_audio_control_async("{\"cmd\":\"prev\"}");
+  return OnPressResult::EarlyReturn;
+}
+static OnPressResult id_music_focus_volume(OnPressContext &ctx) {
+  const int v = atoi(ctx.value.c_str());
+  const int clamped = v < 0 ? 0 : (v > 100 ? 100 : v);
+  post_audio_control_async("{\"cmd\":\"volume\",\"volume\":" +
+                           std::to_string(clamped) + "}");
   return OnPressResult::EarlyReturn;
 }
 
@@ -306,6 +382,10 @@ static const OnPressExactEntry kExact[] = {
     {"id_svc_gdbsrv", id_svc_gdbsrv},
     {"id_svc_rpcsrv", id_svc_rpcsrv},
     {"id_music_focus_bgm_mute", id_music_focus_bgm_mute},
+    {"id_music_focus_play_pause", id_music_focus_play_pause},
+    {"id_music_focus_next", id_music_focus_next},
+    {"id_music_focus_prev", id_music_focus_prev},
+    {"id_music_focus_volume", id_music_focus_volume},
 };
 
 const OnPressExactEntry *onpress_overlay_exact(size_t *count) {

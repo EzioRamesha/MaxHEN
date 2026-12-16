@@ -179,6 +179,10 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     j += ",\"gen\":" + std::to_string(st.gen);
     j += ",\"buffered_ms\":" + std::to_string(st.buffered_ms);
     j += ",\"played_ms\":" + std::to_string(st.played_ms);
+    j += ",\"duration_ms\":" + std::to_string(st.duration_ms);
+    j += ",\"elapsed_ms\":" + std::to_string(st.elapsed_ms);
+    j += ",\"remote_cmd_seq\":" + std::to_string(st.remote_cmd_seq);
+    j += ",\"remote_cmd\":\"" + json_escape(st.remote_cmd) + "\"";
     j += ",\"volume\":" + std::to_string(st.volume);
     j += ",\"title\":\"" + json_escape(st.title) + "\"";
     j += ",\"error\":\"" + json_escape(st.error) + "\"";
@@ -886,8 +890,14 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       (void)extract_json_string(body, "artist", artist);
       (void)extract_json_string(body, "album", album);
       uint64_t gen = 1;
+      uint64_t duration_ms = 0;
+      uint64_t seek_base_ms = 0;
       if (const size_t gp = body.find("\"gen\":"); gp != std::string::npos)
         gen = std::strtoull(body.c_str() + gp + 6, nullptr, 10);
+      if (const size_t dp = body.find("\"duration_ms\":"); dp != std::string::npos)
+        duration_ms = std::strtoull(body.c_str() + dp + 14, nullptr, 10);
+      if (const size_t sp = body.find("\"seek_base_ms\":"); sp != std::string::npos)
+        seek_base_ms = std::strtoull(body.c_str() + sp + 15, nullptr, 10);
       auto clean_line = [](std::string s) {
         for (char &c : s) {
           if (c == '\n' || c == '\r')
@@ -897,11 +907,16 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       };
       now_playing_set_meta(clean_line(title), clean_line(artist),
                            clean_line(album));
-      max::daemon::remote_audio::start(gen, title);
+      max::daemon::remote_audio::start(gen, title, duration_ms, seek_base_ms);
     } else if (cmd == "pause") {
       max::daemon::remote_audio::pause();
     } else if (cmd == "resume") {
       max::daemon::remote_audio::resume();
+    } else if (cmd == "toggle_pause") {
+      max::daemon::remote_audio::toggle_pause();
+      max::daemon::remote_audio::queue_remote_cmd("toggle_pause");
+    } else if (cmd == "next" || cmd == "prev") {
+      max::daemon::remote_audio::queue_remote_cmd(cmd);
     } else if (cmd == "stop") {
       now_playing_clear();
       max::daemon::remote_audio::stop();

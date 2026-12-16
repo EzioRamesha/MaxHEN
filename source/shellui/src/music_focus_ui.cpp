@@ -10,14 +10,21 @@
 #include "music_focus_ui.hpp"
 
 #include "external_symbols.hpp"
+#include "shellui_audio.hpp"
 #include "shellui_runtime.hpp"
 
 #include <max/log.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cstdio>
+#include <mutex>
+#include <pthread.h>
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+
+MonoObject *CreateUIColor(float r, float g, float b, float a);
 
 namespace max::shellui::music_focus {
 namespace {
@@ -27,22 +34,81 @@ constexpr const char *kCustomElementId = "id_music_focus_art";
 constexpr const char *kFallbackIconPath = "/user/data/MaxHEN/maxhen.png";
 
 struct LiveMusicPanel {
+  bool attached = false;
   MonoObject *title_obj = nullptr;
   MonoObject *artist_obj = nullptr;
   MonoObject *album_obj = nullptr;
   MonoObject *img_obj = nullptr;
+  MonoObject *prog_bar = nullptr;
+  MonoObject *time_lbl = nullptr;
+  MonoObject *spec_bars[max::shellui::audio::kSpectrumBands]{};
   uint32_t title_handle = 0;
   uint32_t artist_handle = 0;
   uint32_t album_handle = 0;
   uint32_t img_handle = 0;
+  uint32_t prog_handle = 0;
+  uint32_t time_handle = 0;
+  uint32_t spec_handles[max::shellui::audio::kSpectrumBands]{};
   std::string last_title;
   std::string last_artist;
   std::string last_album;
   std::string last_art_path;
+  std::string last_time_text;
   int64_t last_cover_mtime = 0;
+  uint64_t last_vis_seq = 0;
 };
 
 LiveMusicPanel g_live{};
+
+struct CachedMeta {
+  NowPlayingInfo info;
+  std::string art_path;
+  int64_t art_mtime = 0;
+  uint64_t gen = 0;
+};
+
+std::mutex g_meta_mu;
+CachedMeta g_meta{};
+std::atomic<bool> g_meta_poller_started{false};
+std::atomic<bool> g_meta_visible{false};
+
+void *meta_poller_thread(void *) {
+  for (;;) {
+    if (g_meta_visible.load(std::memory_order_relaxed)) {
+      NowPlayingInfo np = read_now_playing();
+      std::string art = np.cover_path;
+      if (art.empty() || ::access(art.c_str(), R_OK) != 0)
+        art = kFallbackIconPath;
+      const int64_t mt = file_mtime(art);
+      std::lock_guard<std::mutex> lk(g_meta_mu);
+      g_meta.info = std::move(np);
+      g_meta.art_path = std::move(art);
+      g_meta.art_mtime = mt;
+      g_meta.gen += 1;
+    }
+    ::usleep(g_meta_visible.load(std::memory_order_relaxed) ? 500000 : 1500000);
+  }
+  return nullptr;
+}
+
+void ensure_meta_poller() {
+  bool expected = false;
+  if (g_meta_poller_started.compare_exchange_strong(
+          expected, true, std::memory_order_acq_rel)) {
+    pthread_t th{};
+    if (pthread_create(&th, nullptr, meta_poller_thread, nullptr) == 0)
+      pthread_detach(th);
+  }
+}
+
+std::string format_mmss(uint64_t ms) {
+  const uint64_t sec = ms / 1000ULL;
+  char buf[24];
+  std::snprintf(buf, sizeof(buf), "%llu:%02llu",
+                static_cast<unsigned long long>(sec / 60ULL),
+                static_cast<unsigned long long>(sec % 60ULL));
+  return buf;
+}
 
 void free_handle(uint32_t &h, MonoObject *&obj) {
   if (h && mono_gchandle_free)
@@ -314,15 +380,23 @@ NowPlayingInfo read_now_playing() {
 }
 
 void detach_panel() {
+  g_meta_visible.store(false, std::memory_order_release);
+  g_live.attached = false;
   free_handle(g_live.title_handle, g_live.title_obj);
   free_handle(g_live.artist_handle, g_live.artist_obj);
   free_handle(g_live.album_handle, g_live.album_obj);
   free_handle(g_live.img_handle, g_live.img_obj);
+  free_handle(g_live.prog_handle, g_live.prog_bar);
+  free_handle(g_live.time_handle, g_live.time_lbl);
+  for (int i = 0; i < max::shellui::audio::kSpectrumBands; ++i)
+    free_handle(g_live.spec_handles[i], g_live.spec_bars[i]);
   g_live.last_title.clear();
   g_live.last_artist.clear();
   g_live.last_album.clear();
   g_live.last_art_path.clear();
+  g_live.last_time_text.clear();
   g_live.last_cover_mtime = 0;
+  g_live.last_vis_seq = 0;
 }
 
 void attach_panel(const std::string &element_id, MonoObject *item) {
@@ -330,6 +404,8 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     return;
 
   detach_panel();
+  ensure_meta_poller();
+  g_meta_visible.store(true, std::memory_order_release);
 
   MonoObject *panel = new_ui3_object("Panel");
   if (!panel) {
@@ -341,45 +417,93 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   set_float(panel, "Widget", "Width", 1300.0f);
   set_float(panel, "Widget", "Height", 560.0f);
 
-  const NowPlayingInfo np = read_now_playing();
+  CachedMeta snap{};
+  {
+    std::lock_guard<std::mutex> lk(g_meta_mu);
+    snap = g_meta;
+  }
+  const NowPlayingInfo &np = snap.info;
   const std::string title =
       np.title.empty() ? "No Track Playing" : np.title;
   const std::string artist =
       np.artist.empty() ? "MaxHEN Remote Music Player" : np.artist;
   const std::string album =
-      np.album.empty() ? "Open WebUI Studio (:9080) -> Remote Music" : np.album;
+      np.album.empty() ? "Open Web Studio (:9080) -> Remote Music" : np.album;
 
-  // LEFT side: Now Playing Music Player metadata (x=36..720)
+  // LEFT side: Now Playing metadata (x=36..716)
   if (MonoObject *badge = make_label(
-          36.0f, 44.0f, 680.0f, 44.0f,
-          "NOW PLAYING  •  MUSIC FOCUS (LIVE)")) {
+          36.0f, 26.0f, 680.0f, 38.0f,
+          "NOW PLAYING   MUSIC FOCUS")) {
     append_child(panel, badge);
   }
-  if (MonoObject *l_title = make_label(36.0f, 120.0f, 680.0f, 96.0f, title)) {
+  if (MonoObject *l_title = make_label(36.0f, 82.0f, 680.0f, 76.0f, title)) {
     append_child(panel, l_title);
     g_live.title_handle = pin_handle(l_title);
     g_live.title_obj = g_live.title_handle ? l_title : nullptr;
   }
-  if (MonoObject *l_artist = make_label(36.0f, 236.0f, 680.0f, 64.0f, artist)) {
+  if (MonoObject *l_artist = make_label(36.0f, 168.0f, 680.0f, 52.0f, artist)) {
     append_child(panel, l_artist);
     g_live.artist_handle = pin_handle(l_artist);
     g_live.artist_obj = g_live.artist_handle ? l_artist : nullptr;
   }
-  if (MonoObject *l_album = make_label(36.0f, 316.0f, 680.0f, 56.0f, album)) {
+  if (MonoObject *l_album = make_label(36.0f, 224.0f, 680.0f, 44.0f, album)) {
     append_child(panel, l_album);
     g_live.album_handle = pin_handle(l_album);
     g_live.album_obj = g_live.album_handle ? l_album : nullptr;
   }
-  if (MonoObject *l_foot = make_label(
-          36.0f, 430.0f, 680.0f, 48.0f,
-          "HDMI 48kHz AudioOut (:9081)  •  Auto-updates live on track change")) {
-    append_child(panel, l_foot);
+
+  // Animated 20-Band Real-Time FFT Spectrum Visualizer (x=36..716, y_base=418)
+  constexpr float kSpecBaseY = 418.0f;
+  constexpr float kBarW = 24.0f;
+  constexpr float kBarGap = 10.0f;
+  for (int i = 0; i < max::shellui::audio::kSpectrumBands; ++i) {
+    if (MonoObject *bar = new_ui3_object("Panel")) {
+      const float bx = 36.0f + static_cast<float>(i) * (kBarW + kBarGap);
+      set_float(bar, "Widget", "X", bx);
+      set_float(bar, "Widget", "Y", kSpecBaseY - 6.0f);
+      set_float(bar, "Widget", "Width", kBarW);
+      set_float(bar, "Widget", "Height", 6.0f);
+      // Vibrant gradient: Sunset Magenta -> Coral -> Solar Gold across bands
+      const float t = static_cast<float>(i) /
+                      static_cast<float>(max::shellui::audio::kSpectrumBands - 1);
+      const float cr = 0.85f + 0.15f * t;
+      const float cg = 0.27f + 0.65f * t;
+      const float cb = 0.56f - 0.22f * t;
+      if (MonoObject *col = CreateUIColor(cr, cg, cb, 0.95f))
+        (void)set_prop(bar, "Panel", "BackgroundColor", col);
+      append_child(panel, bar);
+      g_live.spec_handles[i] = pin_handle(bar);
+      g_live.spec_bars[i] = g_live.spec_handles[i] ? bar : nullptr;
+    }
   }
 
-  // RIGHT side: Large 1/3-screen square Album Art box (520 x 520)
-  std::string art_path = np.cover_path;
-  if (art_path.empty() || ::access(art_path.c_str(), R_OK) != 0)
-    art_path = kFallbackIconPath;
+  // Live Playback Progress Bar + mm:ss / mm:ss readout
+  if (MonoObject *pbar = new_ui3_object("ProgressBar")) {
+    set_float(pbar, "Widget", "X", 36.0f);
+    set_float(pbar, "Widget", "Y", 440.0f);
+    set_float(pbar, "Widget", "Width", 680.0f);
+    set_float(pbar, "Widget", "Height", 10.0f);
+    (void)set_int(pbar, "ProgressBar", "Type", 0);
+    (void)set_int(pbar, "ProgressBar", "Status", 0);
+    if (MonoObject *oc = CreateUIColor(0.24f, 0.28f, 0.36f, 0.85f))
+      (void)set_prop(pbar, "ProgressBar", "OuterBarColor", oc);
+    if (MonoObject *ic = CreateUIColor(1.00f, 0.84f, 0.36f, 0.98f))
+      (void)set_prop(pbar, "ProgressBar", "InnerBarColor", ic);
+    set_float(pbar, "ProgressBar", "Progress", 0.0f);
+    append_child(panel, pbar);
+    g_live.prog_handle = pin_handle(pbar);
+    g_live.prog_bar = g_live.prog_handle ? pbar : nullptr;
+  }
+  if (MonoObject *tlbl = make_label(36.0f, 464.0f, 680.0f, 42.0f,
+                                    "0:00 / 0:00   Ready")) {
+    append_child(panel, tlbl);
+    g_live.time_handle = pin_handle(tlbl);
+    g_live.time_lbl = g_live.time_handle ? tlbl : nullptr;
+  }
+
+  // RIGHT side: Large square Album Art box (520 x 520)
+  std::string art_path =
+      snap.art_path.empty() ? std::string(kFallbackIconPath) : snap.art_path;
   if (MonoObject *img_box = new_ui3_object("ImageBox")) {
     call_init_elements(img_box, "ImageBox");
     set_float(img_box, "Widget", "X", 748.0f);
@@ -387,7 +511,7 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
     set_float(img_box, "Widget", "Width", 520.0f);
     set_float(img_box, "Widget", "Height", 520.0f);
     (void)set_bool(img_box, "Widget", "Visible", true);
-    (void)set_int(img_box, "ImageBox", "ImageScaleType", 1); // AspectInside
+    (void)set_int(img_box, "ImageBox", "ImageScaleType", 1);
     (void)load_image_into_box(img_box, art_path);
     append_child(panel, img_box);
     g_live.img_handle = pin_handle(img_box);
@@ -398,7 +522,8 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   g_live.last_artist = artist;
   g_live.last_album = album;
   g_live.last_art_path = art_path;
-  g_live.last_cover_mtime = file_mtime(art_path);
+  g_live.last_cover_mtime = snap.art_mtime;
+  g_live.attached = true;
 
   if (!append_child(item, panel))
     LOG_WARN("[music_focus] failed to append UI3 Music Focus panel");
@@ -407,17 +532,69 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
              title.c_str(), art_path.c_str());
 }
 
-void poll_live_update() {
-  if (!g_live.title_obj && !g_live.img_obj)
+void tick_spectrum_frame() {
+  if (!g_live.attached)
     return;
 
-  const NowPlayingInfo np = read_now_playing();
+  const auto vis = max::shellui::audio::get_vis_snapshot();
+  if (vis.seq == g_live.last_vis_seq && !vis.playing)
+    return;
+  g_live.last_vis_seq = vis.seq;
+
+  constexpr float kSpecBaseY = 418.0f;
+  constexpr float kMinH = 6.0f;
+  constexpr float kMaxH = 112.0f;
+  for (int i = 0; i < max::shellui::audio::kSpectrumBands; ++i) {
+    if (!g_live.spec_bars[i])
+      continue;
+    const float lvl =
+        (vis.playing && !vis.paused) ? std::clamp(vis.bands[i], 0.0f, 1.0f)
+                                     : 0.0f;
+    const float h = kMinH + lvl * (kMaxH - kMinH);
+    set_float(g_live.spec_bars[i], "Widget", "Y", kSpecBaseY - h);
+    set_float(g_live.spec_bars[i], "Widget", "Height", h);
+  }
+
+  if (g_live.prog_bar) {
+    float prog = 0.0f;
+    if (vis.duration_ms > 0) {
+      prog = std::clamp(static_cast<float>(vis.elapsed_ms) /
+                            static_cast<float>(vis.duration_ms),
+                        0.0f, 1.0f);
+    }
+    set_float(g_live.prog_bar, "ProgressBar", "Progress", prog);
+  }
+
+  if (g_live.time_lbl) {
+    const char *state =
+        !vis.playing ? "Idle" : (vis.paused ? "Paused" : "Playing");
+    char tbuf[96];
+    std::snprintf(tbuf, sizeof(tbuf), "%s / %s   %s   Vol %d%%",
+                  format_mmss(vis.elapsed_ms).c_str(),
+                  format_mmss(vis.duration_ms).c_str(), state, vis.volume);
+    if (g_live.last_time_text != tbuf) {
+      (void)set_label_text(g_live.time_lbl, tbuf);
+      g_live.last_time_text = tbuf;
+    }
+  }
+}
+
+void poll_live_update() {
+  if (!g_live.attached || (!g_live.title_obj && !g_live.img_obj))
+    return;
+
+  CachedMeta snap{};
+  {
+    std::lock_guard<std::mutex> lk(g_meta_mu);
+    snap = g_meta;
+  }
+  const NowPlayingInfo &np = snap.info;
   const std::string title =
       np.title.empty() ? "No Track Playing" : np.title;
   const std::string artist =
       np.artist.empty() ? "MaxHEN Remote Music Player" : np.artist;
   const std::string album =
-      np.album.empty() ? "Open WebUI Studio (:9080) -> Remote Music" : np.album;
+      np.album.empty() ? "Open Web Studio (:9080) -> Remote Music" : np.album;
 
   if (title != g_live.last_title) {
     (void)set_label_text(g_live.title_obj, title);
@@ -432,15 +609,14 @@ void poll_live_update() {
     g_live.last_album = album;
   }
 
-  std::string art_path = np.cover_path;
-  if (art_path.empty() || ::access(art_path.c_str(), R_OK) != 0)
-    art_path = kFallbackIconPath;
-  const int64_t mtime = file_mtime(art_path);
-  if (art_path != g_live.last_art_path || mtime != g_live.last_cover_mtime) {
+  const std::string art_path =
+      snap.art_path.empty() ? std::string(kFallbackIconPath) : snap.art_path;
+  if (art_path != g_live.last_art_path ||
+      snap.art_mtime != g_live.last_cover_mtime) {
     if (g_live.img_obj)
       (void)load_image_into_box(g_live.img_obj, art_path);
     g_live.last_art_path = art_path;
-    g_live.last_cover_mtime = mtime;
+    g_live.last_cover_mtime = snap.art_mtime;
   }
 }
 

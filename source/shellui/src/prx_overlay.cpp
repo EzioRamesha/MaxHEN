@@ -594,6 +594,7 @@ void OnRender_Hook(MonoObject *instance) {
   const max::Settings &cfg = snap.settings;
   ensure_vr_poller_started();
   max::shellui::quick_drawer::tick_on_render(g_overlay.vr_hidden);
+  max::shellui::music_focus::tick_spectrum_frame();
   if (g_overlay.frames_until_vr_check <= 0) {
     g_overlay.frames_until_vr_check = kOverlayUpdateIntervalFrames;
     max::shellui::music_focus::poll_live_update();
