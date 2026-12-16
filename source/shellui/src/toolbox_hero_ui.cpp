@@ -126,13 +126,6 @@ struct LiveDeckHandles {
   PinnedWidget hero_rail;
   PinnedWidget hero_theme_lbl;
 
-  PinnedWidget host_item;
-  PinnedWidget fullscreen_bg;
-  PinnedWidget fs_bg_img;
-  PinnedWidget fs_bg_scrim;
-  PinnedWidget themed_root_panel;
-  bool fs_bg_logged = false;
-
   std::string last_webui;
   std::string last_thermal;
   std::string last_cooling;
@@ -495,11 +488,6 @@ bool set_int(MonoObject *obj, const char *class_name, const char *prop_name,
   return set_prop(obj, class_name, prop_name, &val);
 }
 
-bool set_bool(MonoObject *obj, const char *class_name, const char *prop_name,
-              bool val) {
-  return set_prop(obj, class_name, prop_name, &val);
-}
-
 bool set_color(MonoObject *obj, const char *class_name, const char *prop_name,
                float r, float g, float b, float a) {
   MonoObject *col = CreateUIColor(r, g, b, a);
@@ -528,40 +516,6 @@ void call_init_elements(MonoObject *obj, const char *class_name) {
     MonoObject *exc = nullptr;
     mono_runtime_invoke(m, obj, nullptr, &exc);
   }
-}
-
-MonoObject *get_widget_prop(MonoObject *obj, const char *prop_name) {
-  MonoImage *pui = max::shellui::runtime().mono.pui_img;
-  if (!pui || !obj || !prop_name || !mono_class_from_name ||
-      !mono_class_get_property_from_name || !mono_property_get_get_method ||
-      !mono_runtime_invoke) {
-    return nullptr;
-  }
-  MonoClass *cls = mono_class_from_name(pui, kPuiUi3Namespace, "Widget");
-  MonoProperty *prop =
-      cls ? mono_class_get_property_from_name(cls, prop_name) : nullptr;
-  MonoMethod *getter = prop ? mono_property_get_get_method(prop) : nullptr;
-  if (!getter)
-    return nullptr;
-  MonoObject *exc = nullptr;
-  MonoObject *res = mono_runtime_invoke(getter, obj, nullptr, &exc);
-  return exc ? nullptr : res;
-}
-
-void remove_from_parent(MonoObject *widget) {
-  MonoImage *pui = max::shellui::runtime().mono.pui_img;
-  if (!pui || !widget || !mono_class_from_name ||
-      !mono_class_get_method_from_name || !mono_runtime_invoke) {
-    return;
-  }
-  MonoClass *wcls = mono_class_from_name(pui, kPuiUi3Namespace, "Widget");
-  MonoMethod *rem =
-      wcls ? mono_class_get_method_from_name(wcls, "RemoveFromParent", 0)
-           : nullptr;
-  if (!rem)
-    return;
-  MonoObject *exc = nullptr;
-  mono_runtime_invoke(rem, widget, nullptr, &exc);
 }
 
 void append_child(MonoObject *parent, MonoObject *child) {
@@ -852,19 +806,6 @@ AccentRgb accent_rgb(const std::string &accent) {
 
 void detach_panel() {
   g_panel_visible.store(false, std::memory_order_release);
-  if (g_live.fullscreen_bg.obj)
-    remove_from_parent(g_live.fullscreen_bg.obj);
-  if (g_live.themed_root_panel.obj) {
-    set_color(g_live.themed_root_panel.obj, "Panel", "BackgroundColor", 0.0f,
-              0.0f, 0.0f, 0.0f);
-    set_bool(g_live.themed_root_panel.obj, "Panel", "BackgroundVisibility",
-             false);
-  }
-  g_live.host_item.reset();
-  g_live.themed_root_panel.reset();
-  g_live.fullscreen_bg.reset();
-  g_live.fs_bg_img.reset();
-  g_live.fs_bg_scrim.reset();
   g_live.hero_bg_img.reset();
   g_live.hero_scrim.reset();
   g_live.hero_rail.reset();
@@ -886,51 +827,6 @@ void shutdown() {
   }
 }
 
-static void try_attach_fullscreen_bg(const HeroTelemetrySnapshot &snap) {
-  if (g_live.themed_root_panel.obj || !g_live.host_item.obj)
-    return;
-  MonoObject *top_root = g_live.host_item.obj;
-  MonoObject *prev_root = nullptr;
-  int hops = 0;
-  for (; hops < 24; ++hops) {
-    MonoObject *p = get_widget_prop(top_root, "Parent");
-    if (!p)
-      break;
-    prev_root = top_root;
-    top_root = p;
-  }
-  if (!top_root || top_root == g_live.host_item.obj) {
-    if (!g_live.fs_bg_logged) {
-      g_live.fs_bg_logged = true;
-      LOG_INFO("[toolbox_hero] fs_bg wait: host_item.Parent is still null");
-    }
-    return;
-  }
-
-  const AccentRgb &acc = snap.palette.rgb;
-  // Safe full-screen tint on the top-level Settings Panel (avoids mutating
-  // Sony's internal UI3 child list which can freeze SceShellUI).
-  auto apply_root_bg = [&](MonoObject *target, const char *label) -> bool {
-    if (!target)
-      return false;
-    if (!set_color(target, "Panel", "BackgroundColor", acc.card_r, acc.card_g,
-                   acc.card_b, 0.96f))
-      return false;
-    (void)set_bool(target, "Panel", "BackgroundVisibility", true);
-    (void)set_float(target, "Panel", "BackgroundOpacity", 1.0f);
-    (void)set_int(target, "Panel", "BackgroundStyle", 1);
-    g_live.themed_root_panel.pin(target);
-    LOG_INFO("[toolbox_hero] themed %s Panel.BackgroundColor + Visibility (hops=%d)",
-             label, hops);
-    return true;
-  };
-  if (!apply_root_bg(top_root, "top_root") &&
-      !apply_root_bg(prev_root, "prev_root") && !g_live.fs_bg_logged) {
-    g_live.fs_bg_logged = true;
-    LOG_INFO("[toolbox_hero] fs_bg attach failed (hops=%d)", hops);
-  }
-}
-
 void attach_panel(const std::string &element_id, MonoObject *item) {
   if (element_id != kCustomElementId || !item)
     return;
@@ -938,7 +834,6 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
   detach_panel();
   ensure_poller_started();
   g_panel_visible.store(true, std::memory_order_release);
-  g_live.host_item.pin(item);
 
   const HeroTelemetrySnapshot snap = snapshot_copy();
   const HeroPalette &pal = snap.palette;
@@ -953,10 +848,6 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
 
   set_float(item, "Widget", "Width", kDeckW);
   set_float(item, "Widget", "Height", kDeckH);
-
-  // Try attaching immediately; if item.Parent is still null during Reset(),
-  // poll_live_update() retries on the very next frame once mounted.
-  try_attach_fullscreen_bg(snap);
 
   if (MonoObject *bg_img = new_ui3_object("ImageBox")) {
     call_init_elements(bg_img, "ImageBox");
@@ -1154,13 +1045,7 @@ void poll_live_update() {
     return;
 
   const HeroTelemetrySnapshot snap = snapshot_copy();
-  if (!snap.ready)
-    return;
-
-  if (!g_live.fullscreen_bg.obj && g_live.host_item.obj)
-    try_attach_fullscreen_bg(snap);
-
-  if (snap.generation == g_live.last_generation)
+  if (!snap.ready || snap.generation == g_live.last_generation)
     return;
   g_live.last_generation = snap.generation;
 
@@ -1180,18 +1065,6 @@ void poll_live_update() {
                 acc.ag, acc.ab, 0.98f);
     if (g_live.hero_theme_lbl.obj)
       set_label_text(g_live.hero_theme_lbl.obj, "Theme: " + pal.accent_name);
-    if (g_live.fs_bg_img.obj && !pal.bg_image.empty())
-      load_image_async(g_live.fs_bg_img.obj, pal.bg_image);
-    if (g_live.fullscreen_bg.obj)
-      set_color(g_live.fullscreen_bg.obj, "Panel", "BackgroundColor",
-                acc.card_r, acc.card_g, acc.card_b, 0.92f);
-    if (g_live.fs_bg_scrim.obj)
-      set_color(g_live.fs_bg_scrim.obj, "Panel", "BackgroundColor", acc.card_r,
-                acc.card_g, acc.card_b,
-                std::clamp(acc.scrim_a + 0.24f, 0.22f, 0.68f));
-    if (g_live.themed_root_panel.obj)
-      set_color(g_live.themed_root_panel.obj, "Panel", "BackgroundColor",
-                acc.card_r, acc.card_g, acc.card_b, 0.94f);
   }
 
   if (g_live.webui_lbl.obj) {
