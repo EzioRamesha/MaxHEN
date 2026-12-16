@@ -223,10 +223,11 @@ bool run_auto_update(bool apply_now, bool force, std::string &out_json) {
     return false;
   }
 
-  if (!apply_now) {
-    out_json = build_json(true, true, false, "staged", current, latest,
-                          "Downloaded " + latest +
-                              " and synced to Payload Manager");
+  if (!apply_now || !force) {
+    out_json = build_json(
+        true, true, false, "staged", current, latest,
+        "Downloaded " + latest +
+            " and synced safely to Payload Manager — relaunch MaxHEN after reboot to apply");
     return true;
   }
 

@@ -220,10 +220,19 @@ static void copy_file_atomic(const std::string &src, const std::string &dst) {
       break;
   }
   ::close(in_fd);
+  if (ok && ::fsync(out_fd) != 0)
+    ok = false;
   if (::close(out_fd) != 0)
     ok = false;
-  if (ok) {
-    (void)::rename(tmp.c_str(), dst.c_str());
+  if (ok && ::rename(tmp.c_str(), dst.c_str()) == 0) {
+    const size_t slash = dst.find_last_of('/');
+    if (slash != std::string::npos) {
+      const int dfd = ::open(dst.substr(0, slash).c_str(), O_RDONLY);
+      if (dfd >= 0) {
+        (void)::fsync(dfd);
+        ::close(dfd);
+      }
+    }
   } else {
     (void)::unlink(tmp.c_str());
   }
@@ -685,8 +694,6 @@ Reply handle_download_update(const RequestContext &ctx) {
   }
   (void)::mkdir("/data/payloads", 0777);
   copy_file_atomic(final_path, "/data/payloads/MaxHEN.elf");
-  (void)::mkdir("/data/MaxHEN/payloads", 0777);
-  copy_file_atomic(final_path, "/data/MaxHEN/payloads/MaxHEN.elf");
   struct stat eta_st {};
   if (::stat("/data/etaHEN/payloads", &eta_st) == 0 && S_ISDIR(eta_st.st_mode))
     copy_file_atomic(final_path, "/data/etaHEN/payloads/MaxHEN.elf");
