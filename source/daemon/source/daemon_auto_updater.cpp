@@ -128,16 +128,19 @@ void *boot_check_thread_main(void *) {
 
 AutoUpdateConfig load_config() {
   max::Settings s{};
-  (void)max::load_settings(&s);
+  (void)max::settings_load(&s);
   return {s.auto_update_on_boot, s.auto_update_apply_on_boot};
 }
 
 bool save_config(const AutoUpdateConfig &cfg) {
   max::Settings s{};
-  (void)max::load_settings(&s);
+  (void)max::settings_load(&s);
   s.auto_update_on_boot = cfg.enabled;
   s.auto_update_apply_on_boot = cfg.auto_apply;
-  return max::save_settings(s);
+  const bool ok = max::settings_save(s);
+  if (ok)
+    (void)max::settings_shm_publish(s);
+  return ok;
 }
 
 bool run_auto_update(bool apply_now, bool force, std::string &out_json) {
