@@ -4,7 +4,9 @@
 #include "external_symbols.hpp"
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
+#include "quick_drawer_ui.hpp"
 #include "shellui_runtime.hpp"
+#include "toolbox_hero_ui.hpp"
 
 #include <max/detour.h>
 #include <max/log.h>
@@ -4686,6 +4688,172 @@ std::mutex apps_lock;
 std::vector<ScriptApp> script_apps;
 unsigned last_instance = 0;
 std::atomic<bool> apps_adopted{false};
+std::atomic<bool> hub_ready{false};
+
+constexpr char kHubReady[] = "[MaxHEN] hub ready";
+constexpr char kHubPoll[] = "[MaxHEN] hub poll";
+constexpr char kHubAction[] = "[MaxHEN] hub action ";
+
+constexpr char kHubJs[] = R"MAXHUB(
+(function (g) {
+  try {
+    var NX = g.__maxhen;
+    if (!NX) return;
+    var React = NX.react && NX.react();
+    var access = NX.access && NX.access();
+    if (!React || !access || !access.kind) return;
+
+    var View = null, Text = null;
+    try {
+      var mods = NX.find ? NX.find(function (m) {
+        return m && typeof m === "object" && m.View && m.Text;
+      }) : null;
+      if (mods && mods.length) {
+        View = mods[0].View;
+        Text = mods[0].Text;
+      }
+    } catch (e) {}
+    if (!View || !Text) return;
+
+    var state = {
+      open: false,
+      data: {
+        ver: "MaxHEN",
+        fw: "PS5",
+        ip: "Offline",
+        cpu: 0,
+        soc: 0,
+        fan: 0,
+        ram: "--",
+        pt: "--",
+        svcs: ""
+      }
+    };
+    var setHubState = null;
+    var pollTimer = null;
+    var autoCloseTimer = null;
+
+    function say(msg) {
+      try {
+        if (g.console && g.console.log) g.console.log("[MaxHEN] " + msg);
+      } catch (e) {}
+    }
+
+    function stopTimers() {
+      if (pollTimer) { g.clearInterval(pollTimer); pollTimer = null; }
+      if (autoCloseTimer) { g.clearTimeout(autoCloseTimer); autoCloseTimer = null; }
+    }
+
+    function pushRender() {
+      if (typeof setHubState === "function") {
+        setHubState({ open: state.open, data: Object.assign({}, state.data) });
+      }
+    }
+
+    var HubOverlay = React.memo(function MaxHenHubOverlay() {
+      var pair = React.useState({ open: state.open, data: state.data });
+      var cur = pair[0];
+      setHubState = pair[1];
+      if (!cur.open) return null;
+      var d = cur.data || {};
+      return React.createElement(
+        View,
+        {
+          pointerEvents: "none",
+          style: {
+            position: "absolute",
+            left: 110,
+            right: 110,
+            top: 90,
+            backgroundColor: "rgba(10, 13, 18, 0.94)",
+            borderRadius: 18,
+            borderWidth: 1.5,
+            borderColor: "rgba(245, 183, 79, 0.55)",
+            paddingHorizontal: 32,
+            paddingVertical: 24
+          }
+        },
+        React.createElement(
+          View,
+          { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 18 } },
+          React.createElement(
+            Text,
+            { style: { color: "#F8FAFC", fontSize: 30, fontWeight: "700" } },
+            "MaxHEN Hub  " + (d.ver || "")
+          ),
+          React.createElement(
+            Text,
+            { style: { color: "#FFD584", fontSize: 20, fontWeight: "600" } },
+            (d.fw || "PS5") + "   http://" + (d.ip || "Offline") + ":9080"
+          )
+        ),
+        React.createElement(
+          View,
+          { style: { flexDirection: "row", justifyContent: "space-between" } },
+          React.createElement(
+            View,
+            { style: { flex: 1, backgroundColor: "rgba(18, 23, 34, 0.92)", borderRadius: 12, padding: 16, marginRight: 14, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" } },
+            React.createElement(Text, { style: { color: "#94A3B8", fontSize: 16 } }, "Thermal"),
+            React.createElement(Text, { style: { color: "#34D399", fontSize: 24, fontWeight: "700", marginTop: 6 } }, "CPU " + (d.cpu || 0) + "°C   SoC " + (d.soc || 0) + "°C")
+          ),
+          React.createElement(
+            View,
+            { style: { flex: 1, backgroundColor: "rgba(18, 23, 34, 0.92)", borderRadius: 12, padding: 16, marginRight: 14, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" } },
+            React.createElement(Text, { style: { color: "#94A3B8", fontSize: 16 } }, "Cooling"),
+            React.createElement(Text, { style: { color: "#F8FAFC", fontSize: 24, fontWeight: "700", marginTop: 6 } }, "Fan " + (d.fan || 0) + "%")
+          ),
+          React.createElement(
+            View,
+            { style: { flex: 1, backgroundColor: "rgba(18, 23, 34, 0.92)", borderRadius: 12, padding: 16, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" } },
+            React.createElement(Text, { style: { color: "#94A3B8", fontSize: 16 } }, "Memory & Page Table"),
+            React.createElement(Text, { style: { color: "#F5B74F", fontSize: 22, fontWeight: "700", marginTop: 6 } }, (d.ram || "--") + "   PT " + (d.pt || "--"))
+          )
+        ),
+        React.createElement(
+          View,
+          { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 18 } },
+          React.createElement(Text, { style: { color: "#94A3B8", fontSize: 17 } }, "Active Services: " + (d.svcs || "None")),
+          React.createElement(Text, { style: { color: "#64748B", fontSize: 16 } }, "Hold L1 + R1 + Options for In-Game Quick Deck")
+        )
+      );
+    });
+
+    if (NX.elements) {
+      var mounted = false;
+      NX.elements(function (type, props, children) {
+        if (!mounted && type === View && props && props.style && !props.pointerEvents) {
+          mounted = true;
+          var arr = Array.isArray(children) ? children.slice() : (children ? [children] : []);
+          arr.push(React.createElement(HubOverlay, { key: "__maxhen_hub_overlay" }));
+          return arr;
+        }
+        return undefined;
+      });
+    }
+
+    g.__maxhenHub = {
+      open: function (data) {
+        if (data) state.data = data;
+        state.open = true;
+        pushRender();
+        stopTimers();
+        pollTimer = g.setInterval(function () { say("hub poll"); }, 1000);
+        autoCloseTimer = g.setTimeout(function () { g.__maxhenHub.close(); }, 12000);
+      },
+      close: function () {
+        state.open = false;
+        stopTimers();
+        pushRender();
+      },
+      update: function (data) {
+        if (data) state.data = data;
+        if (state.open) pushRender();
+      }
+    };
+    say("hub ready");
+  } catch (e) {}
+})(typeof globalThis !== "undefined" ? globalThis : this);
+)MAXHUB";
 
 void save_handles() {
   FILE *file = std::fopen(kHandleFile, "w");
@@ -4861,7 +5029,8 @@ void run_script_detour(MonoObject *executor, MonoObject *bundle) {
 
   unsigned version = 0;
   const std::string script = register_app(executor, true) +
-                             home_folders_data(&version) + kCoreJs + kHomeJs;
+                             home_folders_data(&version) + kCoreJs + kHomeJs +
+                             kHubJs;
   if (run_script(executor, app, "Home folders", script.c_str(),
                  "maxhen://home_folders.js")) {
     home_folders_synced(version);
@@ -4949,6 +5118,66 @@ void open_search(const std::string &args) {
   request_search_keyboard(current);
 }
 
+std::string build_hub_json() {
+  const auto s = max::shellui::toolbox_hero::get_telemetry_summary(true);
+  const auto cfg = shellui_settings();
+  std::string svcs;
+  auto add_svc = [&](bool on, const char *name) {
+    if (!on) return;
+    if (!svcs.empty()) svcs += ", ";
+    svcs += name;
+  };
+  add_svc(cfg.svc_ftpsrv, "FTP");
+  add_svc(cfg.klog_server_enabled, "Klog");
+  add_svc(cfg.svc_binsrv, "BIN");
+  add_svc(cfg.svc_shsrv, "SSH");
+  add_svc(cfg.svc_gdbsrv, "GDB");
+  add_svc(cfg.svc_rpcsrv, "RPC");
+  if (svcs.empty()) svcs = "WebUI :9080";
+
+  char ram_buf[48] = "--";
+  if (s.ram_total_mb > 0 && s.ram_used_mb >= 0) {
+    std::snprintf(ram_buf, sizeof(ram_buf), "%.1f/%.0fG",
+                  static_cast<double>(s.ram_used_mb) / 1024.0,
+                  static_cast<double>(s.ram_total_mb) / 1024.0);
+  }
+  char pt_buf[32] = "--";
+  if (s.pt_free_pct >= 0)
+    std::snprintf(pt_buf, sizeof(pt_buf), "%d%% free", s.pt_free_pct);
+
+  char json[512];
+  std::snprintf(
+      json, sizeof(json),
+      "{\"ver\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\",\"cpu\":%d,\"soc\":%d,"
+      "\"fan\":%d,\"ram\":\"%s\",\"pt\":\"%s\",\"svcs\":\"%s\"}",
+      MAXHEN_VERSION, s.fw_text.c_str(), s.ip_text.c_str(),
+      s.cpu_temp > 0 ? s.cpu_temp : 0, s.soc_temp > 0 ? s.soc_temp : 0,
+      s.fan_pct >= 0 ? s.fan_pct : 0, ram_buf, pt_buf, svcs.c_str());
+  return json;
+}
+
+void push_hub_telemetry(bool open_modal) {
+  MonoObject *executor = nullptr;
+  {
+    std::lock_guard<std::mutex> guard(apps_lock);
+    for (const ScriptApp &app : script_apps) {
+      if (app.home) {
+        executor = handle_target(app.executor);
+        break;
+      }
+    }
+  }
+  if (!executor)
+    return;
+  MonoRoot held(executor);
+  const std::string fn = open_modal ? "open" : "update";
+  const std::string script =
+      std::string("if (") + kScriptGlobal + ".__maxhenHub) " + kScriptGlobal +
+      ".__maxhenHub." + fn + "(" + build_hub_json() + ");\n";
+  run_script(executor, "HomeUI", "MaxHEN Hub", script.c_str(),
+             "maxhen://hub_update.js");
+}
+
 void console_log_detour(MonoString *message, int level, void *error,
                         void *userarg) {
   if (shellui_hooks_are_ready() && message &&
@@ -4978,6 +5207,21 @@ void console_log_detour(MonoString *message, int level, void *error,
         remember_sort(text.substr(sizeof(kFoldersSort) - 1));
       if (text.starts_with(kFoldersSpaces))
         folder_note_spaces(text.substr(sizeof(kFoldersSpaces) - 1));
+      if (text.starts_with(kHubReady)) {
+        if (!hub_ready.exchange(true, std::memory_order_acq_rel))
+          LOG_INFO("[RNPS] MaxHEN HomeUI Hub modal ready");
+        return;
+      }
+      if (text.starts_with(kHubPoll)) {
+        push_hub_telemetry(false);
+        return;
+      }
+      if (text.starts_with(kHubAction)) {
+        const std::string act = text.substr(sizeof(kHubAction) - 1);
+        if (act == "quick_drawer")
+          max::shellui::quick_drawer::toggle();
+        return;
+      }
       if (text.starts_with(kFoldersReady)) {
         if (!folders_active.exchange(true, std::memory_order_acq_rel))
           LOG_INFO("[Folders] Home screen tile list patched; folders active");
@@ -5000,6 +5244,17 @@ bool home_folders_active() {
 
 bool rn_scripts_adopted() {
   return apps_adopted.load(std::memory_order_acquire);
+}
+
+bool rnps_hub_ready() {
+  return hub_ready.load(std::memory_order_acquire);
+}
+
+bool open_rnps_hub() {
+  if (!rnps_hub_ready())
+    return false;
+  push_hub_telemetry(true);
+  return true;
 }
 
 bool hook_rn_scripts(MonoImage *image) {

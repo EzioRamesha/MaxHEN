@@ -2,6 +2,7 @@
  * Extracted from hook_functions.cpp — hook_boot
  */
 #include "hooked_funcs.hpp"
+#include "quick_drawer_ui.hpp"
 #include "debug_settings_route_runtime.hpp"
 #include "detour.h"
 #include "folders.hpp"
@@ -248,6 +249,19 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
     if (!shellui_hooks_are_ready())
       return result;
 
+    if (max::shellui::quick_drawer::is_open() &&
+        max::shellui::quick_drawer::consume_gamepad(result)) {
+      result.Buttons = None;
+      result.ButtonsPrev = None;
+      result.ButtonsDown = None;
+      result.ButtonsUp = None;
+      result.AnalogLeftX = 0.0f;
+      result.AnalogLeftY = 0.0f;
+      result.AnalogRightX = 0.0f;
+      result.AnalogRightY = 0.0f;
+      return result;
+    }
+
     bool cheas_sc_activated = false;
     bool toolbox_sc_activated = false;
   
@@ -405,8 +419,8 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
       }
 
       if (quick_menu_sc_activated) {
-        LOG_DEBUG("Quick Menu Shortcut Activated");
-        GoToURI("MaxHEN?QuickMenu");
+        LOG_DEBUG("Quick Menu Shortcut Activated -> Toggle UI2 Quick Drawer");
+        max::shellui::quick_drawer::toggle();
         result.Buttons = None;
       }
     }

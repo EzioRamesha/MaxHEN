@@ -992,6 +992,27 @@ std::string current_accent() {
   return read_theme_config_from_disk().accent_name;
 }
 
+TelemetrySummary get_telemetry_summary(bool request_fast_poll) {
+  ensure_poller_started();
+  if (request_fast_poll)
+    g_panel_visible.store(true, std::memory_order_relaxed);
+  const HeroTelemetrySnapshot snap = snapshot_copy();
+  TelemetrySummary out{};
+  out.ready = snap.ready;
+  out.fw_text = snap.fw_text;
+  out.ip_text = snap.ip_text;
+  out.accent = snap.palette.accent_name;
+  out.cpu_temp = snap.cpu_temp;
+  out.soc_temp = snap.soc_temp;
+  out.ssd_temp = snap.ssd_temp;
+  out.fan_pct = snap.fan_pct;
+  out.power_w = snap.power_w;
+  out.ram_used_mb = snap.ram_used_mb;
+  out.ram_total_mb = snap.ram_total_mb;
+  out.pt_free_pct = snap.pt_free_pct;
+  return out;
+}
+
 bool set_accent(const std::string &accent) {
   std::string normalized = accent;
   if (normalized != "amber" && normalized != "ps5" &&

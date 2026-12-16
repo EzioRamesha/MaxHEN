@@ -7,6 +7,7 @@
 #include "hook_lifecycle.hpp"
 #include "hooked_funcs.hpp"
 #include "music_focus_ui.hpp"
+#include "quick_drawer_ui.hpp"
 #include "toolbox_hero_ui.hpp"
 #include "shellui_audio.hpp"
 #include "overlay_runtime.hpp"
@@ -132,6 +133,7 @@ void ShelluiRuntime::teardown() {
   /* 4. Release UI widgets, pinned Mono GCHandles, and heap allocations. */
   audio::set_focus_mode(false);
   music_focus::detach_panel();
+  quick_drawer::teardown();
   toolbox_hero::shutdown();
   shellui_overlay_teardown();
   plugin_progress_teardown();

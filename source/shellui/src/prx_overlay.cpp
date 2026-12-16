@@ -5,6 +5,7 @@
 #include "hooked_funcs.hpp"
 #include "ipc.hpp"
 #include "music_focus_ui.hpp"
+#include "quick_drawer_ui.hpp"
 #include "toolbox_hero_ui.hpp"
 #include "overlay_cpu_usage.hpp"
 #include "overlay_runtime.hpp"
@@ -592,6 +593,7 @@ void OnRender_Hook(MonoObject *instance) {
 
   const max::Settings &cfg = snap.settings;
   ensure_vr_poller_started();
+  max::shellui::quick_drawer::tick_on_render(g_overlay.vr_hidden);
   if (g_overlay.frames_until_vr_check <= 0) {
     g_overlay.frames_until_vr_check = kOverlayUpdateIntervalFrames;
     max::shellui::music_focus::poll_live_update();

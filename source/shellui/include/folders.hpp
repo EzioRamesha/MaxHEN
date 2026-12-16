@@ -46,6 +46,8 @@ inline constexpr char kScriptGlobal[] =
 bool hook_rn_scripts(MonoImage *image);
 bool home_folders_active();
 bool rn_scripts_adopted();
+bool rnps_hub_ready();
+bool open_rnps_hub();
 
 std::vector<FolderOption> folder_options(const std::string &title);
 FolderUri handle_folder_uri(const std::string &uri);
