@@ -82,7 +82,7 @@ void on_resume_timer(uintptr_t, void *opaque) {
     if (sleeping && !self->was_sleeping) {
       LOG_INFO("rest: entering standby; pausing freezes, flushing NTFS/playtime, syncing FS");
       max::daemon::mem_scan::clear_freezes();
-      max::daemon::profiles::on_game_exit("");
+      max::daemon::game_profiles::on_game_exited("");
       max::daemon::ntfs_mgr::unmount_all();
       ::sync();
     }
