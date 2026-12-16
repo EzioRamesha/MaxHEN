@@ -24,14 +24,18 @@
 #include <max/version.h>
 
 #include <algorithm>
+#include <arpa/inet.h>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <deque>
 #include <mutex>
+#include <netinet/in.h>
 #include <pthread.h>
 #include <string>
+#include <sys/socket.h>
 #include <unistd.h>
 
 bool resolve_root_dimensions(MonoObject *root, float *screen_w,
@@ -54,6 +58,7 @@ enum class ActionKind : uint8_t {
   BgmMute,
   AccentPreset,
   KillGame,
+  AutoUpdateHen,
   UiNavigate,
 };
 
@@ -114,9 +119,10 @@ constexpr RowSpec kTabRows[kTabCount][kMaxRows] = {
          UiTarget::MusicFocus},
         {"HomeUI MaxHEN Hub (RNPS)", ActionKind::UiNavigate, nullptr, nullptr,
          UiTarget::HomeHub},
+        {"Auto-Update MaxHEN (GitHub)", ActionKind::AutoUpdateHen, nullptr,
+         nullptr, UiTarget::None},
         {"Kill Foreground Game", ActionKind::KillGame, nullptr, nullptr,
          UiTarget::None},
-        {},
     },
     // Tab 3: Theme
     {
@@ -345,6 +351,35 @@ void execute_bg_action(const RowSpec &spec) {
     if (max_resolve_running_bigapp(&proc) == 0 && proc.pid > 1) {
       IPC_Client::get_instance(false).force_kill_pid(proc.pid);
     }
+    return;
+  }
+  if (spec.kind == ActionKind::AutoUpdateHen) {
+    const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0)
+      return;
+    struct timeval tv {
+      15, 0
+    };
+    (void)::setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)::setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(9080);
+    (void)::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    if (::connect(s, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) ==
+        0) {
+      static constexpr const char kReq[] =
+          "POST /api/system/auto_update HTTP/1.1\r\n"
+          "Host: 127.0.0.1:9080\r\n"
+          "Content-Type: application/json\r\n"
+          "Content-Length: 28\r\n"
+          "Connection: close\r\n\r\n"
+          "{\"apply\":true,\"force\":false}";
+      (void)::send(s, kReq, sizeof(kReq) - 1, 0);
+      char resp[512];
+      (void)::recv(s, resp, sizeof(resp) - 1, 0);
+    }
+    ::close(s);
   }
 }
 

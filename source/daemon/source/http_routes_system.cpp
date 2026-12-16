@@ -1,3 +1,4 @@
+#include "daemon_auto_updater.hpp"
 #include "http_routes_internal.hpp"
 
 #include "daemon_gdrive.hpp"
@@ -827,6 +828,52 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     }
     send_json(fd, 200, out.empty() ? "{\"ok\":false}" : out);
     return;
+  });
+  (void)api.register_route("POST", "/api/system/auto_update", [](const HttpRequest &rq) {
+    bool apply_now = true;
+    bool force = false;
+    if (!rq.body.empty()) {
+      if (cJSON *j = cJSON_Parse(rq.body.c_str())) {
+        if (const cJSON *a = cJSON_GetObjectItemCaseSensitive(j, "apply");
+            cJSON_IsBool(a))
+          apply_now = cJSON_IsTrue(a);
+        if (const cJSON *f = cJSON_GetObjectItemCaseSensitive(j, "force");
+            cJSON_IsBool(f))
+          force = cJSON_IsTrue(f);
+        cJSON_Delete(j);
+      }
+    }
+    std::string out;
+    const bool ok =
+        max::daemon::auto_updater::run_auto_update(apply_now, force, out);
+    send_json(rq.fd, ok ? 200 : 500, out);
+  });
+  (void)api.register_route("GET", "/api/system/auto_update_config", [](const HttpRequest &rq) {
+    const auto cfg = max::daemon::auto_updater::load_config();
+    send_json(rq.fd, 200,
+              std::string("{\"ok\":true,\"enabled\":") +
+                  (cfg.enabled ? "true" : "false") + ",\"auto_apply\":" +
+                  (cfg.auto_apply ? "true" : "false") + "}");
+  });
+  (void)api.register_route("POST", "/api/system/auto_update_config", [](const HttpRequest &rq) {
+    auto cfg = max::daemon::auto_updater::load_config();
+    if (cJSON *j = cJSON_Parse(rq.body.c_str())) {
+      if (const cJSON *e = cJSON_GetObjectItemCaseSensitive(j, "enabled");
+          cJSON_IsBool(e))
+        cfg.enabled = cJSON_IsTrue(e);
+      if (const cJSON *a = cJSON_GetObjectItemCaseSensitive(j, "auto_apply");
+          cJSON_IsBool(a))
+        cfg.auto_apply = cJSON_IsTrue(a);
+      cJSON_Delete(j);
+    }
+    if (!max::daemon::auto_updater::save_config(cfg)) {
+      send_json(rq.fd, 500, "{\"ok\":false,\"message\":\"Failed to save auto_update.cfg\"}");
+      return;
+    }
+    send_json(rq.fd, 200,
+              std::string("{\"ok\":true,\"enabled\":") +
+                  (cfg.enabled ? "true" : "false") + ",\"auto_apply\":" +
+                  (cfg.auto_apply ? "true" : "false") + "}");
   });
   (void)api.register_route("POST", "/api/audio/control", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;

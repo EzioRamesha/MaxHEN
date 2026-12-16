@@ -633,9 +633,16 @@ Reply handle_download_update(const RequestContext &ctx) {
   req.max_body_bytes = 32 * 1024 * 1024;
 
   size_t total_bytes = 0;
+  uint8_t magic[4]{};
+  size_t magic_len = 0;
   bool write_err = false;
   const auto st = http.perform(req, [&](const void *p, size_t n) {
     const auto *cur = static_cast<const char *>(p);
+    if (magic_len < 4 && n > 0) {
+      const size_t take = std::min(static_cast<size_t>(4 - magic_len), n);
+      std::memcpy(magic + magic_len, cur, take);
+      magic_len += take;
+    }
     size_t rem = n;
     while (rem > 0) {
       const ssize_t w = ::write(fd, cur, rem);
@@ -655,13 +662,22 @@ Reply handle_download_update(const RequestContext &ctx) {
     total_bytes += n;
     return max::cheats::sync::SyncStatus::Ok;
   });
+  const bool valid_elf =
+      (magic_len == 4 && magic[0] == 0x7Fu && magic[1] == 'E' &&
+       magic[2] == 'L' && magic[3] == 'F' && total_bytes >= 64 * 1024);
+  const int fsync_rc = (st == max::cheats::sync::SyncStatus::Ok && !write_err &&
+                        valid_elf)
+                           ? ::fsync(fd)
+                           : 0;
   const int close_rc = ::close(fd);
-  if (st != max::cheats::sync::SyncStatus::Ok || write_err || close_rc != 0 ||
-      total_bytes == 0) {
+  if (st != max::cheats::sync::SyncStatus::Ok || write_err || fsync_rc != 0 ||
+      close_rc != 0 || !valid_elf) {
     (void)::unlink(tmp_path.c_str());
     return Reply::failed(
-        std::string("Update download failed: ") +
-        max::cheats::sync::sync_status_name(st));
+        !valid_elf
+            ? "Downloaded file is not a valid MaxHEN ELF binary"
+            : (std::string("Update download failed: ") +
+               max::cheats::sync::sync_status_name(st)));
   }
   if (::rename(tmp_path.c_str(), final_path.c_str()) != 0) {
     (void)::unlink(tmp_path.c_str());

@@ -1042,11 +1042,23 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
         <div><b>Credits:</b> ItsJokerZz (nexHEN), LightningMods (etaHEN), SiSTRo (GoldHEN), John Tornblom, EchoStretch, Specter, Sleirsgoevy, earthonion, OSM (Master Odin), Flatz, qwertyoruiopz, fail0verflow, Kiwidog, ChendoChap, Drakmor, Buzzer-re, Znullptr, Al-Azif, BestPig, Sonic-Iso, zecoxao, SocraticBliss, Biorn1950, idc, Joonie, Vortex, red_prig, Kernel Panic, TheMagicalBlob, illusionyy, Bucanero &amp; community testers.</div>
         <div><b>References:</b> nexHEN, etaHEN (+ forks), OpenGoldHEN / GoldHEN, PS4-HEN, Orbis Toolbox, kstuff, NineS, OpenOrbis, PS4/PS5 Payload SDK, elfldr, MinHook, cJSON, TinyXML-2, psdevwiki.com.</div>
       </div>
-      <div class="row" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap">
-        <div class="row">
-          <button class="btn sec" id="updCheckBtn">🔄 Check MaxHEN Update</button>
+      <div style="margin:12px 0;padding:12px;border-radius:8px;background:var(--panel2);border:1px solid var(--border)">
+        <div style="font-weight:600;font-size:13px;margin-bottom:8px">MaxHEN GitHub Auto-Updater</div>
+        <div class="switch" style="padding:6px 0">
+          <span>Auto-update on console boot (pull &amp; sync from GitHub)</span>
+          <input type="checkbox" id="updAutoBootChk">
+        </div>
+        <div class="switch" style="padding:6px 0">
+          <span>Auto-apply &amp; relaunch immediately after download</span>
+          <input type="checkbox" id="updAutoApplyChk" checked>
+        </div>
+        <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="updAutoRunBtn" style="padding:6px 12px;font-size:12px">Pull, Download &amp; Apply Update</button>
+          <button class="btn sec" id="updCheckBtn" style="padding:6px 12px;font-size:12px">Check GitHub</button>
           <span class="sub" id="updStatus"></span>
         </div>
+      </div>
+      <div class="row" style="margin-top:14px;justify-content:flex-end;flex-wrap:wrap">
         <button class="btn" id="saveCfgBtn">Save Settings</button>
       </div>
     </div>
@@ -3861,32 +3873,68 @@ window.memNext=async(cmp)=>{
   renderMemHits(d);
 };
 
-/* ---- Self-Updater ---- */
+/* ---- Self-Updater (Check, 1-Click Pull/Download/Apply, Boot Auto-Update) ---- */
+const normVer=v=>String(v||"").trim().replace(/^v/i,"").split("-")[0];
+async function loadAutoUpdCfg(){
+  try{
+    const r=await fetch("/api/system/auto_update_config");const d=await r.json();
+    if(d.ok){$("updAutoBootChk").checked=!!d.enabled;$("updAutoApplyChk").checked=!!d.auto_apply;}
+  }catch{}
+}
+async function saveAutoUpdCfg(){
+  try{
+    const r=await fetch("/api/system/auto_update_config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:$("updAutoBootChk").checked,auto_apply:$("updAutoApplyChk").checked})});
+    const d=await r.json();toast(d.ok?"Auto-update settings saved":(d.message||"Save failed"));
+  }catch{toast("Failed to save auto-update settings");}
+}
+$("updAutoBootChk").onchange=saveAutoUpdCfg;
+$("updAutoApplyChk").onchange=saveAutoUpdCfg;
+loadAutoUpdCfg();
+
+$("updAutoRunBtn").onclick=async()=>{
+  const btn=$("updAutoRunBtn");btn.disabled=true;btn.textContent="Updating from GitHub...";
+  $("updStatus").textContent="Checking GitHub Releases, downloading & syncing...";
+  try{
+    const r=await fetch("/api/system/auto_update",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({apply:$("updAutoApplyChk").checked,force:false})});
+    const d=await r.json();
+    $("updStatus").textContent=d.message||(d.ok?"Update complete":"Update failed");
+    toast(d.message||(d.ok?"Update complete":"Update failed"));
+  }catch{
+    $("updStatus").textContent="Auto-update request failed";
+    toast("Auto-update request failed");
+  }finally{
+    btn.disabled=false;btn.textContent="Pull, Download & Apply Update";
+  }
+};
+
 $("updCheckBtn").onclick=async()=>{
   $("updStatus").textContent="Checking GitHub...";
   try{
     const r=await fetch("/api/system/check_update");const d=await r.json();
     if(!d.ok){$("updStatus").textContent=d.message||"Check failed";return;}
-    $("updStatus").innerHTML=`Current: <b>${escHtml(d.current)}</b> • Latest: <b>${escHtml(d.latest)}</b> `;
-    if(d.download_url&&d.latest&&d.latest!==d.current){
-      const b=document.createElement("button");b.className="btn";b.style.cssText="padding:4px 9px;font-size:11px;margin-left:6px";b.textContent="Download Update";
+    $("updStatus").innerHTML=`Current: <b>${escHtml(d.current)}</b> — Latest: <b>${escHtml(d.latest)}</b> `;
+    if(d.download_url&&d.latest&&normVer(d.latest)!==normVer(d.current)){
+      const b=document.createElement("button");b.className="btn";b.style.cssText="padding:4px 9px;font-size:11px;margin-left:6px";b.textContent="Download & Sync";
       b.onclick=async()=>{
         b.disabled=true;b.textContent="Downloading...";
         const dr=await fetch("/api/system/download_update",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:d.download_url})});
-        const dd=await dr.json();toast(dd.ok?"Updated & synced to Payload Manager!":(dd.message||"Download failed"));
-        b.textContent=dd.ok?"Synced!":"Retry";b.disabled=false;
+        const dd=await dr.json();toast(dd.ok?"Downloaded & synced to Payload Manager":(dd.message||"Download failed"));
+        b.textContent=dd.ok?"Synced":"Retry";b.disabled=false;
         if(dd.ok&&!$("updApplyBtn")){
-          const ab=document.createElement("button");ab.id="updApplyBtn";ab.className="btn sec";ab.style.cssText="padding:4px 9px;font-size:11px;margin-left:6px";ab.textContent="Apply & Relaunch Now";
+          const ab=document.createElement("button");ab.id="updApplyBtn";ab.className="btn sec";ab.style.cssText="padding:4px 9px;font-size:11px;margin-left:6px";ab.textContent="Apply & Relaunch";
           ab.onclick=async()=>{
             ab.disabled=true;ab.textContent="Relaunching...";
             const ar=await fetch("/api/system/apply_update",{method:"POST"});
-            const ad=await ar.json();toast(ad.ok?"MaxHEN relaunching! Refresh in ~10s":(ad.message||"Relaunch failed"));
+            const ad=await ar.json();toast(ad.ok?"MaxHEN relaunching — refresh in ~10s":(ad.message||"Relaunch failed"));
             ab.textContent=ad.ok?"Relaunching...":"Retry Relaunch";ab.disabled=false;
           };
           $("updStatus").append(ab);
         }
       };
       $("updStatus").append(b);
+    }else{
+      const okSpan=document.createElement("span");okSpan.style.cssText="margin-left:6px;color:var(--ok);font-weight:600";okSpan.textContent="Up to date";
+      $("updStatus").append(okSpan);
     }
   }catch{$("updStatus").textContent="Update check failed";}
 };
