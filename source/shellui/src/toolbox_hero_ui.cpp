@@ -495,6 +495,11 @@ bool set_int(MonoObject *obj, const char *class_name, const char *prop_name,
   return set_prop(obj, class_name, prop_name, &val);
 }
 
+bool set_bool(MonoObject *obj, const char *class_name, const char *prop_name,
+              bool val) {
+  return set_prop(obj, class_name, prop_name, &val);
+}
+
 bool set_color(MonoObject *obj, const char *class_name, const char *prop_name,
                float r, float g, float b, float a) {
   MonoObject *col = CreateUIColor(r, g, b, a);
@@ -552,6 +557,15 @@ bool prepend_child(MonoObject *parent, MonoObject *child) {
   MonoClass *wcls = mono_class_from_name(pui, kPuiUi3Namespace, "Widget");
   if (!wcls)
     return false;
+  if (MonoMethod *ins_idx =
+          mono_class_get_method_from_name(wcls, "InsertChild", 2)) {
+    int zero = 0;
+    void *args[] = {child, &zero};
+    MonoObject *exc = nullptr;
+    mono_runtime_invoke(ins_idx, parent, args, &exc);
+    if (!exc)
+      return true;
+  }
   if (MonoMethod *prep = mono_class_get_method_from_name(wcls, "PrependChild", 1)) {
     void *args[] = {child};
     MonoObject *exc = nullptr;
@@ -879,9 +893,12 @@ void detach_panel() {
   g_panel_visible.store(false, std::memory_order_release);
   if (g_live.fullscreen_bg.obj)
     remove_from_parent(g_live.fullscreen_bg.obj);
-  if (g_live.themed_root_panel.obj)
+  if (g_live.themed_root_panel.obj) {
     set_color(g_live.themed_root_panel.obj, "Panel", "BackgroundColor", 0.0f,
               0.0f, 0.0f, 0.0f);
+    set_bool(g_live.themed_root_panel.obj, "Panel", "BackgroundVisibility",
+             false);
+  }
   g_live.host_item.reset();
   g_live.themed_root_panel.reset();
   g_live.fullscreen_bg.reset();
@@ -963,19 +980,24 @@ static void try_attach_fullscreen_bg(const HeroTelemetrySnapshot &snap) {
   }
 
   // Fallback: tint the top-level Settings Panel directly if child-prepend is
-  // not exposed on this UI3 container.
-  if (set_color(top_root, "Panel", "BackgroundColor", acc.card_r, acc.card_g,
-                acc.card_b, 0.94f)) {
-    g_live.themed_root_panel.pin(top_root);
-    LOG_INFO("[toolbox_hero] themed top_root Panel.BackgroundColor (hops=%d)",
-             hops);
-  } else if (prev_root &&
-             set_color(prev_root, "Panel", "BackgroundColor", acc.card_r,
-                       acc.card_g, acc.card_b, 0.94f)) {
-    g_live.themed_root_panel.pin(prev_root);
-    LOG_INFO("[toolbox_hero] themed prev_root Panel.BackgroundColor (hops=%d)",
-             hops);
-  } else if (!g_live.fs_bg_logged) {
+  // not exposed on this UI3 container. Enable BackgroundVisibility + Style so
+  // Sony's container actually renders BackgroundColor.
+  auto apply_root_bg = [&](MonoObject *target, const char *label) -> bool {
+    if (!target)
+      return false;
+    if (!set_color(target, "Panel", "BackgroundColor", acc.card_r, acc.card_g,
+                   acc.card_b, 0.96f))
+      return false;
+    (void)set_bool(target, "Panel", "BackgroundVisibility", true);
+    (void)set_float(target, "Panel", "BackgroundOpacity", 1.0f);
+    (void)set_int(target, "Panel", "BackgroundStyle", 1);
+    g_live.themed_root_panel.pin(target);
+    LOG_INFO("[toolbox_hero] themed %s Panel.BackgroundColor + Visibility (hops=%d)",
+             label, hops);
+    return true;
+  };
+  if (!apply_root_bg(top_root, "top_root") &&
+      !apply_root_bg(prev_root, "prev_root") && !g_live.fs_bg_logged) {
     g_live.fs_bg_logged = true;
     LOG_INFO("[toolbox_hero] fs_bg attach failed (hops=%d)", hops);
   }
