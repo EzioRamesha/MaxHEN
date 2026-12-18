@@ -145,6 +145,25 @@ bool toolbox_wait_shellui_sprx(pid_t pid, uint32_t gen) {
   return true;
 }
 
+void toolbox_wait_immediate_sprx(pid_t pid) {
+  if (pid <= 1)
+    return;
+  for (const char *name : kShellUiReadySprx) {
+    for (int i = 0; i < kSprxPollMax; ++i) {
+      if (g_stack_shutting_down.load(std::memory_order_acquire) ||
+          !isProcessAlive(pid)) {
+        return;
+      }
+      if (toolbox_sprx_loaded(pid, name)) {
+        LOG_DEBUG("toolbox: %s loaded pid=%d after %d ms", name,
+                  static_cast<int>(pid), i * 500);
+        break;
+      }
+      usleep(kSprxPollUs);
+    }
+  }
+}
+
 bool toolbox_wait_resume_delay(pid_t pid, uint32_t gen) {
   uint64_t delay = g_settings.snapshot().rest_mode_delay_seconds;
   if (delay > static_cast<uint64_t>(max::kRestModeDelayMaxSeconds))
@@ -227,6 +246,8 @@ bool toolbox_inject_immediate(pid_t expected_pid = 0) {
   }
 
   toolbox_wait_kstuff();
+  toolbox_wait_immediate_sprx(observed_pid > 1 ? observed_pid
+                                               : toolbox_live_pid());
   LOG_INFO("Activating toolbox...");
 
   const max::ToolboxInjectionOutcome outcome = g_toolbox_inject.inject(
