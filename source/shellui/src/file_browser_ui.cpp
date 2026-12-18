@@ -648,23 +648,10 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
     };
 
     if (target.root.is_usb) {
-      const auto it = g_usb_devices.find(target.root.usb_index);
-      if (it == g_usb_devices.end()) {
-        notify("notify.file_browser.import_failed_fmt", entry.name.c_str());
-        return;
-      }
-      bool ran = false;
-      usb_storage::with_device(it->second,
-                               [&](const usb_storage::Mapping &view) {
-                                 if (view.usb_index != target.root.usb_index)
-                                   return;
-                                 ran = true;
-                                 launch_pkg(join_path(
-                                     join_path(view.path, target.rel_path),
-                                     entry.name));
-                               });
-      if (!ran)
-        notify("notify.file_browser.import_failed_fmt", entry.name.c_str());
+      // Do not wrap launch_pkg in usb_storage::with_device: its ScopedAccess
+      // calls requestUsbUnmap immediately on return while SceShellCore is still
+      // reading the PKG asynchronously.
+      launch_pkg(pkg_search_path_shellui_view(system_file));
       return;
     }
 

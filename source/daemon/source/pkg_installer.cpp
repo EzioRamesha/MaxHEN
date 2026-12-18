@@ -62,10 +62,9 @@ bool dir_exists(const std::string &path) {
 
 #if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
 
-bool daemon_ps5_bgft_http_install(const std::string &uri,
-                                  const std::string &disp,
-                                  const std::string &content_id,
-                                  uint64_t pkg_size) {
+bool daemon_ps5_bgft_install(const std::string &uri, const std::string &disp,
+                             const std::string &content_id, uint64_t pkg_size,
+                             bool is_http) {
   struct BgftParam {
     int user_id;
     int entitlement_type;
@@ -82,7 +81,12 @@ bool daemon_ps5_bgft_http_install(const std::string &uri,
     const char *package_sub_type;
     uint64_t package_size;
   };
+  struct BgftParamEx {
+    BgftParam param;
+    uint64_t slot;
+  };
   static_assert(sizeof(BgftParam) == 104, "BGFT param ABI mismatch");
+  static_assert(sizeof(BgftParamEx) == 112, "BGFT param_ex ABI mismatch");
   struct BgftHeap {
     void *heap;
     size_t size;
@@ -91,6 +95,7 @@ bool daemon_ps5_bgft_http_install(const std::string &uri,
   static bool s_bgft_ready = false;
   static BgftHeap s_heap{MAP_FAILED, 1024 * 1024};
   static int (*s_init)(BgftHeap *) = nullptr;
+  static int (*s_reg_local)(BgftParamEx *, int *) = nullptr;
   static int (*s_reg_remote)(BgftParam *, int *) = nullptr;
   static int (*s_start)(int) = nullptr;
 
@@ -109,12 +114,15 @@ bool daemon_ps5_bgft_http_install(const std::string &uri,
     }
     s_init = reinterpret_cast<int (*)(BgftHeap *)>(
         kernel_dynlib_dlsym(-1, bh, "sceBgftServiceInit"));
+    s_reg_local = reinterpret_cast<int (*)(BgftParamEx *, int *)>(
+        kernel_dynlib_dlsym(-1, bh,
+                            "sceBgftServiceIntDownloadRegisterTaskByStorageEx"));
     s_reg_remote = reinterpret_cast<int (*)(BgftParam *, int *)>(
         kernel_dynlib_dlsym(-1, bh,
                             "sceBgftServiceIntDebugDownloadRegisterPkg"));
     s_start = reinterpret_cast<int (*)(int)>(
         kernel_dynlib_dlsym(-1, bh, "sceBgftServiceDownloadStartTask"));
-    if (!s_init || !s_reg_remote || !s_start) {
+    if (!s_init || !s_start || (!s_reg_remote && !s_reg_local)) {
       LOG_WARN("[daemon-pkg] missing BGFT exports");
       return false;
     }
@@ -133,27 +141,40 @@ bool daemon_ps5_bgft_http_install(const std::string &uri,
     s_bgft_ready = true;
   }
 
+  if (is_http && !s_reg_remote) {
+    LOG_WARN("[daemon-pkg] missing BGFT remote register export");
+    return false;
+  }
+  if (!is_http && !s_reg_local) {
+    LOG_WARN("[daemon-pkg] missing BGFT local register export");
+    return false;
+  }
+
   int uid = 0x10000000;
   (void)sceUserServiceGetForegroundUser(&uid);
-  BgftParam p{uid,
-              5,
-              content_id.c_str(),
-              uri.c_str(),
-              "",
-              disp.c_str(),
-              "",
-              "",
-              0x10000u,
-              "0",
-              "",
-              "",
-              "",
-              pkg_size};
+  BgftParamEx pex{};
+  pex.param = {uid,
+               5,
+               content_id.c_str(),
+               uri.c_str(),
+               "",
+               disp.c_str(),
+               "",
+               "",
+               0x10000u,
+               "0",
+               "",
+               "",
+               "",
+               pkg_size};
+  pex.slot = 0;
   int task_id = -1;
-  int rc = s_reg_remote(&p, &task_id);
+  int rc = is_http ? s_reg_remote(&pex.param, &task_id)
+                   : s_reg_local(&pex, &task_id);
   if (rc != 0 || task_id < 0) {
-    LOG_WARN("[daemon-pkg] BGFT remote register failed (%s) rc=0x%x",
-             uri.c_str(), static_cast<unsigned>(rc));
+    LOG_WARN("[daemon-pkg] BGFT %s register failed (%s) rc=0x%x",
+             is_http ? "remote" : "local", uri.c_str(),
+             static_cast<unsigned>(rc));
     return false;
   }
   rc = s_start(task_id);
@@ -162,8 +183,8 @@ bool daemon_ps5_bgft_http_install(const std::string &uri,
              static_cast<unsigned>(rc));
     return false;
   }
-  LOG_INFO("[daemon-pkg] BGFT HTTP install started: %s (task=%d)",
-           disp.c_str(), task_id);
+  LOG_INFO("[daemon-pkg] BGFT %s install started: %s (task=%d)",
+           is_http ? "HTTP" : "local", disp.c_str(), task_id);
   return true;
 }
 
@@ -269,7 +290,10 @@ public:
     if (appinst_ok)
       return true;
     if (PkgInstaller::is_http_uri(uri)) {
-      return daemon_ps5_bgft_http_install(uri, disp, content_id, pkg_size);
+      return daemon_ps5_bgft_install(uri, disp, content_id, pkg_size, true);
+    }
+    if (!content_id.empty() && pkg_size > 0) {
+      return daemon_ps5_bgft_install(uri, disp, content_id, pkg_size, false);
     }
     return false;
   }
@@ -338,18 +362,24 @@ bool PkgInstaller::is_safe_local_path(const std::string &path) {
 std::string PkgInstaller::normalize_local_path(const std::string &path) {
   if (!is_safe_local_path(path))
     return {};
-  if (file_exists(path))
-    return path;
-  if (path.rfind("/user/data/", 0) == 0) {
-    const std::string alt = path.substr(5); // "/data/..."
-    if (file_exists(alt))
-      return alt;
-  } else if (path.rfind("/data/", 0) == 0) {
-    const std::string alt = "/user" + path;
-    if (file_exists(alt))
-      return alt;
+  std::string resolved = path;
+  if (!file_exists(resolved)) {
+    if (path.rfind("/user/data/", 0) == 0) {
+      const std::string alt = path.substr(5); // "/data/..."
+      if (file_exists(alt))
+        resolved = alt;
+    } else if (path.rfind("/data/", 0) == 0) {
+      const std::string alt = "/user" + path;
+      if (file_exists(alt))
+        resolved = alt;
+    }
   }
-  return path;
+  char canonical[PATH_MAX]{};
+  if (::realpath(resolved.c_str(), canonical) != nullptr &&
+      is_safe_local_path(canonical)) {
+    return std::string(canonical);
+  }
+  return resolved;
 }
 
 PkgHeaderInfo PkgInstaller::inspect_pkg_header(const std::string &path) {

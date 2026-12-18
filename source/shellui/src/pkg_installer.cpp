@@ -230,7 +230,14 @@ PkgInstallerResult install_pkg_file(const std::string &system_path,
         shellui_path.empty())
       return {false, -EINVAL, name};
     struct stat st {};
-    if (::stat(shellui_path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+    const bool shellui_ok =
+        (::stat(shellui_path.c_str(), &st) == 0 && S_ISREG(st.st_mode));
+    const bool system_ok =
+        !shellui_ok &&
+        (::stat(system_path.c_str(), &st) == 0 && S_ISREG(st.st_mode));
+    // USB paths (/mnt/usb*) are not mounted inside ShellUI's sandbox unless
+    // AutoMounterWrapper maps them; let SceShellCore resolve /mnt/usb* directly.
+    if (!shellui_ok && !system_ok && !has_prefix(system_path, "/mnt/usb"))
       return {false, errno ? -errno : -ENOENT, name};
   }
 

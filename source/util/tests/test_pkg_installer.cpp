@@ -181,6 +181,36 @@ int test_http_uri_and_fallback_order(void) {
   return 0;
 }
 
+int test_local_symlink_canonicalization_and_fallback(void) {
+  const std::string root = make_temp_dir();
+  TEST_ASSERT_TRUE(!root.empty());
+  const std::string real_pkg = root + "/real_game.pkg";
+  const std::string link_pkg = root + "/link_game.pkg";
+  const std::string cid = "UP0001-PPSA54321_00-SYMLINKTEST00001";
+  TEST_ASSERT_TRUE(write_fake_pkg(real_pkg, cid, 0x1au, 0));
+  TEST_ASSERT_EQ_INT(0, ::symlink(real_pkg.c_str(), link_pkg.c_str()));
+
+  FakeBackend primary;
+  FakeBackend fallback;
+  primary.should_succeed = false;
+  fallback.should_succeed = true;
+
+  PkgInstaller installer(&primary, &fallback, {});
+  const PkgInstallResult res = installer.install({link_pkg, {}, 0, false});
+  TEST_ASSERT_EQ_INT(static_cast<int>(PkgInstallStatus::Started),
+                     static_cast<int>(res.status));
+  TEST_ASSERT_EQ_INT(1, primary.calls);
+  TEST_ASSERT_EQ_INT(1, fallback.calls);
+  TEST_ASSERT_TRUE(primary.last_uri.find("real_game.pkg") != std::string::npos);
+  TEST_ASSERT_STREQ(cid.c_str(), fallback.last_cid.c_str());
+  TEST_ASSERT_EQ_U64(0x500u, fallback.last_size);
+
+  (void)::unlink(link_pkg.c_str());
+  (void)::unlink(real_pkg.c_str());
+  (void)::rmdir(root.c_str());
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_pkg_installer_suite(void) {
@@ -193,5 +223,7 @@ extern "C" int test_pkg_installer_suite(void) {
                         test_patch_and_dlc_allowed_when_base_installed);
   fails += max_test_run("pkg_installer.http_uri_and_fallback_order",
                         test_http_uri_and_fallback_order);
+  fails += max_test_run("pkg_installer.local_symlink_canonicalization_and_fallback",
+                        test_local_symlink_canonicalization_and_fallback);
   return fails;
 }
