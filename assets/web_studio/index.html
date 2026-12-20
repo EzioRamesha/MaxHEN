@@ -1205,6 +1205,47 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
     <div class="sub" id="qrUrlText" style="word-break:break-all;margin-top:6px"></div>
   </div>
 </div>
+<div id="profModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closeProfModal()">
+  <div class="card" style="max-width:440px;width:100%;display:flex;flex-direction:column;gap:12px">
+    <h2 style="margin:0"><span>⚙️ Per-Game Profile • <span id="profTidLabel">--</span></span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeProfModal()">✕</button></h2>
+    <label class="row" style="justify-content:space-between;cursor:pointer">
+      <span>Enable Per-Game Profile</span>
+      <input type="checkbox" id="profEnabled" checked>
+    </label>
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+      <label class="row" style="justify-content:space-between;cursor:pointer">
+        <span>🌡️ Custom Fan Target (°C)</span>
+        <input type="checkbox" id="profFanEn">
+      </label>
+      <div class="row" style="gap:10px;align-items:center">
+        <input type="range" id="profFanRange" min="45" max="85" value="70" style="flex:1">
+        <input type="number" id="profFanTemp" min="45" max="85" value="70" style="width:72px">
+        <span class="sub">°C</span>
+      </div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setProfFanTemp(55)">55°C Cool</button>
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setProfFanTemp(62)">62°C Balanced</button>
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setProfFanTemp(68)">68°C Quiet</button>
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setProfFanTemp(75)">75°C Warm</button>
+      </div>
+    </div>
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+      <label class="row" style="justify-content:space-between;cursor:pointer">
+        <span>📊 FPS Overlay</span>
+        <input type="checkbox" id="profOv">
+      </label>
+      <label class="row" style="justify-content:space-between;cursor:pointer">
+        <span>⚡ Force 120Hz</span>
+        <input type="checkbox" id="profHz">
+      </label>
+    </div>
+    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:4px">
+      <button type="button" class="btn danger" id="profResetBtn" style="margin-right:auto">Reset to Global</button>
+      <button type="button" class="btn sec" onclick="closeProfModal()">Cancel</button>
+      <button type="button" class="btn" id="profSaveBtn">💾 Save Profile</button>
+    </div>
+  </div>
+</div>
 <div id="hexModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="card" style="max-width:780px;width:100%">
     <h2>
@@ -2330,7 +2371,7 @@ $("restartUiBtn").onclick=async()=>{
   toast("ShellUI restarting...");
 };
 
-let gamesCache=[],playtimeMap={};
+let gamesCache=[],playtimeMap={},profilesMap={};
 async function storeInstall(repo,asset){
   toast("Downloading "+asset+"...");
   const r=await fetch("/api/tools/store_install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({repo,asset})});
@@ -2352,8 +2393,10 @@ function gamesRender(){
     }
     const pt=playtimeMap[g.tid];
     const ptTxt=pt?(" • ⏱️ "+(pt.seconds/3600).toFixed(1)+"h ("+pt.sessions+"x)"):"";
+    const gp=profilesMap[g.tid];
+    const gpTxt=(gp&&gp.enabled)?(gp.enable_fan_speed?(" • 🌡️ "+gp.fan_threshold+"°C"):" • ⚙️ Profile"):"";
     const inf=document.createElement("div");
-    inf.innerHTML=`<div class="name">${g.tid} <span class="sub">${g.isPs4?"PS4":"PS5"}${ptTxt}</span></div><div class="meta">/user/appmeta/${g.tid}</div>`;
+    inf.innerHTML=`<div class="name">${g.tid} <span class="sub">${g.isPs4?"PS4":"PS5"}${ptTxt}${gpTxt}</span></div><div class="meta">/user/appmeta/${g.tid}</div>`;
     left.appendChild(inf);
     const act=document.createElement("div");act.className="row";
     const lb=document.createElement("button");lb.className="btn";lb.style.cssText="padding:6px 10px;font-size:11px";lb.textContent="▶️ Launch";
@@ -2378,15 +2421,8 @@ function gamesRender(){
       const d=await r.json();toast(d.message||(d.ok?"Dump started":"Failed"));
       if(d.ok){document.querySelector('.tab[data-tab="fm"]').click();fmStartTaskPoll();}
     };
-    const profBtn=document.createElement("button");profBtn.className="btn sec";profBtn.style.cssText="padding:6px 9px;font-size:11px";profBtn.textContent="⚙️ Profile";
-    profBtn.onclick=async()=>{
-      const pr=await fetch("/api/profiles?tid="+encodeURIComponent(g.tid));const p=await pr.json();
-      const ov=confirm("Per-Game Profile for "+g.tid+":\nEnable FPS Overlay for this game?\n(OK = ON, Cancel = OFF)");
-      const hz=confirm("Force 120Hz for "+g.tid+"?\n(OK = ON, Cancel = OFF)");
-      const fan=confirm("Enable Custom Fan Control for "+g.tid+"?\n(OK = ON, Cancel = OFF)");
-      const sr=await fetch("/api/profiles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid:g.tid,enabled:true,overlay_enabled:ov,overlay_fps:ov,force_120hz:hz,enable_fan_speed:fan,fan_threshold:p.fan_threshold||70})});
-      const sd=await sr.json();toast(sd.message||(sd.ok?"Profile saved":"Failed"));
-    };
+    const profBtn=document.createElement("button");profBtn.className="btn sec";profBtn.style.cssText="padding:6px 9px;font-size:11px";profBtn.textContent=(gp&&gp.enabled&&gp.enable_fan_speed)?("🌡️ "+gp.fan_threshold+"°C"):"⚙️ Profile";
+    profBtn.onclick=()=>openProfileModal(g.tid);
     act.append(lb,usbBtn,locBtn,dumpBtn,profBtn);el.append(left,act);gl.appendChild(el);
   }
 }
@@ -2490,8 +2526,62 @@ $("cheatImportBtn").onclick=async()=>{
 $("saveBackupsRefreshBtn").onclick=saveBackupsLoad;
 $("ps4mRefreshBtn").onclick=ps4mGamesLoad;
 $("ps4mRescanBtn").onclick=async()=>{await fetch("/api/ps4mount/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({endpoint:"/api/rescan"})});toast("ps4mount rescanning...");setTimeout(ps4mGamesLoad,600);};
+let profModalTid="";
+function closeProfModal(){$("profModal").classList.add("hidden");profModalTid="";}
+function setProfFanTemp(t){
+  const v=Math.max(45,Math.min(85,Number(t)||70));
+  $("profFanRange").value=v;$("profFanTemp").value=v;$("profFanEn").checked=true;
+}
+$("profFanRange").oninput=()=>{$("profFanTemp").value=$("profFanRange").value;$("profFanEn").checked=true;};
+$("profFanTemp").oninput=()=>{
+  const v=Math.max(45,Math.min(85,Number($("profFanTemp").value)||70));
+  $("profFanRange").value=v;$("profFanEn").checked=true;
+};
+async function openProfileModal(tid){
+  profModalTid=tid;
+  $("profTidLabel").textContent=tid;
+  const pr=await fetch("/api/profiles?tid="+encodeURIComponent(tid));const p=await pr.json();
+  $("profEnabled").checked=p.exists?!!p.enabled:true;
+  $("profFanEn").checked=!!p.enable_fan_speed;
+  const ft=Math.max(45,Math.min(85,Number(p.fan_threshold)||70));
+  $("profFanRange").value=ft;$("profFanTemp").value=ft;
+  $("profOv").checked=!!p.overlay_enabled;
+  $("profHz").checked=!!p.force_120hz;
+  $("profModal").classList.remove("hidden");
+}
+$("profSaveBtn").onclick=async()=>{
+  if(!profModalTid)return;
+  const tid=profModalTid;
+  const temp=Math.max(45,Math.min(85,Number($("profFanTemp").value)||70));
+  const body={
+    tid,
+    enabled:$("profEnabled").checked,
+    overlay_enabled:$("profOv").checked,
+    overlay_fps:$("profOv").checked,
+    force_120hz:$("profHz").checked,
+    enable_fan_speed:$("profFanEn").checked,
+    fan_threshold:temp
+  };
+  const sr=await fetch("/api/profiles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const sd=await sr.json();
+  toast(sd.message||(sd.ok?"Profile saved":"Failed"));
+  if(sd.ok){
+    profilesMap[tid]={enabled:body.enabled,overlay_enabled:body.overlay_enabled,overlay_fps:body.overlay_fps,force_120hz:body.force_120hz,enable_fan_speed:body.enable_fan_speed,fan_threshold:temp};
+    closeProfModal();gamesRender();
+  }
+};
+$("profResetBtn").onclick=async()=>{
+  if(!profModalTid)return;
+  const tid=profModalTid;
+  const sr=await fetch("/api/profiles/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid})});
+  const sd=await sr.json();
+  toast(sd.message||(sd.ok?"Profile reset":"Failed"));
+  if(sd.ok){delete profilesMap[tid];closeProfModal();gamesRender();}
+};
+
 async function gamesLoad(){
   fetch("/api/playtime").then(r=>r.json()).then(p=>{if(p.ok&&p.games){playtimeMap=p.games;gamesRender();}}).catch(()=>{});
+  fetch("/api/profiles").then(r=>r.json()).then(p=>{if(p.ok&&p.profiles){profilesMap=p.profiles;gamesRender();}}).catch(()=>{});
   saveBackupsLoad();ps4mGamesLoad();
   const r=await fetch("/api/games/list");const d=await r.json();if(!d.ok)return;
   gamesCache=d.games||[];gamesRender();

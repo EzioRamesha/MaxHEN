@@ -1187,6 +1187,20 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                  : "{\"ok\":false,\"message\":\"Invalid title ID\"}");
     return;
   });
+  (void)api.register_route("POST", "/api/profiles/delete", [](const HttpRequest &rq) {
+  [[maybe_unused]] const int fd = rq.fd;
+  [[maybe_unused]] const std::string &body = rq.body;
+    std::string tid;
+    if (!extract_json_string(body, "tid", tid) || tid.empty()) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing tid\"}");
+      return;
+    }
+    const bool ok = max::daemon::game_profiles::delete_profile(tid);
+    send_json(fd, ok ? 200 : 400,
+              ok ? "{\"ok\":true,\"message\":\"Profile reset to global\"}"
+                 : "{\"ok\":false,\"message\":\"Invalid title ID\"}");
+    return;
+  });
   auto load_hero_theme_cfg = [](std::string &theme, int &opacity) {
     theme = "sunset";
     opacity = 92;
@@ -2900,7 +2914,9 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
 
                              const std::string tid = query_param(query, "tid");
                              send_json(fd, 200,
-                                       max::daemon::game_profiles::get_profile_json(tid));
+                                       tid.empty()
+                                           ? max::daemon::game_profiles::get_all_profiles_json()
+                                           : max::daemon::game_profiles::get_profile_json(tid));
                              });
   (void)api.register_route("GET", "/api/hero-theme", [load_hero_theme_cfg, format_hero_theme_json](const HttpRequest &rq) {
     std::string theme;

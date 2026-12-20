@@ -28,6 +28,16 @@ namespace max::daemon::game_profiles {
 namespace {
 
 constexpr const char *kProfilesDir = "/data/MaxHEN/profiles";
+constexpr int kMinFanTargetC = 45;
+constexpr int kMaxFanTargetC = 85;
+
+int clamp_profile_fan_target(int t) {
+  if (t < kMinFanTargetC)
+    return kMinFanTargetC;
+  if (t > kMaxFanTargetC)
+    return kMaxFanTargetC;
+  return t;
+}
 
 struct GameProfile {
   bool exists = false;
@@ -166,10 +176,37 @@ GameProfile read_profile_locked(const std::string &tid) {
     else if (k == "unlock_hfr_vrr")
       p.unlock_hfr_vrr = (v == "1");
     else if (k == "fan_threshold")
-      p.fan_threshold = std::atoi(v.c_str());
+      p.fan_threshold = clamp_profile_fan_target(std::atoi(v.c_str()));
   }
   std::fclose(fp);
   return p;
+}
+
+void apply_profile_to_settings_locked(const std::string &title_id,
+                                      const GameProfile &p) {
+  if (!g_saved.active) {
+    const max::Settings cur = g_settings.snapshot();
+    g_saved.active = true;
+    g_saved.title_id = title_id;
+    g_saved.overlay_enabled = cur.overlay_enabled;
+    g_saved.overlay_fps = cur.overlay_fps;
+    g_saved.force_120hz = cur.force_120hz;
+    g_saved.enable_fan_speed = cur.enable_fan_speed;
+    g_saved.fan_curve_enabled = cur.fan_curve_enabled;
+    g_saved.unlock_hfr_vrr = cur.unlock_hfr_vrr;
+    g_saved.fan_threshold = cur.fan_threshold;
+  }
+
+  const int target = clamp_profile_fan_target(p.fan_threshold);
+  g_settings.update([&](max::Settings &s) {
+    s.overlay_enabled = p.overlay_enabled;
+    s.overlay_fps = p.overlay_fps;
+    s.force_120hz = p.force_120hz;
+    s.enable_fan_speed = p.enable_fan_speed;
+    s.fan_curve_enabled = p.fan_curve_enabled;
+    s.unlock_hfr_vrr = p.unlock_hfr_vrr;
+    s.fan_threshold = target;
+  });
 }
 
 void restore_locked() {
@@ -238,30 +275,10 @@ void on_game_started(const std::string &title_id) {
   if (!p.exists || !p.enabled)
     return;
 
-  if (!g_saved.active) {
-    const max::Settings cur = g_settings.snapshot();
-    g_saved.active = true;
-    g_saved.title_id = title_id;
-    g_saved.overlay_enabled = cur.overlay_enabled;
-    g_saved.overlay_fps = cur.overlay_fps;
-    g_saved.force_120hz = cur.force_120hz;
-    g_saved.enable_fan_speed = cur.enable_fan_speed;
-    g_saved.fan_curve_enabled = cur.fan_curve_enabled;
-    g_saved.unlock_hfr_vrr = cur.unlock_hfr_vrr;
-    g_saved.fan_threshold = cur.fan_threshold;
-  }
-
-  g_settings.update([&](max::Settings &s) {
-    s.overlay_enabled = p.overlay_enabled;
-    s.overlay_fps = p.overlay_fps;
-    s.force_120hz = p.force_120hz;
-    s.enable_fan_speed = p.enable_fan_speed;
-    s.fan_curve_enabled = p.fan_curve_enabled;
-    s.unlock_hfr_vrr = p.unlock_hfr_vrr;
-    if (p.fan_threshold >= 50 && p.fan_threshold <= 85)
-      s.fan_threshold = p.fan_threshold;
-  });
-  LOG_INFO("[profiles] Applied per-game profile for %s", title_id.c_str());
+  apply_profile_to_settings_locked(title_id, p);
+  LOG_INFO("[profiles] Applied per-game profile for %s (fan=%s %dC)",
+           title_id.c_str(), p.enable_fan_speed ? "on" : "off",
+           p.fan_threshold);
   max_notify(1, "Profile applied: %s", title_id.c_str());
 }
 
@@ -394,12 +411,50 @@ std::string get_profile_json(const std::string &title_id) {
   return buf;
 }
 
+std::string get_all_profiles_json() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  std::string j = "{\"ok\":true,\"profiles\":{";
+  bool first = true;
+  DIR *d = ::opendir(kProfilesDir);
+  if (d) {
+    struct dirent *de = nullptr;
+    while ((de = ::readdir(d)) != nullptr) {
+      const std::string name(de->d_name);
+      if (name.size() <= 4 || name.substr(name.size() - 4) != ".cfg")
+        continue;
+      const std::string tid = name.substr(0, name.size() - 4);
+      if (!valid_tid(tid))
+        continue;
+      const GameProfile p = read_profile_locked(tid);
+      if (!p.exists)
+        continue;
+      char buf[256];
+      std::snprintf(
+          buf, sizeof(buf),
+          "%s\"%s\":{\"enabled\":%s,\"overlay_enabled\":%s,"
+          "\"overlay_fps\":%s,\"force_120hz\":%s,"
+          "\"enable_fan_speed\":%s,\"fan_threshold\":%d}",
+          first ? "" : ",", tid.c_str(), p.enabled ? "true" : "false",
+          p.overlay_enabled ? "true" : "false",
+          p.overlay_fps ? "true" : "false",
+          p.force_120hz ? "true" : "false",
+          p.enable_fan_speed ? "true" : "false", p.fan_threshold);
+      j += buf;
+      first = false;
+    }
+    ::closedir(d);
+  }
+  j += "}}";
+  return j;
+}
+
 bool save_profile(const std::string &title_id, bool enabled,
                   bool overlay_enabled, bool overlay_fps, bool force_120hz,
                   bool enable_fan_speed, int fan_threshold) {
   std::lock_guard<std::mutex> lk(g_mu);
   if (!valid_tid(title_id))
     return false;
+  const int clamped_temp = clamp_profile_fan_target(fan_threshold);
   (void)::mkdir("/data/MaxHEN", 0777);
   (void)::mkdir(kProfilesDir, 0777);
   char buf[256];
@@ -408,11 +463,30 @@ bool save_profile(const std::string &title_id, bool enabled,
       "enabled=%d\noverlay_enabled=%d\noverlay_fps=%d\n"
       "force_120hz=%d\nenable_fan_speed=%d\nfan_threshold=%d\n",
       enabled ? 1 : 0, overlay_enabled ? 1 : 0, overlay_fps ? 1 : 0,
-      force_120hz ? 1 : 0, enable_fan_speed ? 1 : 0, fan_threshold);
+      force_120hz ? 1 : 0, enable_fan_speed ? 1 : 0, clamped_temp);
   if (n <= 0)
     return false;
-  return write_file_atomic(profile_path(title_id).c_str(), buf,
-                           static_cast<size_t>(n));
+  if (!write_file_atomic(profile_path(title_id).c_str(), buf,
+                         static_cast<size_t>(n)))
+    return false;
+  if (g_active_tid == title_id) {
+    if (enabled) {
+      apply_profile_to_settings_locked(title_id, read_profile_locked(title_id));
+    } else if (g_saved.active && g_saved.title_id == title_id) {
+      restore_locked();
+    }
+  }
+  return true;
+}
+
+bool delete_profile(const std::string &title_id) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  if (!valid_tid(title_id))
+    return false;
+  (void)::unlink(profile_path(title_id).c_str());
+  if (g_saved.active && g_saved.title_id == title_id)
+    restore_locked();
+  return true;
 }
 
 } // namespace max::daemon::game_profiles

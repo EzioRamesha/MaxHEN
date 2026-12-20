@@ -20,8 +20,10 @@ std::string get_save_vault_json();
 
 std::string get_playtime_json();
 std::string get_profile_json(const std::string &title_id);
+std::string get_all_profiles_json();
 bool save_profile(const std::string &title_id, bool enabled,
                   bool overlay_enabled, bool overlay_fps, bool force_120hz,
                   bool enable_fan_speed, int fan_threshold);
+bool delete_profile(const std::string &title_id);
 
 } // namespace max::daemon::game_profiles
