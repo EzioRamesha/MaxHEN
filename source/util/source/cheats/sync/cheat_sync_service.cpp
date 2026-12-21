@@ -380,6 +380,33 @@ void CheatSyncService::worker(max::Settings settings, std::string catalog_id,
   engine.set_cancel_handler(should_cancel_sync, this);
   CheatSyncEngine::Result result =
       engine.run(*catalog, *pick.primary, pick.fallback.get(), MAX_DATA_ROOT);
+  if (catalog_id.empty() && !catalog->is_xml_patch_catalog() &&
+      result.status != SyncStatus::Cancelled && !cancellation_requested()) {
+    static const char *const kExtraCheatRepos[] = {
+        "etahen-ps5-cheats",
+        "goldhen-cheats",
+        "hen-ppsa-cheats",
+    };
+    for (const char *extra_id : kExtraCheatRepos) {
+      if (cancellation_requested()) {
+        result.status = SyncStatus::Cancelled;
+        break;
+      }
+      if (const ICheatCatalog *extra = CheatCatalogRegistry::find(extra_id)) {
+        const CheatSyncEngine::Result sub = engine.run(
+            *extra, *pick.primary, pick.fallback.get(), MAX_DATA_ROOT);
+        if (sub.status == SyncStatus::Cancelled) {
+          result.status = SyncStatus::Cancelled;
+          break;
+        }
+        if (sub.status == SyncStatus::Ok && result.status != SyncStatus::Ok) {
+          result.status = SyncStatus::Ok;
+          result.used_mirror = sub.used_mirror;
+          result.url = sub.url;
+        }
+      }
+    }
+  }
   engine.set_progress_handler(nullptr, nullptr);
   engine.set_cancel_handler(nullptr, nullptr);
 

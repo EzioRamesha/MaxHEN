@@ -5,6 +5,9 @@
 namespace max::cheats::sync {
 
 const ICheatCatalog &hen_cheats_collection();
+const ICheatCatalog &etahen_ps5_cheats();
+const ICheatCatalog &goldhen_cheats();
+const ICheatCatalog &hen_ppsa_cheats();
 const ICheatCatalog &ps_game_patch_catalog();
 
 const ICheatCatalog &CheatCatalogRegistry::primary() {
@@ -15,13 +18,14 @@ const ICheatCatalog *CheatCatalogRegistry::find(const char *id) {
   if (!id || !id[0]) {
     return &primary();
   }
-  const ICheatCatalog &primary_cat = primary();
-  if (std::strcmp(id, primary_cat.id()) == 0) {
-    return &primary_cat;
-  }
-  const ICheatCatalog &patch_cat = ps_game_patch_catalog();
-  if (std::strcmp(id, patch_cat.id()) == 0) {
-    return &patch_cat;
+  const ICheatCatalog *const kCatalogs[] = {
+      &hen_cheats_collection(), &etahen_ps5_cheats(), &goldhen_cheats(),
+      &hen_ppsa_cheats(),       &ps_game_patch_catalog(),
+  };
+  for (const ICheatCatalog *cat : kCatalogs) {
+    if (std::strcmp(id, cat->id()) == 0) {
+      return cat;
+    }
   }
   return nullptr;
 }
