@@ -380,29 +380,40 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
   (void)api.register_route("GET", "/api/cheats/list", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string_view path = rq.path;
-    std::string files_json = "[";
-    bool ffirst = true;
-    DIR *cd = ::opendir("/data/MaxHEN/cheats");
-    if (cd) {
-      struct dirent *cde = nullptr;
-      while ((cde = ::readdir(cd)) != nullptr) {
-        if (cde->d_name[0] == '.') continue;
-        const std::string fp = std::string("/data/MaxHEN/cheats/") + cde->d_name;
-        struct stat st {};
-        if (::stat(fp.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
-        if (!ffirst) files_json += ",";
-        ffirst = false;
-        files_json += "{\"name\":\"" + json_escape(cde->d_name) +
-                      "\",\"path\":\"" + json_escape(fp) +
-                      "\",\"size\":" + std::to_string(static_cast<uint64_t>(st.st_size)) + "}";
+    auto scan_dir = [](const char *dir_path) -> std::string {
+      std::string out = "[";
+      bool first = true;
+      DIR *d = ::opendir(dir_path);
+      if (d) {
+        struct dirent *de = nullptr;
+        while ((de = ::readdir(d)) != nullptr) {
+          if (de->d_name[0] == '.')
+            continue;
+          const std::string fp = std::string(dir_path) + "/" + de->d_name;
+          struct stat st {};
+          if (::stat(fp.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+            continue;
+          if (!first)
+            out += ",";
+          first = false;
+          out += "{\"name\":\"" + json_escape(de->d_name) +
+                 "\",\"path\":\"" + json_escape(fp) +
+                 "\",\"size\":" + std::to_string(static_cast<uint64_t>(st.st_size)) +
+                 "}";
+        }
+        ::closedir(d);
       }
-      ::closedir(cd);
-    }
-    files_json += "]";
+      out += "]";
+      return out;
+    };
+    const std::string files_json = scan_dir("/data/MaxHEN/cheats");
+    const std::string patch_files_json = scan_dir("/data/MaxHEN/patches/xml");
     std::string tid;
     int app_id = 0;
     if (!get_running_app_tid(tid, app_id)) {
-      send_json(fd, 200, "{\"ok\":true,\"running\":false,\"files\":" + files_json + "}");
+      send_json(fd, 200,
+                "{\"ok\":true,\"running\":false,\"files\":" + files_json +
+                    ",\"patch_files\":" + patch_files_json + "}");
       return;
     }
     const int pid = get_game_pid();
@@ -418,7 +429,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
               "{\"ok\":true,\"running\":true,\"tid\":\"" + json_escape(tid) +
                   "\",\"pid\":" + std::to_string(pid) + ",\"appid\":" +
                   std::to_string(app_id) + ",\"cheats\":" + cheats_json +
-                  ",\"patches\":" + patches_json + ",\"files\":" + files_json + "}");
+                  ",\"patches\":" + patches_json + ",\"files\":" + files_json +
+                  ",\"patch_files\":" + patch_files_json + "}");
     return;
   });
   (void)api.register_route("GET", "/api/tools/status", [](const HttpRequest &rq) {
@@ -716,56 +728,15 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
   });
   (void)api.register_route("POST", "/api/system/sync_clock", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
-    static constexpr const char *kNtpServers[] = {"216.239.35.0", "216.239.35.4"};
     int64_t unix_sec = 0;
-    for (const char *srv : kNtpServers) {
-      const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
-      if (s < 0)
-        continue;
-      sockaddr_in addr{};
-      addr.sin_family = AF_INET;
-      addr.sin_port = htons(123);
-      uint8_t pkt[48]{};
-      pkt[0] = 0x1b;
-      bool ok = (::inet_pton(AF_INET, srv, &addr.sin_addr) == 1) &&
-                (::sendto(s, pkt, sizeof(pkt), 0,
-                          reinterpret_cast<const sockaddr *>(&addr),
-                          sizeof(addr)) == static_cast<ssize_t>(sizeof(pkt)));
-      struct pollfd pfd{s, POLLIN, 0};
-      ok = ok && (::poll(&pfd, 1, 2000) == 1) &&
-           (::recv(s, pkt, sizeof(pkt), 0) == static_cast<ssize_t>(sizeof(pkt)));
-      ::close(s);
-      if (ok && (pkt[0] & 7) == 4 && pkt[1] != 0) {
-        const uint32_t stamp = (static_cast<uint32_t>(pkt[40]) << 24) |
-                               (static_cast<uint32_t>(pkt[41]) << 16) |
-                               (static_cast<uint32_t>(pkt[42]) << 8) |
-                               static_cast<uint32_t>(pkt[43]);
-        const int64_t sec = static_cast<int64_t>(stamp) - 2208988800LL;
-        if (sec > 1700000000LL) {
-          unix_sec = sec;
-          break;
-        }
-      }
-    }
-    if (unix_sec <= 0) {
-      send_json(fd, 502, "{\"ok\":false,\"message\":\"NTP time server unreachable\"}");
+    std::string utc;
+    std::string err;
+    if (!sync_system_clock_ntp(&unix_sec, &utc, &err)) {
+      const int code = (err == "settimeofday failed") ? 500 : 502;
+      send_json(fd, code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
       return;
     }
-    struct timeval tv {};
-    tv.tv_sec = static_cast<time_t>(unix_sec);
-    tv.tv_usec = 0;
-    if (::settimeofday(&tv, nullptr) != 0) {
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"settimeofday failed\"}");
-      return;
-    }
-    char utc[64]{};
-    const time_t t = static_cast<time_t>(unix_sec);
-    struct tm tm_utc {};
-    (void)::gmtime_r(&t, &tm_utc);
-    std::snprintf(utc, sizeof(utc), "%04d-%02d-%02d %02d:%02d:%02d UTC",
-                  tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday,
-                  tm_utc.tm_hour, tm_utc.tm_min, tm_utc.tm_sec);
-    send_json(fd, 200, "{\"ok\":true,\"unix\":" + std::to_string(unix_sec) + ",\"utc\":\"" + std::string(utc) + "\"}");
+    send_json(fd, 200, "{\"ok\":true,\"unix\":" + std::to_string(unix_sec) + ",\"utc\":\"" + json_escape(utc) + "\"}");
     return;
   });
   (void)api.register_route("POST", "/api/system/eject_disc", [](const HttpRequest &rq) {
@@ -1012,6 +983,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       kvs.push_back({"overlay.show_ip_address", b ? "1" : "0"});
     if (extract_json_bool(body, "overlay_uptime", b))
       kvs.push_back({"overlay.show_uptime", b ? "1" : "0"});
+    if (extract_json_bool(body, "overlay_time", b))
+      kvs.push_back({"overlay.show_time", b ? "1" : "0"});
     if (extract_json_bool(body, "overlay_fahrenheit", b))
       kvs.push_back({"overlay.fahrenheit", b ? "1" : "0"});
     if (extract_json_bool(body, "overlay_background", b))
@@ -1593,76 +1566,128 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     handle_system_diag_zip(fd);
     return;
   });
-  (void)api.register_route("POST", "/api/cheats/import_url", [](const HttpRequest &rq) {
-  [[maybe_unused]] const int fd = rq.fd;
-  [[maybe_unused]] const std::string &body = rq.body;
+  auto handle_import_url = [](int fd, const std::string &body,
+                              const char *dest_dir, const char *fallback_name) {
     std::string url;
-    if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// LAN URLs are supported\"}");
+    const bool is_http =
+        extract_json_string(body, "url", url) && url.rfind("http://", 0) == 0;
+    const bool is_https = !is_http && url.rfind("https://", 0) == 0;
+    if (!is_http && !is_https) {
+      send_json(fd, 400,
+                "{\"ok\":false,\"message\":\"URL must start with http:// or https://\"}");
       return;
     }
     const size_t sl = url.find_last_of('/');
-    std::string fname = (sl == std::string::npos) ? "cheat_pack.zip" : url.substr(sl + 1);
+    std::string fname =
+        (sl == std::string::npos) ? fallback_name : url.substr(sl + 1);
     const size_t qm = fname.find('?');
-    if (qm != std::string::npos) fname.resize(qm);
-    if (fname.empty() || !is_safe_segment(fname)) fname = "cheat_pack.zip";
-    const bool is_zip = (fname.size() > 4 && fname.substr(fname.size() - 4) == ".zip");
-    (void)::mkdir("/data/MaxHEN/cheats", 0777);
+    if (qm != std::string::npos)
+      fname.resize(qm);
+    if (fname.empty() || !is_safe_segment(fname))
+      fname = fallback_name;
+    const bool is_zip =
+        (fname.size() > 4 && fname.substr(fname.size() - 4) == ".zip");
+    mkdirs_for_parent(std::string(dest_dir) + "/x");
+    (void)::mkdir(dest_dir, 0777);
     (void)::mkdir("/data/MaxHEN/tmp", 0777);
-    const std::string dl_path = is_zip ? "/data/MaxHEN/tmp/cheat_pack.zip" : ("/data/MaxHEN/cheats/" + fname);
+    const std::string dl_path =
+        is_zip ? (std::string("/data/MaxHEN/tmp/") + fallback_name + ".zip")
+               : (std::string(dest_dir) + "/" + fname);
     std::string err;
-    if (!download_http_pkg(url, dl_path, err, false)) {
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+    bool dl_ok = false;
+    if (is_https) {
+      if (auto *hc = max::daemon::gdrive::default_curl_http_client()) {
+        max::daemon::gdrive::HttpResponse resp;
+        dl_ok = hc->download_to_file(url, "", dl_path, resp) &&
+                resp.status >= 200 && resp.status < 300;
+        if (!dl_ok) {
+          err = resp.error.empty()
+                    ? ("HTTP download failed (" + std::to_string(resp.status) + ")")
+                    : resp.error;
+        }
+      } else {
+        err = "HTTPS client unavailable in this build";
+      }
+    } else {
+      dl_ok = download_http_pkg(url, dl_path, err, false);
+    }
+    if (!dl_ok) {
+      send_json(fd, 500,
+                "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
       return;
     }
     if (is_zip) {
       int cnt = 0;
-      const bool uok = unzip_archive(dl_path, "/data/MaxHEN/cheats", cnt, err, false);
+      const bool uok = unzip_archive(dl_path, dest_dir, cnt, err, false);
       (void)::unlink(dl_path.c_str());
       if (!uok) {
-        send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+        send_json(fd, 500,
+                  "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
         return;
       }
-      send_json(fd, 200, "{\"ok\":true,\"extracted\":" + std::to_string(cnt) + "}");
+      send_json(fd, 200,
+                "{\"ok\":true,\"extracted\":" + std::to_string(cnt) + "}");
       return;
     }
-    send_json(fd, 200, "{\"ok\":true,\"saved\":\"" + json_escape(dl_path) + "\"}");
-    return;
-  });
-  (void)api.register_route("POST", "/api/cheats/import_file", [](const HttpRequest &rq) {
-  [[maybe_unused]] const int fd = rq.fd;
-  [[maybe_unused]] const std::string_view path = rq.path;
-  [[maybe_unused]] const std::string &body = rq.body;
+    send_json(fd, 200,
+              "{\"ok\":true,\"saved\":\"" + json_escape(dl_path) + "\"}");
+  };
+  auto handle_import_file = [](int fd, const std::string &body,
+                               const char *dest_dir,
+                               const char *fallback_name) {
     std::string src_path;
-    if (!extract_json_string(body, "path", src_path) || !is_safe_abs_path(src_path)) {
+    if (!extract_json_string(body, "path", src_path) ||
+        !is_safe_abs_path(src_path)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
       return;
     }
-    (void)::mkdir("/data/MaxHEN/cheats", 0777);
-    const bool is_zip = (src_path.size() > 4 && src_path.substr(src_path.size() - 4) == ".zip");
+    mkdirs_for_parent(std::string(dest_dir) + "/x");
+    (void)::mkdir(dest_dir, 0777);
+    const bool is_zip =
+        (src_path.size() > 4 && src_path.substr(src_path.size() - 4) == ".zip");
     std::string err;
     if (is_zip) {
       int cnt = 0;
-      if (!unzip_archive(src_path, "/data/MaxHEN/cheats", cnt, err, false)) {
-        send_json(fd, 500, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      if (!unzip_archive(src_path, dest_dir, cnt, err, false)) {
+        send_json(fd, 500,
+                  "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
         return;
       }
-      send_json(fd, 200, "{\"ok\":true,\"extracted\":" + std::to_string(cnt) + "}");
+      send_json(fd, 200,
+                "{\"ok\":true,\"extracted\":" + std::to_string(cnt) + "}");
       return;
     }
     const size_t sl = src_path.find_last_of('/');
-    const std::string fname = (sl == std::string::npos) ? "cheat.json" : src_path.substr(sl + 1);
+    const std::string fname =
+        (sl == std::string::npos) ? fallback_name : src_path.substr(sl + 1);
     if (!is_safe_segment(fname)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid filename\"}");
       return;
     }
-    const std::string dst = "/data/MaxHEN/cheats/" + fname;
+    const std::string dst = std::string(dest_dir) + "/" + fname;
     if (!fs_task_queue().copy_recursive(src_path, dst, true, false)) {
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to copy cheat file\"}");
+      send_json(fd, 500,
+                "{\"ok\":false,\"message\":\"Failed to copy file\"}");
       return;
     }
     send_json(fd, 200, "{\"ok\":true,\"saved\":\"" + json_escape(dst) + "\"}");
-    return;
+  };
+  (void)api.register_route("POST", "/api/cheats/import_url",
+                           [handle_import_url](const HttpRequest &rq) {
+    handle_import_url(rq.fd, rq.body, "/data/MaxHEN/cheats", "cheat_pack.zip");
+  });
+  (void)api.register_route("POST", "/api/cheats/import_file",
+                           [handle_import_file](const HttpRequest &rq) {
+    handle_import_file(rq.fd, rq.body, "/data/MaxHEN/cheats", "cheat.json");
+  });
+  (void)api.register_route("POST", "/api/patches/import_url",
+                           [handle_import_url](const HttpRequest &rq) {
+    handle_import_url(rq.fd, rq.body, "/data/MaxHEN/patches/xml",
+                      "patch_pack.zip");
+  });
+  (void)api.register_route("POST", "/api/patches/import_file",
+                           [handle_import_file](const HttpRequest &rq) {
+    handle_import_file(rq.fd, rq.body, "/data/MaxHEN/patches/xml", "patch.xml");
   });
   (void)api.register_route("POST", "/api/system/restore_db", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;

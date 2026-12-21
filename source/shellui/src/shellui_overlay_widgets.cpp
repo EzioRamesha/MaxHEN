@@ -308,7 +308,8 @@ void ensure_bg_panel(MonoObject *root, const ShelluiOverlaySnapshot &snap) {
   const bool any =
       cfg.overlay_enabled && cfg.overlay_background &&
       (cfg.overlay_cpu || cfg.all_cpu_usage || cfg.overlay_gpu ||
-       cfg.overlay_ram || cfg.overlay_ip || cfg.overlay_fps || cfg.overlay_fan);
+       cfg.overlay_ram || cfg.overlay_ip || cfg.overlay_fps || cfg.overlay_fan ||
+       cfg.overlay_time);
   if (!any) {
     g_overlay_bar_cache.release_bg_panel(g_overlay_mono_ops);
     return;

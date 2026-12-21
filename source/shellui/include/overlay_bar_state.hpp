@@ -47,6 +47,9 @@ enum class OverlaySlot : uint8_t {
   FanLabel,
   FanValue,
   FanSep,
+  TimeLabel,
+  TimeValue,
+  TimeSep,
   Count
 };
 
@@ -85,6 +88,9 @@ inline constexpr std::array<OverlaySlotMeta, kOverlaySlotCount>
         {OverlaySlot::FanLabel, "id_fan_label", "id_fan_label_cell"},
         {OverlaySlot::FanValue, "id_fan_value", "id_fan_value_cell"},
         {OverlaySlot::FanSep, "id_fan_sep", "id_fan_sep_cell"},
+        {OverlaySlot::TimeLabel, "id_time_label", "id_time_label_cell"},
+        {OverlaySlot::TimeValue, "id_time_value", "id_time_value_cell"},
+        {OverlaySlot::TimeSep, "id_time_sep", "id_time_sep_cell"},
     }};
 
 inline constexpr const char *overlay_slot_label_name(OverlaySlot slot) {
@@ -127,6 +133,7 @@ struct OverlayBarMetricsInput {
   const char *ram = nullptr;
   const char *ip = nullptr;
   const char *fan = nullptr;
+  const char *time_str = nullptr;
 };
 
 struct OverlaySlotEntry {
@@ -344,6 +351,16 @@ public:
         OverlaySlot::Count,
         nullptr,
         OverlaySlot::FanSep,
+    };
+    specs[max::kOverlayMetricTime] = {
+        cfg.overlay_enabled && cfg.overlay_time && non_empty(metrics.time_str),
+        OverlaySlot::TimeLabel,
+        "TIME",
+        OverlaySlot::TimeValue,
+        metrics.time_str,
+        OverlaySlot::Count,
+        nullptr,
+        OverlaySlot::TimeSep,
     };
 
     auto order = cfg.overlay_order;

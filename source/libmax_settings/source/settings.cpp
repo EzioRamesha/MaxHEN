@@ -728,6 +728,9 @@ int parse_overlay_metric_token(const char *s) {
   if (streq_ci(s, "fan")) {
     return kOverlayMetricFan;
   }
+  if (streq_ci(s, "time")) {
+    return kOverlayMetricTime;
+  }
   return -1;
 }
 
@@ -953,6 +956,8 @@ void apply_doc_fields(const IniDoc *parser, Settings *out) {
       parse_bool(ini_get(parser, "overlay.fahrenheit"), out->overlay_fahrenheit);
   out->overlay_uptime =
       parse_bool(ini_get(parser, "overlay.show_uptime"), out->overlay_uptime);
+  out->overlay_time =
+      parse_bool(ini_get(parser, "overlay.show_time"), out->overlay_time);
   out->overlay_label_r = parse_u8("overlay.label_r", out->overlay_label_r);
   out->overlay_label_g = parse_u8("overlay.label_g", out->overlay_label_g);
   out->overlay_label_b = parse_u8("overlay.label_b", out->overlay_label_b);
@@ -1318,6 +1323,7 @@ std::string settings_serialize(const Settings &in) {
   b += "order=" + serialize_overlay_order(in.overlay_order) + "\n";
   b += "fahrenheit=" + bool_text(in.overlay_fahrenheit) + "\n";
   b += "show_uptime=" + bool_text(in.overlay_uptime) + "\n";
+  b += "show_time=" + bool_text(in.overlay_time) + "\n";
   b += "label_r=" + std::to_string(in.overlay_label_r) + "\n";
   b += "label_g=" + std::to_string(in.overlay_label_g) + "\n";
   b += "label_b=" + std::to_string(in.overlay_label_b) + "\n";
@@ -1569,6 +1575,8 @@ std::vector<SettingsKeyValue> settings_diff_kv(const Settings &before,
     push("overlay.fahrenheit", bool_text(after.overlay_fahrenheit));
   if (before.overlay_uptime != after.overlay_uptime)
     push("overlay.show_uptime", bool_text(after.overlay_uptime));
+  if (before.overlay_time != after.overlay_time)
+    push("overlay.show_time", bool_text(after.overlay_time));
   if (before.overlay_label_r != after.overlay_label_r)
     push("overlay.label_r", std::to_string(after.overlay_label_r));
   if (before.overlay_label_g != after.overlay_label_g)

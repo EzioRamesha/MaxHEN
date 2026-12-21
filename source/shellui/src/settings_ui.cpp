@@ -84,6 +84,7 @@ OverlayLayout compute_layout_for(float screen_w, float screen_h,
   metrics.show_ram = s.overlay_ram;
   metrics.show_ip = s.overlay_ip;
   metrics.show_fan = s.overlay_fan;
+  metrics.show_time = s.overlay_time;
   metrics.per_core_cpu = s.all_cpu_usage;
   metrics.font_size_pt = max::overlay_font_pt(s.overlay_font_size);
   metrics.order = s.overlay_order;

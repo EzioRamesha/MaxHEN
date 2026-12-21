@@ -146,13 +146,14 @@ inline constexpr int kOverlayAlignLeft = 0;
 inline constexpr int kOverlayAlignCenter = 1;
 inline constexpr int kOverlayAlignRight = 2;
 
-inline constexpr int kOverlayMetricCount = 6;
+inline constexpr int kOverlayMetricCount = 7;
 inline constexpr int kOverlayMetricFps = 0;
 inline constexpr int kOverlayMetricCpu = 1;
 inline constexpr int kOverlayMetricGpu = 2;
 inline constexpr int kOverlayMetricMemory = 3;
 inline constexpr int kOverlayMetricIp = 4;
 inline constexpr int kOverlayMetricFan = 5;
+inline constexpr int kOverlayMetricTime = 6;
 
 inline constexpr int kOverlayFontSmall = 0;
 inline constexpr int kOverlayFontMedium = 1;
@@ -164,7 +165,8 @@ inline constexpr int kOverlayFontPtLarge = 24;
 
 inline constexpr std::array<int, kOverlayMetricCount> kOverlayOrderDefault = {
     kOverlayMetricFps, kOverlayMetricCpu, kOverlayMetricGpu,
-    kOverlayMetricMemory, kOverlayMetricIp, kOverlayMetricFan};
+    kOverlayMetricMemory, kOverlayMetricIp, kOverlayMetricFan,
+    kOverlayMetricTime};
 
 inline int overlay_font_pt(int font_size) {
   if (font_size == kOverlayFontSmall)
@@ -194,6 +196,8 @@ inline const char *overlay_metric_name(int metric) {
     return "ip";
   case kOverlayMetricFan:
     return "fan";
+  case kOverlayMetricTime:
+    return "time";
   case kOverlayMetricFps:
   default:
     return "fps";
@@ -407,9 +411,10 @@ struct Settings {
   int overlay_font_size = kOverlayFontMedium;
   /** Display order of the six metrics; values are kOverlayMetric*. */
   std::array<int, kOverlayMetricCount> overlay_order = kOverlayOrderDefault;
-  /** nexHEN-inspired overlay customization (colors, °F, uptime). */
+  /** nexHEN-inspired overlay customization (colors, °F, uptime, time). */
   bool overlay_fahrenheit = false;
   bool overlay_uptime = false;
+  bool overlay_time = true;
   uint8_t overlay_label_r = 255;
   uint8_t overlay_label_g = 0;
   uint8_t overlay_label_b = 255;
@@ -425,7 +430,7 @@ struct Settings {
   bool pkg_delete_after = false;
   bool disc_close_player = false;
   bool disc_eject = false;
-  bool ntp_auto_sync = false;
+  bool ntp_auto_sync = true;
   bool auto_update_on_boot = false;
   bool auto_update_apply_on_boot = false;
 

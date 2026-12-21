@@ -76,6 +76,10 @@ static OnPressResult id_overlay_fan(OnPressContext &ctx) {
   return toggle_overlay_flag(ctx, ctx.pending.overlay_fan);
 }
 
+static OnPressResult id_overlay_time(OnPressContext &ctx) {
+  return toggle_overlay_flag(ctx, ctx.pending.overlay_time);
+}
+
 static OnPressResult id_all_cpu_usage(OnPressContext &ctx) {
   if (ctx.pending.all_cpu_usage == atoi(ctx.value.c_str())) {
     return OnPressResult::EarlyReturn;
@@ -179,6 +183,10 @@ static OnPressResult id_overlay_ip_order(OnPressContext &ctx) {
 
 static OnPressResult id_overlay_fan_order(OnPressContext &ctx) {
   return overlay_set_order(ctx, max::kOverlayMetricFan);
+}
+
+static OnPressResult id_overlay_time_order(OnPressContext &ctx) {
+  return overlay_set_order(ctx, max::kOverlayMetricTime);
 }
 
 static OnPressResult id_overlay_fahrenheit(OnPressContext &ctx) {
@@ -378,6 +386,7 @@ static const OnPressExactEntry kExact[] = {
     {"id_overlay_ram", id_overlay_ram},
     {"id_overlay_ip", id_overlay_ip},
     {"id_overlay_fan", id_overlay_fan},
+    {"id_overlay_time", id_overlay_time},
     {"id_all_cpu_usage", id_all_cpu_usage},
     {"id_overlay_change_pos", id_overlay_change_pos},
     {"id_overlay_align", id_overlay_align},
@@ -390,6 +399,7 @@ static const OnPressExactEntry kExact[] = {
     {"id_overlay_ram_order", id_overlay_ram_order},
     {"id_overlay_ip_order", id_overlay_ip_order},
     {"id_overlay_fan_order", id_overlay_fan_order},
+    {"id_overlay_time_order", id_overlay_time_order},
     {"id_overlay_fahrenheit", id_overlay_fahrenheit},
     {"id_overlay_label_color", id_overlay_label_color},
     {"id_overlay_value_color", id_overlay_value_color},

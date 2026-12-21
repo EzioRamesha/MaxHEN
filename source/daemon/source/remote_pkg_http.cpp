@@ -560,6 +560,7 @@ void handle_info(int fd) {
   json += "\"overlay_fan\":" + std::string(cfg.overlay_fan ? "true" : "false") + ",";
   json += "\"overlay_ip\":" + std::string(cfg.overlay_ip ? "true" : "false") + ",";
   json += "\"overlay_uptime\":" + std::string(cfg.overlay_uptime ? "true" : "false") + ",";
+  json += "\"overlay_time\":" + std::string(cfg.overlay_time ? "true" : "false") + ",";
   json += "\"overlay_fahrenheit\":" + std::string(cfg.overlay_fahrenheit ? "true" : "false") + ",";
   json += "\"overlay_background\":" + std::string(cfg.overlay_background ? "true" : "false") + ",";
   json += "\"overlay_font_size\":" + std::to_string(cfg.overlay_font_size) + ",";

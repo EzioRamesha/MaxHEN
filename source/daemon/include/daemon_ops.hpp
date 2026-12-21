@@ -52,6 +52,10 @@ void force_kill_proc(int pid);
 bool set_fan_threshold(int temp);
 /** Write the stock 77 C threshold used when manual control is turned off. */
 bool restore_automatic_fan();
+/** Sync system wall-clock time via NTP and update settimeofday(). */
+bool sync_system_clock_ntp(int64_t *out_unix = nullptr,
+                           std::string *out_utc = nullptr,
+                           std::string *out_err = nullptr);
 /** Event-driven kqueue FPS sampler service with symmetric start/stop (join). */
 bool fps_sampler_start() noexcept;
 void fps_sampler_stop() noexcept;

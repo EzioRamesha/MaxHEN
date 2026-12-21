@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fcntl.h>
 #include <memory>
 #include <mutex>
@@ -130,6 +131,7 @@ struct OverlaySessionState {
   char ip_address[64] = {};
   char fan_str[48] = "--%";
   char fps_str[16] = "--";
+  char time_str[24] = "--:--:--";
   bool vr_hidden = false;
   int frames_until_vr_check = 0;
 
@@ -251,6 +253,7 @@ bool init_overlay_once() {
       .ram = cfg.overlay_ram ? "---- MB" : nullptr,
       .ip = cfg.overlay_ip ? "---.---.---.---" : nullptr,
       .fan = cfg.overlay_fan ? "--%" : nullptr,
+      .time_str = cfg.overlay_time ? "--:--:--" : nullptr,
   };
   max::shellui::shellui_overlay_bar_cache().apply_frame(
       built_snap.settings, built_snap.layout, placeholders,
@@ -496,6 +499,7 @@ bool overlay_structure_changed(const max::Settings &a,
          a.all_cpu_usage != b.all_cpu_usage ||
          a.overlay_gpu != b.overlay_gpu || a.overlay_ram != b.overlay_ram ||
          a.overlay_ip != b.overlay_ip || a.overlay_fan != b.overlay_fan ||
+         a.overlay_time != b.overlay_time ||
          a.overlay_font_size != b.overlay_font_size ||
          a.overlay_pos != b.overlay_pos ||
          a.overlay_align != b.overlay_align ||
@@ -627,6 +631,21 @@ void OnRender_Hook(MonoObject *instance) {
       else
         g_overlay.fps_str[0] = '\0';
 
+      if (cfg.overlay_time) {
+        const std::time_t now = std::time(nullptr);
+        struct tm tm_now {};
+        if (::localtime_r(&now, &tm_now) != nullptr) {
+          std::snprintf(g_overlay.time_str, sizeof(g_overlay.time_str),
+                        "%02d:%02d:%02d", tm_now.tm_hour, tm_now.tm_min,
+                        tm_now.tm_sec);
+        } else {
+          std::snprintf(g_overlay.time_str, sizeof(g_overlay.time_str),
+                        "--:--:--");
+        }
+      } else {
+        g_overlay.time_str[0] = '\0';
+      }
+
       const max::shellui::OverlayBarMetricsInput metrics{
           .fps = cfg.overlay_fps ? g_overlay.fps_str : nullptr,
           .cpu_temp = (cfg.overlay_cpu || cfg.all_cpu_usage)
@@ -640,6 +659,7 @@ void OnRender_Hook(MonoObject *instance) {
           .ram = cfg.overlay_ram ? g_overlay.ram_str : nullptr,
           .ip = cfg.overlay_ip ? g_overlay.ip_address : nullptr,
           .fan = cfg.overlay_fan ? g_overlay.fan_str : nullptr,
+          .time_str = cfg.overlay_time ? g_overlay.time_str : nullptr,
       };
       max::shellui::shellui_overlay_bar_cache().apply_frame(
           cfg, snap.layout, metrics, max::shellui::shellui_overlay_mono_ops());

@@ -9,10 +9,18 @@
 #include <max/proc.h>
 #include <max/rtld_inspector.hpp>
 
+#include <arpa/inet.h>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <mutex>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
 #include <vector>
 
 typedef struct daemon_app_info {
@@ -113,4 +121,70 @@ int get_running_bigapp_id_fast() {
   std::string tid;
   int app_id = -1;
   return get_running_app_tid(tid, app_id) ? app_id : -1;
+}
+
+bool sync_system_clock_ntp(int64_t *out_unix, std::string *out_utc,
+                           std::string *out_err) {
+  static constexpr const char *kNtpServers[] = {
+      "216.239.35.0",   // time.google.com
+      "216.239.35.4",   // time2.google.com
+      "162.159.200.1",  // time.cloudflare.com
+      "129.6.15.28",    // time.nist.gov
+  };
+  int64_t unix_sec = 0;
+  for (const char *srv : kNtpServers) {
+    const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+    if (s < 0)
+      continue;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(123);
+    uint8_t pkt[48]{};
+    pkt[0] = 0x1b;
+    bool ok = (::inet_pton(AF_INET, srv, &addr.sin_addr) == 1) &&
+              (::sendto(s, pkt, sizeof(pkt), 0,
+                        reinterpret_cast<const sockaddr *>(&addr),
+                        sizeof(addr)) == static_cast<ssize_t>(sizeof(pkt)));
+    struct pollfd pfd{s, POLLIN, 0};
+    ok = ok && (::poll(&pfd, 1, 2000) == 1) &&
+         (::recv(s, pkt, sizeof(pkt), 0) == static_cast<ssize_t>(sizeof(pkt)));
+    ::close(s);
+    if (ok && (pkt[0] & 7) == 4 && pkt[1] != 0) {
+      const uint32_t stamp = (static_cast<uint32_t>(pkt[40]) << 24) |
+                             (static_cast<uint32_t>(pkt[41]) << 16) |
+                             (static_cast<uint32_t>(pkt[42]) << 8) |
+                             static_cast<uint32_t>(pkt[43]);
+      const int64_t sec = static_cast<int64_t>(stamp) - 2208988800LL;
+      if (sec > 1700000000LL) {
+        unix_sec = sec;
+        break;
+      }
+    }
+  }
+  if (unix_sec <= 0) {
+    if (out_err)
+      *out_err = "NTP time server unreachable";
+    return false;
+  }
+  struct timeval tv {};
+  tv.tv_sec = static_cast<time_t>(unix_sec);
+  tv.tv_usec = 0;
+  if (::settimeofday(&tv, nullptr) != 0) {
+    if (out_err)
+      *out_err = "settimeofday failed";
+    return false;
+  }
+  if (out_unix)
+    *out_unix = unix_sec;
+  if (out_utc) {
+    char utc[64]{};
+    const time_t t = static_cast<time_t>(unix_sec);
+    struct tm tm_utc {};
+    (void)::gmtime_r(&t, &tm_utc);
+    std::snprintf(utc, sizeof(utc), "%04d-%02d-%02d %02d:%02d:%02d UTC",
+                  tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday,
+                  tm_utc.tm_hour, tm_utc.tm_min, tm_utc.tm_sec);
+    *out_utc = utc;
+  }
+  return true;
 }

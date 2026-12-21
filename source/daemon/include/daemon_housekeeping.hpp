@@ -21,6 +21,7 @@ enum TimerId : uintptr_t {
   kTimerPluginDirDebounce = 10,
   kTimerPluginDirFallback = 11,
   kTimerConfigDirDebounce = 12,
+  kTimerAutoTimeSync = 13,
 };
 
 enum VnodeWatchId : uintptr_t {

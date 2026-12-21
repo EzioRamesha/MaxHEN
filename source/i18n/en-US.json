@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Show console LAN IP",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Show current fan duty (percent)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Text size",
         "overlay.font.sub": "Size of the in-game monitor bar text",
         "overlay.font.small": "Small",

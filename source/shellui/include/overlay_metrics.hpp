@@ -29,6 +29,8 @@ inline constexpr MetricUi kMetricUi[] = {
      "id_overlay_ip", "id_overlay_ip_order"},
     {max::kOverlayMetricFan, "fan", "overlay.fan", "overlay.fan.desc",
      "id_overlay_fan", "id_overlay_fan_order"},
+    {max::kOverlayMetricTime, "time", "overlay.time", "overlay.time.desc",
+     "id_overlay_time", "id_overlay_time_order"},
 };
 
 inline constexpr std::size_t kMetricUiCount =
@@ -64,6 +66,8 @@ inline bool metric_toggle_on(const max::Settings &s, int metric) {
     return s.overlay_ip;
   case max::kOverlayMetricFan:
     return s.overlay_fan;
+  case max::kOverlayMetricTime:
+    return s.overlay_time;
   default:
     return false;
   }

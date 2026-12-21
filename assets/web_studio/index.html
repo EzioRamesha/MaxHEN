@@ -664,13 +664,17 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
         </span>
       </h2>
       <div class="row" style="margin-bottom:8px">
-        <input id="cheatImportUrl" type="url" placeholder="http://192.168.x.x:8000/cheats.zip (LAN HTTP)">
+        <input id="cheatImportUrl" type="url" placeholder="http(s)://... (cheat .json/.mc4/.shn/.zip)">
         <button class="btn sec" id="cheatImportBtn">Import URL</button>
       </div>
       <div class="list" id="cheatList"></div>
     </div>
     <div class="card">
       <h2>XML Game Patches</h2>
+      <div class="row" style="margin-bottom:8px">
+        <input id="patchImportUrl" type="url" placeholder="http(s)://... (patch .xml or .zip)">
+        <button class="btn sec" id="patchImportBtn">Import URL</button>
+      </div>
       <div class="list" id="patchList" style="margin-bottom:14px"></div>
       <h2>
         <span>📁 Local Cheat Files <span class="sub">(/data/MaxHEN/cheats)</span></span>
@@ -679,7 +683,15 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
           <input id="cheatFileUpIn" type="file" accept=".json,.shn,.mc4,.zip" multiple class="hidden">
         </span>
       </h2>
-      <div class="list" id="cheatFilesList" style="max-height:220px"></div>
+      <div class="list" id="cheatFilesList" style="max-height:220px;margin-bottom:14px"></div>
+      <h2>
+        <span>🧩 Local Patch Files <span class="sub">(/data/MaxHEN/patches/xml)</span></span>
+        <span class="row">
+          <button class="btn sec" style="padding:4px 9px;font-size:11px" id="patchFileUpBtn">📤 Upload</button>
+          <input id="patchFileUpIn" type="file" accept=".xml,.zip" multiple class="hidden">
+        </span>
+      </h2>
+      <div class="list" id="patchFilesList" style="max-height:220px"></div>
     </div>
     <div class="card" style="grid-column:1/-1">
       <h2>
@@ -1009,6 +1021,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
           <label><input type="checkbox" id="cfgOvFan"> Fan %</label>
           <label><input type="checkbox" id="cfgOvIp"> IP</label>
           <label><input type="checkbox" id="cfgOvUptime"> Uptime</label>
+          <label><input type="checkbox" id="cfgOvTime"> Time</label>
           <label><input type="checkbox" id="cfgOvFahr"> °F</label>
           <label><input type="checkbox" id="cfgOvBg"> Background</label>
         </div>
@@ -1549,6 +1562,7 @@ $("saveCfgBtn").onclick=async()=>{
     overlay_fan:$("cfgOvFan").checked,
     overlay_ip:$("cfgOvIp").checked,
     overlay_uptime:$("cfgOvUptime").checked,
+    overlay_time:$("cfgOvTime").checked,
     overlay_fahrenheit:$("cfgOvFahr").checked,
     overlay_background:$("cfgOvBg").checked,
     overlay_font_size:Number($("cfgOvFont").value),
@@ -1646,6 +1660,7 @@ async function refresh(){
     $("cfgOvFan").checked=!!d.cfg.overlay_fan;
     $("cfgOvIp").checked=!!d.cfg.overlay_ip;
     $("cfgOvUptime").checked=!!d.cfg.overlay_uptime;
+    $("cfgOvTime").checked=d.cfg.overlay_time!==false;
     $("cfgOvFahr").checked=!!d.cfg.overlay_fahrenheit;
     $("cfgOvBg").checked=!!d.cfg.overlay_background;
     $("cfgOvFont").value=String(d.cfg.overlay_font_size??1);
@@ -1920,6 +1935,12 @@ function fmRender(p){
       act.appendChild(mkBtn("🎮","btn sec","Import to Cheats",async()=>{
         const r=await fetch("/api/cheats/import_file",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full})});
         const d=await r.json();toast(d.ok?("Imported to cheats"+(d.extracted?" ("+d.extracted+")":"")):(d.message||"Import failed"));
+      }));
+    }
+    if(!e.dir && /\.xml$/i.test(e.name)){
+      act.appendChild(mkBtn("🧩","btn sec","Import to XML Patches",async()=>{
+        const r=await fetch("/api/patches/import_file",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full})});
+        const d=await r.json();toast(d.ok?"Imported to XML patches":(d.message||"Import failed"));
       }));
     }
     if(!e.dir && e.name.toLowerCase().endsWith(".zip"))act.appendChild(mkBtn("📦 Unzip","btn sec","Extract ZIP here",async()=>{
@@ -2521,7 +2542,14 @@ $("cheatImportBtn").onclick=async()=>{
   toast("Importing cheat pack...");
   const r=await fetch("/api/cheats/import_url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
   const d=await r.json();toast(d.ok?("Imported ("+(d.extracted||1)+" file(s))"):(d.message||"Import failed"));
-  if(d.ok)cheatsLoad();
+  if(d.ok){$("cheatImportUrl").value="";cheatsLoad();}
+};
+$("patchImportBtn").onclick=async()=>{
+  const url=$("patchImportUrl").value.trim();if(!url)return toast("Enter a URL");
+  toast("Importing patch...");
+  const r=await fetch("/api/patches/import_url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
+  const d=await r.json();toast(d.ok?("Imported ("+(d.extracted||1)+" file(s))"):(d.message||"Import failed"));
+  if(d.ok){$("patchImportUrl").value="";cheatsLoad();}
 };
 $("saveBackupsRefreshBtn").onclick=saveBackupsLoad;
 $("ps4mRefreshBtn").onclick=ps4mGamesLoad;
@@ -4001,28 +4029,33 @@ document.querySelectorAll("#mobBar button").forEach(b=>b.onclick=()=>{
   const btn=document.querySelector(`.tab[data-tab="${t}"]`);if(btn)btn.click();
 });
 
+function renderLocalModFiles(boxId,arr,emptyMsg,allowAdopt){
+  const fl=$(boxId);fl.innerHTML="";
+  if(!arr.length){fl.innerHTML='<div class="sub">'+emptyMsg+'</div>';return;}
+  for(const f of arr){
+    const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
+    el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(f.name)}</div><div class="meta">${fmtBytes(f.size)}</div></div>`;
+    const act=document.createElement("div");act.className="row";
+    if(allowAdopt&&f.name.toLowerCase().endsWith(".json")){
+      const ab=document.createElement("button");ab.className="btn sec";ab.style.cssText="padding:4px 8px;font-size:11px";ab.textContent="🧬 Adopt";
+      ab.onclick=async()=>{const r=await fetch("/api/cheats/auto_adopt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:f.path})});const d=await r.json();toast(d.ok?("Adopted "+d.relocated+"/"+d.total+" mods"):(d.message||"Adopt failed"));cheatsLoad();};
+      act.appendChild(ab);
+    }
+    const dl=document.createElement("button");dl.className="btn sec";dl.style.cssText="padding:4px 8px;font-size:11px";dl.textContent="⬇️";dl.title="Download";
+    dl.onclick=()=>{location.href="/api/fs/download?path="+encodeURIComponent(f.path);};
+    const hb=document.createElement("button");hb.className="btn sec";hb.style.cssText="padding:4px 8px;font-size:11px";hb.textContent="🔍";hb.onclick=()=>openHex(f.path,f.name);
+    const db=document.createElement("button");db.className="btn danger";db.style.cssText="padding:4px 8px;font-size:11px";db.textContent="🗑️";
+    db.onclick=async()=>{if(!confirm("Delete "+f.name+"?"))return;await fetch("/api/fs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:f.path})});cheatsLoad();};
+    act.append(dl,hb,db);el.append(act);fl.appendChild(el);
+  }
+}
 const origCheatsLoad=cheatsLoad;
 cheatsLoad=async function(){
   await origCheatsLoad();
   try{
     const r=await fetch("/api/cheats/list");const d=await r.json();
-    const fl=$("cheatFilesList");fl.innerHTML="";
-    const arr=d.files||[];
-    if(!arr.length){fl.innerHTML='<div class="sub">No files in /data/MaxHEN/cheats</div>';return;}
-    for(const f of arr){
-      const el=document.createElement("div");el.className="item";el.style.padding="6px 10px";
-      el.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(f.name)}</div><div class="meta">${fmtBytes(f.size)}</div></div>`;
-      const act=document.createElement("div");act.className="row";
-      if(f.name.toLowerCase().endsWith(".json")){
-        const ab=document.createElement("button");ab.className="btn sec";ab.style.cssText="padding:4px 8px;font-size:11px";ab.textContent="🧬 Adopt";
-        ab.onclick=async()=>{const r=await fetch("/api/cheats/auto_adopt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:f.path})});const d=await r.json();toast(d.ok?("Adopted "+d.relocated+"/"+d.total+" mods"):(d.message||"Adopt failed"));cheatsLoad();};
-        act.appendChild(ab);
-      }
-      const hb=document.createElement("button");hb.className="btn sec";hb.style.cssText="padding:4px 8px;font-size:11px";hb.textContent="🔍";hb.onclick=()=>openHex(f.path,f.name);
-      const db=document.createElement("button");db.className="btn danger";db.style.cssText="padding:4px 8px;font-size:11px";db.textContent="🗑️";
-      db.onclick=async()=>{if(!confirm("Delete "+f.name+"?"))return;await fetch("/api/fs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:f.path})});cheatsLoad();};
-      act.append(hb,db);el.append(act);fl.appendChild(el);
-    }
+    renderLocalModFiles("cheatFilesList",d.files||[],"No files in /data/MaxHEN/cheats",true);
+    renderLocalModFiles("patchFilesList",d.patch_files||[],"No files in /data/MaxHEN/patches/xml",false);
   }catch{}
 };
 $("cheatRefreshBtn").onclick=cheatsLoad;
@@ -4036,6 +4069,17 @@ $("cheatFileUpIn").onchange=async e=>{
     }
   }
   $("cheatFileUpIn").value="";toast("Uploaded "+files.length+" cheat file(s)");cheatsLoad();
+};
+$("patchFileUpBtn").onclick=()=>$("patchFileUpIn").click();
+$("patchFileUpIn").onchange=async e=>{
+  const files=e.target.files;if(!files||!files.length)return;
+  for(const f of files){
+    await fetch("/api/fs/upload?dir="+encodeURIComponent("/data/MaxHEN/patches/xml")+"&name="+encodeURIComponent(f.name),{method:"POST",body:f});
+    if(f.name.toLowerCase().endsWith(".zip")){
+      await fetch("/api/patches/import_file",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:"/data/MaxHEN/patches/xml/"+f.name})});
+    }
+  }
+  $("patchFileUpIn").value="";toast("Uploaded "+files.length+" patch file(s)");cheatsLoad();
 };
 
 applyPrefs();refresh().then(ovPreviewUpdate);

@@ -2,21 +2,29 @@
 
 #include "daemon_housekeeping.hpp"
 #include "daemon_ops.hpp"
+#include "globalconf.hpp"
 
 #include <max/log.h>
 #include <max/settings.hpp>
 
 #include <atomic>
 #include <mutex>
+#include <pthread.h>
 
 namespace max::daemon::housekeeping {
 namespace {
 
 constexpr uint32_t kConfigDebounceMs = 150;
+constexpr uint32_t kNtpInitialDelayMs = 3000;
+constexpr uint32_t kNtpRetryDelayMs = 30000;
+constexpr uint32_t kNtpRefreshIntervalMs = 6u * 3600u * 1000u;
+constexpr int kNtpMaxBootRetries = 10;
 constexpr const char *kConfigDirectory = "/data/MaxHEN";
 
 std::mutex g_mutex;
 bool g_started = false;
+std::atomic<int> g_ntp_retries{0};
+std::atomic<bool> g_ntp_in_flight{false};
 
 max::lifecycle::KqueueReactor &shared_reactor() noexcept {
   static max::lifecycle::KqueueReactor instance;
@@ -35,6 +43,52 @@ void on_config_dir_vnode(uintptr_t, uint32_t, void *) {
   (void)shared_reactor().set_oneshot_timer(kTimerConfigDirDebounce,
                                            kConfigDebounceMs,
                                            on_config_debounce_timer, nullptr);
+}
+
+void on_ntp_sync_timer(uintptr_t, void *);
+
+void *ntp_sync_worker(void *) {
+  int64_t unix_sec = 0;
+  std::string utc;
+  std::string err;
+  const bool ok = sync_system_clock_ntp(&unix_sec, &utc, &err);
+  g_ntp_in_flight.store(false, std::memory_order_release);
+  if (g_stack_shutting_down.load(std::memory_order_acquire))
+    return nullptr;
+  if (ok) {
+    g_ntp_retries.store(0, std::memory_order_release);
+    LOG_INFO("[time-sync] Auto-synced system clock: %s", utc.c_str());
+    (void)shared_reactor().set_oneshot_timer(
+        kTimerAutoTimeSync, kNtpRefreshIntervalMs, on_ntp_sync_timer, nullptr);
+  } else {
+    const int n = g_ntp_retries.fetch_add(1, std::memory_order_acq_rel) + 1;
+    const uint32_t next_ms =
+        (n <= kNtpMaxBootRetries) ? kNtpRetryDelayMs : kNtpRefreshIntervalMs;
+    LOG_DEBUG("[time-sync] NTP sync attempt %d failed (%s); retry in %u ms", n,
+              err.c_str(), next_ms);
+    (void)shared_reactor().set_oneshot_timer(kTimerAutoTimeSync, next_ms,
+                                             on_ntp_sync_timer, nullptr);
+  }
+  return nullptr;
+}
+
+void on_ntp_sync_timer(uintptr_t, void *) {
+  if (g_stack_shutting_down.load(std::memory_order_acquire))
+    return;
+  if (!g_settings.snapshot().ntp_auto_sync) {
+    (void)shared_reactor().set_oneshot_timer(
+        kTimerAutoTimeSync, kNtpRefreshIntervalMs, on_ntp_sync_timer, nullptr);
+    return;
+  }
+  if (g_ntp_in_flight.exchange(true, std::memory_order_acq_rel))
+    return;
+  pthread_t th{};
+  pthread_attr_t attr{};
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  if (pthread_create(&th, &attr, ntp_sync_worker, nullptr) != 0)
+    g_ntp_in_flight.store(false, std::memory_order_release);
+  pthread_attr_destroy(&attr);
 }
 
 } // namespace
@@ -64,6 +118,10 @@ bool start() noexcept {
   resume_recovery_attach(r);
   runtime_supervisor_attach(r);
 
+  g_ntp_retries.store(0, std::memory_order_release);
+  (void)r.set_oneshot_timer(kTimerAutoTimeSync, kNtpInitialDelayMs,
+                            on_ntp_sync_timer, nullptr);
+
   g_started = true;
   LOG_INFO("[housekeeping] unified kqueue service started");
   return true;
@@ -79,6 +137,7 @@ void stop() noexcept {
   resume_recovery_detach(r);
   fan_maintenance_detach(r);
   control_tcp_detach(r);
+  r.cancel_timer(kTimerAutoTimeSync);
   r.cancel_timer(kTimerConfigDirDebounce);
   r.remove_vnode_watch(kVnodeConfigDir);
   r.stop();

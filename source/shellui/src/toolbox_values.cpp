@@ -50,6 +50,8 @@ const ExactValueEntry kExactValues[] = {
      +[]() -> std::string { return bool_str(shellui_settings().overlay_ip); }},
     {"id_overlay_fan",
      +[]() -> std::string { return bool_str(shellui_settings().overlay_fan); }},
+    {"id_overlay_time",
+     +[]() -> std::string { return bool_str(shellui_settings().overlay_time); }},
     {"id_all_cpu_usage",
      +[]() -> std::string { return bool_str(shellui_settings().all_cpu_usage); }},
     {"id_overlay_cpu",
@@ -201,6 +203,12 @@ const ExactValueEntry kExactValues[] = {
        return int_str(
            max::overlay_metric_position(shellui_settings().overlay_order,
                                           max::kOverlayMetricFan));
+     }},
+    {"id_overlay_time_order",
+     +[]() -> std::string {
+       return int_str(
+           max::overlay_metric_position(shellui_settings().overlay_order,
+                                          max::kOverlayMetricTime));
      }},
     /* Exact list id only — not id_toolbox_shortcut_N list_items. */
     {"id_toolbox_shortcut",
