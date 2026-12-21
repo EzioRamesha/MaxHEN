@@ -1268,6 +1268,71 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
     </div>
   </div>
 </div>
+<div id="extractModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closeExtractModal()">
+  <div class="card" style="max-width:480px;width:100%;display:flex;flex-direction:column;gap:12px">
+    <h2 style="margin:0"><span>📦 Extract Archive</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeExtractModal()">✕</button></h2>
+    <div id="extSrcName" class="sub" style="word-break:break-all;font-weight:600">--</div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label class="sub">Destination Folder</label>
+      <input id="extDestInput" type="text" placeholder="/data/extracted">
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" id="extHereBtn">📂 Extract Here</button>
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" id="extSubBtn">📁 Subfolder Here</button>
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setExtDrive('/data')">💾 /data</button>
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setExtDrive('/mnt/ext1')">💿 EXT1</button>
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setExtDrive('/mnt/usb0')">🔌 USB0</button>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label class="sub">🔑 Password (optional, for encrypted RAR)</label>
+      <div class="row" style="gap:6px">
+        <input id="extPassInput" type="password" placeholder="Leave blank if no password" style="flex:1">
+        <button type="button" class="btn sec" style="padding:6px 10px;font-size:12px" onclick="const i=$('extPassInput');i.type=i.type==='password'?'text':'password'">👁️</button>
+      </div>
+    </div>
+    <label class="row" style="justify-content:space-between;cursor:pointer">
+      <span>🗑️ Delete archive (and all split parts) after extract</span>
+      <input type="checkbox" id="extDelAfter">
+    </label>
+    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:4px">
+      <button type="button" class="btn sec" onclick="closeExtractModal()">Cancel</button>
+      <button type="button" class="btn" id="extStartBtn">📦 Extract Now</button>
+    </div>
+  </div>
+</div>
+<div id="compressModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closeCompressModal()">
+  <div class="card" style="max-width:460px;width:100%;display:flex;flex-direction:column;gap:12px">
+    <h2 style="margin:0"><span>🗜️ Compress File / Folder</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeCompressModal()">✕</button></h2>
+    <div id="cmpSrcName" class="sub" style="word-break:break-all;font-weight:600">--</div>
+    <div class="row" style="gap:8px">
+      <div style="flex:1;display:flex;flex-direction:column;gap:6px">
+        <label class="sub">Format</label>
+        <select id="cmpFmtSel" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:8px;border-radius:8px">
+          <option value=".zip">.zip (Standard)</option>
+          <option value=".tar.gz">.tar.gz (Gzip)</option>
+          <option value=".tar">.tar (Uncompressed)</option>
+        </select>
+      </div>
+      <div style="flex:1;display:flex;flex-direction:column;gap:6px">
+        <label class="sub">Split Volume</label>
+        <select id="cmpSplitSel" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:8px;border-radius:8px">
+          <option value="0">Single file</option>
+          <option value="4294967296">4 GB (FAT32)</option>
+          <option value="10737418240">10 GB</option>
+        </select>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label class="sub">Output Archive Path</label>
+      <input id="cmpDestInput" type="text">
+    </div>
+    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:4px">
+      <button type="button" class="btn sec" onclick="closeCompressModal()">Cancel</button>
+      <button type="button" class="btn" id="cmpStartBtn">🗜️ Compress</button>
+    </div>
+    </div>
+  </div>
+</div>
 <div id="hexModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="card" style="max-width:780px;width:100%">
     <h2>
@@ -1952,17 +2017,10 @@ function fmRender(p){
         const d=await r.json();toast(d.ok?"Imported to XML patches":(d.message||"Import failed"));
       }));
     }
-    if(!e.dir && e.name.toLowerCase().endsWith(".zip"))act.appendChild(mkBtn("📦 Unzip","btn sec","Extract ZIP here",async()=>{
-      const dest=fmJoin(pn.cur,e.name.slice(0,-4));
-      const r=await fetch("/api/fs/unzip",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full,dest})});
-      const d=await r.json();if(!d.ok)return toast(d.message||"Unzip failed");
-      fmStartTaskPoll();
-    }));
-    act.appendChild(mkBtn("🗜️","btn sec","Compress to .zip",async()=>{
-      const r=await fetch("/api/fs/zip",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full,dest:full+".zip"})});
-      const d=await r.json();if(!d.ok)return toast(d.message||"Zip failed");
-      fmStartTaskPoll();
-    }));
+    if(!e.dir && /\.(zip|7z|rar|tar|tgz|001)$/i.test(e.name) || (!e.dir && /\.tar\.gz$/i.test(e.name))){
+      act.appendChild(mkBtn("📦 Extract","btn","Extract Here / Extract To... (ZIP, 7Z, RAR, TAR, multi-part, password)",()=>openExtractModal(full,pn.cur,e.name)));
+    }
+    act.appendChild(mkBtn("🗜️","btn sec","Compress to .zip / .tar.gz / .tar",()=>openCompressModal(full,pn.cur,e.name)));
     act.appendChild(mkBtn("ℹ️","btn sec","Properties & SHA-256",async()=>{
       const wantSha=!e.dir&&confirm("Calculate SHA-256 checksum for "+e.name+"?\n(Click Cancel for quick size/info only)");
       if(wantSha)toast("Hashing "+e.name+"...");
@@ -2618,6 +2676,56 @@ $("patchImportBtn").onclick=async()=>{
 $("saveBackupsRefreshBtn").onclick=saveBackupsLoad;
 $("ps4mRefreshBtn").onclick=ps4mGamesLoad;
 $("ps4mRescanBtn").onclick=async()=>{await fetch("/api/ps4mount/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({endpoint:"/api/rescan"})});toast("ps4mount rescanning...");setTimeout(ps4mGamesLoad,600);};
+let extCtx={path:"",curDir:"",name:"",subName:""};
+function archiveBaseName(n){
+  return n.replace(/\.part\d+\.rar$/i,"").replace(/\.(tar\.gz|tgz|zip\.001|7z\.001|zip|7z|rar|tar|001)$/i,"")||"extracted";
+}
+function closeExtractModal(){$("extractModal").classList.add("hidden");}
+function setExtDrive(root){
+  $("extDestInput").value=fmJoin(root,extCtx.subName);
+}
+function openExtractModal(full,curDir,name){
+  extCtx={path:full,curDir,name,subName:archiveBaseName(name)};
+  $("extSrcName").textContent=full;
+  $("extDestInput").value=fmJoin(curDir,extCtx.subName);
+  $("extPassInput").value="";
+  $("extDelAfter").checked=false;
+  $("extractModal").classList.remove("hidden");
+}
+$("extHereBtn").onclick=()=>{$("extDestInput").value=extCtx.curDir||"/";};
+$("extSubBtn").onclick=()=>{$("extDestInput").value=fmJoin(extCtx.curDir,extCtx.subName);};
+$("extStartBtn").onclick=async()=>{
+  const dest=$("extDestInput").value.trim();if(!dest)return toast("Enter destination folder");
+  const password=$("extPassInput").value;
+  const delete_after=$("extDelAfter").checked;
+  const r=await fetch("/api/fs/extract",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:extCtx.path,dest,password,delete_after})});
+  const d=await r.json();if(!d.ok)return toast(d.message||"Extract failed");
+  closeExtractModal();fmStartTaskPoll();
+};
+
+let cmpCtx={path:""};
+function closeCompressModal(){$("compressModal").classList.add("hidden");}
+function updateCmpDest(){
+  const fmt=$("cmpFmtSel").value;
+  $("cmpDestInput").value=cmpCtx.path+fmt;
+}
+function openCompressModal(full){
+  cmpCtx={path:full};
+  $("cmpSrcName").textContent=full;
+  $("cmpFmtSel").value=".zip";
+  $("cmpSplitSel").value="0";
+  updateCmpDest();
+  $("compressModal").classList.remove("hidden");
+}
+$("cmpFmtSel").onchange=updateCmpDest;
+$("cmpStartBtn").onclick=async()=>{
+  const dest=$("cmpDestInput").value.trim();if(!dest)return toast("Enter output path");
+  const split_bytes=Number($("cmpSplitSel").value)||0;
+  const r=await fetch("/api/fs/compress",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:cmpCtx.path,dest,split_bytes})});
+  const d=await r.json();if(!d.ok)return toast(d.message||"Compress failed");
+  closeCompressModal();fmStartTaskPoll();
+};
+
 let profModalTid="";
 function closeProfModal(){$("profModal").classList.add("hidden");profModalTid="";}
 function setProfFanTemp(t){

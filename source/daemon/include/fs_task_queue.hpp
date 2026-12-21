@@ -26,6 +26,9 @@ const char *fs_task_op_name(FsTaskOp op);
 struct FsTaskItem {
   std::string from;
   std::string to;
+  std::string password;
+  bool delete_after = false;
+  uint64_t split_bytes = 0;
 };
 
 struct FsTaskSnapshot {
@@ -45,9 +48,14 @@ struct FsTaskHooks {
   std::function<bool(const std::string &zip_path, const std::string &dest_dir,
                      int &out_files, std::string &err, bool track_task)>
       unzip;
+  std::function<bool(const FsTaskItem &item, int &out_files, std::string &err,
+                     bool track_task)>
+      unzip_ex;
   std::function<bool(const std::string &src, const std::string &dst_zip,
                      std::string &err, bool track_task)>
       zip;
+  std::function<bool(const FsTaskItem &item, std::string &err, bool track_task)>
+      zip_ex;
   std::function<bool(const std::string &url, const std::string &dest_path,
                      std::string &err, bool track_task)>
       url_dl;

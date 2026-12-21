@@ -601,20 +601,29 @@ void FsTaskQueue::worker_run() {
     }
     case FsTaskOp::Unzip: {
       int cnt = 0;
-      if (!hooks_.unzip || !hooks_.unzip(it.from, it.to, cnt, err, true)) {
+      const bool uok = hooks_.unzip_ex
+                           ? hooks_.unzip_ex(it, cnt, err, true)
+                           : (hooks_.unzip &&
+                              hooks_.unzip(it.from, it.to, cnt, err, true));
+      if (!uok) {
         ok = false;
         if (err.empty())
-          err = "Unzip failed";
+          err = "Extract failed";
       }
       break;
     }
-    case FsTaskOp::Zip:
-      if (!hooks_.zip || !hooks_.zip(it.from, it.to, err, true)) {
+    case FsTaskOp::Zip: {
+      const bool zok = hooks_.zip_ex
+                           ? hooks_.zip_ex(it, err, true)
+                           : (hooks_.zip &&
+                              hooks_.zip(it.from, it.to, err, true));
+      if (!zok) {
         ok = false;
         if (err.empty())
-          err = "Zip failed";
+          err = "Compress failed";
       }
       break;
+    }
     case FsTaskOp::UrlDl:
       set_current_file(it.to);
       if (!hooks_.url_dl || !hooks_.url_dl(it.from, it.to, err, true)) {

@@ -476,46 +476,58 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
   });
-  (void)api.register_route("POST", "/api/fs/unzip", [](const HttpRequest &rq) {
-  [[maybe_unused]] const int fd = rq.fd;
-  [[maybe_unused]] const std::string_view path = rq.path;
-  [[maybe_unused]] const std::string &body = rq.body;
-    std::string zpath, dest;
+  auto handle_extract_req = [](const HttpRequest &rq) {
+    const int fd = rq.fd;
+    const std::string &body = rq.body;
+    std::string zpath, dest, password;
+    bool delete_after = false;
     if (!extract_json_string(body, "path", zpath) ||
         !extract_json_string(body, "dest", dest) ||
         !is_safe_abs_path(zpath) || !is_safe_abs_path(dest)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
       return;
     }
+    (void)extract_json_string(body, "password", password);
+    (void)extract_json_bool(body, "delete_after", delete_after);
     int st_code = 200;
     std::string err;
-    if (!fs_task_queue().start(FsTaskOp::Unzip, true, {{zpath, dest}}, false, st_code, err)) {
-      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+    FsTaskItem item{zpath, dest, password, delete_after, 0};
+    if (!fs_task_queue().start(FsTaskOp::Unzip, true, {std::move(item)}, false,
+                               st_code, err)) {
+      send_json(fd, st_code,
+                "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
       return;
     }
     send_json(fd, 200, "{\"ok\":true,\"async\":true}");
-    return;
-  });
-  (void)api.register_route("POST", "/api/fs/zip", [](const HttpRequest &rq) {
-  [[maybe_unused]] const int fd = rq.fd;
-  [[maybe_unused]] const std::string_view path = rq.path;
-  [[maybe_unused]] const std::string &body = rq.body;
+  };
+  (void)api.register_route("POST", "/api/fs/unzip", handle_extract_req);
+  (void)api.register_route("POST", "/api/fs/extract", handle_extract_req);
+
+  auto handle_compress_req = [](const HttpRequest &rq) {
+    const int fd = rq.fd;
+    const std::string &body = rq.body;
     std::string spath, dzip;
+    uint64_t split_bytes = 0;
     if (!extract_json_string(body, "path", spath) ||
         !extract_json_string(body, "dest", dzip) ||
         !is_safe_abs_path(spath) || !is_safe_abs_path(dzip)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
       return;
     }
+    (void)extract_json_u64(body, "split_bytes", split_bytes);
     int st_code = 200;
     std::string err;
-    if (!fs_task_queue().start(FsTaskOp::Zip, true, {{spath, dzip}}, false, st_code, err)) {
-      send_json(fd, st_code, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+    FsTaskItem item{spath, dzip, {}, false, split_bytes};
+    if (!fs_task_queue().start(FsTaskOp::Zip, true, {std::move(item)}, false,
+                               st_code, err)) {
+      send_json(fd, st_code,
+                "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
       return;
     }
     send_json(fd, 200, "{\"ok\":true,\"async\":true}");
-    return;
-  });
+  };
+  (void)api.register_route("POST", "/api/fs/zip", handle_compress_req);
+  (void)api.register_route("POST", "/api/fs/compress", handle_compress_req);
   (void)api.register_route("POST", "/api/fs/backup_saves", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string &body = rq.body;

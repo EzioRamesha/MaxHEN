@@ -23,7 +23,84 @@ set(_ntfs_sources
 )
 set_source_files_properties(${_ntfs_sources} PROPERTIES COMPILE_FLAGS "-w")
 
-add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources})
+set(_7z_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/7zip_sdk/C")
+set(_7z_sources
+  "${_7z_dir}/7zAlloc.c"
+  "${_7z_dir}/7zArcIn.c"
+  "${_7z_dir}/7zBuf.c"
+  "${_7z_dir}/7zCrc.c"
+  "${_7z_dir}/7zCrcOpt.c"
+  "${_7z_dir}/7zDec.c"
+  "${_7z_dir}/7zFile.c"
+  "${_7z_dir}/7zStream.c"
+  "${_7z_dir}/Alloc.c"
+  "${_7z_dir}/Bcj2.c"
+  "${_7z_dir}/Bra.c"
+  "${_7z_dir}/Bra86.c"
+  "${_7z_dir}/CpuArch.c"
+  "${_7z_dir}/Delta.c"
+  "${_7z_dir}/Lzma2Dec.c"
+  "${_7z_dir}/LzmaDec.c"
+  "${_7z_dir}/Ppmd7.c"
+  "${_7z_dir}/Ppmd7Dec.c"
+)
+set_source_files_properties(${_7z_sources} PROPERTIES COMPILE_FLAGS "-w")
+
+set(_unrar_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/unrar")
+set(_unrar_sources
+  "${_unrar_dir}/rar.cpp"
+  "${_unrar_dir}/strlist.cpp"
+  "${_unrar_dir}/strfn.cpp"
+  "${_unrar_dir}/pathfn.cpp"
+  "${_unrar_dir}/smallfn.cpp"
+  "${_unrar_dir}/global.cpp"
+  "${_unrar_dir}/file.cpp"
+  "${_unrar_dir}/filefn.cpp"
+  "${_unrar_dir}/filcreat.cpp"
+  "${_unrar_dir}/archive.cpp"
+  "${_unrar_dir}/arcread.cpp"
+  "${_unrar_dir}/unicode.cpp"
+  "${_unrar_dir}/system.cpp"
+  "${_unrar_dir}/crypt.cpp"
+  "${_unrar_dir}/crc.cpp"
+  "${_unrar_dir}/rawread.cpp"
+  "${_unrar_dir}/encname.cpp"
+  "${_unrar_dir}/resource.cpp"
+  "${_unrar_dir}/match.cpp"
+  "${_unrar_dir}/timefn.cpp"
+  "${_unrar_dir}/rdwrfn.cpp"
+  "${_unrar_dir}/consio.cpp"
+  "${_unrar_dir}/options.cpp"
+  "${_unrar_dir}/errhnd.cpp"
+  "${_unrar_dir}/rarvm.cpp"
+  "${_unrar_dir}/secpassword.cpp"
+  "${_unrar_dir}/rijndael.cpp"
+  "${_unrar_dir}/getbits.cpp"
+  "${_unrar_dir}/sha1.cpp"
+  "${_unrar_dir}/sha256.cpp"
+  "${_unrar_dir}/blake2s.cpp"
+  "${_unrar_dir}/hash.cpp"
+  "${_unrar_dir}/extinfo.cpp"
+  "${_unrar_dir}/extract.cpp"
+  "${_unrar_dir}/volume.cpp"
+  "${_unrar_dir}/list.cpp"
+  "${_unrar_dir}/find.cpp"
+  "${_unrar_dir}/unpack.cpp"
+  "${_unrar_dir}/headers.cpp"
+  "${_unrar_dir}/threadpool.cpp"
+  "${_unrar_dir}/rs16.cpp"
+  "${_unrar_dir}/cmddata.cpp"
+  "${_unrar_dir}/ui.cpp"
+  "${_unrar_dir}/filestr.cpp"
+  "${_unrar_dir}/scantree.cpp"
+  "${_unrar_dir}/dll.cpp"
+  "${_unrar_dir}/qopen.cpp"
+)
+set_source_files_properties(${_unrar_sources} PROPERTIES
+  COMPILE_FLAGS "-w -DRARDLL -DSILENT -D_UNIX"
+)
+
+add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources} ${_7z_sources} ${_unrar_sources})
 max_configure_executable(daemon C_STANDARD 11 CXX_STANDARD 20)
 set(MAX_WEB_STUDIO_HTML "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/web_studio/index.html")
 target_compile_definitions(daemon PRIVATE
@@ -37,6 +114,8 @@ target_include_directories(daemon PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/cheat_support"
   "${_ntfs_dir}"
+  "${_7z_dir}"
+  "${_unrar_dir}"
 )
 if(MAXHEN_PLATFORM STREQUAL "PS5")
   set(MAX_CURL_ROOT "${PS5_PAYLOAD_SDK}/target/user/homebrew")

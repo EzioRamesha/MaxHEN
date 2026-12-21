@@ -4,6 +4,7 @@
  * customization from any phone or PC browser on the local network.
  */
 #include "remote_pkg_http.hpp"
+#include "archive_manager.hpp"
 #include "http_routes_internal.hpp"
 
 #include "daemon_gdrive.hpp"
@@ -268,10 +269,22 @@ FsTaskQueue &fs_task_queue() {
     FsTaskHooks h;
     h.unzip = [](const std::string &z, const std::string &d, int &cnt,
                  std::string &e, bool tr) {
-      return unzip_archive(z, d, cnt, e, tr);
+      return extract_archive_any({z, d, {}, false}, cnt, e,
+                                 tr ? &fs_task_queue() : nullptr);
+    };
+    h.unzip_ex = [](const FsTaskItem &it, int &cnt, std::string &e, bool tr) {
+      return extract_archive_any({it.from, it.to, it.password, it.delete_after},
+                                 cnt, e, tr ? &fs_task_queue() : nullptr);
     };
     h.zip = [](const std::string &s, const std::string &z, std::string &e,
-               bool tr) { return zip_create_archive(s, z, e, tr); };
+               bool tr) {
+      return compress_archive_any({s, z, 0}, e,
+                                  tr ? &fs_task_queue() : nullptr);
+    };
+    h.zip_ex = [](const FsTaskItem &it, std::string &e, bool tr) {
+      return compress_archive_any({it.from, it.to, it.split_bytes}, e,
+                                  tr ? &fs_task_queue() : nullptr);
+    };
     h.url_dl = [](const std::string &u, const std::string &d, std::string &e,
                   bool tr) { return download_http_pkg(u, d, e, tr); };
     h.install_pkg = [](const std::string &p) {
