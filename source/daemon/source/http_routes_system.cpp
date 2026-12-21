@@ -1133,8 +1133,20 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     std::string out;
     const bool ok = IPC_Client::get_instance(true).download_cheats(nullptr, nullptr, out);
     send_json(fd, ok ? 200 : 500,
-              ok ? "{\"ok\":true,\"message\":\"Cheat sync started\"}"
+              ok ? "{\"ok\":true,\"async\":true,\"message\":\"Cheat sync started\"}"
                  : "{\"ok\":false,\"message\":\"Cheat sync failed\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/cheats/sync/status", [](const HttpRequest &rq) {
+  [[maybe_unused]] const int fd = rq.fd;
+    std::string out;
+    const bool ok = IPC_Client::get_instance(true).ipc_send_command(
+        BREW_UTIL_CHEAT_SYNC_STATUS, out, "", 5000);
+    if (!ok || out.empty()) {
+      send_json(fd, 200, "{\"state\":\"idle\"}");
+      return;
+    }
+    send_json(fd, 200, out);
     return;
   });
   (void)api.register_route("POST", "/api/profiles", [](const HttpRequest &rq) {
@@ -1566,75 +1578,210 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     handle_system_diag_zip(fd);
     return;
   });
-  auto handle_import_url = [](int fd, const std::string &body,
-                              const char *dest_dir, const char *fallback_name) {
+  struct UrlImportState {
+    std::mutex mu;
+    bool running = false;
+    std::string state = "idle"; // idle|running|ok|error
+    std::string phase;
+    int percent = 0;
+    int extracted = 0;
+    std::string message;
+  };
+  static UrlImportState g_url_import;
+
+  auto flatten_zip_mods = [](const std::string &zip_path, const char *dest_dir,
+                             bool patches_only, int &out_cnt,
+                             std::string &out_err,
+                             UrlImportState *st_ptr) -> bool {
+    out_cnt = 0;
+    mz_zip_archive za{};
+    if (!mz_zip_reader_init_file(&za, zip_path.c_str(), 0)) {
+      out_err = "Cannot open ZIP archive";
+      return false;
+    }
+    const mz_uint num = mz_zip_reader_get_num_files(&za);
+    auto has_ext_ci = [](const std::string &s, const char *ext) {
+      const size_t el = std::strlen(ext);
+      if (s.size() <= el)
+        return false;
+      const size_t off = s.size() - el;
+      for (size_t i = 0; i < el; ++i) {
+        if (std::tolower(static_cast<unsigned char>(s[off + i])) != ext[i])
+          return false;
+      }
+      return true;
+    };
+    for (mz_uint i = 0; i < num; ++i) {
+      mz_zip_archive_file_stat st{};
+      if (!mz_zip_reader_file_stat(&za, i, &st) ||
+          mz_zip_reader_is_file_a_directory(&za, i))
+        continue;
+      std::string rel(st.m_filename);
+      const size_t sl = rel.find_last_of("/\\");
+      const std::string base =
+          (sl == std::string::npos) ? rel : rel.substr(sl + 1);
+      if (base.empty() || base[0] == '.' || !is_safe_segment(base))
+        continue;
+      const bool keep =
+          patches_only
+              ? has_ext_ci(base, ".xml")
+              : (has_ext_ci(base, ".json") || has_ext_ci(base, ".mc4") ||
+                 has_ext_ci(base, ".shn"));
+      if (!keep)
+        continue;
+      const std::string dst = std::string(dest_dir) + "/" + base;
+      if (mz_zip_reader_extract_to_file(&za, i, dst.c_str(), 0))
+        ++out_cnt;
+      if (st_ptr && num > 0 && (i % 64 == 0 || i + 1 == num)) {
+        std::lock_guard<std::mutex> lk(st_ptr->mu);
+        st_ptr->percent =
+            50 + static_cast<int>((static_cast<uint64_t>(i + 1) * 50u) / num);
+        st_ptr->extracted = out_cnt;
+      }
+    }
+    mz_zip_reader_end(&za);
+    return true;
+  };
+
+  auto start_import_url_async = [flatten_zip_mods](
+                                    int fd, const std::string &body,
+                                    const char *dest_dir,
+                                    const char *fallback_name,
+                                    bool patches_only) {
     std::string url;
     const bool is_http =
         extract_json_string(body, "url", url) && url.rfind("http://", 0) == 0;
     const bool is_https = !is_http && url.rfind("https://", 0) == 0;
     if (!is_http && !is_https) {
-      send_json(fd, 400,
-                "{\"ok\":false,\"message\":\"URL must start with http:// or https://\"}");
+      send_json(
+          fd, 400,
+          "{\"ok\":false,\"message\":\"URL must start with http:// or https://\"}");
       return;
     }
-    const size_t sl = url.find_last_of('/');
-    std::string fname =
-        (sl == std::string::npos) ? fallback_name : url.substr(sl + 1);
-    const size_t qm = fname.find('?');
-    if (qm != std::string::npos)
-      fname.resize(qm);
-    if (fname.empty() || !is_safe_segment(fname))
-      fname = fallback_name;
-    const bool is_zip =
-        (fname.size() > 4 && fname.substr(fname.size() - 4) == ".zip");
-    mkdirs_for_parent(std::string(dest_dir) + "/x");
-    (void)::mkdir(dest_dir, 0777);
-    (void)::mkdir("/data/MaxHEN/tmp", 0777);
-    const std::string dl_path =
-        is_zip ? (std::string("/data/MaxHEN/tmp/") + fallback_name + ".zip")
-               : (std::string(dest_dir) + "/" + fname);
-    std::string err;
-    bool dl_ok = false;
-    if (is_https) {
-      if (auto *hc = max::daemon::gdrive::default_curl_http_client()) {
-        max::daemon::gdrive::HttpResponse resp;
-        dl_ok = hc->download_to_file(url, "", dl_path, resp) &&
-                resp.status >= 200 && resp.status < 300;
-        if (!dl_ok) {
-          err = resp.error.empty()
-                    ? ("HTTP download failed (" + std::to_string(resp.status) + ")")
-                    : resp.error;
-        }
-      } else {
-        err = "HTTPS client unavailable in this build";
-      }
-    } else {
-      dl_ok = download_http_pkg(url, dl_path, err, false);
-    }
-    if (!dl_ok) {
-      send_json(fd, 500,
-                "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
-      return;
-    }
-    if (is_zip) {
-      int cnt = 0;
-      const bool uok = unzip_archive(dl_path, dest_dir, cnt, err, false);
-      (void)::unlink(dl_path.c_str());
-      if (!uok) {
-        send_json(fd, 500,
-                  "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+    {
+      std::lock_guard<std::mutex> lk(g_url_import.mu);
+      if (g_url_import.running) {
+        send_json(fd, 409,
+                  "{\"ok\":false,\"message\":\"Import already in progress\"}");
         return;
       }
-      send_json(fd, 200,
-                "{\"ok\":true,\"extracted\":" + std::to_string(cnt) + "}");
+      g_url_import.running = true;
+      g_url_import.state = "running";
+      g_url_import.phase = "downloading";
+      g_url_import.percent = 10;
+      g_url_import.extracted = 0;
+      g_url_import.message.clear();
+    }
+    struct ImportJob {
+      std::string url;
+      std::string dest_dir;
+      std::string fallback_name;
+      bool is_https;
+      bool patches_only;
+      decltype(flatten_zip_mods) flatten;
+    };
+    auto *job = new ImportJob{url, dest_dir, fallback_name, is_https,
+                              patches_only, flatten_zip_mods};
+    pthread_t th{};
+    pthread_attr_t attr{};
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    auto run = [](void *vp) -> void * {
+      std::unique_ptr<ImportJob> j(static_cast<ImportJob *>(vp));
+      const size_t sl = j->url.find_last_of('/');
+      std::string fname =
+          (sl == std::string::npos) ? j->fallback_name : j->url.substr(sl + 1);
+      const size_t qm = fname.find('?');
+      if (qm != std::string::npos)
+        fname.resize(qm);
+      if (fname.empty() || !is_safe_segment(fname))
+        fname = j->fallback_name;
+      const bool is_zip =
+          (fname.size() > 4 && fname.substr(fname.size() - 4) == ".zip");
+      mkdirs_for_parent(j->dest_dir + "/x");
+      (void)::mkdir(j->dest_dir.c_str(), 0777);
+      (void)::mkdir("/data/MaxHEN/tmp", 0777);
+      const std::string dl_path =
+          is_zip ? ("/data/MaxHEN/tmp/" + j->fallback_name + ".zip")
+                 : (j->dest_dir + "/" + fname);
+      std::string err;
+      bool dl_ok = false;
+      if (j->is_https) {
+        if (auto *hc = max::daemon::gdrive::default_curl_http_client()) {
+          max::daemon::gdrive::HttpResponse resp;
+          dl_ok = hc->download_to_file(j->url, "", dl_path, resp) &&
+                  resp.status >= 200 && resp.status < 300;
+          if (!dl_ok) {
+            err = resp.error.empty()
+                      ? ("HTTP download failed (" +
+                         std::to_string(resp.status) + ")")
+                      : resp.error;
+          }
+        } else {
+          err = "HTTPS client unavailable in this build";
+        }
+      } else {
+        dl_ok = download_http_pkg(j->url, dl_path, err, false);
+      }
+      if (!dl_ok) {
+        (void)::unlink(dl_path.c_str());
+        std::lock_guard<std::mutex> lk(g_url_import.mu);
+        g_url_import.running = false;
+        g_url_import.state = "error";
+        g_url_import.phase = "error";
+        g_url_import.percent = 0;
+        g_url_import.message = err.empty() ? "Download failed" : err;
+        return nullptr;
+      }
+      int cnt = 1;
+      if (is_zip) {
+        {
+          std::lock_guard<std::mutex> lk(g_url_import.mu);
+          g_url_import.phase = "extracting";
+          g_url_import.percent = 50;
+        }
+        const bool uok = j->flatten(dl_path, j->dest_dir.c_str(),
+                                    j->patches_only, cnt, err, &g_url_import);
+        (void)::unlink(dl_path.c_str());
+        if (!uok) {
+          std::lock_guard<std::mutex> lk(g_url_import.mu);
+          g_url_import.running = false;
+          g_url_import.state = "error";
+          g_url_import.phase = "error";
+          g_url_import.percent = 0;
+          g_url_import.message = err.empty() ? "Extract failed" : err;
+          return nullptr;
+        }
+      }
+      std::lock_guard<std::mutex> lk(g_url_import.mu);
+      g_url_import.running = false;
+      g_url_import.state = "ok";
+      g_url_import.phase = "done";
+      g_url_import.percent = 100;
+      g_url_import.extracted = cnt;
+      g_url_import.message =
+          "Imported " + std::to_string(cnt) + " file(s)";
+      return nullptr;
+    };
+    if (pthread_create(&th, &attr, run, job) != 0) {
+      delete job;
+      std::lock_guard<std::mutex> lk(g_url_import.mu);
+      g_url_import.running = false;
+      g_url_import.state = "error";
+      g_url_import.message = "Failed to start import thread";
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Thread start failed\"}");
+      pthread_attr_destroy(&attr);
       return;
     }
+    pthread_attr_destroy(&attr);
     send_json(fd, 200,
-              "{\"ok\":true,\"saved\":\"" + json_escape(dl_path) + "\"}");
+              "{\"ok\":true,\"async\":true,\"message\":\"Import started\"}");
   };
-  auto handle_import_file = [](int fd, const std::string &body,
-                               const char *dest_dir,
-                               const char *fallback_name) {
+
+  auto handle_import_file = [flatten_zip_mods](int fd, const std::string &body,
+                                               const char *dest_dir,
+                                               const char *fallback_name,
+                                               bool patches_only) {
     std::string src_path;
     if (!extract_json_string(body, "path", src_path) ||
         !is_safe_abs_path(src_path)) {
@@ -1648,7 +1795,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     std::string err;
     if (is_zip) {
       int cnt = 0;
-      if (!unzip_archive(src_path, dest_dir, cnt, err, false)) {
+      if (!flatten_zip_mods(src_path, dest_dir, patches_only, cnt, err,
+                            nullptr)) {
         send_json(fd, 500,
                   "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
         return;
@@ -1672,22 +1820,36 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     }
     send_json(fd, 200, "{\"ok\":true,\"saved\":\"" + json_escape(dst) + "\"}");
   };
+  (void)api.register_route("GET", "/api/cheats/import/status",
+                           [](const HttpRequest &rq) {
+    std::lock_guard<std::mutex> lk(g_url_import.mu);
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"state\":\"" + g_url_import.state +
+                  "\",\"phase\":\"" + json_escape(g_url_import.phase) +
+                  "\",\"percent\":" + std::to_string(g_url_import.percent) +
+                  ",\"extracted\":" + std::to_string(g_url_import.extracted) +
+                  ",\"message\":\"" + json_escape(g_url_import.message) +
+                  "\"}");
+  });
   (void)api.register_route("POST", "/api/cheats/import_url",
-                           [handle_import_url](const HttpRequest &rq) {
-    handle_import_url(rq.fd, rq.body, "/data/MaxHEN/cheats", "cheat_pack.zip");
+                           [start_import_url_async](const HttpRequest &rq) {
+    start_import_url_async(rq.fd, rq.body, "/data/MaxHEN/cheats",
+                           "cheat_pack.zip", false);
   });
   (void)api.register_route("POST", "/api/cheats/import_file",
                            [handle_import_file](const HttpRequest &rq) {
-    handle_import_file(rq.fd, rq.body, "/data/MaxHEN/cheats", "cheat.json");
+    handle_import_file(rq.fd, rq.body, "/data/MaxHEN/cheats", "cheat.json",
+                       false);
   });
   (void)api.register_route("POST", "/api/patches/import_url",
-                           [handle_import_url](const HttpRequest &rq) {
-    handle_import_url(rq.fd, rq.body, "/data/MaxHEN/patches/xml",
-                      "patch_pack.zip");
+                           [start_import_url_async](const HttpRequest &rq) {
+    start_import_url_async(rq.fd, rq.body, "/data/MaxHEN/patches/xml",
+                           "patch_pack.zip", true);
   });
   (void)api.register_route("POST", "/api/patches/import_file",
                            [handle_import_file](const HttpRequest &rq) {
-    handle_import_file(rq.fd, rq.body, "/data/MaxHEN/patches/xml", "patch.xml");
+    handle_import_file(rq.fd, rq.body, "/data/MaxHEN/patches/xml", "patch.xml",
+                       true);
   });
   (void)api.register_route("POST", "/api/system/restore_db", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;

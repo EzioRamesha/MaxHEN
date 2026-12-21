@@ -667,6 +667,15 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
         <input id="cheatImportUrl" type="url" placeholder="http(s)://... (cheat .json/.mc4/.shn/.zip)">
         <button class="btn sec" id="cheatImportBtn">Import URL</button>
       </div>
+      <div id="cheatSyncBar" class="hidden" style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:#0b101b;border:1px solid var(--border)">
+        <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:6px">
+          <span id="cheatSyncTxt">Syncing...</span>
+          <span id="cheatSyncPct" class="sub">0%</span>
+        </div>
+        <div style="height:6px;background:#1e293b;border-radius:99px;overflow:hidden">
+          <div id="cheatSyncFill" style="height:100%;width:0%;background:var(--accent);transition:width .25s"></div>
+        </div>
+      </div>
       <div class="list" id="cheatList"></div>
     </div>
     <div class="card">
@@ -2371,15 +2380,60 @@ async function cheatsLoad(){
   }
 }
 $("cheatRefreshBtn").onclick=cheatsLoad;
+let cheatPollTimer=null;
+function showCheatBar(txt,pct){
+  $("cheatSyncBar").classList.remove("hidden");
+  $("cheatSyncTxt").textContent=txt;
+  const p=Math.max(0,Math.min(100,Number(pct)||0));
+  $("cheatSyncPct").textContent=p+"%";
+  $("cheatSyncFill").style.width=p+"%";
+}
+function pollCheatEndpoint(url,fmt){
+  if(cheatPollTimer){clearInterval(cheatPollTimer);cheatPollTimer=null;}
+  const step=async()=>{
+    try{
+      const r=await fetch(url);const s=await r.json();
+      const st=s.state||"idle";
+      if(st==="running"){
+        const info=fmt(s);
+        showCheatBar(info.txt,info.pct);
+      }else{
+        clearInterval(cheatPollTimer);cheatPollTimer=null;
+        if(st==="ok"){
+          showCheatBar(s.message||"Done!",100);
+          toast(s.message||"Sync complete");
+          cheatsLoad();
+        }else if(st==="error"){
+          showCheatBar("Failed: "+(s.message||s.error||"unknown error"),0);
+          toast(s.message||s.error||"Failed");
+        }else{
+          $("cheatSyncBar").classList.add("hidden");
+        }
+      }
+    }catch{}
+  };
+  step();cheatPollTimer=setInterval(step,500);
+}
 $("cheatSyncBtn").onclick=async()=>{
+  showCheatBar("Starting cheat repo sync...",5);
   const r=await fetch("/api/cheats/sync",{method:"POST"});const d=await r.json();
   toast(d.message||(d.ok?"Sync started":"Failed"));
+  if(d.ok)pollCheatEndpoint("/api/cheats/sync/status",s=>({
+    txt:"Syncing cheats ("+(s.phase||"working")+(s.catalog_id?" • "+s.catalog_id:"")+")...",
+    pct:s.progress_percent>=0?s.progress_percent:25
+  }));
 };
 $("patchSyncBtn").onclick=async()=>{
-  toast("Syncing 60FPS/XML patches...");
+  showCheatBar("Syncing XML patches from 3 repos...",35);
+  toast("Syncing XML patches...");
   const r=await fetch("/api/patches/sync",{method:"POST"});const d=await r.json();
-  toast(d.ok?("Synced "+(d.count||0)+" XML patches ("+(d.tag||"")+")"):(d.message||"Patch sync failed"));
-  cheatsLoad();
+  if(d.ok){
+    showCheatBar("Synced "+(d.count||0)+" XML patches ("+(d.sources||1)+" sources)",100);
+    toast("Synced "+(d.count||0)+" XML patches");cheatsLoad();
+  }else{
+    showCheatBar("Patch sync failed: "+(d.message||"error"),0);
+    toast(d.message||"Patch sync failed");
+  }
 };
 $("killGameBtn").onclick=async()=>{
   if(!confirm("Force kill the currently running game?"))return;
@@ -2539,17 +2593,27 @@ $("fmInstallPkgsBtn").onclick=async()=>{
 };
 $("cheatImportBtn").onclick=async()=>{
   const url=$("cheatImportUrl").value.trim();if(!url)return toast("Enter a URL");
-  toast("Importing cheat pack...");
+  showCheatBar("Downloading cheat pack...",10);
   const r=await fetch("/api/cheats/import_url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
-  const d=await r.json();toast(d.ok?("Imported ("+(d.extracted||1)+" file(s))"):(d.message||"Import failed"));
-  if(d.ok){$("cheatImportUrl").value="";cheatsLoad();}
+  const d=await r.json();
+  if(!d.ok){showCheatBar("Import failed: "+(d.message||"error"),0);return toast(d.message||"Import failed");}
+  $("cheatImportUrl").value="";
+  pollCheatEndpoint("/api/cheats/import/status",s=>({
+    txt:(s.phase==="extracting"?"Extracting cheats ("+(s.extracted||0)+" files)...":"Downloading cheat pack..."),
+    pct:s.percent||15
+  }));
 };
 $("patchImportBtn").onclick=async()=>{
   const url=$("patchImportUrl").value.trim();if(!url)return toast("Enter a URL");
-  toast("Importing patch...");
+  showCheatBar("Downloading patch pack...",10);
   const r=await fetch("/api/patches/import_url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
-  const d=await r.json();toast(d.ok?("Imported ("+(d.extracted||1)+" file(s))"):(d.message||"Import failed"));
-  if(d.ok){$("patchImportUrl").value="";cheatsLoad();}
+  const d=await r.json();
+  if(!d.ok){showCheatBar("Import failed: "+(d.message||"error"),0);return toast(d.message||"Import failed");}
+  $("patchImportUrl").value="";
+  pollCheatEndpoint("/api/cheats/import/status",s=>({
+    txt:(s.phase==="extracting"?"Extracting patches ("+(s.extracted||0)+" files)...":"Downloading patch pack..."),
+    pct:s.percent||15
+  }));
 };
 $("saveBackupsRefreshBtn").onclick=saveBackupsLoad;
 $("ps4mRefreshBtn").onclick=ps4mGamesLoad;
