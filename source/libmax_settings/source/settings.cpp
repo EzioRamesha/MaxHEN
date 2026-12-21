@@ -1048,6 +1048,7 @@ bool is_known_settings_key(std::string_view k) {
       "overlay.order",
       "overlay.fahrenheit",
       "overlay.show_uptime",
+      "overlay.show_time",
       "overlay.label_r",
       "overlay.label_g",
       "overlay.label_b",
