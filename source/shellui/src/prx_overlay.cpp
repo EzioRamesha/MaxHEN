@@ -31,6 +31,7 @@
 #include <mutex>
 #include <pthread.h>
 #include <sys/sysctl.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 namespace {
@@ -632,9 +633,22 @@ void OnRender_Hook(MonoObject *instance) {
         g_overlay.fps_str[0] = '\0';
 
       if (cfg.overlay_time) {
-        const std::time_t now = std::time(nullptr);
+        struct timeval tv {};
+        struct timezone tz {};
+        std::time_t now = 0;
+        if (::gettimeofday(&tv, &tz) == 0) {
+          now = tv.tv_sec;
+        } else {
+          now = std::time(nullptr);
+        }
         struct tm tm_now {};
-        if (::localtime_r(&now, &tm_now) != nullptr) {
+        bool have_tm = (::localtime_r(&now, &tm_now) != nullptr);
+        if (have_tm && tm_now.tm_gmtoff == 0 && tz.tz_minuteswest != 0) {
+          const std::time_t local_sec =
+              now - static_cast<std::time_t>(tz.tz_minuteswest) * 60;
+          have_tm = (::gmtime_r(&local_sec, &tm_now) != nullptr);
+        }
+        if (have_tm) {
           std::snprintf(g_overlay.time_str, sizeof(g_overlay.time_str),
                         "%02d:%02d:%02d", tm_now.tm_hour, tm_now.tm_min,
                         tm_now.tm_sec);

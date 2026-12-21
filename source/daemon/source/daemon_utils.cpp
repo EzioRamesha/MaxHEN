@@ -8,6 +8,7 @@
 
 #include <max/proc.h>
 #include <max/rtld_inspector.hpp>
+#include <max/ucred.h>
 
 #include <arpa/inet.h>
 #include <chrono>
@@ -169,7 +170,25 @@ bool sync_system_clock_ntp(int64_t *out_unix, std::string *out_utc,
   struct timeval tv {};
   tv.tv_sec = static_cast<time_t>(unix_sec);
   tv.tv_usec = 0;
-  if (::settimeofday(&tv, nullptr) != 0) {
+  const bool tv_ok = (::settimeofday(&tv, nullptr) == 0);
+  bool rtc_ok = tv_ok;
+#if defined(PS5) || defined(PPR)
+  // PS5 Settings / SceShellUI read Sony RTC clock domains (16 = user wall
+  // clock, 17 = network/NP clock, 19 = force domain 0), which require
+  // SHELLCORE_AUTHID elevation to write.
+  struct timespec ts {};
+  ts.tv_sec = static_cast<time_t>(unix_sec);
+  ts.tv_nsec = 0;
+  const bool auth_ok = max_auth_acquire(SHELLCORE_AUTHID);
+  int rc16 = ::clock_settime(static_cast<clockid_t>(16), &ts);
+  if (rc16 != 0)
+    rc16 = ::clock_settime(static_cast<clockid_t>(19), &ts);
+  const int rc17 = ::clock_settime(static_cast<clockid_t>(17), &ts);
+  if (auth_ok)
+    max_auth_release();
+  rtc_ok = (rc16 == 0 || rc17 == 0 || tv_ok);
+#endif
+  if (!rtc_ok) {
     if (out_err)
       *out_err = "settimeofday failed";
     return false;
