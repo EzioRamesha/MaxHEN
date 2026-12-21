@@ -2,6 +2,11 @@
 
 void ExtractUnixOwner30(Archive &Arc,const wchar *FileName)
 {
+#if defined(__ORBIS__) || defined(PS4) || defined(__PROSPERO__)
+  (void)Arc;
+  (void)FileName;
+  return;
+#else
   // There must be 0 byte between owner and group strings.
   // Otherwise strlen call below wouldn't be safe.
   if (memchr(Arc.SubHead.SubData.data(),0,Arc.SubHead.SubData.size())==NULL)
@@ -45,11 +50,17 @@ void ExtractUnixOwner30(Archive &Arc,const wchar *FileName)
     ErrHandler.SetErrorCode(RARX_CREATE);
   }
   SetFileAttr(FileName,Attr);
+#endif
 }
 
 
 void SetUnixOwner(Archive &Arc,const std::wstring &FileName)
 {
+#if defined(__ORBIS__) || defined(PS4) || defined(__PROSPERO__)
+  (void)Arc;
+  (void)FileName;
+  return;
+#else
   // First, we try to resolve symbolic names. If they are missing or cannot
   // be resolved, we try to use numeric values if any. If numeric values
   // are missing too, function fails.
@@ -97,4 +108,5 @@ void SetUnixOwner(Archive &Arc,const std::wstring &FileName)
     uiMsg(UIERROR_UOWNERSET,Arc.FileName,FileName);
     ErrHandler.SetErrorCode(RARX_CREATE);
   }
+#endif
 }

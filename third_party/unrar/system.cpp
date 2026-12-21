@@ -213,7 +213,7 @@ SSE_VERSION GetSSEVersion()
     if ((CPUInfo[3] & 0x2000000)!=0)
       return SSE_SSE;
   }
-#elif defined(__GNUC__)
+#elif defined(__GNUC__) && !defined(__ORBIS__) && !defined(PS4) && !defined(__PROSPERO__)
   if (__builtin_cpu_supports("avx2"))
     return SSE_AVX2;
   if (__builtin_cpu_supports("sse4.1"))
@@ -224,6 +224,8 @@ SSE_VERSION GetSSEVersion()
     return SSE_SSE2;
   if (__builtin_cpu_supports("sse"))
     return SSE_SSE;
+#elif defined(__ORBIS__) || defined(PS4) || defined(__PROSPERO__)
+  return SSE_SSE2;
 #endif
   return SSE_NONE;
 }
