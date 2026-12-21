@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Näytä konsolin LAN-IP",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Näytä tuulettimen nykyinen teho (prosenttia)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Tekstikoko",
         "overlay.font.sub": "Pelin aikaisen valvontapalkin tekstin koko",
         "overlay.font.small": "Pieni",

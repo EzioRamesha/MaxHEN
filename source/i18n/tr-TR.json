@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Konsolun LAN IP’sini göster",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Geçerli fan gücünü (yüzde) göster",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Metin boyutu",
         "overlay.font.sub": "Oyun içi izleme çubuğu metninin boyutu",
         "overlay.font.small": "Küçük",

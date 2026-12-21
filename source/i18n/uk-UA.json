@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Показати LAN IP консолі",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Показати поточну потужність вентилятора (відсотки)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Розмір тексту",
         "overlay.font.sub": "Розмір тексту смуги моніторингу в грі",
         "overlay.font.small": "Малий",

@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Afficher l’IP LAN de la console",
         "overlay.fan": "VENTILATEUR",
         "overlay.fan.desc": "Afficher le taux du ventilateur (pourcentage)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Taille du texte",
         "overlay.font.sub": "Taille du texte de la barre de suivi",
         "overlay.font.small": "Petite",

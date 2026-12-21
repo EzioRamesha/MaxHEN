@@ -148,6 +148,8 @@
         "overlay.ip.desc": "A konzol LAN IP-jének megjelenítése",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Aktuális ventillátorteljesítmény (százalék) megjelenítése",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Szövegméret",
         "overlay.font.sub": "A játék közbeni figyelősáv szövegének mérete",
         "overlay.font.small": "Kicsi",

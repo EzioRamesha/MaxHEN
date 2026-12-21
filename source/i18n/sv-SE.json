@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Visa konsolens LAN-IP",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Visa aktuell fläkthastighet (procent)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Textstorlek",
         "overlay.font.sub": "Storlek på texten i övervakningslisten",
         "overlay.font.small": "Liten",

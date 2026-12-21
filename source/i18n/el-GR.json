@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Εμφάνιση LAN IP της κονσόλας",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Εμφάνιση τρέχουσας ισχύος ανεμιστήρα (ποσοστό)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Μέγεθος κειμένου",
         "overlay.font.sub": "Μέγεθος του κειμένου της γραμμής παρακολούθησης στο παιχνίδι",
         "overlay.font.small": "Μικρό",

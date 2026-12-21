@@ -148,6 +148,8 @@
         "overlay.ip.desc": "แสดง IP แลนของเครื่อง",
         "overlay.fan": "พัดลม",
         "overlay.fan.desc": "แสดงค่าพัดลม (เปอร์เซ็นต์)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "ขนาดตัวอักษร",
         "overlay.font.sub": "ขนาดข้อความบนแถบเฝ้าดูในเกม",
         "overlay.font.small": "เล็ก",

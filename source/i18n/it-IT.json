@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Mostrare l’IP LAN della console",
         "overlay.fan": "VENTOLA",
         "overlay.fan.desc": "Mostrare la ventola (percentuale)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Dimensione del testo",
         "overlay.font.sub": "Dimensione del testo della barra di monitoraggio",
         "overlay.font.small": "Piccolo",

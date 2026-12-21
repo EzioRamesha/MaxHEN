@@ -148,6 +148,8 @@
         "overlay.ip.desc": "LAN IP консоли",
         "overlay.fan": "ВЕНТИЛЯТОР",
         "overlay.fan.desc": "Показывать нагрузку вентилятора (в процентах)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Размер текста",
         "overlay.font.sub": "Размер текста полосы мониторинга",
         "overlay.font.small": "Мелкий",

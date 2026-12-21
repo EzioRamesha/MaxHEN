@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Zobrazit LAN IP konzole",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Zobrazit aktuální výkon ventilátoru (procenta)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Velikost textu",
         "overlay.font.sub": "Velikost textu lišty monitoru ve hře",
         "overlay.font.small": "Malá",

@@ -148,6 +148,8 @@
         "overlay.ip.desc": "본체의 LAN IP를 표시합니다",
         "overlay.fan": "팬",
         "overlay.fan.desc": "현재 팬 듀티(백분율) 표시",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "글자 크기",
         "overlay.font.sub": "게임 모니터 바 텍스트 크기",
         "overlay.font.small": "작게",

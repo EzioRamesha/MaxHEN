@@ -148,6 +148,8 @@
         "overlay.ip.desc": "顯示主機區域網路 IP",
         "overlay.fan": "風扇",
         "overlay.fan.desc": "顯示目前風扇負載（佔空比百分比）",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "字級",
         "overlay.font.sub": "遊戲監控列文字大小",
         "overlay.font.small": "小",

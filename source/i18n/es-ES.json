@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Mostrar la IP LAN de la consola",
         "overlay.fan": "VENTILADOR",
         "overlay.fan.desc": "Mostrar el ventilador (porcentaje)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Tamaño del texto",
         "overlay.font.sub": "Tamaño del texto de la barra de supervisión",
         "overlay.font.small": "Pequeño",

@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Tampilkan IP LAN konsol",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Tampilkan daya kipas saat ini (persen)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Ukuran teks",
         "overlay.font.sub": "Ukuran teks bilah pemantau dalam game",
         "overlay.font.small": "Kecil",

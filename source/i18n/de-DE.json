@@ -148,6 +148,8 @@
         "overlay.ip.desc": "LAN-IP der Konsole anzeigen",
         "overlay.fan": "LÜFTER",
         "overlay.fan.desc": "Aktuelle Lüfterauslastung in Prozent anzeigen",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Textgröße",
         "overlay.font.sub": "Größe des Überwachungstexts im Spiel",
         "overlay.font.small": "Klein",

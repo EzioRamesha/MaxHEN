@@ -148,6 +148,8 @@
         "overlay.ip.desc": "LAN-IP van de console tonen",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Huidige ventilatorstand (procent) tonen",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Tekstgrootte",
         "overlay.font.sub": "Grootte van de tekst op de monitorbalk",
         "overlay.font.small": "Klein",

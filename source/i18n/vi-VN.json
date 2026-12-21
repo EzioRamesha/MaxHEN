@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Hiện IP LAN của máy",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Hiện công suất quạt hiện tại (phần trăm)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Cỡ chữ",
         "overlay.font.sub": "Cỡ chữ trên thanh giám sát trong game",
         "overlay.font.small": "Nhỏ",

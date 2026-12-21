@@ -148,6 +148,8 @@
         "overlay.ip.desc": "IP LAN konsoli",
         "overlay.fan": "WENTYLATOR",
         "overlay.fan.desc": "Pokaż wentylator (procent)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Rozmiar tekstu",
         "overlay.font.sub": "Rozmiar tekstu paska monitorowania",
         "overlay.font.small": "Mały",

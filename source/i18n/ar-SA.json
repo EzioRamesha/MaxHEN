@@ -148,6 +148,8 @@
         "overlay.ip.desc": "إظهار عنوان IP للشبكة المحلية",
         "overlay.fan": "المروحة",
         "overlay.fan.desc": "عرض حمل المروحة (نسبة مئوية)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "حجم النص",
         "overlay.font.sub": "حجم نص شريط المراقبة داخل اللعبة",
         "overlay.font.small": "صغير",

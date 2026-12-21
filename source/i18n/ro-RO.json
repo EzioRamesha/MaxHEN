@@ -148,6 +148,8 @@
         "overlay.ip.desc": "Afișați IP-ul LAN al consolei",
         "overlay.fan": "FAN",
         "overlay.fan.desc": "Afișați puterea curentă a ventilatorului (procent)",
+        "overlay.time": "TIME",
+        "overlay.time.desc": "Show current system time",
         "overlay.font": "Dimensiune text",
         "overlay.font.sub": "Dimensiunea textului barei de monitorizare din joc",
         "overlay.font.small": "Mic",
