@@ -220,7 +220,12 @@ bool FsTaskQueue::start(FsTaskOp op, bool overwrite,
   pthread_mutex_unlock(&mu_);
 
   pthread_t wt{};
-  if (pthread_create(&wt, nullptr, worker_trampoline, this) != 0) {
+  pthread_attr_t attr{};
+  pthread_attr_init(&attr);
+  pthread_attr_setstacksize(&attr, 2 * 1024 * 1024);
+  const int rc = pthread_create(&wt, &attr, worker_trampoline, this);
+  pthread_attr_destroy(&attr);
+  if (rc != 0) {
     pthread_mutex_lock(&mu_);
     active_ = false;
     pthread_mutex_unlock(&mu_);

@@ -27,6 +27,7 @@ extern "C" {
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <memory>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -400,6 +401,18 @@ int CALLBACK rar_callback(UINT msg, LPARAM user_data, LPARAM p1, LPARAM p2) {
       return 1;
     }
     return -1;
+  case UCM_NEEDPASSWORDW:
+    if (!ctx->password.empty() && p1 && p2 > 0) {
+      wchar_t *dst = reinterpret_cast<wchar_t *>(p1);
+      const size_t max_c = static_cast<size_t>(p2) - 1;
+      size_t n = 0;
+      for (size_t i = 0; i < ctx->password.size() && n < max_c; ++i)
+        dst[n++] = static_cast<wchar_t>(
+            static_cast<unsigned char>(ctx->password[i]));
+      dst[n] = L'\0';
+      return 1;
+    }
+    return -1;
   case UCM_CHANGEVOLUME:
     return (p2 == RAR_VOL_ASK) ? -1 : 1;
   default:
@@ -438,26 +451,27 @@ bool extract_rar(const ArchiveExtractRequest &req, int &out_files,
     RARSetPassword(h, pw.data());
   }
 
+  mkdirs_parent(req.dest_dir + "/x");
   (void)::mkdir(req.dest_dir.c_str(), 0777);
   std::string dest_mut = req.dest_dir;
-  RARHeaderDataEx hdr{};
+  auto hdr = std::make_unique<RARHeaderDataEx>();
   int rc = ERAR_SUCCESS;
   bool ok = true;
 
-  while ((rc = RARReadHeaderEx(h, &hdr)) == ERAR_SUCCESS) {
+  while ((rc = RARReadHeaderEx(h, hdr.get())) == ERAR_SUCCESS) {
     if (tq && tq->is_cancelled()) {
       err = "Cancelled";
       ok = false;
       break;
     }
-    std::string rel(hdr.FileName);
+    std::string rel(hdr->FileName);
     if (!is_safe_rel_entry(rel)) {
       rc = RARProcessFile(h, RAR_SKIP, nullptr, nullptr);
       if (rc != ERAR_SUCCESS)
         break;
       continue;
     }
-    if ((hdr.Flags & RHDF_DIRECTORY) == 0 && tq)
+    if ((hdr->Flags & RHDF_DIRECTORY) == 0 && tq)
       tq->set_current_file(rel);
     ctx.cur_file_done = 0;
     rc = RARProcessFile(h, RAR_EXTRACT, dest_mut.data(), nullptr);
@@ -471,7 +485,7 @@ bool extract_rar(const ArchiveExtractRequest &req, int &out_files,
       ok = false;
       break;
     }
-    if ((hdr.Flags & RHDF_DIRECTORY) == 0) {
+    if ((hdr->Flags & RHDF_DIRECTORY) == 0) {
       ++out_files;
       if (tq)
         tq->add_progress(0, 1);

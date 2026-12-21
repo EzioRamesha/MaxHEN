@@ -2,7 +2,7 @@
 
 void ExtractUnixOwner30(Archive &Arc,const wchar *FileName)
 {
-#if defined(__ORBIS__) || defined(PS4) || defined(__PROSPERO__)
+#if defined(__ORBIS__) || defined(PS4) || defined(__PROSPERO__) || defined(PS5) || defined(PPR)
   (void)Arc;
   (void)FileName;
   return;
@@ -56,7 +56,7 @@ void ExtractUnixOwner30(Archive &Arc,const wchar *FileName)
 
 void SetUnixOwner(Archive &Arc,const std::wstring &FileName)
 {
-#if defined(__ORBIS__) || defined(PS4) || defined(__PROSPERO__)
+#if defined(__ORBIS__) || defined(PS4) || defined(__PROSPERO__) || defined(PS5) || defined(PPR)
   (void)Arc;
   (void)FileName;
   return;
