@@ -88,9 +88,18 @@ void start_boot_browser_fullscreen_if_enabled() {
   if (!g_settings.snapshot().browser_fullscreen)
     return;
   (void)max::daemon::spawn_detached_with_stack([] {
-    std::this_thread::sleep_for(std::chrono::seconds(2));
-    if (g_settings.snapshot().browser_fullscreen)
-      (void)apply_browser_fullscreen(false);
+    // Wait for SceShellUI startup RNPS reloads to settle, then retry up to 3
+    // times so NPXS40036/NPXS40003 discovery does not race early boot.
+    std::this_thread::sleep_for(std::chrono::seconds(8));
+    for (int attempt = 0; attempt < 3; ++attempt) {
+      if (!g_settings.snapshot().browser_fullscreen)
+        return;
+      const auto st = apply_browser_fullscreen(false);
+      if (st.ok)
+        return;
+      if (attempt + 1 < 3)
+        std::this_thread::sleep_for(std::chrono::seconds(6));
+    }
   });
 #endif
 }
