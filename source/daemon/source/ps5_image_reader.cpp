@@ -1147,6 +1147,356 @@ private:
   std::vector<uint8_t> cached_blk_;
 };
 
+struct PfsEntry {
+  std::string path;
+  uint64_t size = 0;
+  bool is_dir = false;
+  uint32_t ino = 0;
+};
+
+class UnsignedPfsReader {
+public:
+  explicit UnsignedPfsReader(ByteSource &src) : src_(src) {}
+
+  bool init(std::string &err) {
+    if (src_.size() < 0x1000) {
+      err = "PFS image too small";
+      return false;
+    }
+    uint8_t sb[0x100]{};
+    if (!src_.read(0, sb, sizeof(sb)) || rd_le64(sb + 8) != 20130315ULL) {
+      err = "Invalid unsigned PFS superblock";
+      return false;
+    }
+    bsz_ = rd_le32(sb + 0x20);
+    if (bsz_ == 0 || (bsz_ & (bsz_ - 1)) != 0 || bsz_ > 0x100000u) {
+      err = "Unsupported PFS block size";
+      return false;
+    }
+    inode_start_blk_ = rd_le64(sb + 0x28);
+    inode_count_ = rd_le64(sb + 0x30);
+    inode_blocks_ = rd_le64(sb + 0x40);
+    const uint16_t mode_flags = rd_le16(sb + 0x1C);
+    if (inode_blocks_ == 0 || inode_count_ == 0 ||
+        (inode_start_blk_ + inode_blocks_) * bsz_ > src_.size()) {
+      err = "Invalid PFS inode table geometry";
+      return false;
+    }
+    // DinodeS32 (0x2C8) vs DinodeD32 (0xA8)
+    const uint64_t per_blk_s32 = bsz_ / 0x2C8u;
+    const bool is_s32 =
+        ((mode_flags & 0xFFu) == 0x18u) ||
+        (inode_count_ <= inode_blocks_ * per_blk_s32 && sb[0x1A] == 1);
+    dinode_sz_ = is_s32 ? 0x2C8u : 0xA8u;
+    is_s32_ = is_s32;
+    inodes_per_blk_ = bsz_ / dinode_sz_;
+    if (inodes_per_blk_ == 0) {
+      err = "Invalid PFS dinode size";
+      return false;
+    }
+
+    // Super-root is inode 0; find "uroot" entry.
+    uint32_t uroot_ino = 0;
+    std::vector<uint8_t> sr_data;
+    if (!read_inode_all(0, sr_data, err))
+      return false;
+    auto sr_ents = parse_dirents(sr_data);
+    for (const auto &de : sr_ents) {
+      if (de.name == "uroot") {
+        uroot_ino = de.ino;
+        break;
+      }
+    }
+    if (uroot_ino == 0) {
+      err = "Missing uroot in unsigned PFS";
+      return false;
+    }
+    return walk_dir(uroot_ino, "", 0, err);
+  }
+
+  const std::vector<PfsEntry> &entries() const { return entries_; }
+
+  const PfsEntry *find_icase(const std::string &rel) const {
+    for (const auto &e : entries_) {
+      if (eq_icase(e.path, rel))
+        return &e;
+    }
+    return nullptr;
+  }
+
+  bool read_inode_range(uint32_t ino, uint64_t file_sz, uint64_t off,
+                        uint8_t *dst, size_t len) {
+    if (off > file_sz || len > file_sz - off)
+      return false;
+    if (len == 0)
+      return true;
+    std::vector<uint32_t> blks;
+    std::string dummy;
+    if (!collect_blocks(ino, file_sz, blks, dummy))
+      return false;
+    size_t done = 0;
+    while (done < len) {
+      const uint64_t cur = off + done;
+      const size_t bi = static_cast<size_t>(cur / bsz_);
+      const size_t bo = static_cast<size_t>(cur % bsz_);
+      const size_t take = std::min<size_t>(len - done, bsz_ - bo);
+      if (bi >= blks.size() || blks[bi] == 0) {
+        std::memset(dst + done, 0, take);
+      } else {
+        const uint64_t phys = static_cast<uint64_t>(blks[bi]) * bsz_ + bo;
+        if (phys + take > src_.size() || !src_.read(phys, dst + done, take))
+          return false;
+      }
+      done += take;
+    }
+    return true;
+  }
+
+  bool extract_entry_to_file(const PfsEntry &e, const std::string &dst_path,
+                             const Ps5ImageProgressCb &progress,
+                             uint64_t &done_bytes, uint64_t total_bytes,
+                             const std::atomic<bool> &cancel,
+                             std::string &err) {
+    const int out = ::open(dst_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out < 0) {
+      err = "Cannot create " + dst_path;
+      return false;
+    }
+    std::vector<uint8_t> buf(262144);
+    uint64_t off = 0;
+    bool ok = true;
+    while (off < e.size) {
+      if (cancel.load()) {
+        ok = false;
+        err = "Cancelled";
+        break;
+      }
+      const size_t take =
+          static_cast<size_t>(std::min<uint64_t>(buf.size(), e.size - off));
+      if (!read_inode_range(e.ino, e.size, off, buf.data(), take) ||
+          !write_exact_fd(out, buf.data(), take)) {
+        ok = false;
+        err = "Failed reading/writing PFS file " + e.path;
+        break;
+      }
+      off += take;
+      done_bytes += take;
+      if (progress)
+        progress("Extracting PFS", done_bytes, total_bytes, e.path);
+    }
+    ::close(out);
+    return ok;
+  }
+
+  bool extract_to_dir(const std::string &dest_dir,
+                      const Ps5ImageProgressCb &progress,
+                      const std::atomic<bool> &cancel, std::string &err) {
+    if (!ensure_dir_recursive(dest_dir)) {
+      err = "Cannot create destination directory";
+      return false;
+    }
+    uint64_t total = 0;
+    for (const auto &e : entries_) {
+      if (!e.is_dir)
+        total += e.size;
+    }
+    uint64_t done = 0;
+    for (const auto &e : entries_) {
+      if (cancel.load()) {
+        err = "Cancelled";
+        return false;
+      }
+      const std::string out_p = dest_dir + "/" + e.path;
+      if (e.is_dir) {
+        if (!ensure_dir_recursive(out_p)) {
+          err = "Cannot create directory " + out_p;
+          return false;
+        }
+        continue;
+      }
+      const size_t sl = out_p.find_last_of('/');
+      if (sl != std::string::npos &&
+          !ensure_dir_recursive(out_p.substr(0, sl))) {
+        err = "Cannot create parent directory for " + out_p;
+        return false;
+      }
+      if (!extract_entry_to_file(e, out_p, progress, done, total, cancel, err))
+        return false;
+    }
+    return true;
+  }
+
+private:
+  struct DirentItem {
+    uint32_t ino = 0;
+    uint32_t type = 0;
+    std::string name;
+  };
+
+  bool read_dinode(uint32_t ino, std::vector<uint8_t> &di, std::string &err) {
+    if (ino >= inode_count_) {
+      err = "PFS inode out of range";
+      return false;
+    }
+    const uint64_t blk = inode_start_blk_ + (ino / inodes_per_blk_);
+    const uint64_t off = blk * bsz_ + (ino % inodes_per_blk_) * dinode_sz_;
+    di.resize(dinode_sz_);
+    if (!src_.read(off, di.data(), dinode_sz_)) {
+      err = "Failed reading PFS dinode";
+      return false;
+    }
+    return true;
+  }
+
+  bool collect_blocks(uint32_t ino, uint64_t &out_sz,
+                      std::vector<uint32_t> &blks, std::string &err) {
+    std::vector<uint8_t> di;
+    if (!read_dinode(ino, di, err))
+      return false;
+    out_sz = rd_le64(di.data() + 8);
+    const uint32_t need =
+        static_cast<uint32_t>((out_sz + bsz_ - 1) / bsz_);
+    blks.clear();
+    if (need == 0)
+      return true;
+    blks.reserve(need);
+    const size_t dir_off = is_s32_ ? 0x8Cu : 0x64u;
+    const uint32_t flags = rd_le32(di.data() + 4);
+    const bool contiguous_hint = (flags & 0x20u) != 0; // contiguous bit
+    for (size_t i = 0; i < 12 && blks.size() < need; ++i) {
+      const uint32_t b = rd_le32(di.data() + dir_off + i * 4);
+      blks.push_back(b);
+    }
+    if (blks.size() < need) {
+      if (is_s32_ || contiguous_hint ||
+          (blks.size() >= 2 && blks[0] > 0 && blks[1] == 0)) {
+        // Contiguous extent starting at blks[0]
+        const uint32_t base = blks[0];
+        blks.resize(need);
+        for (uint32_t i = 0; i < need; ++i)
+          blks[i] = base + i;
+        return true;
+      }
+      // Indirect blocks for DinodeD32 (offset 0x94, 5 indirect slots)
+      const uint32_t ptrs_per_blk = bsz_ / 4u;
+      const uint32_t ind0 = rd_le32(di.data() + 0x94u);
+      if (ind0 > 0) {
+        std::vector<uint8_t> ib(bsz_);
+        if (src_.read(static_cast<uint64_t>(ind0) * bsz_, ib.data(), bsz_)) {
+          for (uint32_t i = 0; i < ptrs_per_blk && blks.size() < need; ++i)
+            blks.push_back(rd_le32(ib.data() + i * 4));
+        }
+      }
+      const uint32_t ind1 = rd_le32(di.data() + 0x98u);
+      if (blks.size() < need && ind1 > 0) {
+        std::vector<uint8_t> ib1(bsz_), ib2(bsz_);
+        if (src_.read(static_cast<uint64_t>(ind1) * bsz_, ib1.data(), bsz_)) {
+          for (uint32_t j = 0; j < ptrs_per_blk && blks.size() < need; ++j) {
+            const uint32_t sub = rd_le32(ib1.data() + j * 4);
+            if (sub == 0) {
+              for (uint32_t k = 0; k < ptrs_per_blk && blks.size() < need; ++k)
+                blks.push_back(0);
+              continue;
+            }
+            if (!src_.read(static_cast<uint64_t>(sub) * bsz_, ib2.data(), bsz_))
+              break;
+            for (uint32_t k = 0; k < ptrs_per_blk && blks.size() < need; ++k)
+              blks.push_back(rd_le32(ib2.data() + k * 4));
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  bool read_inode_all(uint32_t ino, std::vector<uint8_t> &out,
+                      std::string &err) {
+    std::vector<uint8_t> di;
+    if (!read_dinode(ino, di, err))
+      return false;
+    const uint64_t sz = rd_le64(di.data() + 8);
+    if (sz > 64ULL * 1024 * 1024) {
+      err = "PFS directory metadata too large";
+      return false;
+    }
+    out.resize(static_cast<size_t>(sz));
+    return sz == 0 || read_inode_range(ino, sz, 0, out.data(), out.size());
+  }
+
+  std::vector<DirentItem> parse_dirents(const std::vector<uint8_t> &buf) const {
+    std::vector<DirentItem> out;
+    size_t pos = 0;
+    while (pos + 16 <= buf.size()) {
+      const uint32_t ino = rd_le32(buf.data() + pos);
+      const uint32_t type = rd_le32(buf.data() + pos + 4);
+      const uint32_t nlen = rd_le32(buf.data() + pos + 8);
+      const uint32_t esz = rd_le32(buf.data() + pos + 12);
+      if (esz < 16 || pos + esz > buf.size())
+        break;
+      if (ino != 0 && nlen > 0 && 16u + nlen <= esz) {
+        std::string nm(reinterpret_cast<const char *>(buf.data() + pos + 16),
+                       nlen);
+        out.push_back({ino, type, std::move(nm)});
+      }
+      pos += esz;
+    }
+    return out;
+  }
+
+  bool walk_dir(uint32_t ino, const std::string &prefix, int depth,
+                std::string &err) {
+    if (depth > 48) {
+      err = "PFS directory nesting too deep";
+      return false;
+    }
+    std::vector<uint8_t> dbuf;
+    if (!read_inode_all(ino, dbuf, err))
+      return false;
+    for (const auto &de : parse_dirents(dbuf)) {
+      if (de.name == "." || de.name == "..")
+        continue;
+      const std::string rel =
+          prefix.empty() ? de.name : (prefix + "/" + de.name);
+      if (de.type == 3) {
+        entries_.push_back({rel, 0, true, de.ino});
+        if (!walk_dir(de.ino, rel, depth + 1, err))
+          return false;
+      } else if (de.type == 2) {
+        std::vector<uint8_t> di;
+        if (!read_dinode(de.ino, di, err))
+          return false;
+        entries_.push_back({rel, rd_le64(di.data() + 8), false, de.ino});
+      }
+    }
+    return true;
+  }
+
+  ByteSource &src_;
+  uint32_t bsz_ = 0x10000u;
+  uint64_t inode_start_blk_ = 1;
+  uint64_t inode_count_ = 0;
+  uint64_t inode_blocks_ = 0;
+  uint32_t dinode_sz_ = 0x2C8u;
+  uint32_t inodes_per_blk_ = 1;
+  bool is_s32_ = true;
+  std::vector<PfsEntry> entries_;
+};
+
+class PfsChildSource final : public ByteSource {
+public:
+  PfsChildSource(UnsignedPfsReader *rd, uint32_t ino, uint64_t sz)
+      : rd_(rd), ino_(ino), sz_(sz) {}
+  uint64_t size() const override { return sz_; }
+  bool read(uint64_t off, uint8_t *dst, size_t len) override {
+    return rd_->read_inode_range(ino_, sz_, off, dst, len);
+  }
+
+private:
+  UnsignedPfsReader *rd_;
+  uint32_t ino_;
+  uint64_t sz_;
+};
+
 // Locate the PFSC payload inside an unsigned PFS (.ffpfsc) image:
 // FfpfscImage places DinodeS32 #3 (inode 3 at offset 0x10000 + 3 * 0x2C8) with
 // size at +0x08 and first direct block at +0x6C+32 (0x8C), or we scan for
@@ -1281,13 +1631,62 @@ Ps5ImageInspectResult inspect_source(ByteSource &src, int depth,
   }
   if (res.format == Ps5ImageFormat::Pfs) {
     PfscStream pfsc;
-    if (!open_ffpfsc_payload(src, pfsc, res.error))
+    std::string pfsc_err;
+    if (open_ffpfsc_payload(src, pfsc, pfsc_err)) {
+      PfscByteSource inner(std::move(pfsc));
+      auto sub = inspect_source(inner, depth + 1, out_icon_png);
+      sub.format = Ps5ImageFormat::Pfs;
+      sub.image_size = src.size();
+      return sub;
+    }
+    UnsignedPfsReader pfs(src);
+    if (!pfs.init(res.error))
       return res;
-    PfscByteSource inner(std::move(pfsc));
-    auto sub = inspect_source(inner, depth + 1, out_icon_png);
-    sub.format = Ps5ImageFormat::Pfs;
-    sub.image_size = src.size();
-    return sub;
+    if (!pfs.find_icase("sce_sys/param.json")) {
+      for (const auto &e : pfs.entries()) {
+        if (!e.is_dir && e.size >= 16) {
+          uint8_t head[16]{};
+          if (pfs.read_inode_range(e.ino, e.size, 0, head, 16) &&
+              (ends_with_icase(e.path, ".exfat") ||
+               ends_with_icase(e.path, ".ffpfsc") ||
+               rd_le64(head + 8) == 20130315ULL)) {
+            PfsChildSource inner(&pfs, e.ino, e.size);
+            auto sub = inspect_source(inner, depth + 1, out_icon_png);
+            sub.format = Ps5ImageFormat::Pfs;
+            sub.image_size = src.size();
+            return sub;
+          }
+        }
+      }
+    }
+    const PfsEntry *pe = pfs.find_icase("sce_sys/param.json");
+    bool is_json = true;
+    if (!pe) {
+      pe = pfs.find_icase("sce_sys/param.sfo");
+      is_json = false;
+    }
+    if (pe && !pe->is_dir && pe->size <= 4 * 1024 * 1024) {
+      std::vector<uint8_t> pj(static_cast<size_t>(pe->size));
+      if (pfs.read_inode_range(pe->ino, pe->size, 0, pj.data(), pj.size())) {
+        res.meta = is_json ? parse_param_json_bytes(pj.data(), pj.size())
+                           : parse_sfo_bytes(pj.data(), pj.size());
+        res.ok = res.meta.valid;
+      }
+    }
+    if (const auto *ie = pfs.find_icase("sce_sys/icon0.png");
+        ie && !ie->is_dir && ie->size <= 8 * 1024 * 1024) {
+      res.has_icon = true;
+      if (out_icon_png) {
+        out_icon_png->resize(static_cast<size_t>(ie->size));
+        if (!pfs.read_inode_range(ie->ino, ie->size, 0, out_icon_png->data(),
+                                  out_icon_png->size())) {
+          out_icon_png->clear();
+        }
+      }
+    }
+    if (!res.ok && res.error.empty())
+      res.error = "No sce_sys/param.json in PFS image";
+    return res;
   }
   res.error = "Unrecognized PS5 image format";
   return res;
@@ -1341,26 +1740,31 @@ bool extract_source(ByteSource &src, const std::string &dest_dir,
   }
   if (fmt == Ps5ImageFormat::Pfs) {
     PfscStream pfsc;
-    if (!open_ffpfsc_payload(src, pfsc, err))
-      return false;
-    const std::string tmp_img = dest_dir + "/.__pfsc_decoded.img";
-    (void)ensure_dir_recursive(dest_dir);
-    if (!pfsc.decode_to_file(tmp_img, progress, cancel, err)) {
+    std::string pfsc_err;
+    if (open_ffpfsc_payload(src, pfsc, pfsc_err)) {
+      const std::string tmp_img = dest_dir + "/.__pfsc_decoded.img";
+      (void)ensure_dir_recursive(dest_dir);
+      if (!pfsc.decode_to_file(tmp_img, progress, cancel, err)) {
+        (void)::unlink(tmp_img.c_str());
+        return false;
+      }
+      const int tfd = ::open(tmp_img.c_str(), O_RDONLY);
+      struct stat tst {};
+      bool ok = false;
+      if (tfd >= 0 && ::fstat(tfd, &tst) == 0) {
+        FdSource inner_src(tfd, static_cast<uint64_t>(tst.st_size));
+        ok = extract_source(inner_src, dest_dir, progress, cancel, depth + 1,
+                            err);
+      }
+      if (tfd >= 0)
+        ::close(tfd);
       (void)::unlink(tmp_img.c_str());
+      return ok;
+    }
+    UnsignedPfsReader pfs(src);
+    if (!pfs.init(err))
       return false;
-    }
-    const int tfd = ::open(tmp_img.c_str(), O_RDONLY);
-    struct stat tst {};
-    bool ok = false;
-    if (tfd >= 0 && ::fstat(tfd, &tst) == 0) {
-      FdSource inner_src(tfd, static_cast<uint64_t>(tst.st_size));
-      ok = extract_source(inner_src, dest_dir, progress, cancel, depth + 1,
-                          err);
-    }
-    if (tfd >= 0)
-      ::close(tfd);
-    (void)::unlink(tmp_img.c_str());
-    return ok;
+    return pfs.extract_to_dir(dest_dir, progress, cancel, err);
   }
   err = "Unrecognized PS5 image format";
   return false;
@@ -1458,6 +1862,7 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
     // Destroy items & owned_sources before readers (reverse declaration order).
     std::vector<std::unique_ptr<ExfatReader>> owned_exfat;
     std::vector<std::unique_ptr<Ufs2Reader>> owned_ufs2;
+    std::vector<std::unique_ptr<UnsignedPfsReader>> owned_pfs;
     std::vector<std::unique_ptr<ByteSource>> owned_sources;
     std::vector<Ps5ImageStreamEntry> items;
     ~SessionImpl() override {
@@ -1465,6 +1870,7 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
       owned_sources.clear();
       owned_exfat.clear();
       owned_ufs2.clear();
+      owned_pfs.clear();
       if (fd >= 0)
         ::close(fd);
     }
@@ -1541,12 +1947,55 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
     }
     if (fmt == Ps5ImageFormat::Pfs) {
       PfscStream pfsc;
-      if (!open_ffpfsc_payload(*cur, pfsc, err_out))
+      std::string pfsc_err;
+      if (open_ffpfsc_payload(*cur, pfsc, pfsc_err)) {
+        auto next_src = std::make_unique<PfscByteSource>(std::move(pfsc));
+        cur = next_src.get();
+        sess->owned_sources.push_back(std::move(next_src));
+        continue;
+      }
+      auto pfs = std::make_unique<UnsignedPfsReader>(*cur);
+      if (!pfs->init(err_out))
         return nullptr;
-      auto next_src = std::make_unique<PfscByteSource>(std::move(pfsc));
-      cur = next_src.get();
-      sess->owned_sources.push_back(std::move(next_src));
-      continue;
+      if (!pfs->find_icase("sce_sys/param.json")) {
+        const PfsEntry *wrapped = nullptr;
+        for (const auto &e : pfs->entries()) {
+          if (!e.is_dir && e.size >= 16) {
+            uint8_t head[16]{};
+            if (pfs->read_inode_range(e.ino, e.size, 0, head, 16) &&
+                (ends_with_icase(e.path, ".exfat") ||
+                 ends_with_icase(e.path, ".ffpfsc") ||
+                 rd_le64(head + 8) == 20130315ULL)) {
+              wrapped = &e;
+              break;
+            }
+          }
+        }
+        if (wrapped) {
+          auto next_src = std::make_unique<PfsChildSource>(
+              pfs.get(), wrapped->ino, wrapped->size);
+          sess->owned_pfs.push_back(std::move(pfs));
+          cur = next_src.get();
+          sess->owned_sources.push_back(std::move(next_src));
+          continue;
+        }
+      }
+      UnsignedPfsReader *pfs_ptr = pfs.get();
+      sess->owned_pfs.push_back(std::move(pfs));
+      for (const auto &e : pfs_ptr->entries()) {
+        if (e.is_dir) {
+          sess->items.push_back({e.path, 0, true, {}});
+          continue;
+        }
+        const uint32_t ino = e.ino;
+        const uint64_t sz = e.size;
+        sess->items.push_back(
+            {e.path, sz, false,
+             [pfs_ptr, ino, sz](uint64_t off, uint8_t *dst, size_t len) {
+               return pfs_ptr->read_inode_range(ino, sz, off, dst, len);
+             }});
+      }
+      return sess;
     }
     if (fmt == Ps5ImageFormat::Ufs2) {
       auto u2 = std::make_unique<Ufs2Reader>(*cur);

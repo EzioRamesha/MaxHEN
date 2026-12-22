@@ -86,6 +86,15 @@ uint64_t rd_le64(const uint8_t *p) {
   return static_cast<uint64_t>(rd_le32(p)) |
          (static_cast<uint64_t>(rd_le32(p + 4)) << 32);
 }
+uint32_t rd_be32(const uint8_t *p) {
+  return (static_cast<uint32_t>(p[0]) << 24) |
+         (static_cast<uint32_t>(p[1]) << 16) |
+         (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
+}
+uint64_t rd_be64(const uint8_t *p) {
+  return (static_cast<uint64_t>(rd_be32(p)) << 32) |
+         static_cast<uint64_t>(rd_be32(p + 4));
+}
 
 // ---- FlatPathTable (three-lane sponge over upper-cased ASCII path) ----------
 uint64_t rotl64(uint64_t x, int n) { return (x << n) | (x >> (64 - n)); }
@@ -650,6 +659,66 @@ std::string normalize_pfs_content_version(const std::string &raw) {
   return "01.000.000";
 }
 
+bool iequals_ascii(const std::string &a, const char *b) {
+  const size_t blen = std::strlen(b);
+  if (a.size() != blen)
+    return false;
+  for (size_t i = 0; i < blen; ++i) {
+    if (std::tolower(static_cast<unsigned char>(a[i])) !=
+        std::tolower(static_cast<unsigned char>(b[i])))
+      return false;
+  }
+  return true;
+}
+
+bool starts_with_icase(const std::string &s, const char *prefix) {
+  const size_t plen = std::strlen(prefix);
+  if (s.size() < plen)
+    return false;
+  for (size_t i = 0; i < plen; ++i) {
+    if (std::tolower(static_cast<unsigned char>(s[i])) !=
+        std::tolower(static_cast<unsigned char>(prefix[i])))
+      return false;
+  }
+  return true;
+}
+
+bool is_excluded_dump_leftover(const std::string &rel) {
+  if (rel.empty())
+    return false;
+  const size_t slash = rel.find_last_of('/');
+  const std::string base =
+      (slash == std::string::npos) ? rel : rel.substr(slash + 1);
+  if (base.size() >= 2 && base[0] == '.' && base[1] == '_')
+    return true;
+  if (iequals_ascii(rel, "entitlements.txt") ||
+      iequals_ascii(rel, "entitlement_key.dat") ||
+      iequals_ascii(rel, "decrypted") ||
+      starts_with_icase(rel, "decrypted/") ||
+      iequals_ascii(rel, "_DUBLEX_") ||
+      starts_with_icase(rel, "_DUBLEX_/") ||
+      iequals_ascii(rel, "Engine/Saved") ||
+      starts_with_icase(rel, "Engine/Saved/") ||
+      iequals_ascii(rel, "ampr_emu.index") ||
+      iequals_ascii(rel, "fakelib/ampr_emu.index") ||
+      iequals_ascii(rel, "fakelib/libSceAmpr.sprx") ||
+      iequals_ascii(rel, "sce_sys/lem_notification.dat") ||
+      iequals_ascii(rel, "playgo-languages") ||
+      starts_with_icase(rel, "playgo-languages/")) {
+    return true;
+  }
+  // Strip */Saved/Config/*/*.ini left behind by Unreal Engine dumps.
+  const size_t p1 = rel.find('/');
+  if (p1 != std::string::npos) {
+    const std::string sub = rel.substr(p1 + 1);
+    if (starts_with_icase(sub, "Saved/Config/") && sub.size() > 4 &&
+        iequals_ascii(sub.substr(sub.size() - 4), ".ini")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool collect_tree(const std::string &root, const std::string &rel_prefix,
                   std::vector<std::string> &dirs,
                   std::vector<SourceItem> &files) {
@@ -665,8 +734,7 @@ bool collect_tree(const std::string &root, const std::string &rel_prefix,
       continue;
     const std::string rel =
         rel_prefix.empty() ? de->d_name : (rel_prefix + "/" + de->d_name);
-    if (rel == "entitlements.txt" || rel == "entitlement_key.dat" ||
-        rel == "decrypted")
+    if (is_excluded_dump_leftover(rel))
       continue;
     const std::string abs = root + "/" + rel;
     struct stat st {};
@@ -1855,25 +1923,229 @@ std::vector<uint8_t> make_playgo_chunk(const std::string &cid,
   return d;
 }
 
+std::array<uint8_t, 20> sha1_digest(const uint8_t *data, size_t len) {
+  auto rol32 = [](uint32_t v, int b) -> uint32_t {
+    return (v << b) | (v >> (32 - b));
+  };
+  uint32_t h0 = 0x67452301u, h1 = 0xEFCDAB89u, h2 = 0x98BADCFEu,
+           h3 = 0x10325476u, h4 = 0xC3D2E1F0u;
+  const uint64_t bit_len = static_cast<uint64_t>(len) * 8ULL;
+  std::vector<uint8_t> msg(data, data + len);
+  msg.push_back(0x80);
+  while ((msg.size() % 64) != 56)
+    msg.push_back(0);
+  for (int i = 7; i >= 0; --i)
+    msg.push_back(static_cast<uint8_t>((bit_len >> (i * 8)) & 0xFFu));
+  for (size_t off = 0; off < msg.size(); off += 64) {
+    uint32_t w[80]{};
+    for (int i = 0; i < 16; ++i)
+      w[i] = rd_be32(msg.data() + off + static_cast<size_t>(i) * 4);
+    for (int i = 16; i < 80; ++i)
+      w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    uint32_t a = h0, b = h1, c = h2, d = h3, e = h4;
+    for (int i = 0; i < 80; ++i) {
+      uint32_t f = 0, k = 0;
+      if (i < 20) {
+        f = (b & c) | ((~b) & d);
+        k = 0x5A827999u;
+      } else if (i < 40) {
+        f = b ^ c ^ d;
+        k = 0x6ED9EBA1u;
+      } else if (i < 60) {
+        f = (b & c) | (b & d) | (c & d);
+        k = 0x8F1BBCDCu;
+      } else {
+        f = b ^ c ^ d;
+        k = 0xCA62C1D6u;
+      }
+      const uint32_t temp = rol32(a, 5) + f + e + k + w[i];
+      e = d;
+      d = c;
+      c = rol32(b, 30);
+      b = a;
+      a = temp;
+    }
+    h0 += a;
+    h1 += b;
+    h2 += c;
+    h3 += d;
+    h4 += e;
+  }
+  std::array<uint8_t, 20> out{};
+  wr_be32(out.data() + 0, h0);
+  wr_be32(out.data() + 4, h1);
+  wr_be32(out.data() + 8, h2);
+  wr_be32(out.data() + 12, h3);
+  wr_be32(out.data() + 16, h4);
+  return out;
+}
+
+bool is_complete_sce_version(const uint8_t *records, size_t len) {
+  if (len == 0)
+    return false;
+  size_t off = 0;
+  int count = 0;
+  while (off < len) {
+    if (len - off < 5 || records[off] != 0 || records[off + 1] != 0)
+      return false;
+    const uint16_t payload_sz = rd_le16(records + off + 2);
+    const size_t rec_sz = static_cast<size_t>(payload_sz) + 4u;
+    if (payload_sz < 18 || rec_sz > len - off || records[off + 4] != 8)
+      return false;
+    const size_t name_sz = static_cast<size_t>(payload_sz) - 17u;
+    const uint8_t *name = records + off + 5;
+    if (name_sz == 0 || name[name_sz - 1] != ':')
+      return false;
+    for (size_t i = 0; i < name_sz; ++i) {
+      if (name[i] < 0x20 || name[i] > 0x7E)
+        return false;
+    }
+    const size_t voff = off + 5 + name_sz;
+    const size_t len1 = (voff < len) ? std::min<size_t>(8, len - voff) : 0;
+    const size_t len2 =
+        (voff + 8 < len) ? std::min<size_t>(8, len - (voff + 8)) : 0;
+    if (len1 != len2 ||
+        (len1 > 0 && std::memcmp(records + voff, records + voff + 8, len1) != 0))
+      return false;
+    off += rec_sz;
+    ++count;
+  }
+  return count > 0;
+}
+
+uint64_t extract_self_sdk_version(const uint8_t *buf, size_t len) {
+  if (len < 0x20)
+    return 0;
+  const uint32_t magic = rd_le32(buf);
+  if (magic != 0x1D3D154Fu && magic != 0xEEF51454u)
+    return 0;
+  const uint64_t boundary = rd_le64(buf + 0x10);
+  if (boundary < 0x20 || boundary > len)
+    return 0;
+  const size_t start =
+      (boundary > 0x0Fu) ? static_cast<size_t>(boundary - 0x0Fu) : 0u;
+  if (len - start > 1024u * 1024u)
+    return 0;
+  const size_t local_b = static_cast<size_t>(boundary) - start;
+  const size_t max_bt = std::min<size_t>(0x0Fu, local_b);
+  for (size_t bt = 0; bt <= max_bt; ++bt) {
+    const uint8_t *recs = buf + start + local_b - bt;
+    const size_t rlen = len - (start + local_b - bt);
+    if (!is_complete_sce_version(recs, rlen))
+      continue;
+    uint64_t highest = 0;
+    size_t off = 0;
+    while (off < rlen) {
+      const uint16_t payload_sz = rd_le16(recs + off + 2);
+      const size_t voff = off + 5 + static_cast<size_t>(payload_sz) - 17u;
+      if (voff + 8 <= rlen)
+        highest = std::max(highest, rd_be64(recs + voff));
+      off += static_cast<size_t>(payload_sz) + 4u;
+    }
+    return highest & 0xFFFF000000000000ULL;
+  }
+  return 0;
+}
+
+bool repair_self_bytes(std::vector<uint8_t> &buf) {
+  if (buf.size() < 0x20)
+    return false;
+  const uint32_t magic = rd_le32(buf.data());
+  const bool rewrite = (magic == 0x1D3D154Fu);
+  if (!rewrite && magic != 0xEEF51454u)
+    return false;
+  bool changed = false;
+  if (rewrite) {
+    wr_le32(buf.data(), 0xEEF51454u);
+    changed = true;
+  }
+  const uint64_t boundary = rd_le64(buf.data() + 0x10);
+  if (boundary >= 0x20 && boundary <= buf.size()) {
+    const size_t start =
+        (boundary > 0x0Fu) ? static_cast<size_t>(boundary - 0x0Fu) : 0u;
+    if (buf.size() - start <= 1024u * 1024u) {
+      const size_t local_b = static_cast<size_t>(boundary) - start;
+      const size_t max_bt = std::min<size_t>(0x0Fu, local_b);
+      for (size_t bt = 0; bt <= max_bt; ++bt) {
+        const size_t rec_off = start + local_b - bt;
+        if (is_complete_sce_version(buf.data() + rec_off,
+                                    buf.size() - rec_off)) {
+          if (bt > 0) {
+            buf.insert(buf.begin() + static_cast<std::ptrdiff_t>(rec_off), bt,
+                       0);
+            changed = true;
+          }
+          break;
+        }
+      }
+    }
+  }
+  return changed;
+}
+
+uint64_t playgo_rol64(uint64_t v, int bits) {
+  return (v << bits) | (v >> (64 - bits));
+}
+
+void playgo_mix(uint64_t &a, uint64_t &b, uint64_t &c) {
+  constexpr uint64_t kHashMix = 0x8000000080008081ULL;
+  const uint64_t x = playgo_rol64(playgo_rol64(c ^ b, 5) ^ a, 53);
+  const uint64_t y = playgo_rol64(playgo_rol64(c ^ a, 17) ^ b, 11);
+  const uint64_t z = playgo_rol64(playgo_rol64(b ^ a, 1) ^ c, 59);
+  a = (~y & z) ^ x ^ kHashMix;
+  b = (~z & x) ^ y;
+  c = (~x & y) ^ z;
+}
+
+uint64_t playgo_path_hash(const std::string &path, uint64_t seed, uint64_t key) {
+  std::string upper = path;
+  for (char &ch : upper) {
+    if (ch >= 'a' && ch <= 'z')
+      ch = static_cast<char>(ch - 0x20);
+  }
+  uint64_t a = seed, b = playgo_rol64(seed, 11), c = playgo_rol64(seed, 23);
+  uint64_t tail = 0;
+  if (!upper.empty()) {
+    const size_t blocks = (upper.size() - 1) / 8;
+    const size_t rest = (upper.size() - 1) % 8;
+    for (size_t i = 0; i < blocks; ++i) {
+      a ^= rd_le64(reinterpret_cast<const uint8_t *>(upper.data() + i * 8));
+      playgo_mix(a, b, c);
+    }
+    const uint8_t *tb =
+        reinterpret_cast<const uint8_t *>(upper.data() + blocks * 8);
+    for (int i = static_cast<int>(rest); i >= 0; --i)
+      tail = (tail << 8) | tb[i];
+  }
+  a = tail ^ a ^ key;
+  playgo_mix(a, b, c);
+  return a;
+}
+
 std::vector<uint8_t> make_playgo_ficm(uint32_t file_count) {
-  std::vector<uint8_t> d(16u + file_count, 0);
+  const uint32_t tbl = file_count * 2u;
+  std::vector<uint8_t> d(16u + tbl, 0);
   wr_le32(d.data(), 1);
   wr_le32(d.data() + 8, 16);
-  wr_le32(d.data() + 12, file_count);
+  wr_le32(d.data() + 12, tbl);
   return d;
 }
 
-std::vector<uint8_t> make_playgo_hash_table(uint32_t chunk_count) {
-  static constexpr uint8_t kPrefix[16] = {0x51, 0x4F, 0xA2, 0x26, 0xAB, 0x8A,
-                                          0xCA, 0x92, 0x4D, 0xC4, 0x1B, 0xA4,
-                                          0x61, 0xB7, 0xBB, 0x09};
-  static constexpr uint8_t kEntries[5][8] = {
-      {0x8E, 0x54, 0xCB, 0x4D, 0x4A, 0xF6, 0x30, 0x0E},
-      {0xF2, 0xBF, 0xF6, 0x27, 0xB9, 0x8F, 0x88, 0x53},
-      {0xCB, 0xDC, 0xC6, 0x3E, 0xEC, 0xB3, 0xC4, 0xAE},
-      {0x0B, 0xF4, 0xE9, 0xC5, 0xDA, 0xF8, 0xC9, 0xAE},
-      {0x4C, 0xF7, 0x0C, 0x08, 0x17, 0x4D, 0xCB, 0xD3}};
-  const uint32_t tbl = chunk_count * 8u;
+std::vector<uint8_t>
+make_playgo_hash_table(const std::vector<InnerFilePlan> &files,
+                       uint32_t &out_count) {
+  constexpr uint64_t kSeed = 0x92CA8AAB26A24F51ULL;
+  constexpr uint64_t kKey = 0x09BBB761A41BC44DULL;
+  std::vector<uint64_t> hashes;
+  hashes.reserve(files.size());
+  for (const auto &pf : files) {
+    if (!pf.rel_path.empty())
+      hashes.push_back(playgo_path_hash(pf.rel_path, kSeed, kKey));
+  }
+  std::sort(hashes.begin(), hashes.end());
+  hashes.erase(std::unique(hashes.begin(), hashes.end()), hashes.end());
+  out_count = static_cast<uint32_t>(hashes.size());
+  const uint32_t tbl = out_count * 8u;
   std::vector<uint8_t> d(0x38u + tbl, 0);
   wr_le32(d.data(), 1);
   wr_le32(d.data() + 4, 0x08000000u);
@@ -1883,11 +2155,11 @@ std::vector<uint8_t> make_playgo_hash_table(uint32_t chunk_count) {
   d[0x19] = 'F';
   d[0x1A] = 'L';
   d[0x1B] = 'T';
-  wr_le32(d.data() + 0x24, chunk_count);
-  std::memcpy(d.data() + 0x28, kPrefix, 16);
-  for (uint32_t i = 0; i < chunk_count; ++i)
-    std::memcpy(d.data() + 0x38u + i * 8u, kEntries[std::min<uint32_t>(i, 4)],
-                8);
+  wr_le32(d.data() + 0x24, out_count);
+  wr_le64(d.data() + 0x28, kSeed);
+  wr_le64(d.data() + 0x30, kKey);
+  for (uint32_t i = 0; i < out_count; ++i)
+    wr_le64(d.data() + 0x38u + i * 8u, hashes[i]);
   return d;
 }
 
@@ -1978,10 +2250,7 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
           (sl == std::string::npos) ? e.rel_path : e.rel_path.substr(sl + 1);
       if (is_fs_junk_name(base.c_str()))
         continue;
-      if (e.rel_path == "entitlements.txt" ||
-          e.rel_path == "entitlement_key.dat" ||
-          e.rel_path == "decrypted" ||
-          e.rel_path.rfind("decrypted/", 0) == 0)
+      if (is_excluded_dump_leftover(e.rel_path))
         continue;
       if (e.is_dir) {
         raw_dirs.push_back(e.rel_path);
@@ -2000,6 +2269,36 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
   } else if (!collect_tree(opts.source_dir, "", raw_dirs, raw_files)) {
     res.error = "Cannot scan source directory";
     return res;
+  }
+
+  // Exclude Unreal <Project>/Saved when <Project>/Content/Paks exists.
+  {
+    std::vector<std::string> ue_saved_prefixes;
+    for (const auto &d : raw_dirs) {
+      const size_t sl = d.find('/');
+      if (sl != std::string::npos &&
+          iequals_ascii(d.substr(sl + 1), "Content/Paks")) {
+        ue_saved_prefixes.push_back(d.substr(0, sl) + "/Saved");
+      }
+    }
+    if (!ue_saved_prefixes.empty()) {
+      auto is_ue_saved = [&](const std::string &p) {
+        for (const auto &pref : ue_saved_prefixes) {
+          if (iequals_ascii(p, pref.c_str()) ||
+              starts_with_icase(p, (pref + "/").c_str()))
+            return true;
+        }
+        return false;
+      };
+      raw_dirs.erase(
+          std::remove_if(raw_dirs.begin(), raw_dirs.end(), is_ue_saved),
+          raw_dirs.end());
+      raw_files.erase(std::remove_if(raw_files.begin(), raw_files.end(),
+                                     [&](const SourceItem &it) {
+                                       return is_ue_saved(it.rel_path);
+                                     }),
+                      raw_files.end());
+    }
   }
 
   struct MetaSource {
@@ -2089,6 +2388,66 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
       cJSON_AddStringToObject(en, "titleName", opts.title_override.c_str());
       mutated = true;
     }
+    // Hardening from PSVIETHOA-FPKG-Builder ParamJsonPatch:
+    // normalize applicationDrmType -> "standard", clear versionFileUri,
+    // and strip unknown SDK keys (e.g. flexContent).
+    if (const char *d =
+            max_cjson::string_item(root.get(), "applicationDrmType")) {
+      if (std::string(d) != "standard") {
+        cJSON_DeleteItemFromObjectCaseSensitive(root.get(),
+                                                "applicationDrmType");
+        cJSON_AddStringToObject(root.get(), "applicationDrmType", "standard");
+        mutated = true;
+      }
+    }
+    if (const char *uri =
+            max_cjson::string_item(root.get(), "versionFileUri")) {
+      if (uri[0] != '\0') {
+        cJSON_DeleteItemFromObjectCaseSensitive(root.get(), "versionFileUri");
+        cJSON_AddStringToObject(root.get(), "versionFileUri", "");
+        mutated = true;
+      }
+    }
+    if (cJSON_HasObjectItem(root.get(), "flexContent")) {
+      cJSON_DeleteItemFromObjectCaseSensitive(root.get(), "flexContent");
+      mutated = true;
+    }
+    // Extract sdkVersion from eboot.bin .sceversion trailer if missing/zero.
+    {
+      const char *cur_sdk = max_cjson::string_item(root.get(), "sdkVersion");
+      const bool sdk_zero =
+          (!cur_sdk || cur_sdk[0] == '\0' ||
+           std::strtoull(cur_sdk, nullptr, 0) == 0ULL);
+      if (sdk_zero) {
+        for (const auto &it : inner_items) {
+          if (iequals_ascii(it.rel_path, "eboot.bin") &&
+              it.size >= 0x20 && it.size <= 128ULL * 1024 * 1024) {
+            std::vector<uint8_t> eb;
+            bool ok = false;
+            if (!it.abs_path.empty())
+              ok = read_file_all(it.abs_path, eb);
+            else if (it.stream_read) {
+              eb.resize(static_cast<size_t>(it.size));
+              ok = it.stream_read(0, eb.data(), eb.size());
+            }
+            if (ok) {
+              const uint64_t sv = extract_self_sdk_version(eb.data(), eb.size());
+              if (sv != 0) {
+                char sbuf[16]{};
+                std::snprintf(sbuf, sizeof(sbuf), "0x%08llX",
+                              static_cast<unsigned long long>((sv >> 32) &
+                                                              0xFFFFFFFFULL));
+                cJSON_DeleteItemFromObjectCaseSensitive(root.get(),
+                                                        "sdkVersion");
+                cJSON_AddStringToObject(root.get(), "sdkVersion", sbuf);
+                mutated = true;
+              }
+            }
+            break;
+          }
+        }
+      }
+    }
     if (mutated) {
       char *printed = cJSON_PrintUnformatted(root.get());
       if (printed) {
@@ -2147,6 +2506,11 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
           it.inline_data = std::move(fself_bytes);
           it.size = it.inline_data.size();
         }
+      } else if (loaded && repair_self_bytes(elf_bytes)) {
+        it.inline_data = std::move(elf_bytes);
+        it.abs_path.clear();
+        it.stream_read = nullptr;
+        it.size = it.inline_data.size();
       }
     }
   }
@@ -2436,6 +2800,19 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
       cleanup_part();
       return res;
     }
+    if ((kv.first == 0x1480u || kv.first == 0x14A0u) &&
+        kv.second.data.size() >= 0x60u &&
+        rd_be32(kv.second.data.data()) == 0xB228C60Au &&
+        rd_be32(kv.second.data.data() + 4) == 1u &&
+        rd_be64(kv.second.data.data() + 8) == kv.second.data.size()) {
+      std::vector<uint8_t> zeroed = kv.second.data;
+      std::memset(zeroed.data() + 0x1C, 0, 20);
+      const auto dg = sha1_digest(zeroed.data(), zeroed.size());
+      if (std::memcmp(kv.second.data.data() + 0x1C, dg.data(), 20) != 0) {
+        std::memcpy(kv.second.data.data() + 0x1C, dg.data(), 20);
+        kv.second.abs_path.clear();
+      }
+    }
   }
   {
     MetaSource idig{};
@@ -2447,7 +2824,6 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
     meta_map[kIdImageDigests] = std::move(idig);
   }
   const uint64_t mount_sz = kFihSize + outer.pfs_size;
-  const uint32_t pg_fcount = static_cast<uint32_t>(plan.files.size() + 3);
   if (meta_map.find(kIdPlayGoChunk) == meta_map.end()) {
     auto ch = make_playgo_chunk(cid, stored_size, mount_sz - stored_size);
     meta_map[kIdPlayGoChunk] = {kIdPlayGoChunk, "", ch.size(), std::move(ch)};
@@ -2497,13 +2873,36 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
     lic[0x56u] = upgradable ? 2u : 3u; // 2=upgradable, 3=standard (CHANGES.md)
     meta_map[0x0400u] = {0x0400u, "", lic.size(), std::move(lic)};
   }
-  if (meta_map.find(kIdPlayGoHashTable) == meta_map.end()) {
-    auto ht = make_playgo_hash_table(pg_fcount / 2u);
+  auto is_valid_flt = [](const std::vector<uint8_t> &d, uint32_t &fcount) {
+    if (d.size() < 0x38u || rd_le32(d.data()) != 1u ||
+        rd_le32(d.data() + 8) != 0x38u ||
+        std::memcmp(d.data() + 0x18, "\x7f" "FLT", 4) != 0)
+      return false;
+    fcount = rd_le32(d.data() + 0x24);
+    const uint32_t tbl = rd_le32(d.data() + 12);
+    return tbl == fcount * 8u && d.size() == 0x38u + tbl;
+  };
+  auto is_valid_ficm = [](const std::vector<uint8_t> &d, uint32_t fcount) {
+    return d.size() >= 16u && rd_le32(d.data()) == 1u &&
+           rd_le32(d.data() + 8) == 16u &&
+           rd_le32(d.data() + 12) == fcount * 2u &&
+           d.size() == 16u + fcount * 2u;
+  };
+  bool need_pg_tables = meta_map.find(kIdPlayGoHashTable) == meta_map.end() ||
+                        meta_map.find(kIdPlayGoFicm) == meta_map.end();
+  if (!need_pg_tables) {
+    uint32_t flt_count = 0;
+    if (!is_valid_flt(meta_map[kIdPlayGoHashTable].data, flt_count) ||
+        !is_valid_ficm(meta_map[kIdPlayGoFicm].data, flt_count)) {
+      need_pg_tables = true;
+    }
+  }
+  if (need_pg_tables) {
+    uint32_t pg_count = 0;
+    auto ht = make_playgo_hash_table(plan.files, pg_count);
+    auto fc = make_playgo_ficm(pg_count);
     meta_map[kIdPlayGoHashTable] = {kIdPlayGoHashTable, "", ht.size(),
                                     std::move(ht)};
-  }
-  if (meta_map.find(kIdPlayGoFicm) == meta_map.end()) {
-    auto fc = make_playgo_ficm(pg_fcount);
     meta_map[kIdPlayGoFicm] = {kIdPlayGoFicm, "", fc.size(), std::move(fc)};
   }
 

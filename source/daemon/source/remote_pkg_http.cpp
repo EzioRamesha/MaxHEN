@@ -324,7 +324,7 @@ void maybe_trigger_post_task_power();
 FsTaskQueue &fs_task_queue() {
   static FsTaskQueue q([]() {
     FsTaskHooks h;
-    auto make_arch_prog = [](bool tr) -> ArchiveProgress {
+    auto make_arch_prog = [](bool tr) -> http::ArchiveProgress {
       if (!tr)
         return {};
       return {
@@ -1332,19 +1332,19 @@ void stream_pkg_range(int fd, const std::string &file_path, uint64_t offset,
             "HTTP/1.1 200 OK\r\nContent-Type: %s\r\n"
             "Content-Length: %llu\r\nCache-Control: public, max-age=300\r\n"
             "Connection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
-            ctype, size)
+            ctype, static_cast<unsigned long long>(size))
       : std::snprintf(
             hdr, sizeof(hdr),
             "HTTP/1.1 200 OK\r\nContent-Type: %s\r\n"
-            "Content-Length: %u\r\nContent-Disposition: attachment; filename=\"%s\"\r\n"
+            "Content-Length: %llu\r\nContent-Disposition: attachment; filename=\"%s\"\r\n"
             "Connection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
-            ctype, size, attach_name.c_str());
+            ctype, static_cast<unsigned long long>(size), attach_name.c_str());
   if (hn <= 0 || !FsTaskQueue::write_all_fd(fd, hdr, static_cast<size_t>(hn))) {
     ::close(in_fd);
     return;
   }
   std::vector<uint8_t> buf(65536);
-  uint32_t rem = size;
+  uint64_t rem = size;
   while (rem > 0) {
     const size_t to_read = rem > buf.size() ? buf.size() : static_cast<size_t>(rem);
     const ssize_t n = ::read(in_fd, buf.data(), to_read);
