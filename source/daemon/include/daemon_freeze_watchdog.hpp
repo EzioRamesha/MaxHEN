@@ -36,6 +36,7 @@ public:
 
 private:
   bool seen_shellui_hb_ = false;
+  bool seen_game_live_ = false;
   uint64_t last_shellui_hb_ms_ = 0;
   uint64_t shellui_stall_since_ms_ = 0;
   uint64_t game_stall_since_ms_ = 0;

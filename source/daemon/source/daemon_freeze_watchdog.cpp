@@ -33,6 +33,7 @@ FreezeEvalResult FreezePolicy::evaluate(const FreezeEvalInput &in) {
   if (in.is_sleeping) {
     shellui_stall_since_ms_ = 0;
     game_stall_since_ms_ = 0;
+    seen_game_live_ = false;
     return res;
   }
 
@@ -46,8 +47,14 @@ FreezeEvalResult FreezePolicy::evaluate(const FreezeEvalInput &in) {
     }
   }
 
-  if (in.big_app_running && !in.game_render_live && seen_shellui_hb_ &&
-      shellui_stall_since_ms_ != 0) {
+  if (!in.big_app_running) {
+    seen_game_live_ = false;
+    game_stall_since_ms_ = 0;
+  } else if (in.game_render_live) {
+    seen_game_live_ = true;
+    game_stall_since_ms_ = 0;
+  } else if (seen_game_live_ ||
+             (seen_shellui_hb_ && shellui_stall_since_ms_ != 0)) {
     if (game_stall_since_ms_ == 0)
       game_stall_since_ms_ = in.now_ms;
   } else {
@@ -92,6 +99,7 @@ uint64_t FreezePolicy::current_shellui_stall_ms(uint64_t now_ms) const {
 
 void FreezePolicy::reset() {
   seen_shellui_hb_ = false;
+  seen_game_live_ = false;
   last_shellui_hb_ms_ = 0;
   shellui_stall_since_ms_ = 0;
   game_stall_since_ms_ = 0;
@@ -174,8 +182,9 @@ void *watchdog_worker(void *) {
       run_vfs_probe_once();
     }
 
+    const bool big_app = (get_running_bigapp_id_fast() > 0);
     const bool shellui_connected =
-        max::daemon::plugin_ui_bridge::is_client_connected();
+        !big_app && max::daemon::plugin_ui_bridge::is_client_connected();
     uint64_t hb_ns = 0;
     uint32_t hb_seq = 0;
     bool have_hb = shellui_connected &&
@@ -202,9 +211,8 @@ void *watchdog_worker(void *) {
     FreezeEvalInput in{};
     in.now_ms = now;
     in.auto_poweroff = get_auto_poweroff_on_freeze();
-    in.is_sleeping = daemon_power_state_is_sleeping() ||
-                     (get_running_bigapp_id_fast() > 0) || !shellui_connected;
-    in.big_app_running = (get_running_bigapp_id_fast() > 0);
+    in.is_sleeping = daemon_power_state_is_sleeping();
+    in.big_app_running = big_app;
     in.shellui_hb_mono_ms = have_hb ? (hb_ns / 1000000ull) : 0;
     in.game_render_live = daemon_fps_is_live();
     in.vfs_inflight_ms = vfs_inflight;

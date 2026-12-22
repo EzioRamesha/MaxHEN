@@ -433,6 +433,13 @@ bool get_auto_poweroff_on_freeze() noexcept {
 }
 
 void perform_clean_poweroff() noexcept {
+  // Hard deadline: if ftp/pbs/unmount/sceKernelPowerOff hangs on a deadlocked
+  // subsystem, force SYS_reboot(RB_POWEROFF) after 12s so user never needs
+  // a hard power-button hold.
+  (void)max::daemon::spawn_detached_with_stack([]() {
+    ::sleep(12);
+    (void)::syscall(55, 0x4000);
+  });
   max::daemon::ftp::stop();
   max::daemon::pbs::stop();
   // Quiesce active file/PKG/download writers first so no partial files remain.
