@@ -18,6 +18,7 @@
 
 #include <max/fps_dce.hpp>
 #include <max/fps_sample.h>
+#include <max/freeze_hb.h>
 #include <max/net.h>
 #include <max/settings.hpp>
 
@@ -595,6 +596,7 @@ void shellui_overlay_teardown() {
 } // namespace max::shellui
 
 void OnRender_Hook(MonoObject *instance) {
+  max_freeze_hb_touch();
   auto &rt = max::shellui::runtime();
   shellui_startup_on_render_tick();
 

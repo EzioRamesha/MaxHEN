@@ -60,6 +60,7 @@ bool sync_system_clock_ntp(int64_t *out_unix = nullptr,
 bool fps_sampler_start() noexcept;
 void fps_sampler_stop() noexcept;
 void fps_sampler_notify_state_changed() noexcept;
+bool daemon_fps_is_live() noexcept;
 
 /* Target kernel adapters backing TargetCredManager. */
 bool target_kernel_is_alive(pid_t pid) noexcept;

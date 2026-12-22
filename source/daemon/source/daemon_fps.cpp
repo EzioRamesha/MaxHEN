@@ -740,6 +740,7 @@ void run_fps_tick(FpsSamplerRuntime *rt) {
     rt->logged_vsync_fallback = false;
   }
   rt->dead_ticks = hout.dead_ticks;
+  g_fps_render_live.store(hout.valid, std::memory_order_release);
   if (hout.valid) {
     rt->window[rt->window_i] = hout.fps;
     rt->window_i = (rt->window_i + 1) % max::fps::kWindow;
@@ -845,9 +846,17 @@ void fps_sampler_stop() noexcept {
   LOG_INFO("fps sampler stopped");
 }
 
+namespace {
+std::atomic<bool> g_fps_render_live{false};
+} // namespace
+
 void fps_sampler_notify_state_changed() noexcept {
   FpsSamplerRuntime &rt = fps_runtime();
   if (rt.reactor.is_running()) {
     (void)rt.reactor.post(on_fps_wake_task, &rt);
   }
+}
+
+bool daemon_fps_is_live() noexcept {
+  return g_fps_render_live.load(std::memory_order_acquire);
 }

@@ -21,6 +21,7 @@ along with this program; see the file COPYING. If not, see
 #include <max/proc_query.h>
 #include <max/platform.h>
 #include "daemon_auto_updater.hpp"
+#include "daemon_freeze_watchdog.hpp"
 #include "browser_fullscreen.hpp"
 #include "daemon_headset.hpp"
 #include "daemon_klog.hpp"
@@ -30,6 +31,7 @@ along with this program; see the file COPYING. If not, see
 #include "game_profiles.hpp"
 #include "remote_pkg_http.hpp"
 #include <atomic>
+#include <memory>
 #include "max_thread.hpp"
 #include <dlfcn.h>
 #include <stdio.h>
@@ -125,6 +127,62 @@ static void sig_handler(int signo, siginfo_t *info, void *uctx);
 
 namespace {
 
+void timed_sync(uint32_t timeout_ms) noexcept {
+  auto done = std::make_shared<std::atomic<bool>>(false);
+  if (!max::daemon::spawn_detached_with_stack([done]() {
+        ::sync();
+        done->store(true, std::memory_order_release);
+      })) {
+    ::sync();
+    return;
+  }
+  uint32_t waited = 0;
+  while (waited < timeout_ms && !done->load(std::memory_order_acquire)) {
+    ::usleep(50 * 1000);
+    waited += 50;
+  }
+  if (!done->load(std::memory_order_acquire)) {
+    LOG_WARN("[poweroff] sync() timed out after %u ms (deadlocked mount); "
+             "continuing safe poweroff",
+             timeout_ms);
+  }
+}
+
+void on_emergency_freeze_event(const char *reason, bool severe_freeze) {
+  static std::atomic<bool> g_backup_busy{false};
+  if (g_backup_busy.exchange(true, std::memory_order_acq_rel))
+    return;
+  const std::string why = reason ? reason : "crash";
+  (void)max::daemon::spawn_detached_with_stack([why, severe_freeze]() {
+    LOG_WARN("[emergency] Triggering auto save backup (%s, severe=%d)",
+             why.c_str(), severe_freeze ? 1 : 0);
+    const bool skip_heavy_usb =
+        (why.find("USB CAM") != std::string::npos ||
+         why.find("OOM") != std::string::npos ||
+         why.find("VFS/storage") != std::string::npos);
+    int saved = 0;
+    int usb = -1;
+    if (why.find("VFS/storage") == std::string::npos &&
+        why.find("OOM") == std::string::npos) {
+      saved = max::daemon::game_profiles::sync_all_save_vault();
+      if (!skip_heavy_usb)
+        usb = max::daemon::game_profiles::mirror_vault_to_usb();
+    }
+    LOG_INFO("[emergency] Auto save backup complete (vault=%d usb=%d)",
+             saved, usb);
+    if (severe_freeze && get_auto_poweroff_on_freeze()) {
+      max_notify(1,
+                 "Freeze detected (%s)! %d saves secured%s — safe poweroff...",
+                 why.c_str(), saved, usb >= 0 ? " + USB0" : "");
+      perform_clean_poweroff();
+    } else {
+      max_notify(1, "MaxHEN Emergency Save Backup (%s): %d saves secured%s",
+                 why.c_str(), saved, usb >= 0 ? " + USB0" : "");
+    }
+    g_backup_busy.store(false, std::memory_order_release);
+  });
+}
+
 alignas(16) char g_sig_altstack[65536];
 
 void install_crash_handlers() {
@@ -178,37 +236,13 @@ bool start_daemon_services() {
   if (!max::daemon::remote_pkg_http::start())
     LOG_WARN("[daemon] Remote PKG Web UI failed to start");
 
-  max::daemon::klog::set_emergency_backup_callback(
-      [](const char *reason, bool severe_freeze) {
-        static std::atomic<bool> g_backup_busy{false};
-        if (g_backup_busy.exchange(true, std::memory_order_acq_rel))
-          return;
-        const std::string why = reason ? reason : "crash";
-        (void)max::daemon::spawn_detached_with_stack([why, severe_freeze]() {
-          LOG_WARN("[emergency] Triggering auto save backup (%s, severe=%d)",
-                   why.c_str(), severe_freeze ? 1 : 0);
-          const int saved = max::daemon::game_profiles::sync_all_save_vault();
-          const int usb = max::daemon::game_profiles::mirror_vault_to_usb();
-          ::sync();
-          LOG_INFO("[emergency] Auto save backup complete (vault=%d usb=%d)",
-                   saved, usb);
-          if (severe_freeze && get_auto_poweroff_on_freeze()) {
-            max_notify(1,
-                       "Freeze detected (%s)! %d saves backed up%s — "
-                       "powering off cleanly...",
-                       why.c_str(), saved, usb >= 0 ? " + USB0" : "");
-            ::sleep(3);
-            perform_clean_poweroff();
-          } else {
-            max_notify(1, "MaxHEN Emergency Save Backup (%s): %d saves secured%s",
-                       why.c_str(), saved, usb >= 0 ? " + USB0" : "");
-          }
-          g_backup_busy.store(false, std::memory_order_release);
-        });
-      });
+  max::daemon::klog::set_emergency_backup_callback(on_emergency_freeze_event);
 
   if (!max::daemon::klog::start())
     LOG_WARN("[daemon] klog streamer failed to start");
+
+  if (!max::daemon::freeze_watchdog::start(on_emergency_freeze_event))
+    LOG_WARN("[daemon] freeze watchdog failed to start");
 
   max::daemon::services::sync();
 
@@ -246,6 +280,7 @@ int main() {
 
   max_log_configure("MaxHEN", "/data/MaxHEN/MaxHEN.log");
   max_log_configure_crash("/data/MaxHEN/MaxHEN_crash.log");
+  max::daemon::freeze_watchdog::init_session_marker();
   /* Real linked kernel export (not a dlsym function-pointer variable). */
   max_notify_set_send(reinterpret_cast<max_notify_send_fn>(
       sceKernelSendNotificationRequest));
@@ -346,6 +381,9 @@ int main() {
   }
   LOG_INFO("StartUp thread created!! - welcome to MaxHEN");
 
+  if (max::daemon::freeze_watchdog::unclean_shutdown_detected()) {
+    max_notify(1, "Recovered from unclean shutdown — Save Vault intact");
+  }
   max::daemon::apply_startup_destination(boot_settings);
 #if !defined(__ORBIS__) && !defined(PS4)
   max::daemon::auto_updater::start_boot_check_if_enabled();
@@ -353,8 +391,11 @@ int main() {
 #endif
 
   daemon_wait_for_stack_shutdown();
+  max::daemon::freeze_watchdog::stop();
+  max::daemon::remote_pkg_http::quiesce_active_writers(1500);
   max::daemon::ntfs_mgr::unmount_all();
-  ::sync();
+  timed_sync(3000);
+  max::daemon::freeze_watchdog::clear_session_marker();
   cmd_shutdown_max_stack();
   return 0;
 }
@@ -372,20 +413,22 @@ bool get_auto_poweroff_on_freeze() noexcept {
 }
 
 void perform_clean_poweroff() noexcept {
+  // Quiesce active file/PKG/download writers first so no partial files remain.
+  max::daemon::remote_pkg_http::quiesce_active_writers(1500);
   // Flush and cleanly unmount any raw-block NTFS volumes first.
   max::daemon::ntfs_mgr::unmount_all();
-  ::sync();
-  ::sleep(1);
+  timed_sync(3000);
+  max::daemon::freeze_watchdog::clear_session_marker();
   using PowerOffFn = int (*)();
   PowerOffFn fn = reinterpret_cast<PowerOffFn>(
       ::dlsym(RTLD_DEFAULT, "sceKernelPowerOff"));
   if (fn) {
     (void)fn();
-    // Give SceSysCore up to 10s to flush SQLite DBs and cleanly unmount PFS
+    // Give SceSysCore up to 8s to flush SQLite DBs and cleanly unmount PFS
     // before falling back to raw kernel halt on a truly hung system.
-    ::sleep(10);
+    ::sleep(8);
   }
   // FreeBSD RB_POWEROFF (0x4000) | RB_HALT (0x08) via SYS_reboot (55).
-  ::sync();
+  timed_sync(1500);
   (void)::syscall(55, 0x4008);
 }

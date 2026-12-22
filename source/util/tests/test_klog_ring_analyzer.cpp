@@ -1,9 +1,13 @@
 /* Host tests for the pure KlogRingAnalyzer module. */
 #include "test_harness.h"
 
+#include "atomic_fs.hpp"
+#include "daemon_freeze_watchdog.hpp"
 #include "klog_ring_analyzer.hpp"
 
+#include <cstdio>
 #include <string>
+#include <unistd.h>
 
 namespace {
 
@@ -88,6 +92,61 @@ int test_pfs_unmount_sliding_window(void) {
   return 0;
 }
 
+int test_freeze_policy_ingame_and_sleep_guards(void) {
+  using namespace max::daemon::freeze_watchdog;
+  FreezePolicy p;
+
+  // Before first ShellUI beat: never false-trigger even if time advances.
+  TEST_ASSERT_TRUE(!p.evaluate({1000, true, false, true, 0, false, 0}).triggered);
+  TEST_ASSERT_TRUE(!p.evaluate({30000, true, false, true, 0, false, 0}).triggered);
+
+  // First live heartbeat seen at t=31000.
+  TEST_ASSERT_TRUE(!p.evaluate({31000, true, false, true, 31000, true, 0}).triggered);
+
+  // Stalls from t=32000; 17.999s is still below 18s threshold.
+  TEST_ASSERT_TRUE(!p.evaluate({32000, true, false, true, 31000, false, 0}).triggered);
+  TEST_ASSERT_TRUE(!p.evaluate({49999, true, false, true, 31000, false, 0}).triggered);
+
+  // Rest mode resets stall timers cleanly.
+  TEST_ASSERT_TRUE(!p.evaluate({50000, true, true, true, 31000, false, 0}).triggered);
+  TEST_ASSERT_TRUE(!p.evaluate({51000, true, false, true, 31000, false, 0}).triggered);
+  TEST_ASSERT_TRUE(!p.evaluate({68000, true, false, true, 31000, false, 0}).triggered);
+
+  // At >= 18s after resume while in-game & stalled -> triggers!
+  const FreezeEvalResult r1 =
+      p.evaluate({69000, true, false, true, 31000, false, 0});
+  TEST_ASSERT_TRUE(r1.triggered);
+  TEST_ASSERT_TRUE(r1.reason.find("In-game") != std::string::npos);
+
+  // VFS deadlock >= 8s triggers immediately.
+  p.reset();
+  const FreezeEvalResult r2 =
+      p.evaluate({10000, true, false, false, 0, false, 8000});
+  TEST_ASSERT_TRUE(r2.triggered);
+  TEST_ASSERT_TRUE(r2.reason.find("VFS") != std::string::npos);
+  return 0;
+}
+
+int test_atomic_write_file_roundtrip(void) {
+  const std::string path =
+      "/tmp/maxhen_atomic_test_" + std::to_string(static_cast<long>(::getpid())) +
+      ".cfg";
+  TEST_ASSERT_TRUE(max::daemon::atomic_write_string(path, "hello=1\n"));
+  TEST_ASSERT_TRUE(max::daemon::atomic_write_string(path, "hello=2\n"));
+  FILE *fp = std::fopen(path.c_str(), "rb");
+  TEST_ASSERT_TRUE(fp != nullptr);
+  char buf[32]{};
+  const size_t n = std::fread(buf, 1, sizeof(buf) - 1, fp);
+  std::fclose(fp);
+  TEST_ASSERT_EQ_U64(8u, static_cast<uint64_t>(n));
+  TEST_ASSERT_STREQ("hello=2\n", buf);
+  (void)::unlink(path.c_str());
+  const std::string leftover =
+      path + ".tmp." + std::to_string(static_cast<long>(::getpid()));
+  TEST_ASSERT_TRUE(::access(leftover.c_str(), F_OK) != 0);
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_klog_ring_analyzer_suite(void) {
@@ -98,5 +157,9 @@ extern "C" int test_klog_ring_analyzer_suite(void) {
                         test_sigsegv_normal_filter_and_cooldowns);
   fails += max_test_run("klog_ring_analyzer.pfs_unmount_sliding_window",
                         test_pfs_unmount_sliding_window);
+  fails += max_test_run("klog_ring_analyzer.freeze_policy_ingame_and_sleep_guards",
+                        test_freeze_policy_ingame_and_sleep_guards);
+  fails += max_test_run("klog_ring_analyzer.atomic_write_file_roundtrip",
+                        test_atomic_write_file_roundtrip);
   return fails;
 }

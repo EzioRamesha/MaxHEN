@@ -1,0 +1,251 @@
+/* Copyright (C) 2026 MaxHEN
+ *
+ * Multi-signal freeze watchdog implementation.
+ */
+#include "daemon_freeze_watchdog.hpp"
+
+#ifndef MAX_HOST_TEST
+#include "atomic_fs.hpp"
+#include "daemon_ops.hpp"
+#include "daemon_power_state.hpp"
+#include "max_thread.hpp"
+#include <max/freeze_hb.h>
+#include <max/log.h>
+
+#include <atomic>
+#include <cerrno>
+#include <ctime>
+#include <fcntl.h>
+#include <mutex>
+#include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+namespace max::daemon::freeze_watchdog {
+
+FreezeEvalResult FreezePolicy::evaluate(const FreezeEvalInput &in) {
+  FreezeEvalResult res{};
+  if (fired_)
+    return res;
+
+  if (in.is_sleeping) {
+    shellui_stall_since_ms_ = 0;
+    game_stall_since_ms_ = 0;
+    return res;
+  }
+
+  if (in.shellui_hb_mono_ms > 0) {
+    if (!seen_shellui_hb_ || in.shellui_hb_mono_ms != last_shellui_hb_ms_) {
+      seen_shellui_hb_ = true;
+      last_shellui_hb_ms_ = in.shellui_hb_mono_ms;
+      shellui_stall_since_ms_ = 0;
+    } else if (shellui_stall_since_ms_ == 0) {
+      shellui_stall_since_ms_ = in.now_ms;
+    }
+  }
+
+  if (in.big_app_running && !in.game_render_live && seen_shellui_hb_ &&
+      shellui_stall_since_ms_ != 0) {
+    if (game_stall_since_ms_ == 0)
+      game_stall_since_ms_ = in.now_ms;
+  } else {
+    game_stall_since_ms_ = 0;
+  }
+
+  if (!in.auto_poweroff)
+    return res;
+
+  if (in.vfs_inflight_ms >= kVfsHangThresholdMs) {
+    fired_ = true;
+    res.triggered = true;
+    res.reason = "VFS/storage deadlock";
+    return res;
+  }
+
+  if (in.big_app_running && game_stall_since_ms_ != 0 &&
+      (in.now_ms - game_stall_since_ms_) >= kStallThresholdMs) {
+    fired_ = true;
+    res.triggered = true;
+    res.reason = "In-game GPU/compositor freeze (18s)";
+    return res;
+  }
+
+  if (seen_shellui_hb_ && shellui_stall_since_ms_ != 0 &&
+      (in.now_ms - shellui_stall_since_ms_) >= kStallThresholdMs) {
+    fired_ = true;
+    res.triggered = true;
+    res.reason = "ShellUI compositor freeze (18s)";
+    return res;
+  }
+
+  return res;
+}
+
+uint64_t FreezePolicy::current_shellui_stall_ms(uint64_t now_ms) const {
+  if (!seen_shellui_hb_ || shellui_stall_since_ms_ == 0 ||
+      now_ms <= shellui_stall_since_ms_)
+    return 0;
+  return now_ms - shellui_stall_since_ms_;
+}
+
+void FreezePolicy::reset() {
+  seen_shellui_hb_ = false;
+  last_shellui_hb_ms_ = 0;
+  shellui_stall_since_ms_ = 0;
+  game_stall_since_ms_ = 0;
+  fired_ = false;
+}
+
+#ifndef MAX_HOST_TEST
+namespace {
+
+constexpr const char *kSessionMarker = "/data/MaxHEN/tmp/.session_active";
+constexpr const char *kVfsProbePath = "/data/MaxHEN/tmp/.vfs_hb";
+
+std::atomic<bool> g_unclean_shutdown{false};
+std::atomic<bool> g_running{false};
+std::atomic<bool> g_vfs_probe_inflight{false};
+std::atomic<uint64_t> g_vfs_probe_start_ms{0};
+std::atomic<uint64_t> g_last_shellui_stall_ms{0};
+std::atomic<bool> g_armed{false};
+pthread_t g_thread{};
+bool g_thread_started = false;
+TriggerCb g_cb = nullptr;
+std::mutex g_mu;
+
+uint64_t mono_ms() noexcept {
+  struct timespec ts {};
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+    return 0;
+  return static_cast<uint64_t>(ts.tv_sec) * 1000ull +
+         static_cast<uint64_t>(ts.tv_nsec) / 1000000ull;
+}
+
+void run_vfs_probe_once() noexcept {
+  if (g_vfs_probe_inflight.exchange(true, std::memory_order_acq_rel))
+    return;
+  g_vfs_probe_start_ms.store(mono_ms(), std::memory_order_release);
+  (void)max::daemon::spawn_detached_with_stack([]() {
+    (void)::mkdir("/data/MaxHEN", 0777);
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const int fd =
+        ::open(kVfsProbePath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+      const char b = '1';
+      (void)::write(fd, &b, 1);
+      (void)::fsync(fd);
+      ::close(fd);
+    }
+    g_vfs_probe_inflight.store(false, std::memory_order_release);
+  });
+}
+
+void *watchdog_worker(void *) {
+  FreezePolicy policy;
+  uint64_t last_probe_ms = 0;
+  while (g_running.load(std::memory_order_acquire)) {
+    const uint64_t now = mono_ms();
+    if (now - last_probe_ms >= 5000) {
+      last_probe_ms = now;
+      run_vfs_probe_once();
+    }
+
+    uint64_t hb_ns = 0;
+    uint32_t hb_seq = 0;
+    const bool have_hb = (max_freeze_hb_read(&hb_ns, &hb_seq) == 0 && hb_ns > 0);
+    if (have_hb)
+      g_armed.store(true, std::memory_order_release);
+
+    const uint64_t vfs_inflight =
+        g_vfs_probe_inflight.load(std::memory_order_acquire)
+            ? (now - g_vfs_probe_start_ms.load(std::memory_order_acquire))
+            : 0;
+
+    FreezeEvalInput in{};
+    in.now_ms = now;
+    in.auto_poweroff = get_auto_poweroff_on_freeze();
+    in.is_sleeping = daemon_power_state_is_sleeping();
+    in.big_app_running = (get_running_bigapp_id_fast() > 0);
+    in.shellui_hb_mono_ms = have_hb ? (hb_ns / 1000000ull) : 0;
+    in.game_render_live = daemon_fps_is_live();
+    in.vfs_inflight_ms = vfs_inflight;
+
+    const FreezeEvalResult out = policy.evaluate(in);
+    g_last_shellui_stall_ms.store(policy.current_shellui_stall_ms(now),
+                                  std::memory_order_release);
+    if (out.triggered && g_cb) {
+      LOG_ERROR("[freeze-watchdog] Triggering safe poweroff: %s",
+                out.reason.c_str());
+      g_cb(out.reason.c_str(), true);
+      break;
+    }
+    ::usleep(1000 * 1000);
+  }
+  return nullptr;
+}
+
+} // namespace
+
+void init_session_marker() noexcept {
+  (void)::mkdir("/data/MaxHEN", 0777);
+  (void)::mkdir("/data/MaxHEN/tmp", 0777);
+  struct stat st {};
+  if (::stat(kSessionMarker, &st) == 0) {
+    g_unclean_shutdown.store(true, std::memory_order_release);
+    LOG_WARN("[session] Previous session ended uncleanly; Save Vault preserved");
+  }
+  (void)atomic_write_string(kSessionMarker, "active\n");
+}
+
+void clear_session_marker() noexcept { (void)::unlink(kSessionMarker); }
+
+bool unclean_shutdown_detected() noexcept {
+  return g_unclean_shutdown.load(std::memory_order_acquire);
+}
+
+bool start(TriggerCb cb) noexcept {
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (g_running.load(std::memory_order_acquire))
+    return true;
+  g_cb = cb;
+  g_running.store(true, std::memory_order_release);
+  if (max::daemon::pthread_create_with_stack(&g_thread, watchdog_worker,
+                                             nullptr) != 0) {
+    g_running.store(false, std::memory_order_release);
+    return false;
+  }
+  g_thread_started = true;
+  return true;
+}
+
+void stop() noexcept {
+  pthread_t th{};
+  bool should_join = false;
+  {
+    std::lock_guard<std::mutex> lock(g_mu);
+    g_running.store(false, std::memory_order_release);
+    if (g_thread_started) {
+      th = g_thread;
+      g_thread_started = false;
+      should_join = true;
+    }
+  }
+  if (should_join)
+    (void)pthread_join(th, nullptr);
+}
+
+WatchdogStatus status() noexcept {
+  WatchdogStatus st{};
+  st.armed = g_armed.load(std::memory_order_acquire);
+  st.unclean_shutdown = g_unclean_shutdown.load(std::memory_order_acquire);
+  st.shellui_stall_ms = g_last_shellui_stall_ms.load(std::memory_order_acquire);
+  st.vfs_inflight_ms =
+      g_vfs_probe_inflight.load(std::memory_order_acquire)
+          ? (mono_ms() - g_vfs_probe_start_ms.load(std::memory_order_acquire))
+          : 0;
+  return st;
+}
+#endif // !MAX_HOST_TEST
+
+} // namespace max::daemon::freeze_watchdog

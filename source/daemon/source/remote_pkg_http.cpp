@@ -5,6 +5,7 @@
  */
 #include "remote_pkg_http.hpp"
 #include "archive_manager.hpp"
+#include "daemon_freeze_watchdog.hpp"
 #include "http_routes_internal.hpp"
 
 #include "daemon_gdrive.hpp"
@@ -585,6 +586,14 @@ void handle_info(int fd) {
           std::to_string(static_cast<long long>(max::daemon::klog::last_crash_ts())) + ",";
   json += std::string("\"autoPoweroffOnFreeze\":") +
           (get_auto_poweroff_on_freeze() ? "true" : "false") + ",";
+  {
+    const auto fw = max::daemon::freeze_watchdog::status();
+    json += std::string("\"uncleanShutdown\":") +
+            (fw.unclean_shutdown ? "true" : "false") + ",";
+    json += std::string("\"freezeWatchdogArmed\":") +
+            (fw.armed ? "true" : "false") + ",";
+    json += "\"freezeStallMs\":" + std::to_string(fw.shellui_stall_ms) + ",";
+  }
   json += "\"ps4mountActive\":" + std::string(is_port_open_local(8770) ? "true" : "false") + ",";
   json += "\"pldMgrActive\":" + std::string(is_port_open_local(8084) ? "true" : "false") + ",";
   json += "\"cheatRunnerActive\":" + std::string(is_port_open_local(9999) ? "true" : "false") + ",";
@@ -1656,6 +1665,16 @@ bool start() noexcept {
   }
   LOG_INFO("[remote-pkg] Web UI listening on http://0.0.0.0:%d/", kDefaultPort);
   return true;
+}
+
+void quiesce_active_writers(uint32_t max_wait_ms) noexcept {
+  fs_task_queue().cancel();
+  const uint32_t step_ms = 50;
+  uint32_t waited = 0;
+  while (waited < max_wait_ms && fs_task_queue().snapshot().active) {
+    ::usleep(step_ms * 1000);
+    waited += step_ms;
+  }
 }
 
 void stop() noexcept {
