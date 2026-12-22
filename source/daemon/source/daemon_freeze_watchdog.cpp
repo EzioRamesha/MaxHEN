@@ -203,10 +203,10 @@ void *watchdog_worker(void *) {
         g_vfs_probe_inflight.load(std::memory_order_acquire)
             ? (now - g_vfs_probe_start_ms.load(std::memory_order_acquire))
             : 0;
-    // Require >= 18s for VFS fsync probe so normal NVMe I/O spikes during
-    // Big App launch/PFS mount do not falsely trigger safe poweroff.
+    // Require >= 25s for VFS fsync probe so heavy game-save / shader-cache
+    // NVMe I/O spikes during gameplay or launch never false-trigger poweroff.
     const uint64_t vfs_inflight =
-        (raw_vfs_inflight >= 18000) ? raw_vfs_inflight : 0;
+        (raw_vfs_inflight >= 25000) ? raw_vfs_inflight : 0;
 
     FreezeEvalInput in{};
     in.now_ms = now;
@@ -222,11 +222,12 @@ void *watchdog_worker(void *) {
                                   std::memory_order_release);
     if (out.triggered) {
       if (vfs_inflight == 0 &&
-          out.reason.find("ShellUI compositor") != std::string::npos) {
-        // OnRender_Hook stops when the PS5 home/browser screen is idle; do not
-        // hard-poweroff an idle console without a VFS/klog freeze signal.
-        LOG_WARN("[freeze-watchdog] ShellUI render idle/paused (%s); skipping "
-                 "poweroff",
+          (out.reason.find("ShellUI compositor") != std::string::npos ||
+           out.reason.find("In-game GPU") != std::string::npos)) {
+        // OnRender_Hook stops when idle, and daemon_fps_is_live() can pause
+        // during FMV cutscenes, loading screens, or VRR/HDR transitions.
+        // Never power off mid-game/idle without a real VFS or klog freeze.
+        LOG_WARN("[freeze-watchdog] Render/FPS paused (%s); skipping poweroff",
                  out.reason.c_str());
         policy.reset();
       } else if (g_cb) {
