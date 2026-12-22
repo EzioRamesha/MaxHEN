@@ -2263,7 +2263,7 @@ function fmRender(p){
         const d=await r.json();toast(d.ok?"Imported to XML patches":(d.message||"Import failed"));
       }));
     }
-    if(!e.dir && /\.(zip|7z|rar|tar|tgz|001)$/i.test(e.name) || (!e.dir && /\.tar\.gz$/i.test(e.name))){
+    if(!e.dir && isArchiveFileName(e.name)){
       act.appendChild(mkBtn("📦 Extract","btn","Extract Here / Extract To... (ZIP, 7Z, RAR, TAR, multi-part, password)",()=>openExtractModal(full,pn.cur,e.name)));
       if(!isNtfsPath(full))act.appendChild(mkBtn("🛠️ FPKG","btn sec","Extract & build PS5 .pkg from this archive",()=>openPkgBuildModal(full)));
     }
@@ -3246,6 +3246,9 @@ function renderPbDriveBtns(){
     const ftxt=it.free>0?(" ("+fmtBytes(it.free)+" free)"):"";
     return `<button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setPbOutDrive('${escHtml(it.path)}')">${escHtml(it.label+ftxt)}</button>`;
   }).join("");
+}
+function isArchiveFileName(name){
+  return /\.(part\d+\.rar|rar|zip\.\d+|zip|7z\.\d+|7z|tar\.gz|tgz|tar|001)$/i.test(name||"");
 }
 function closePkgBuildModal(){$("pkgBuildModal").classList.add("hidden");}
 function setPbOutDrive(root){

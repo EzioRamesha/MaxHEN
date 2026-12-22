@@ -1259,11 +1259,11 @@ Ps5ImageInspectResult inspect_source(ByteSource &src, int depth,
         std::vector<int64_t> frags;
         if (!rd.collect_inode_frags(e.ino, e.size, frags, res.error))
           return res;
-        struct Ufs2WrapSource final : public ByteSource {
+        struct Ufs2EntrySource final : public ByteSource {
           Ufs2Reader &rd_;
           std::vector<int64_t> frags_;
           uint64_t sz_;
-          Ufs2WrapSource(Ufs2Reader &r, std::vector<int64_t> f, uint64_t s)
+          Ufs2EntrySource(Ufs2Reader &r, std::vector<int64_t> f, uint64_t s)
               : rd_(r), frags_(std::move(f)), sz_(s) {}
           uint64_t size() const override { return sz_; }
           bool read(uint64_t off, uint8_t *dst, size_t len) override {
@@ -1516,14 +1516,25 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
           sess->items.push_back({e.path, 0, true, {}});
           continue;
         }
-        auto chains = std::make_shared<std::vector<uint32_t>>();
-        if (!ex_ptr->resolve_clusters(e, *chains, err_out))
-          return nullptr;
-        const uint64_t fsz = e.size;
+        struct LazyExfatState {
+          ExfatEntry entry;
+          std::vector<uint32_t> clusters;
+          bool resolved = false;
+        };
+        auto st_ptr = std::make_shared<LazyExfatState>();
+        st_ptr->entry = e;
         sess->items.push_back(
-            {e.path, fsz, false,
-             [ex_ptr, chains, fsz](uint64_t off, uint8_t *dst, size_t len) {
-               return ex_ptr->read_range(*chains, fsz, off, dst, len);
+            {e.path, e.size, false,
+             [ex_ptr, st_ptr](uint64_t off, uint8_t *dst, size_t len) {
+               if (!st_ptr->resolved) {
+                 std::string rerr;
+                 if (!ex_ptr->resolve_clusters(st_ptr->entry, st_ptr->clusters,
+                                               rerr))
+                   return false;
+                 st_ptr->resolved = true;
+               }
+               return ex_ptr->read_range(st_ptr->clusters, st_ptr->entry.size,
+                                         off, dst, len);
              }});
       }
       return sess;
@@ -1570,14 +1581,27 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
           sess->items.push_back({e.path, 0, true, {}});
           continue;
         }
-        auto frags = std::make_shared<std::vector<int64_t>>();
-        if (!u2_ptr->collect_inode_frags(e.ino, e.size, *frags, err_out))
-          return nullptr;
-        const uint64_t fsz = e.size;
+        struct LazyUfs2State {
+          uint32_t ino = 0;
+          uint64_t size = 0;
+          std::vector<int64_t> frags;
+          bool resolved = false;
+        };
+        auto st_ptr = std::make_shared<LazyUfs2State>();
+        st_ptr->ino = e.ino;
+        st_ptr->size = e.size;
         sess->items.push_back(
-            {e.path, fsz, false,
-             [u2_ptr, frags, fsz](uint64_t off, uint8_t *dst, size_t len) {
-               return u2_ptr->read_range(*frags, fsz, off, dst, len);
+            {e.path, e.size, false,
+             [u2_ptr, st_ptr](uint64_t off, uint8_t *dst, size_t len) {
+               if (!st_ptr->resolved) {
+                 std::string rerr;
+                 if (!u2_ptr->collect_inode_frags(st_ptr->ino, st_ptr->size,
+                                                  st_ptr->frags, rerr))
+                   return false;
+                 st_ptr->resolved = true;
+               }
+               return u2_ptr->read_range(st_ptr->frags, st_ptr->size, off, dst,
+                                         len);
              }});
       }
       return sess;

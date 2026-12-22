@@ -923,6 +923,57 @@ int test_ps5_pkg_builder_v2_fself_keystone_ublock(void) {
   std::fclose(ef);
   TEST_ASSERT_EQ_INT(0x7F, em[0]);
 
+  // Verify existing playgo-chunk.dat (plgx) mchunk_attrs patching
+  {
+    std::vector<uint8_t> pg(0x1A0u, 0);
+    std::memcpy(pg.data(), "plgx", 4);
+    auto wr32 = [&](size_t off, uint32_t v) { std::memcpy(pg.data() + off, &v, 4); };
+    wr32(0xD8, 0x140);
+    wr32(0xDC, 0x20);
+    wr32(0x148, 0xDEADBEEFu);
+    TEST_ASSERT_TRUE(write_bytes(sys_dir + "/playgo-chunk.dat", pg.data(), pg.size()));
+    const std::string pg_pkg = "/tmp/maxhen_builder_pg_test.pkg";
+    opts.output_path = pg_pkg;
+    const auto pgres = max::daemon::ps5_pkg::build_ps5_fpkg(opts, nullptr, cancel);
+    TEST_ASSERT_TRUE(pgres.ok);
+    FILE *pf = std::fopen(pg_pkg.c_str(), "rb");
+    TEST_ASSERT_TRUE(pf != nullptr);
+    uint8_t fih[0x100]{};
+    TEST_ASSERT_EQ_U64(sizeof(fih), std::fread(fih, 1, sizeof(fih), pf));
+    uint64_t cnt_start = 0;
+    std::memcpy(&cnt_start, fih + 0x58, 8);
+    std::fseek(pf, static_cast<long>(cnt_start), SEEK_SET);
+    uint8_t hdr[0x100]{};
+    TEST_ASSERT_EQ_U64(sizeof(hdr), std::fread(hdr, 1, sizeof(hdr), pf));
+    auto be32 = [](const uint8_t *p) {
+      return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) |
+             (uint32_t(p[2]) << 8) | uint32_t(p[3]);
+    };
+    const uint32_t entry_count = be32(hdr + 0x10);
+    const uint32_t table_off = be32(hdr + 0x18);
+    std::fseek(pf, static_cast<long>(cnt_start + table_off), SEEK_SET);
+    uint32_t pg_off = 0, pg_sz = 0;
+    for (uint32_t i = 0; i < entry_count; ++i) {
+      uint8_t ent[32]{};
+      TEST_ASSERT_EQ_U64(32u, std::fread(ent, 1, 32u, pf));
+      if (be32(ent) == 0x1001u) {
+        pg_off = be32(ent + 0x10);
+        pg_sz = be32(ent + 0x14);
+        break;
+      }
+    }
+    TEST_ASSERT_EQ_U64(0x1A0u, pg_sz);
+    std::vector<uint8_t> got_pg(pg_sz, 0);
+    std::fseek(pf, static_cast<long>(cnt_start + pg_off), SEEK_SET);
+    TEST_ASSERT_EQ_U64(pg_sz, std::fread(got_pg.data(), 1, pg_sz, pf));
+    std::fclose(pf);
+    uint64_t patched_sz = 0;
+    std::memcpy(&patched_sz, got_pg.data() + 0x148, 8);
+    TEST_ASSERT_TRUE(patched_sz != 0xDEADBEEFULL && patched_sz > 0);
+    (void)::unlink(pg_pkg.c_str());
+    (void)::unlink((sys_dir + "/playgo-chunk.dat").c_str());
+  }
+
   (void)::unlink(out_pkg.c_str());
   for (int i = 0; i < 40; ++i) {
     char name[64];
