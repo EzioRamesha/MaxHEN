@@ -16,6 +16,7 @@ along with this program; see the file COPYING. If not, see
 
 // Include files
 #include <cstdint>
+#include <sys/ioctl.h>
 #include <max/ucred.h>
 #include <max/net.h>
 #include <max/proc_query.h>
