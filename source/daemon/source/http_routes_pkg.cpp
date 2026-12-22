@@ -13,6 +13,7 @@
 #include "max_cjson.hpp"
 #include "miniz.h"
 #include "pkg_meta_reader.hpp"
+#include "ps5_pkg_builder.hpp"
 #include "plugin_manager_runtime.hpp"
 #include "plugin_ui_bridge_server.hpp"
 #include "remote_audio.hpp"
@@ -547,6 +548,140 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     }
     send_response(rq.fd, 200, "OK", "image/png",
                   reinterpret_cast<const char *>(png.data()), png.size());
+    return;
+  });
+  (void)api.register_route("GET", "/api/pkgs/inspect_dir", [](const HttpRequest &rq) {
+    const std::string dir_path = query_param(rq.query, "path");
+    if (!is_safe_abs_path(dir_path)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid folder path\"}");
+      return;
+    }
+    struct stat st {};
+    if (::stat(dir_path.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+      send_json(rq.fd, 404, "{\"ok\":false,\"message\":\"Folder not found\"}");
+      return;
+    }
+    max::daemon::SfoMetadata meta{};
+    const std::string pj = dir_path + "/sce_sys/param.json";
+    const std::string ps = dir_path + "/sce_sys/param.sfo";
+    auto read_meta_file = [](const std::string &p, std::vector<uint8_t> &out) {
+      const int fd = ::open(p.c_str(), O_RDONLY);
+      if (fd < 0) return false;
+      struct stat fst {};
+      bool ok = false;
+      if (::fstat(fd, &fst) == 0 && S_ISREG(fst.st_mode) && fst.st_size > 0 &&
+          fst.st_size <= 512 * 1024) {
+        out.resize(static_cast<size_t>(fst.st_size));
+        ok = read_at(fd, 0, out.data(), out.size());
+      }
+      ::close(fd);
+      return ok;
+    };
+    std::vector<uint8_t> buf;
+    if (read_meta_file(pj, buf))
+      meta = max::daemon::parse_param_json_bytes(buf.data(), buf.size());
+    else if (read_meta_file(ps, buf))
+      meta = max::daemon::parse_sfo_bytes(buf.data(), buf.size());
+    if (!meta.valid) {
+      send_json(rq.fd, 400,
+                "{\"ok\":false,\"message\":\"Missing or invalid sce_sys/param.json\"}");
+      return;
+    }
+    const auto tinfo = max::daemon::resolve_entry_title_info(dir_path, true);
+    uint64_t bytes = 0, files = 0;
+    FsTaskQueue::scan_size_recursive(dir_path, bytes, files);
+    send_json(rq.fd, 200,
+              std::string("{\"ok\":true,\"title\":\"") + json_escape(meta.title) +
+                  "\",\"title_id\":\"" + json_escape(meta.title_id) +
+                  "\",\"content_id\":\"" + json_escape(meta.content_id) +
+                  "\",\"version\":\"" + json_escape(meta.version) +
+                  "\",\"has_icon\":" + (tinfo.has_icon ? "true" : "false") +
+                  ",\"bytes\":" + std::to_string(bytes) +
+                  ",\"files\":" + std::to_string(files) + "}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/pkgs/build", [](const HttpRequest &rq) {
+    std::string source_dir, output_path, content_id;
+    std::string passcode = "00000000000000000000000000000000";
+    bool auto_install = false;
+    if (!extract_json_string(rq.body, "source_dir", source_dir) ||
+        !extract_json_string(rq.body, "output_path", output_path) ||
+        !is_safe_abs_path(source_dir) || !is_safe_abs_path(output_path) ||
+        is_protected_resolved_path(output_path)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid source or output path\"}");
+      return;
+    }
+    struct stat src_st {};
+    struct stat param_st {};
+    const std::string param_path = source_dir + "/sce_sys/param.json";
+    if (::stat(source_dir.c_str(), &src_st) != 0 || !S_ISDIR(src_st.st_mode) ||
+        ::stat(param_path.c_str(), &param_st) != 0 || !S_ISREG(param_st.st_mode)) {
+      send_json(rq.fd, 400,
+                "{\"ok\":false,\"message\":\"Source folder must exist and contain sce_sys/param.json\"}");
+      return;
+    }
+    (void)extract_json_string(rq.body, "content_id", content_id);
+    std::string pc_tmp;
+    if (extract_json_string(rq.body, "passcode", pc_tmp) && !pc_tmp.empty())
+      passcode = pc_tmp;
+    if (passcode.size() != 32) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Passcode must be 32 characters\"}");
+      return;
+    }
+    (void)extract_json_bool(rq.body, "auto_install", auto_install);
+
+    FsTaskItem item{};
+    item.from = source_dir;
+    item.to = output_path;
+    item.custom_fn = [source_dir, output_path, content_id, passcode,
+                      auto_install](std::string &err) -> bool {
+      max::daemon::ps5_pkg::Ps5PkgBuildOptions opts{};
+      opts.source_dir = source_dir;
+      opts.output_path = output_path;
+      opts.content_id = content_id;
+      opts.passcode = passcode;
+      std::atomic<bool> cancel_bridge{false};
+      uint64_t prev_done = 0;
+      uint64_t last_total = 0;
+      const auto res = max::daemon::ps5_pkg::build_ps5_fpkg(
+          opts,
+          [&](const std::string &stage, uint64_t done, uint64_t total,
+              const std::string &cur) {
+            if (fs_task_queue().is_cancelled())
+              cancel_bridge.store(true, std::memory_order_release);
+            if (total > 0 && total != last_total) {
+              fs_task_queue().set_totals(total, 1);
+              last_total = total;
+            }
+            if (done > prev_done) {
+              fs_task_queue().add_progress(done - prev_done, 0);
+              prev_done = done;
+            }
+            fs_task_queue().set_current_file(
+                cur.empty() ? stage : (stage + ": " + cur));
+          },
+          cancel_bridge);
+      if (!res.ok) {
+        err = res.error;
+        return false;
+      }
+      fs_task_queue().add_progress(0, 1);
+      if (auto_install) {
+        std::string ierr;
+        (void)max::daemon::install_pkg_to_ps5(output_path, false, ierr);
+      }
+      return true;
+    };
+    int http_st = 500;
+    std::string start_err;
+    if (!fs_task_queue().start(FsTaskOp::Custom, true, {std::move(item)}, false,
+                               http_st, start_err)) {
+      send_json(rq.fd, http_st,
+                "{\"ok\":false,\"message\":\"" + json_escape(start_err) + "\"}");
+      return;
+    }
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"message\":\"PS5 FPKG build started\"}");
     return;
   });
   (void)api.register_route("POST", "/api/pkgs/install_dir", [](const HttpRequest &rq) {

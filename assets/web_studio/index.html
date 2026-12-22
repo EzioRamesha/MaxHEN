@@ -327,6 +327,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
             <option value="shutdown">⏻ After: Shutdown</option>
           </select>
           <button class="btn sec" style="padding:5px 9px;font-size:11px" id="pkgAutoRenameBtn" title="Rename PKGs by Title &amp; Version">🏷️ Rename</button>
+          <button class="btn sec" style="padding:5px 9px;font-size:11px" id="pkgBuildOpenBtn" title="Build PS5 FPKG from a game folder">🛠️ Build FPKG</button>
           <button class="btn" style="padding:5px 10px;font-size:12px" id="pkgInstallSelBtn" disabled>Install Selected</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="refreshBtn">Refresh</button>
         </span>
@@ -342,7 +343,10 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
     <div class="card hidden" id="fmTaskCard">
       <h2>
         <span id="fmTaskTitle">Transferring...</span>
-        <button class="btn danger" style="padding:5px 10px;font-size:12px" id="fmTaskCancelBtn">Cancel</button>
+        <span class="row" style="gap:6px">
+          <button class="btn hidden" style="padding:5px 10px;font-size:12px" id="fmTaskInstallBtn">📦 Install Built PKG</button>
+          <button class="btn danger" style="padding:5px 10px;font-size:12px" id="fmTaskCancelBtn">Cancel</button>
+        </span>
       </h2>
       <div class="bar"><i id="fmTaskBar"></i></div>
       <div class="sub" id="fmTaskStat">Preparing...</div>
@@ -1392,6 +1396,52 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
     </div>
   </div>
 </div>
+<div id="pkgBuildModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closePkgBuildModal()">
+  <div class="card" style="max-width:520px;width:100%;display:flex;flex-direction:column;gap:12px">
+    <h2 style="margin:0"><span>🛠️ PS5 FPKG Builder</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closePkgBuildModal()">✕</button></h2>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label class="sub">1. Game Folder (contains sce_sys/param.json)</label>
+      <div class="row" style="gap:6px">
+        <input id="pbSrcInput" type="text" placeholder="/mnt/usb0/PPSA12345" style="flex:1">
+        <button type="button" class="btn sec" style="padding:6px 10px;font-size:12px" id="pbInspectBtn">🔍 Inspect</button>
+      </div>
+    </div>
+    <div id="pbInfoCard" class="hidden" style="display:flex;gap:12px;align-items:center;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
+      <img id="pbIcon" style="width:60px;height:60px;border-radius:8px;object-fit:cover;background:#000">
+      <div style="min-width:0;flex:1">
+        <div id="pbTitle" style="font-weight:700;font-size:14px">--</div>
+        <div id="pbMeta" class="sub" style="line-height:1.45">--</div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label class="sub">2. Output .pkg Path</label>
+      <input id="pbOutInput" type="text" placeholder="/data/MaxHEN/pkgs/game.pkg">
+      <div class="row" style="gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setPbOutDrive('/data/MaxHEN/pkgs')">💾 /data/MaxHEN/pkgs</button>
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setPbOutDrive('/mnt/ext1')">💿 EXT1</button>
+        <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setPbOutDrive('/mnt/usb0')">🔌 USB0</button>
+      </div>
+    </div>
+    <div class="row" style="gap:8px">
+      <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+        <label class="sub">Content ID (36 chars)</label>
+        <input id="pbCidInput" type="text" placeholder="Auto from param.json" style="font-family:monospace;font-size:12px">
+      </div>
+      <div style="width:180px;display:flex;flex-direction:column;gap:4px">
+        <label class="sub">Passcode (32 chars)</label>
+        <input id="pbPassInput" type="text" value="00000000000000000000000000000000" style="font-family:monospace;font-size:12px">
+      </div>
+    </div>
+    <label class="row" style="justify-content:space-between;cursor:pointer;font-size:12px">
+      <span>📦 Auto-install on PS5 after build finishes</span>
+      <input type="checkbox" id="pbAutoInst">
+    </label>
+    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:4px">
+      <button type="button" class="btn sec" onclick="closePkgBuildModal()">Cancel</button>
+      <button type="button" class="btn" id="pbStartBtn">🛠️ Build PS5 FPKG</button>
+    </div>
+  </div>
+</div>
 <div id="hexModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="card" style="max-width:780px;width:100%">
     <h2>
@@ -2072,6 +2122,7 @@ function fmRender(p){
     const full=fmJoin(pn.cur,e.name);
     const kind=!e.dir?fmMediaKind(e.name):"";
     const pIdx=kind?previewables.findIndex(x=>x.full===full):-1;
+    const isPkg=!e.dir&&e.name.toLowerCase().endsWith(".pkg")&&!isNtfsPath(full)&&!(bridgePeerIp&&p===1);
     const tUrl=fmThumbUrl(e,full,kind);
     if(isGrid){
       const card=document.createElement("div");
@@ -2103,6 +2154,7 @@ function fmRender(p){
       card.onclick=()=>{
         fmSetActive(p);
         if(e.dir)fmLoad(p,full);
+        else if(isPkg)pkgPreview(full);
         else if(kind)fmPreviewList(previewables,pIdx,p);
       };
       card.append(chk,thumb,nm,mt,gact);list.appendChild(card);continue;
@@ -2116,7 +2168,7 @@ function fmRender(p){
       if(chk.checked)pn.sel.add(e.name);else pn.sel.delete(e.name);
       el.classList.toggle("sel",chk.checked);fmUpdateToolbar();
     };
-    const left=document.createElement("div");left.style.cssText="flex:1;min-width:0;display:flex;align-items:center;cursor:"+((e.dir||kind)?"pointer":"default");
+    const left=document.createElement("div");left.style.cssText="flex:1;min-width:0;display:flex;align-items:center;cursor:"+((e.dir||kind||isPkg)?"pointer":"default");
     if(tUrl){
       const im=document.createElement("img");im.className="fm-row-icon";im.loading="lazy";im.src=tUrl;im.alt="";
       im.onerror=()=>im.remove();
@@ -2128,6 +2180,7 @@ function fmRender(p){
     txtBox.append(nm,mt);
     left.appendChild(txtBox);
     if(e.dir)left.onclick=()=>{fmSetActive(p);fmLoad(p,full);};
+    else if(isPkg)left.onclick=()=>{fmSetActive(p);pkgPreview(full);};
     else if(kind)left.onclick=()=>{fmSetActive(p);fmPreviewList(previewables,pIdx,p);};
     else left.onclick=()=>fmSetActive(p);
     const act=document.createElement("div");act.className="row";
@@ -2194,6 +2247,7 @@ function fmRender(p){
         const r=await fetch("/api/pkgs/install_dir",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full})});
         const d=await r.json();toast(d.message||(d.ok?"Game folder install started":"Install failed"));
       }));
+      act.appendChild(mkBtn("🛠️ FPKG","btn sec","Build PS5 .pkg from this folder",()=>openPkgBuildModal(full)));
     }
     if(!isNtfsPath(full)){
       act.appendChild(mkBtn("🔒","btn sec","Permissions (chmod)",()=>openPermModal(full,e.dir,e.name)));
@@ -2296,6 +2350,7 @@ let fmLastCompId=0;
 function fmStartTaskPoll(){
   if(fmPollTm)clearInterval(fmPollTm);
   $("fmTaskCard").classList.remove("hidden");
+  $("fmTaskInstallBtn").classList.add("hidden");
   const poll=async()=>{
     try{
       const r=await fetch("/api/fs/task");const t=await r.json();
@@ -2311,6 +2366,12 @@ function fmStartTaskPoll(){
         if(!t.completion_id||t.completion_id!==fmLastCompId){
           fmLastCompId=t.completion_id||fmLastCompId;
           toast(t.ok?"Transfer complete!":(t.error||"Transfer stopped"));
+          if(t.ok&&lastPkgBuildOut&&t.op==="custom"){
+            const builtPath=lastPkgBuildOut;lastPkgBuildOut="";
+            const ib=$("fmTaskInstallBtn");
+            ib.classList.remove("hidden");
+            ib.onclick=()=>installPkg(builtPath);
+          }
           if(!t.ok&&t.op==="extract"&&lastExtractReq&&/pass/i.test(t.error||"")){
             openExtractModal(lastExtractReq.path,lastExtractReq.curDir,lastExtractReq.name);
             $("extDestInput").value=lastExtractReq.dest;
@@ -2319,7 +2380,7 @@ function fmStartTaskPoll(){
             toast("Password required or incorrect — enter password and retry");
           }
         }
-        setTimeout(()=>$("fmTaskCard").classList.add("hidden"),2000);
+        if($("fmTaskInstallBtn").classList.contains("hidden"))setTimeout(()=>$("fmTaskCard").classList.add("hidden"),2000);
         fmLoad(0,fmPanes[0].cur);
         if(fmDual)fmLoad(1,fmPanes[1].cur);
       }
@@ -2490,6 +2551,7 @@ for(const p of [0,1]){
   $("fmUpFile"+p).onclick=()=>{fmSetActive(p);$("fmFileInput"+p).click();};
   const doUpload=async(files)=>{
     $("fmTaskCard").classList.remove("hidden");
+  $("fmTaskInstallBtn").classList.add("hidden");
     bgTransferStart();
     const CHUNK=4*1024*1024;
     for(let idx=0;idx<files.length;idx++){
@@ -3127,6 +3189,54 @@ document.addEventListener("keydown",e=>{
   else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="v"){$("fmPasteBtn").click();}
   else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();fmDoUndo();}
 });
+
+function closePkgBuildModal(){$("pkgBuildModal").classList.add("hidden");}
+function setPbOutDrive(root){
+  const src=$("pbSrcInput").value.trim().replace(/\/+$/,"");
+  const base=(src.split("/").pop()||"game")+".pkg";
+  $("pbOutInput").value=fmJoin(root,base);
+}
+async function inspectPbFolder(){
+  const src=$("pbSrcInput").value.trim();if(!src)return toast("Enter source folder");
+  $("pbInfoCard").classList.add("hidden");
+  const r=await fetch("/api/pkgs/inspect_dir?path="+encodeURIComponent(src));
+  const d=await r.json();
+  if(!d.ok)return toast(d.message||"Cannot inspect folder");
+  $("pbTitle").textContent=d.title||d.title_id||src.split("/").pop();
+  $("pbMeta").textContent=(d.title_id||"--")+" • v"+(d.version||"--")+" • "+fmtBytes(d.bytes)+" ("+d.files+" files)";
+  $("pbIcon").style.display=d.has_icon?"block":"none";
+  $("pbIcon").src=d.has_icon?("/api/pkgs/icon?path="+encodeURIComponent(src)):"";
+  if(d.content_id)$("pbCidInput").value=d.content_id;
+  if(!$("pbOutInput").value.trim())setPbOutDrive("/data/MaxHEN/pkgs");
+  $("pbInfoCard").classList.remove("hidden");
+}
+function openPkgBuildModal(srcPath){
+  $("pbSrcInput").value=srcPath||"";
+  $("pbOutInput").value="";
+  $("pbCidInput").value="";
+  $("pbInfoCard").classList.add("hidden");
+  $("pbAutoInst").checked=false;
+  $("pkgBuildModal").classList.remove("hidden");
+  if(srcPath){setPbOutDrive("/data/MaxHEN/pkgs");inspectPbFolder();}
+}
+$("pkgBuildOpenBtn").onclick=()=>openPkgBuildModal("");
+$("pbInspectBtn").onclick=inspectPbFolder;
+let lastPkgBuildOut="";
+$("pbStartBtn").onclick=async()=>{
+  const source_dir=$("pbSrcInput").value.trim();
+  const output_path=$("pbOutInput").value.trim();
+  const content_id=$("pbCidInput").value.trim();
+  const passcode=$("pbPassInput").value.trim();
+  const auto_install=$("pbAutoInst").checked;
+  if(!source_dir||!output_path)return toast("Source folder and output .pkg path required");
+  const r=await fetch("/api/pkgs/build",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_dir,output_path,content_id,passcode,auto_install})});
+  const d=await r.json();
+  if(!d.ok)return toast(d.message||"Build failed to start");
+  lastPkgBuildOut=auto_install?"":output_path;
+  closePkgBuildModal();
+  document.querySelector('.tab[data-tab="fm"]').click();
+  fmStartTaskPoll();
+};
 
 async function pkgPreview(p){
   const r=await fetch("/api/pkg/preview?path="+encodeURIComponent(p));

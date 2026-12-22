@@ -3,6 +3,8 @@
 
 #include "daemon_pkg_installer.hpp"
 #include "pkg_meta_reader.hpp"
+#include "ps5_pkg_builder.hpp"
+#include "ps5_pkg_crypto.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -292,6 +294,107 @@ int test_rejects_truncated_pkg_and_addon_filename(void) {
   return 0;
 }
 
+int test_ps5_pkg_builder_crypto_and_roundtrip(void) {
+  static constexpr uint8_t kCrcIn[9] = {'1', '2', '3', '4', '5',
+                                        '6', '7', '8', '9'};
+  TEST_ASSERT_EQ_U64(0xE3069283u,
+                     max::daemon::ps5_pkg::crc32c(kCrcIn, sizeof(kCrcIn)));
+
+  const auto s3 = max::daemon::ps5_pkg::sha3_256(nullptr, 0);
+  TEST_ASSERT_EQ_INT(0xa7, s3[0]);
+  TEST_ASSERT_EQ_INT(0xff, s3[1]);
+  TEST_ASSERT_EQ_INT(0xc6, s3[2]);
+  TEST_ASSERT_EQ_INT(0x4a, s3[31]);
+
+  // RFC 4231 Test Case 2: key="Jefe", data="what do ya want for nothing?"
+  static constexpr uint8_t kHmacKey[4] = {'J', 'e', 'f', 'e'};
+  static constexpr char kHmacData[] = "what do ya want for nothing?";
+  const auto hm = max::daemon::ps5_pkg::hmac_sha256(
+      kHmacKey, sizeof(kHmacKey),
+      reinterpret_cast<const uint8_t *>(kHmacData), sizeof(kHmacData) - 1);
+  TEST_ASSERT_EQ_INT(0x5b, hm[0]);
+  TEST_ASSERT_EQ_INT(0xdc, hm[1]);
+  TEST_ASSERT_EQ_INT(0xc1, hm[2]);
+  TEST_ASSERT_EQ_INT(0x43, hm[31]);
+
+  const uint8_t dk[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+  const uint8_t tk[16] = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
+  max::daemon::ps5_pkg::Aes128Xts xts(dk, tk);
+  uint8_t blk[64]{};
+  for (int i = 0; i < 64; ++i)
+    blk[i] = static_cast<uint8_t>(i);
+  xts.encrypt_unit(blk, sizeof(blk), 7);
+  TEST_ASSERT_TRUE(blk[0] != 0 || blk[1] != 1);
+  xts.decrypt_unit(blk, sizeof(blk), 7);
+  for (int i = 0; i < 64; ++i)
+    TEST_ASSERT_EQ_INT(i, blk[i]);
+
+  const std::string root = make_temp_dir();
+  const std::string src = root + "/src";
+  const std::string sce = src + "/sce_sys";
+  const std::string out_pkg = root + "/out.pkg";
+  TEST_ASSERT_EQ_INT(0, ::mkdir(src.c_str(), 0755));
+  TEST_ASSERT_EQ_INT(0, ::mkdir(sce.c_str(), 0755));
+
+  static constexpr const char kParamJson[] =
+      "{\"titleId\":\"PPSA01234\",\"contentId\":\"UP0001-PPSA01234_00-TESTGAME00000001\","
+      "\"contentVersion\":\"01.000.000\",\"applicationCategoryType\":\"gd\","
+      "\"localizedParameters\":{\"en-US\":{\"titleName\":\"Test Game\"}}}";
+  static constexpr uint8_t kTinyPng[12] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a,
+                                           0x1a, 0x0a, 1,   2,   3,    4};
+  static constexpr uint8_t kEboot[8] = {0x7F, 'E', 'L', 'F', 2, 1, 1, 0};
+  auto write_bin = [](const std::string &p, const void *d, size_t n) {
+    FILE *f = std::fopen(p.c_str(), "wb");
+    if (!f) return false;
+    const size_t w = std::fwrite(d, 1, n, f);
+    std::fclose(f);
+    return w == n;
+  };
+  TEST_ASSERT_TRUE(write_bin(sce + "/param.json", kParamJson, sizeof(kParamJson) - 1));
+  TEST_ASSERT_TRUE(write_bin(sce + "/icon0.png", kTinyPng, sizeof(kTinyPng)));
+  TEST_ASSERT_TRUE(write_bin(src + "/eboot.bin", kEboot, sizeof(kEboot)));
+
+  max::daemon::ps5_pkg::Ps5PkgBuildOptions opts{};
+  opts.source_dir = src;
+  opts.output_path = out_pkg;
+  opts.deterministic_zero_seed = true;
+  std::atomic<bool> cancel{false};
+  const auto res = max::daemon::ps5_pkg::build_ps5_fpkg(opts, nullptr, cancel);
+  TEST_ASSERT_TRUE(res.ok);
+  TEST_ASSERT_TRUE(res.package_size > 0x10000u);
+  TEST_ASSERT_STREQ("UP0001-PPSA01234_00-TESTGAME00000001", res.content_id.c_str());
+
+  FILE *pf = std::fopen(out_pkg.c_str(), "rb");
+  TEST_ASSERT_TRUE(pf != nullptr);
+  uint8_t magic[4]{};
+  TEST_ASSERT_EQ_U64(4, std::fread(magic, 1, 4, pf));
+  std::fclose(pf);
+  TEST_ASSERT_EQ_INT(0x7F, magic[0]);
+  TEST_ASSERT_EQ_INT('F', magic[1]);
+  TEST_ASSERT_EQ_INT('I', magic[2]);
+  TEST_ASSERT_EQ_INT('H', magic[3]);
+
+  const auto rmeta = max::daemon::read_pkg_metadata_any(out_pkg);
+  TEST_ASSERT_TRUE(rmeta.valid);
+  TEST_ASSERT_STREQ("Test Game", rmeta.title.c_str());
+  TEST_ASSERT_STREQ("PPSA01234", rmeta.title_id.c_str());
+  TEST_ASSERT_STREQ("UP0001-PPSA01234_00-TESTGAME00000001",
+                    rmeta.content_id.c_str());
+  std::vector<uint8_t> icon_out;
+  TEST_ASSERT_TRUE(max::daemon::extract_pkg_icon_png(out_pkg, icon_out));
+  TEST_ASSERT_EQ_U64(sizeof(kTinyPng), icon_out.size());
+  TEST_ASSERT_EQ_INT(0, std::memcmp(icon_out.data(), kTinyPng, sizeof(kTinyPng)));
+
+  (void)::unlink(out_pkg.c_str());
+  (void)::unlink((src + "/eboot.bin").c_str());
+  (void)::unlink((sce + "/icon0.png").c_str());
+  (void)::unlink((sce + "/param.json").c_str());
+  (void)::rmdir(sce.c_str());
+  (void)::rmdir(src.c_str());
+  (void)::rmdir(root.c_str());
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_pkg_installer_suite(void) {
@@ -308,5 +411,7 @@ extern "C" int test_pkg_installer_suite(void) {
                         test_local_symlink_canonicalization_and_fallback);
   fails += max_test_run("pkg_installer.rejects_truncated_pkg_and_addon_filename",
                         test_rejects_truncated_pkg_and_addon_filename);
+  fails += max_test_run("pkg_installer.ps5_pkg_builder_crypto_and_roundtrip",
+                        test_ps5_pkg_builder_crypto_and_roundtrip);
   return fails;
 }
