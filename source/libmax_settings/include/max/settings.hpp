@@ -443,6 +443,7 @@ struct Settings {
   bool svc_shsrv = false;
   bool svc_gdbsrv = false;
   bool svc_rpcsrv = false;
+  bool svc_pbs = false;
 
   // [shortcuts]
   int cheats_shortcut_opt = 0;

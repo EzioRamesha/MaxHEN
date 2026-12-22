@@ -1105,6 +1105,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <label><input type="checkbox" id="cfgSvcSh"> shsrv (:2323)</label>
           <label><input type="checkbox" id="cfgSvcGdb"> gdbsrv (:2159)</label>
           <label><input type="checkbox" id="cfgSvcRpc"> rpcsrv (:733)</label>
+          <label><input type="checkbox" id="cfgSvcPbs"> pbs (:7520)</label>
         </div>
       </div>
       <div style="margin:10px 0;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);font-size:11px;line-height:1.5;color:var(--muted)">
@@ -1206,6 +1207,30 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     </div>
   </div>
   <div id="tab-screen" class="grid hidden">
+    <div class="card">
+      <h2>
+        <span>📡 Live Broadcast Stream <span class="sub">Hardware H.264 + 48kHz PCM (PBS)</span></span>
+        <span class="row">
+          <select id="pbsProfSel" style="padding:5px 8px;border-radius:8px;font-size:12px">
+            <option value="720p">720p60</option>
+            <option value="1080p" selected>1080p60</option>
+            <option value="1440p">1440p60</option>
+            <option value="2160p">2160p60</option>
+          </select>
+          <button class="btn" style="padding:5px 12px;font-size:12px" id="pbsToggleBtn">▶ Start Stream</button>
+        </span>
+      </h2>
+      <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+        <span class="sub" id="pbsStat">Stopped</span>
+        <span class="row" style="gap:6px">
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="pbsCopyObsBtn">📋 Copy OBS/VLC URL</button>
+          <a class="btn sec" style="padding:5px 10px;font-size:12px;text-decoration:none" id="pbsOpenBtn" target="_blank" rel="noopener">↗ Open Viewer</a>
+        </span>
+      </div>
+      <div id="pbsFrameWrap" class="hidden" style="background:#050811;border-radius:12px;overflow:hidden;border:1px solid var(--border)">
+        <iframe id="pbsFrame" src="about:blank" style="width:100%;height:560px;border:0;display:block"></iframe>
+      </div>
+    </div>
     <div class="card">
       <h2>
         <span>📺 Live Screen View <span class="sub">Latest PS5 Capture (No App Needed)</span></span>
@@ -1604,6 +1629,53 @@ function applyPrefs(){
 $("quickTheme").onchange=()=>{const t=$("quickTheme").value;localStorage.setItem("oh_theme",t);applyPrefs();};
 let screenTm=null;
 function screenLoad(){$("screenImg").src="/api/screen/latest?t="+Date.now();}
+function updatePbsUi(d){
+  if(!$("pbsStat"))return;
+  const active=!!(d&&d.pbsActive), running=!!(d&&d.pbsRunning);
+  const port=(d&&d.pbsPort)||7520;
+  const prof=(d&&d.pbsProfile)||"1080p";
+  const err=(d&&d.pbsError)||"";
+  const host=location.hostname||"127.0.0.1";
+  const baseUrl="http://"+host+":"+port;
+  if($("pbsProfSel"))$("pbsProfSel").value=prof;
+  $("pbsToggleBtn").textContent=running?"⏹ Stop Stream":"▶ Start Stream";
+  $("pbsToggleBtn").className=running?"btn danger":"btn";
+  $("pbsStat").textContent=active?("Live on :"+port+" ("+prof+")"):(running?"Starting Avcap2 ("+prof+")...":(err?("Stopped • "+err):"Stopped"));
+  $("pbsOpenBtn").href=baseUrl+"/";
+  $("pbsOpenBtn").classList.toggle("hidden",!active);
+  $("pbsCopyObsBtn").dataset.url=baseUrl+"/video.h264";
+  const wrap=$("pbsFrameWrap"),fr=$("pbsFrame");
+  if(active&&!$("tab-screen").classList.contains("hidden")){
+    wrap.classList.remove("hidden");
+    if(fr.src!==baseUrl+"/")fr.src=baseUrl+"/";
+  }else{
+    wrap.classList.add("hidden");
+    if(fr.src!=="about:blank")fr.src="about:blank";
+  }
+}
+$("pbsToggleBtn").onclick=async()=>{
+  $("pbsToggleBtn").disabled=true;
+  try{
+    const action=$("pbsToggleBtn").textContent.includes("Stop")?"stop":"start";
+    const profile=$("pbsProfSel").value||"1080p";
+    const d=await apiFetch("/api/system/pbs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,profile})});
+    toast(d.error||(d.running?"Broadcast stream starting...":"Broadcast stream stopped"));
+    setTimeout(refresh,600);
+  }catch(e){toast(e.message||"Broadcast request failed");}
+  $("pbsToggleBtn").disabled=false;
+};
+$("pbsProfSel").onchange=async()=>{
+  if(!$("pbsToggleBtn").textContent.includes("Stop"))return;
+  try{
+    await apiFetch("/api/system/pbs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"profile",profile:$("pbsProfSel").value})});
+    toast("Switching broadcast profile...");
+    setTimeout(refresh,800);
+  }catch(e){toast(e.message||"Failed");}
+};
+$("pbsCopyObsBtn").onclick=async()=>{
+  const u=$("pbsCopyObsBtn").dataset.url||("http://"+(location.hostname||"127.0.0.1")+":7520/video.h264");
+  try{await navigator.clipboard.writeText(u);toast("Copied: "+u);}catch{prompt("OBS / VLC / ffmpeg URL:",u);}
+};
 $("screenRefreshBtn").onclick=screenLoad;
 $("screenRateSel").onchange=()=>{
   if(screenTm){clearInterval(screenTm);screenTm=null;}
@@ -1852,6 +1924,7 @@ $("saveCfgBtn").onclick=async()=>{
     svc_shsrv:$("cfgSvcSh").checked,
     svc_gdbsrv:$("cfgSvcGdb").checked,
     svc_rpcsrv:$("cfgSvcRpc").checked,
+    svc_pbs:$("cfgSvcPbs").checked,
     app_jailbreak_enabled:$("cfgAppJb").checked,
     fan_curve_enabled:$("cfgFanCurveEn").checked,
     fan_curve:$("cfgFanCurve").value.trim(),
@@ -1972,6 +2045,8 @@ async function refresh(){
     $("cfgSvcSh").checked=!!d.cfg.svc_shsrv;
     $("cfgSvcGdb").checked=!!d.cfg.svc_gdbsrv;
     $("cfgSvcRpc").checked=!!d.cfg.svc_rpcsrv;
+    $("cfgSvcPbs").checked=!!d.cfg.svc_pbs;
+    updatePbsUi(d);
     $("klogTcpEn").checked=!!d.cfg.klog_server_enabled;
     const list=$("pkgList");list.innerHTML="";
     pkgSel.clear();$("pkgInstallSelBtn").disabled=true;

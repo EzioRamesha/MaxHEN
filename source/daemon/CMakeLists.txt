@@ -112,7 +112,54 @@ if(MAXHEN_PLATFORM STREQUAL "PS5")
   )
 endif()
 
-add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources} ${_7z_sources} ${_unrar_sources} ${_browser_fs_sources})
+set(_pbs_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/pbs/payload")
+set(_pbs_sources)
+if(MAXHEN_PLATFORM STREQUAL "PS5")
+  file(GLOB _pbs_ps5_offsets CONFIGURE_DEPENDS "${_pbs_dir}/src/platform/ps5/offset/*.c")
+  set(_pbs_sources
+    "${_pbs_dir}/src/platform/ps5/main.c"
+    "${_pbs_dir}/src/platform/ps5/offset_dump.c"
+    "${_pbs_dir}/src/platform/ps5/module_dump.c"
+    "${_pbs_dir}/src/platform/ps5/request_template.c"
+    "${_pbs_dir}/src/platform/ps5/worker.c"
+    "${_pbs_dir}/src/platform/ps4/worker/client.c"
+    "${_pbs_dir}/src/platform/ps4/worker/remote.c"
+    "${_pbs_dir}/src/common/process/inject.c"
+    "${_pbs_dir}/src/common/http/server.c"
+    "${_pbs_dir}/src/common/input/controller.c"
+    "${_pbs_dir}/src/common/diagnostics/problem_log.c"
+    "${_pbs_dir}/src/platform/ps5/session_report.c"
+    "${_pbs_dir}/src/platform/ps5/controller.c"
+    ${_pbs_ps5_offsets}
+  )
+  set_source_files_properties(${_pbs_sources} PROPERTIES
+    COMPILE_FLAGS "-w -I${_pbs_dir}/src -I${_pbs_dir}/build/generated -DPBS_PS5_CONTROLLER=1 -DPBS_VERSION_MAJOR=0 -DPBS_VERSION_MINOR=4 -DPBS_VERSION_PATCH=0 -Dmain=pbs_embedded_main"
+  )
+elseif(MAXHEN_PLATFORM STREQUAL "PS4")
+  set(_pbs_sources
+    "${_pbs_dir}/src/platform/ps4/main.c"
+    "${_pbs_dir}/src/platform/ps4/capture/capture.c"
+    "${_pbs_dir}/src/platform/ps4/capture/remote.c"
+    "${_pbs_dir}/src/platform/ps4/worker/client.c"
+    "${_pbs_dir}/src/platform/ps4/worker/remote.c"
+    "${_pbs_dir}/src/platform/ps4/worker/boot.c"
+    "${_pbs_dir}/src/platform/ps4/capture/export_reader.c"
+    "${_pbs_dir}/src/platform/ps4/system/control.c"
+    "${_pbs_dir}/src/common/process/inject.c"
+    "${_pbs_dir}/src/common/http/server.c"
+    "${_pbs_dir}/src/common/input/controller.c"
+    "${_pbs_dir}/src/common/diagnostics/problem_log.c"
+    "${_pbs_dir}/src/platform/ps4/system/credentials.c"
+    "${_pbs_dir}/src/platform/ps4/system/kernel_write.c"
+    "${_pbs_dir}/src/platform/ps4/system/layout.c"
+    "${_pbs_dir}/src/platform/ps4/system/layout_runtime.c"
+  )
+  set_source_files_properties(${_pbs_sources} PROPERTIES
+    COMPILE_FLAGS "-w -I${_pbs_dir}/src -I${_pbs_dir}/build/generated -DPBS_PS4 -DPBS_PS4_CAPTURE_HEIGHT=720 -DPBS_PS4_CAPTURE_FPS=60 -DPBS_PS4_REMOTE_AVCAP=1 -DPBS_PS4_WORKER_BOOT=1 -DPBS_PS4_EXPORTED_READ=1 -DPBS_PS4_DYNAMIC_LAYOUT=1 -DPBS_PS4_CAPTURE_USAGE=0 -DPBS_PS4_IMAGE_PASTE=0 -DPBS_PS4_READ_WAIT_EVENTS=0 -DPBS_PS4_REMOTE_IDLE_RUN=0 -Dmain=pbs_embedded_main"
+  )
+endif()
+
+add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources} ${_7z_sources} ${_unrar_sources} ${_browser_fs_sources} ${_pbs_sources})
 max_configure_executable(daemon C_STANDARD 11 CXX_STANDARD 20)
 set(MAX_WEB_STUDIO_HTML "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/web_studio/index.html")
 target_compile_definitions(daemon PRIVATE

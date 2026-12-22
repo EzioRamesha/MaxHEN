@@ -6,6 +6,7 @@
 
 #include "daemon_services.hpp"
 #include "daemon_klog.hpp"
+#include "daemon_pbs.hpp"
 #include "globalconf.hpp"
 
 #include "elfldr_remote.h"
@@ -160,6 +161,10 @@ void sync() noexcept try {
   for (size_t i = 0; i < 5; ++i) {
     reconcile_one(kServices[i], wanted[i]);
   }
+  if (cfg.svc_pbs)
+    (void)max::daemon::pbs::start();
+  else
+    max::daemon::pbs::stop();
 } catch (const std::bad_alloc &) {
   LOG_ERROR("[services] out of memory during service sync");
 }

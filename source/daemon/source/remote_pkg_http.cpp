@@ -12,6 +12,7 @@
 #include "daemon_klog.hpp"
 #include "daemon_mem_scan.hpp"
 #include "daemon_ntfs.hpp"
+#include "daemon_pbs.hpp"
 #include "fs_store.hpp"
 #include "game_profiles.hpp"
 #include "daemon_ops.hpp"
@@ -597,6 +598,14 @@ void handle_info(int fd) {
   json += "\"ps4mountActive\":" + std::string(is_port_open_local(8770) ? "true" : "false") + ",";
   json += "\"pldMgrActive\":" + std::string(is_port_open_local(8084) ? "true" : "false") + ",";
   json += "\"cheatRunnerActive\":" + std::string(is_port_open_local(9999) ? "true" : "false") + ",";
+  {
+    const auto ps = max::daemon::pbs::status();
+    json += std::string("\"pbsRunning\":") + (ps.running ? "true" : "false") + ",";
+    json += std::string("\"pbsActive\":") + (ps.active ? "true" : "false") + ",";
+    json += "\"pbsPort\":" + std::to_string(ps.port) + ",";
+    json += "\"pbsProfile\":\"" + json_escape(ps.profile) + "\",";
+    json += "\"pbsError\":\"" + json_escape(ps.last_error) + "\",";
+  }
   json += "\"cfg\":{";
   json += "\"enable_fan_speed\":" +
           std::string(cfg.enable_fan_speed ? "true" : "false") + ",";
@@ -650,6 +659,7 @@ void handle_info(int fd) {
   json += "\"svc_shsrv\":" + std::string(cfg.svc_shsrv ? "true" : "false") + ",";
   json += "\"svc_gdbsrv\":" + std::string(cfg.svc_gdbsrv ? "true" : "false") + ",";
   json += "\"svc_rpcsrv\":" + std::string(cfg.svc_rpcsrv ? "true" : "false") + ",";
+  json += "\"svc_pbs\":" + std::string(cfg.svc_pbs ? "true" : "false") + ",";
   json += "\"power_skip_rest\":" +
           std::string(cfg.power_skip_rest ? "true" : "false") + ",";
   json += "\"debug_no_rest\":" +

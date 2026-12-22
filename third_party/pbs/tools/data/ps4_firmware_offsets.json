@@ -1,0 +1,274 @@
+{
+  "schema": 1,
+  "platform": "ps4",
+  "note": "Per-firmware PS4 offsets. Values are RVAs relative to the module or kernel image base; null means not measured on that firmware, never zero. Kernel offsets, avcap internals and library exports are all firmware-specific: never reuse them across releases. Sources are listed per firmware and can be re-checked with tools/ps4_firmware_table.py --report.",
+  "firmwares": [
+    {
+      "release": "6.72",
+      "version": "0x06720001",
+      "version_mask": "0xffffffff",
+      "evidence": [
+        "PS4-DUMP v1 report on fw 0x06720001, supplied in ps4-dumps-pbs/6.72 on 2026-10-28",
+        "Report replay fixtures: tests/fixtures/ps4/6.72/dump.report and offsets.report",
+        "kernel probe read=0 magic=7f454c4602010109; original runtime kernel layout unavailable",
+        "kernel-code-06720001.bin: 0xd1d728 bytes, SHA256 641af6897843db631c76532bbca8963b2ecd11534bfeb1350cae434ea22a0718",
+        "Offline dedicated compiler-layout scanner: acmgr=233bd0 allow=10f879 policy=10fd22 jump=e9e2020000; original/armed/relocated accepted, altered/duplicate/truncated refused"
+      ],
+      "kernel": {
+        "acmgr_offset": "0x233bd0",
+        "acmgr_signature": [176, 1, 195],
+        "gates": [
+          { "offset": "0x10f879", "before": [119,29], "after": [235,29], "size": 2 },
+          { "offset": "0x10fd22", "before": [72,139,65,8,72], "after": [233,226,2,0,0], "size": 5 }
+        ]
+      },
+      "avcap": {
+        "module": "libSceAvcap.sprx",
+        "module_size": "0x414000",
+        "init": "0x910",
+        "trap": null,
+        "ready_delta": null,
+        "dequeue_delta": null,
+        "consume_delta": null,
+        "ring_state_offset": null,
+        "exports": {
+          "init": "0x910", "term": "0xa60",
+          "set_static_info": "0xb30", "get_static_info": "0xaf0",
+          "open_video": "0x10c0", "start": "0x1220",
+          "get_info": "0x15b0", "set_info": "0x1620",
+          "stop": "0x16e0", "close": "0x1710", "read_video": "0x1490"
+        }
+      },
+      "libraries": {
+        "libc_malloc": { "module": "libSceLibcInternal.sprx", "rva": "0x58c90" },
+        "libc_free": { "module": "libSceLibcInternal.sprx", "rva": "0x58ca0" },
+        "kernel_getpid": { "module": "libkernel_sys.sprx", "rva": "0x7e0" },
+        "kernel_usleep": { "module": "libkernel_sys.sprx", "rva": "0xf520" }
+      },
+      "remoteplay": {
+        "nn_socket": null, "vtable": null, "data": null,
+        "data_size": null, "ensure_open": null
+      },
+      "capture": {
+        "flags": null, "slots": null, "object_head": null,
+        "profile2_vtable": null, "check": null, "caps": null, "latch_site": null
+      },
+      "notes": "Validated on hardware (fw 0x06720001, 2026-11-30): runtime scanner accepted acmgr=0x233bd0, gates=0x10f879/0x10fd22, and the worker used an anonymous RW mapping followed by target-resolved mprotect RX for 720p60 HTTP capture; 5 s smoke and a sustained HTTP stream completed with clean Stop/Close/Term. The older MiraLoader NOP variant of the credential branch is accepted by an exact six-NOP signature. No trap slot or private Avcap ABI is inherited from 9.00/11.00. module_size is the SDK-reported span, not independently validated ELF geometry."
+    },
+    {
+      "release": "9.00",
+      "version": "0x09008031",
+      "version_mask": "0xffff0000",
+      "evidence": [
+        "PS4-DUMP v1 report (dump.txt / offsets.txt) on fw 0x09008031",
+        "pbs smoke log fw=09008031: Runtime layout acmgr=+8bc20 gates=+41f4e5,+41f9d1"
+      ],
+      "kernel": {
+        "acmgr_offset": "0x8bc20",
+        "acmgr_signature": null,
+        "gates": [
+          { "offset": "0x41f4e5" },
+          { "offset": "0x41f9d1" }
+        ]
+      },
+      "avcap": {
+        "module": "libSceAvcap.sprx",
+        "module_size": "0x1c000",
+        "init": "0x940",
+        "trap": "0xbe",
+        "trap_evidence": "smoke log: RemotePlay call entry=8101fc0be, i.e. page-aligned base + 0xbe",
+        "ready_delta": null,
+        "dequeue_delta": null,
+        "consume_delta": null,
+        "ring_state_offset": null,
+        "exports": {
+          "init": "0x940",
+          "term": "0xaa0",
+          "set_static_info": "0xb70",
+          "get_static_info": "0xb30",
+          "open_video": "0x10c0",
+          "start": "0x1210",
+          "get_info": "0x15d0",
+          "set_info": "0x1640",
+          "stop": "0x1700",
+          "close": "0x1730",
+          "read_video": "0x14a0"
+        }
+      },
+      "libraries": {
+        "libc_malloc": { "module": "libSceLibcInternal.sprx", "rva": "0x51220" },
+        "libc_free": { "module": "libSceLibcInternal.sprx", "rva": "0x51230" },
+        "kernel_getpid": { "module": "libkernel_sys.sprx", "rva": "0x7e0" },
+        "kernel_usleep": { "module": "libkernel_sys.sprx", "rva": "0xf290" }
+      },
+      "remoteplay": {
+        "nn_socket": null,
+        "vtable": null,
+        "data": null,
+        "data_size": null,
+        "ensure_open": null
+      },
+      "capture": {
+        "flags": null,
+        "slots": null,
+        "object_head": null,
+        "profile2_vtable": null,
+        "check": null,
+        "caps": null,
+        "latch_site": null
+      },
+      "notes": "Kernel layout discovered at runtime and accepted (unique match): the acmgr stub and both gates are measurable. The dump payload used to print status=unavailable without even probing, because it guarded discovery with KERNEL_ADDRESS_IMAGE_BASE > 0 and that intptr_t is negative on hardware; fixed on 2026-10-28 via pbs_ps4_layout_available(), so the next dump on this console reports the probe line and the signature bytes. Module-internal deltas and rp_*/capture_* are unmeasured; they are only needed by the non-exported read path (PBS_PS4_EXPORTED_READ=0)."
+    },
+    {
+      "release": "11.00",
+      "version": "0x11000000",
+      "version_mask": "0xffff0000",
+      "measured_on": "0x11008001",
+      "evidence": [
+        "PS4-DUMP v1 report (dump.txt / offsets.txt) on fw 0x11008001",
+        "legacy static profile pbs_ps4_fw_1100 in payload/src/platform/ps4/system/firmware.h",
+        "latch/admission experiments on FW 11.00 (see docs/PS4_FW11_*.md)"
+      ],
+      "kernel": {
+        "acmgr_offset": "0x3d0de0",
+        "acmgr_signature": [176, 1, 195],
+        "gates": [
+          { "offset": "0x384285", "before": [119, 28], "after": [235, 28], "size": 2 },
+          { "offset": "0x384771", "before": [72, 139, 65, 8, 68], "after": [233, 124, 2, 0, 0], "size": 5 }
+        ]
+      },
+      "avcap": {
+        "module": "libSceAvcap.sprx",
+        "module_size": "0x1c000",
+        "init": "0x940",
+        "trap": "0xbe",
+        "trap_evidence": "profile value, validated by the trampoline experiments",
+        "ready_delta": "0xfa0",
+        "dequeue_delta": "0x12d0",
+        "consume_delta": "0x1470",
+        "ring_state_offset": "0x8",
+        "exports": {
+          "init": "0x940",
+          "term": "0xaa0",
+          "set_static_info": "0xb70",
+          "get_static_info": "0xb30",
+          "open_video": "0x10c0",
+          "start": "0x1210",
+          "get_info": "0x15d0",
+          "set_info": "0x1640",
+          "stop": "0x1700",
+          "close": "0x1730",
+          "read_video": "0x14a0"
+        }
+      },
+      "libraries": {
+        "libc_malloc": { "module": "libSceLibcInternal.sprx", "rva": "0x28d60" },
+        "libc_free": { "module": "libSceLibcInternal.sprx", "rva": "0x28d70" },
+        "kernel_getpid": { "module": "libkernel_sys.sprx", "rva": "0x7e0" },
+        "kernel_usleep": { "module": "libkernel_sys.sprx", "rva": "0xefd0" }
+      },
+      "remoteplay": {
+        "nn_socket": "0x1fdf60",
+        "vtable": "0x529838",
+        "data": "0x538000",
+        "data_size": "0x19000",
+        "ensure_open": "0x2fd250"
+      },
+      "capture": {
+        "flags": "0x240a0",
+        "slots": "0x26718",
+        "object_head": "0x26900",
+        "profile2_vtable": "0x20ab8",
+        "check": "0x7fc0",
+        "caps": "0x9d50",
+        "latch_site": {
+          "offset": "0x9d9c",
+          "size": 5,
+          "before": [37, 191, 253, 255, 255],
+          "after": [37, 187, 253, 255, 255]
+        }
+      },
+      "notes": "Only firmware with a complete legacy profile. A dump on fw 0x11008001 confirms the whole exported Avcap table and the module size; kernel layout discovery failed on that dump run because of the KERNEL_ADDRESS_IMAGE_BASE > 0 guard, fixed on 2026-10-28, so acmgr/gates/signature still come from the profile until a new dump on this firmware lands. The non-exported internals (deltas, rp_*, capture_*) remain profile-only values."
+    },
+    {
+      "release": "14.02",
+      "version": "0x14000000",
+      "version_mask": "0xffff0000",
+      "measured_on": "0x14008001",
+      "evidence": [
+        "PS4-DUMP v1 report (dump.txt / offsets.txt) on a console reporting system software 14.02, kernel fw 0x14008001",
+        "Runtime layout discovery found a unique acmgr stub and both gates; the dump completed with failures=0",
+        "The same kernel identifier and offsets were previously validated as 14.00; Sony retained the internal 0x14008001 identifier on the tested 14.02 console",
+        "A subsequent 14.02 720p smoke reported fw=0x14020001 and a distinct runtime layout: ACMGR +0x3b3ba0 uses 48 c7 c0 01 00 00 00 c3, with gates +0x367765/+0x367c51; 577 decoded non-black frames and clean Stop/Close/Term proved the smoke path",
+        "After the kernel write path was corrected, the same console streamed from a cold start with an empty /data/pbs: six gate sites armed, Avcap Init/OpenVideoEx/Start all 0x0, and /video.h264 decoded 3591 frames over 62 s at 58 fps with an empty problems.txt",
+        "These measurements demonstrate that 14.02 kernel-code variants must be discovered from the live image; ledger offsets are evidence only and are never selected by the production dynamic-layout path"
+      ],
+      "kernel": {
+        "acmgr_offset": "0x3b3830",
+        "acmgr_signature": [176, 1, 195],
+        "gates": [
+          { "offset": "0x3673f5", "before": [119, 28], "after": [235, 28], "size": 2 },
+          { "offset": "0x3678e1", "before": [72, 139, 65, 8, 68], "after": [233, 124, 2, 0, 0], "size": 5 }
+        ],
+        "variants": [
+          {
+            "measured_on": "0x14020001",
+            "acmgr_offset": "0x3b3ba0",
+            "acmgr_signature": [72, 199, 192, 1, 0, 0, 0, 195],
+            "gates": [
+              { "offset": "0x367765", "before": [119, 28], "after": [235, 28], "size": 2 },
+              { "offset": "0x367c51", "before": [72, 139, 65, 8, 68], "after": [233, 124, 2, 0, 0], "size": 5 }
+            ],
+            "notes": "Live-image layout read on the same console. Runtime discovery derives it from the code image; these offsets are evidence only."
+          }
+        ]
+      },
+      "avcap": {
+        "module": "libSceAvcap.sprx",
+        "module_size": "0x1c000",
+        "init": "0x940",
+        "trap": null,
+        "ready_delta": null,
+        "dequeue_delta": null,
+        "consume_delta": null,
+        "ring_state_offset": null,
+        "exports": {
+          "init": "0x940",
+          "term": "0xaa0",
+          "set_static_info": "0xb70",
+          "get_static_info": "0xb30",
+          "open_video": "0x10c0",
+          "start": "0x1210",
+          "get_info": "0x15d0",
+          "set_info": "0x1640",
+          "stop": "0x1700",
+          "close": "0x1730",
+          "read_video": "0x14a0"
+        }
+      },
+      "libraries": {
+        "libc_malloc": { "module": "libSceLibcInternal.sprx", "rva": "0x28d60" },
+        "libc_free": { "module": "libSceLibcInternal.sprx", "rva": "0x28d70" },
+        "kernel_getpid": { "module": "libkernel_sys.sprx", "rva": "0x7e0" },
+        "kernel_usleep": { "module": "libkernel_sys.sprx", "rva": "0xefd0" }
+      },
+      "remoteplay": {
+        "nn_socket": null,
+        "vtable": null,
+        "data": null,
+        "data_size": null,
+        "ensure_open": null
+      },
+      "capture": {
+        "flags": null,
+        "slots": null,
+        "object_head": null,
+        "profile2_vtable": null,
+        "check": null,
+        "caps": null,
+        "latch_site": null
+      },
+      "notes": "The production stream uses runtime kernel-layout discovery and exported sceVshAvcapReadVideo, so no private Avcap or RemotePlay offsets are inherited. The listed kernel values are evidence for the first 14.02 binary only: a second observed 14.02 binary has different ACMGR/gate offsets. Runtime discovery must uniquely validate the live image before any patch; unused private ABI fields stay null."
+    }
+  ]
+}

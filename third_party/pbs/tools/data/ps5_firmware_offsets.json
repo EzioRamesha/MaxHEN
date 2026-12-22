@@ -1,0 +1,326 @@
+{
+  "schema": 1,
+  "platform": "ps5",
+  "notes": "Ledger of what the PS5 selector can prove. Values live in the profiles; this file records status, evidence and the releases that are refused on purpose. tools/ps5_firmware_table.py --check fails when the ledger, the profiles, registry.c, the generator ranges and the public release catalog disagree.",
+  "catalog": "tools/ps5_firmware_releases.json",
+  "profiles_dir": "payload/src/platform/ps5/offset",
+  "ranges_source": "tools/generate_ps5_offsets.py",
+  "firmwares": [
+    {
+      "release": "3.20",
+      "firmware": "0x03200004",
+      "profile": "320",
+      "status": "exact",
+      "expected": {"request_size": "0x218", "kind_offset": "0xe8", "native_size_store_rva": "0x1af429"},
+      "source": "fw3.20.zip",
+      "notes": "mask tail is 0x14 bytes, not 0x24: the newer trailer would write past the 0x218 request"
+    },
+    {
+      "release": "4.00",
+      "firmware": "0x04000042",
+      "profile": "400",
+      "status": "exact",
+      "expected": {"request_size": "0x230", "kind_offset": "0x100", "native_size_store_rva": "0x1b7f13"},
+      "source": "fw4.00.7z",
+      "sha256": "19A85F30521A38E2EBA1B566C01F9721A27FA6A7320CF2DFB11AD2B05464454D",
+      "evidence": "PS5 dump of fw 0x04000042 from pid 61: a 4 MiB libSceAvcap2.sprx.prefix.bin with no missing pages plus the SceRemotePlay eboot prefix. Re-checked 2026-10-30: raw file offsets 0x1b7f12 (size store) and 0x33f (OpenVideo prologue) require +1 code-origin normalization for these exact SHA-256-identified prefixes. Runtime resolves OpenVideo at 0x340; normalized constructor RVA is 0x1b7f13. See docs/PS5_FW400_RESOLUTION.md",
+      "notes": "The SIMD constructor's RIP-relative constants decode one byte early in this dump; the parser applies a +1 shift only when it yields a complete recognized descriptor pair (rate 0x68/0x20, image 0xe8/0x40), which it does here. mask tail is 0x14 bytes, not 0x24. Exact-only: another 4.00 build is refused"
+    },
+    {
+      "release": "4.03",
+      "firmware": "0x04030000",
+      "profile": "403",
+      "status": "exact",
+      "expected": {"request_size": "0x230", "kind_offset": "0x100", "native_size_store_rva": "0x1b7f13"},
+      "source": "fw4.03.zip",
+      "sha256": "14692EDD573B3E4734BDAE116DDFAB66924F0C0AB3AED42A6E314A5146CC5358",
+      "evidence": "PS5 dump of fw 0x04030000 from pid 61, the SceRemotePlay process: a 4 MiB libSceAvcap2.sprx.prefix.bin plus the eboot prefix. The pid 57 image is SceAvCapture and has no RemotePlay constructor, so it is rejected; the archive's __MACOSX resource forks are ignored",
+      "notes": "Same request geometry, code RVAs and constructor initializers as 4.50/4.51 (only the firmware ID differs): open_video 0x340, IPC 0x3ac5, size store 0x1b7f13; request 0x230 and kind 0x100; mask tail 0x14. SceAvCapture (pid 57) resolution table measured at file offset 0x206f8: widths 480,640,960,1280,1920,3840, heights 270,360,540,720,1080,2160 (no 1440p); the table and the conversion code interval [0x10,0x14c00) are byte-identical to 4.51. Exact-only: another 4.03 build is refused"
+    },
+    {
+      "release": "4.50",
+      "firmware": "0x04500005",
+      "profile": "450",
+      "status": "exact",
+      "expected": {"request_size": "0x230", "kind_offset": "0x100", "native_size_store_rva": "0x1b7f13"},
+      "source": "fw4.50.rar",
+      "sha256": "D5E992DA5810509AD28637897631A1C9DEFC8120CECE95400729879D40E76C61",
+      "evidence": "PS5 dump of fw 0x04500005 from pid 60, the SceRemotePlay process: a 4 MiB libSceAvcap2.sprx.prefix.bin with no missing pages plus the eboot prefix. A second, independent dump from issue #37 (pid 60, sha256 DE5D11AE19BEAC3896C4C688114373DFCF7F543FF32B2DCAF13EE771BB544272) renders a byte-identical profile. The pid 56 image is SceAvCapture and has no RemotePlay constructor, so it is rejected",
+      "notes": "Same request geometry, code RVAs and constructor initializers as 4.51 (only the firmware ID differs): open_video 0x340, IPC 0x3ac5, size store 0x1b7f13; request 0x230 and kind 0x100; mask tail 0x14. SceAvCapture (pid 56) resolution table measured at file offset 0x206f8: widths 480,640,960,1280,1920,3840, heights 270,360,540,720,1080,2160, so enum 4 is 1080p, enum 5 is 2160p and there is no 1440p; the table and the conversion code interval [0x10,0x14c00) are byte-identical to 4.51. Exact-only: another 4.50 build is refused"
+    },
+    {
+      "release": "4.51",
+      "firmware": "0x04510001",
+      "profile": "451",
+      "status": "exact",
+      "expected": {"request_size": "0x230", "kind_offset": "0x100", "native_size_store_rva": "0x1b7f13"},
+      "source": "Fw4.51.zip",
+      "sha256": "4E9D4834B0C4DD8ACE7D93271F11CA81EF3BC282301CE51E5BFC617EE9DB1C88",
+      "evidence": "PS5 dump of fw 0x04510001 (2026-10-30) from pid 61, the SceRemotePlay process: a 4 MiB libSceAvcap2.sprx.prefix.bin plus the eboot prefix. The pid 57 image is SceAvCapture and has no RemotePlay constructor, so it is rejected instead of being merged",
+      "notes": "Same request geometry and normalized code RVAs as 4.00: open_video 0x340, IPC 0x3ac5, size store 0x1b7f13; request 0x230 and kind 0x100. The raw 4.00 code prefixes require +1 origin normalization. Both native backends use resolution 5 for 2160p and lack 1440p. Exact-only: another 4.51 build is refused"
+    },
+    {
+      "release": "5.00",
+      "firmware": "0x05000040",
+      "profile": "500",
+      "status": "exact",
+      "expected": {
+        "request_size": "0x298",
+        "kind_offset": "0x168",
+        "native_size_store_rva": "0x472ad"
+      },
+      "source": "pbs_5.00.zip",
+      "sha256": "69A4BAAF2163AFE6E945D338F25127A4B5F97925491C554A0A42C8D305C0A16B",
+      "evidence": "Measured independently from decrypted Avcap2 and RemotePlay memory prefixes; audit 2026-11-03, build/firmware-audit-20261103/firmware-audit.json.",
+      "notes": "Exact-only: other build revisions are refused. Hardware capture not tested for this firmware. Legacy backend tables at 0x21964/0x2197c: 2160p enum 5, no 1440p; short 0x14-byte mask tail."
+    },
+    {
+      "release": "5.10",
+      "firmware": "0x05100023",
+      "profile": "510",
+      "status": "exact",
+      "expected": {
+        "request_size": "0x298",
+        "kind_offset": "0x168",
+        "native_size_store_rva": "0x472ad"
+      },
+      "source": "fw5.10.zip",
+      "sha256": "A3B4A5B46B29F8CA1E5A5281A6D9C985F7F2C8C3C5C1450B1AD99959ABD09BEA",
+      "evidence": "2026-10-30 dump of firmware 0x05100023: SceRemotePlay pid 59 Avcap2 and EBOOT prefixes, both missing_pages=0. OpenVideo 0x350, IPC 0x3d35 copies 0x298 bytes; native RBX+0x10 header at 0x472ad agrees. SceAvCapture pid 58 provides the legacy six-entry resolution table at 0x21964. See docs/PS5_FW510_PROFILE.md.",
+      "notes": "Exact-only: another 5.10 build is refused. Rate 0x90/0xd0, image 0x1b0/0xe8, width/height 0x1d0/0x1d4, mask 0x284 with 0x14-byte span. Legacy resolution mapping: 2160p=5, no 1440p; automatic startup 1080p. Not inherited from 4.51 or 6.02; runtime capture validation pending."
+    },
+    {
+      "release": "5.50",
+      "firmware": "0x05500008",
+      "profile": "550",
+      "status": "exact",
+      "expected": {
+        "request_size": "0x298",
+        "kind_offset": "0x168",
+        "native_size_store_rva": "0x472ad"
+      },
+      "source": "5.50.pbs.zip",
+      "sha256": "1CD2E36EA128224BC748F2B312D8BACAE931807ED46AFB7BE2FB101CFAF04614",
+      "evidence": "Measured independently from decrypted Avcap2 and RemotePlay memory prefixes; audit 2026-11-03, build/firmware-audit-20261103/firmware-audit.json.",
+      "notes": "Exact-only: other build revisions are refused. Hardware capture not tested for this firmware. Legacy backend tables at 0x21964/0x2197c: 2160p enum 5, no 1440p; short 0x14-byte mask tail."
+    },
+    {
+      "release": "6.02",
+      "firmware": "0x06020004",
+      "profile": "602",
+      "status": "exact",
+      "expected": {"request_size": "0x2a8", "kind_offset": "0x168", "native_size_store_rva": "0x4a03a"},
+      "source": "fw6.02.zip",
+      "notes": "constructor writes a 128-bit header constant instead of an immediate store"
+    },
+    {
+      "release": "7.20",
+      "firmware": "0x07200005",
+      "profile": "720",
+      "status": "exact",
+      "expected": {"request_size": "0x2a8", "kind_offset": "0x168", "native_size_store_rva": "0x4ae06"},
+      "source": "fw7.20.zip"
+    },
+    {
+      "release": "8.40",
+      "firmware": "0x08400005",
+      "profile": "840",
+      "status": "exact",
+      "expected": {"request_size": "0x2a8", "kind_offset": "0x168", "native_size_store_rva": "0x4b6bd"},
+      "source": "FW-8.40.zip"
+    },
+    {
+      "release": "9.20",
+      "firmware": "0x09200005",
+      "profile": "920",
+      "status": "exact",
+      "expected": {"request_size": "0x2b0", "kind_offset": "0x168", "native_size_store_rva": "0x4da1d"},
+      "source": "fw9.20.zip"
+    },
+    {
+      "release": "9.40",
+      "firmware": "0x09400008",
+      "profile": "940",
+      "status": "exact",
+      "expected": {"request_size": "0x2b0", "kind_offset": "0x168", "native_size_store_rva": "0x4da1d"},
+      "source": "fw9.40.zip",
+      "notes": "Complete 2026-10-30 dump: native RemotePlay constructor measured at 0x4da1d; request geometry and focused Avcap2/RemotePlay instruction spans match 9.20. This is static ABI evidence, not hardware validation at 120 Hz."
+    },
+    {
+      "release": "9.60",
+      "firmware": "0x09600004",
+      "profile": "960",
+      "status": "exact",
+      "expected": {
+        "request_size": "0x2b0",
+        "kind_offset": "0x168",
+        "native_size_store_rva": "0x4da1d"
+      },
+      "source": "fw9.60.rar",
+      "sha256": "CB9FDD91EDCF5A3BF7D46CE8F4F4672EE23CDCBA56FF1F5C0AA3403AFF8DFBF9",
+      "evidence": "Measured independently from decrypted Avcap2 and RemotePlay memory prefixes; audit 2026-11-03, build/firmware-audit-20261103/firmware-audit.json.",
+      "notes": "Exact-only: other build revisions are refused. Hardware capture not tested for this firmware. Same request geometry as 9.20/9.40; the existing family range is not extended."
+    },
+    {
+      "release": "10.01",
+      "firmware": "0x10010000",
+      "profile": "1001",
+      "status": "exact",
+      "expected": {"request_size": "0x2b8", "kind_offset": "0x188", "native_size_store_rva": "0x4d5ad"},
+      "source": "fw10.01.rar"
+    },
+    {
+      "release": "10.60",
+      "firmware": "0x10600006",
+      "profile": "1060",
+      "status": "exact",
+      "expected": {"request_size": "0x2b8", "kind_offset": "0x188", "native_size_store_rva": "0x4d5ad"},
+      "source": "fw1060.zip",
+      "notes": "independently extracted from the 10.60 dump; identical to 10.01"
+    },
+    {
+      "release": "11.20",
+      "firmware": "0x11200005",
+      "profile": "1120",
+      "status": "exact",
+      "expected": {"request_size": "0x2e0", "kind_offset": "0x1a0", "native_size_store_rva": "0x56888"},
+      "source": "fw11.20.zip",
+      "sha256": "D94908751FF11D452CCCB51BAD826A9CAC0E6AF5949C7CEA9B830EEA072F679D",
+      "evidence": "PS5 dump of fw 0x11200005 (2026-10-29): the SceRemotePlay (pid 147) and SceAvCapture (pid 60) dumps agree on the 18521-byte disk SELF (fnv64 0x7812b16df4f28ba7), and pid 147 saved a 4 MiB libSceAvcap2.sprx.prefix.bin with no missing pages",
+      "notes": "Avcap2 geometry (0x360/0x4487/0x2e0/0x1a0) is the same as 11.40, but the constructor is 0x56888 against 11.40's 0x56fc8, so it is measured instead of inherited. Exact-only: no range may stand in for another 11.20 build"
+    },
+    {
+      "release": "11.40",
+      "firmware": "0x11400005",
+      "profile": "1140",
+      "status": "exact",
+      "expected": {"request_size": "0x2e0", "kind_offset": "0x1a0", "native_size_store_rva": "0x56fc8"},
+      "source": "fw1140_ps5pro-PBS.zip",
+      "notes": "PS5 Pro dump; first profile with the 0x2e0 request"
+    },
+    {
+      "release": "11.60",
+      "firmware": "0x11600005",
+      "profile": "1160",
+      "status": "exact",
+      "expected": {"request_size": "0x2e0", "kind_offset": "0x1a0", "native_size_store_rva": "0x56fc8"},
+      "source": "fw11.60.zip"
+    },
+    {
+      "release": "12.00",
+      "firmware": "0x12000043",
+      "profile": "1200",
+      "status": "exact",
+      "expected": {"request_size": "0x2e0", "kind_offset": "0x1a0", "native_size_store_rva": "0x57808"},
+      "source": "fw12.0.zip"
+    },
+    {
+      "release": "12.40",
+      "firmware": "0x12400009",
+      "profile": "1240",
+      "status": "exact",
+      "expected": {"request_size": "0x2e0", "kind_offset": "0x1a0", "native_size_store_rva": "0x58168"},
+      "source": "fw12.40.zip"
+    },
+    {
+      "release": "12.70",
+      "firmware": "0x12700001",
+      "profile": "1270",
+      "status": "exact",
+      "expected": {"request_size": "0x2e0", "kind_offset": "0x1a0", "native_size_store_rva": "0x58168"},
+      "source": "fw12.70.zip",
+      "notes": "only firmware with a runtime video-mode fallback policy (capture_fallback.h); the policy keys on the real fw id"
+    },
+    {
+      "release": "13.00",
+      "firmware": "0x13000040",
+      "profile": "1300",
+      "status": "exact",
+      "expected": {"request_size": "0x2e0", "kind_offset": "0x1a0", "native_size_store_rva": "0x6f888"},
+      "source": "pbs-dump-fw13.00.zip",
+      "notes": "same request as 12.70 but a new IPC RVA (0x4507) and constructor (0x6f888); deliberately exact-only, so another 13.00 build is refused instead of inheriting an unproven geometry"
+    },
+    {
+      "release": "13.42",
+      "firmware": "0x13420000",
+      "profile": "1342",
+      "status": "exact",
+      "expected": {"request_size": "0x2e8", "kind_offset": "0x1a8", "native_size_store_rva": "0x6f8d8"},
+      "source": "ps5-13420000-1793122.tar",
+      "notes": "byte-identical to 13.60; confirms the 13.40-13.60 family range"
+    },
+    {
+      "release": "13.60",
+      "firmware": "0x13600007",
+      "profile": "1360",
+      "status": "exact",
+      "expected": {"request_size": "0x2e8", "kind_offset": "0x1a8", "native_size_store_rva": "0x6f8d8"},
+      "source": "fw13.60.rar"
+    },
+    {
+      "release": "9.00",
+      "firmware": "0x09000000",
+      "status": "unmeasured",
+      "reason": "no dump; the 9.20-9.40 family does not cover 9.00 and its geometry is unknown",
+      "candidates": ["920"],
+      "missing": ["libSceAvcap2.sprx.prefix.bin", "SceRemotePlay eboot.bin.prefix.bin"]
+    },
+    {
+      "release": "11.00",
+      "firmware": "0x11000043",
+      "status": "exact",
+      "profile": "1100",
+      "expected": {
+        "request_size": "0x2e0",
+        "kind_offset": "0x1a0",
+        "native_size_store_rva": "0x57418"
+      },
+      "source": "ps5-11000043-dump.zip",
+      "evidence": "Dump of fw 0x11000043 (2026-11-23, issue #20): libSceAvcap2.sprx prefix and SceRemotePlay eboot prefix; tools/generate_ps5_offsets.py reported size=0x2e0 kind=0x1a0 constructor=0x57418. The reporter validated 1080p60 capture with audio on hardware",
+      "notes": "Avcap2 geometry matches 11.20-12.70; constructor 0x57418 differs from 11.20 (0x56888), so it is measured instead of inherited. No constructor initializers were recovered, so capture uses the synthetic request path. Exact-only: other 11.00 builds are refused"
+    },
+    {
+      "release": "13.20",
+      "firmware": "0x13200006",
+      "status": "exact",
+      "profile": "1320",
+      "expected": {
+        "request_size": "0x2e0",
+        "kind_offset": "0x1a0",
+        "native_size_store_rva": "0x6f888"
+      },
+      "source": "fw13.20.zip",
+      "sha256": "F3193232CE2842B79FDCBFEBAA02375271D5A07C697D3AF9B68DC9FAD934D0BB",
+      "evidence": "PS5 dump of fw 0x13200006 (2026-10-28): SceRemotePlay pid 61 saved a 4 MiB libSceAvcap2.sprx.prefix.bin with no missing pages, and both pid dumps agree on the 18664-byte disk SELF (fnv64 0x92a4f798b89a503d)",
+      "notes": "measured request 0x2e0 / kind 0x1a0 / constructor 0x6f888, i.e. the 13.00 geometry: the 0x2e8 bump starts at 13.42. Deliberately exact-only, so another 13.20 build is refused instead of inheriting this geometry. The earlier gated copy of 13.00 guessed right but was never shipped enabled"
+    },
+    {
+      "release": "14.00",
+      "firmware": "0x14000000",
+      "status": "unmeasured",
+      "reason": "no dump; beyond the last audited family (13.40-13.60)",
+      "candidates": ["1360"],
+      "missing": ["libSceAvcap2.sprx.prefix.bin", "SceRemotePlay eboot.bin.prefix.bin"]
+    },
+    {
+      "release": "14.10",
+      "firmware": "0x14100000",
+      "status": "unmeasured",
+      "reason": "no dump; beyond the last audited family (13.40-13.60)",
+      "candidates": ["1360"],
+      "missing": ["libSceAvcap2.sprx.prefix.bin", "SceRemotePlay eboot.bin.prefix.bin"]
+    }
+  ],
+  "ranges": [
+    {"from": "0x06020000", "to": "0x08400000", "profile": "602",
+     "notes": "audited 2026-10-26; intermediate releases reuse the observed request geometry"},
+    {"from": "0x09200000", "to": "0x09400000", "profile": "920",
+     "notes": "audited 2026-10-26"},
+    {"from": "0x10010000", "to": "0x10600000", "profile": "1001",
+     "notes": "audited 2026-10-26"},
+    {"from": "0x11400000", "to": "0x12700000", "profile": "1160",
+     "notes": "audited 2026-10-26"},
+    {"from": "0x13400000", "to": "0x13600000", "profile": "1360",
+     "notes": "13.40 Avcap2 executable LOAD segments are byte-identical to 13.60; only the native constructor was not captured"}
+  ]
+}

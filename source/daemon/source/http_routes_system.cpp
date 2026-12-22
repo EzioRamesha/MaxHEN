@@ -9,6 +9,7 @@
 #include "daemon_mem_scan.hpp"
 #include "daemon_ntfs.hpp"
 #include "daemon_ops.hpp"
+#include "daemon_pbs.hpp"
 #include "daemon_pkg_installer.hpp"
 #include "elfldr_remote.h"
 #include "game_profiles.hpp"
@@ -1078,8 +1079,41 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       kvs.push_back({"services.gdbsrv", b ? "1" : "0"});
     if (extract_json_bool(body, "svc_rpcsrv", b))
       kvs.push_back({"services.rpcsrv", b ? "1" : "0"});
+    if (extract_json_bool(body, "svc_pbs", b))
+      kvs.push_back({"services.pbs", b ? "1" : "0"});
     const bool ok = fan_ok && (kvs.empty() || update_settings_kv(kvs));
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/pbs", [](const HttpRequest &rq) {
+    const int fd = rq.fd;
+    const std::string &body = rq.body;
+    std::string action = "toggle";
+    (void)extract_json_string(body, "action", action);
+    std::string prof = "1080p";
+    (void)extract_json_string(body, "profile", prof);
+    std::string err;
+    bool ok = true;
+    if (action == "start") {
+      ok = max::daemon::pbs::start(prof, &err);
+    } else if (action == "stop") {
+      max::daemon::pbs::stop();
+    } else if (action == "profile") {
+      ok = max::daemon::pbs::set_profile(prof, &err);
+    } else {
+      if (max::daemon::pbs::status().running)
+        max::daemon::pbs::stop();
+      else
+        ok = max::daemon::pbs::start(prof, &err);
+    }
+    const auto st = max::daemon::pbs::status();
+    send_json(fd, ok ? 200 : 500,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"running\":" + (st.running ? "true" : "false") +
+                  ",\"active\":" + (st.active ? "true" : "false") +
+                  ",\"port\":" + std::to_string(st.port) +
+                  ",\"profile\":\"" + json_escape(st.profile) + "\"" +
+                  ",\"error\":\"" + json_escape(err.empty() ? st.last_error : err) + "\"}");
     return;
   });
   (void)api.register_route("POST", "/api/tools/plugin", [](const HttpRequest &rq) {

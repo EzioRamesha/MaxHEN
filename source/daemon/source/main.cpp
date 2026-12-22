@@ -22,6 +22,7 @@ along with this program; see the file COPYING. If not, see
 #include <max/platform.h>
 #include "daemon_auto_updater.hpp"
 #include "daemon_freeze_watchdog.hpp"
+#include "daemon_pbs.hpp"
 #include "browser_fullscreen.hpp"
 #include "daemon_headset.hpp"
 #include "daemon_klog.hpp"
@@ -391,6 +392,7 @@ int main() {
 #endif
 
   daemon_wait_for_stack_shutdown();
+  max::daemon::pbs::stop();
   max::daemon::freeze_watchdog::stop();
   max::daemon::remote_pkg_http::quiesce_active_writers(1500);
   max::daemon::ntfs_mgr::unmount_all();
@@ -413,6 +415,7 @@ bool get_auto_poweroff_on_freeze() noexcept {
 }
 
 void perform_clean_poweroff() noexcept {
+  max::daemon::pbs::stop();
   // Quiesce active file/PKG/download writers first so no partial files remain.
   max::daemon::remote_pkg_http::quiesce_active_writers(1500);
   // Flush and cleanly unmount any raw-block NTFS volumes first.
