@@ -168,7 +168,8 @@ void DebugSettings_GetModel_Hook(MonoObject *instance, MonoObject *param,
   std::string param_text;
   std::string page_id;
 
-  if (param && mono_object_get_class) {
+  if (param && mono_object_get_class && mono_class_get_method_from_name &&
+      mono_runtime_invoke) {
     MonoClass *param_class = mono_object_get_class(param);
     if (param_class) {
       MonoDomain *dom = (mono_domain_get ? mono_domain_get() : nullptr);
@@ -178,23 +179,32 @@ void DebugSettings_GetModel_Hook(MonoObject *instance, MonoObject *param,
           (dom && mono_string_new) ? mono_string_new(dom, "pageId") : nullptr;
 
       if (page_key) {
-        MonoObject *page_token = Invoke<MonoObject *>(
-            nullptr, param_class, param, "GetValue", page_key);
-        if (page_token) {
-          MonoClass *token_class = mono_object_get_class(page_token);
-          if (token_class) {
-            MonoString *page_string =
-                Invoke<MonoString *>(nullptr, token_class, page_token, "ToString");
-            if (page_string)
-              page_id = Mono_to_String(page_string);
+        MonoMethod *get_val =
+            mono_class_get_method_from_name(param_class, "GetValue", 1);
+        if (get_val) {
+          void *args[] = {page_key};
+          MonoObject *exc = nullptr;
+          MonoObject *page_token =
+              mono_runtime_invoke(get_val, param, args, &exc);
+          if (!exc && page_token) {
+            MonoClass *token_class = mono_object_get_class(page_token);
+            if (token_class && mono_object_to_string) {
+              MonoObject *texc = nullptr;
+              MonoString *page_string =
+                  mono_object_to_string(page_token, &texc);
+              if (!texc && page_string)
+                page_id = Mono_to_String(page_string);
+            }
           }
         }
       }
 
-      MonoString *param_string =
-          Invoke<MonoString *>(nullptr, param_class, param, "ToString");
-      if (param_string)
-        param_text = Mono_to_String(param_string);
+      if (mono_object_to_string) {
+        MonoObject *pexc = nullptr;
+        MonoString *param_string = mono_object_to_string(param, &pexc);
+        if (!pexc && param_string)
+          param_text = Mono_to_String(param_string);
+      }
     }
   }
 

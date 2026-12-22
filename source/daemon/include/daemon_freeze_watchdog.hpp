@@ -57,6 +57,7 @@ bool unclean_shutdown_detected() noexcept;
 
 bool start(TriggerCb cb) noexcept;
 void stop() noexcept;
+void reset_shellui_heartbeat() noexcept;
 WatchdogStatus status() noexcept;
 
 } // namespace max::daemon::freeze_watchdog

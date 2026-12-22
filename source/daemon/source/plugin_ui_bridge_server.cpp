@@ -1,4 +1,5 @@
 #include "plugin_ui_bridge_server.hpp"
+#include "daemon_freeze_watchdog.hpp"
 #include "max_thread.hpp"
 
 #include <max/ipc_server.hpp>
@@ -362,6 +363,7 @@ void *server_thread(void *) {
         LOG_INFO("[plugin-bridge] ShellUI connected");
         serve_client(client);
         close_client(client);
+        max::daemon::freeze_watchdog::reset_shellui_heartbeat();
         LOG_INFO("[plugin-bridge] ShellUI disconnected");
       }
     }

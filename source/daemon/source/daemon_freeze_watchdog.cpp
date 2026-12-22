@@ -109,6 +109,7 @@ std::atomic<bool> g_vfs_probe_inflight{false};
 std::atomic<uint64_t> g_vfs_probe_start_ms{0};
 std::atomic<uint64_t> g_last_shellui_stall_ms{0};
 std::atomic<bool> g_armed{false};
+std::atomic<bool> g_shellui_reset_req{false};
 pthread_t g_thread{};
 bool g_thread_started = false;
 TriggerCb g_cb = nullptr;
@@ -145,6 +146,11 @@ void *watchdog_worker(void *) {
   FreezePolicy policy;
   uint64_t last_probe_ms = 0;
   while (g_running.load(std::memory_order_acquire)) {
+    if (g_shellui_reset_req.exchange(false, std::memory_order_acq_rel)) {
+      policy.reset();
+      g_armed.store(false, std::memory_order_release);
+      g_last_shellui_stall_ms.store(0, std::memory_order_release);
+    }
     const uint64_t now = mono_ms();
     if (now - last_probe_ms >= 5000) {
       last_probe_ms = now;
@@ -233,6 +239,10 @@ void stop() noexcept {
   }
   if (should_join)
     (void)pthread_join(th, nullptr);
+}
+
+void reset_shellui_heartbeat() noexcept {
+  g_shellui_reset_req.store(true, std::memory_order_release);
 }
 
 WatchdogStatus status() noexcept {

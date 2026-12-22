@@ -216,8 +216,26 @@ void *klog_worker(void *) {
             if (act.trigger_emergency_backup && g_emergency_cb)
               cb = g_emergency_cb;
           }
-          if (act.write_snapshot)
+          if (act.write_snapshot) {
+            const std::string_view chunk(buf, static_cast<size_t>(n));
+            const size_t hit = chunk.find(act.crash_reason);
+            if (hit != std::string_view::npos) {
+              const size_t ls = chunk.rfind('\n', hit);
+              const size_t le = chunk.find('\n', hit);
+              const size_t start = (ls == std::string_view::npos) ? 0 : ls + 1;
+              const size_t end =
+                  (le == std::string_view::npos) ? chunk.size() : le;
+              std::string line(chunk.substr(start, end - start));
+              while (!line.empty() &&
+                     (line.back() == '\r' || line.back() == '\n'))
+                line.pop_back();
+              if (!line.empty()) {
+                LOG_ERROR("[klog] Crash trigger (%s): %s",
+                          act.crash_reason.c_str(), line.c_str());
+              }
+            }
             (void)write_crash_file(act.crash_reason, snap_copy);
+          }
           if (cb)
             cb(act.crash_reason.c_str(), act.severe_freeze);
           continue;
