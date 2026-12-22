@@ -30,6 +30,7 @@ extern "C" int sceKernelGetProcessName(int pid, char *name);
 
 namespace {
 
+std::atomic<bool> g_fps_render_live{false};
 constexpr uint32_t kSampleMs = 33;
 constexpr uint32_t kIdlePollMs = 1000;
 constexpr uintptr_t kFpsTimerId = 1u;
@@ -845,10 +846,6 @@ void fps_sampler_stop() noexcept {
   rt.started = false;
   LOG_INFO("fps sampler stopped");
 }
-
-namespace {
-std::atomic<bool> g_fps_render_live{false};
-} // namespace
 
 void fps_sampler_notify_state_changed() noexcept {
   FpsSamplerRuntime &rt = fps_runtime();

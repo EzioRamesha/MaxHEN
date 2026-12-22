@@ -204,7 +204,7 @@ elseif(MAXHEN_PLATFORM STREQUAL "PS4")
   )
 endif()
 set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/source/daemon_ftp.cpp" PROPERTIES
-  COMPILE_FLAGS "-I${_zftpd_dir}/include"
+  COMPILE_FLAGS "-I${_zftpd_dir}/include -I${_zftpd_dir}/include/ftp -I${_zftpd_dir}/include/platform"
 )
 
 add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources} ${_7z_sources} ${_unrar_sources} ${_browser_fs_sources} ${_pbs_sources} ${_zftpd_sources})

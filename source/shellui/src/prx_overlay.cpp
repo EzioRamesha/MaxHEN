@@ -306,7 +306,7 @@ bool sample_cpu_usage(const max::Settings &cfg, char *cpu_usage,
     if (sceKernelGetCpuUsage(bank.threads, &bank.thread_count))
       continue;
 
-    if (sceKernelClockGettime)
+    if (&sceKernelClockGettime)
       sceKernelClockGettime(kClockIdRealtime, &bank.current_time);
     else
       bank.current_time = {};
@@ -351,7 +351,7 @@ void format_fps_text(char *buf, size_t buf_sz) {
   static uint64_t s_prev_flips = 0;
   static uint64_t s_prev_ns = 0;
   static float s_last_dce_fps = 0.0f;
-  if (!s_ioctl_bound && ioctl) {
+  if (!s_ioctl_bound && &ioctl) {
     s_dce.set_ioctl_fn([](int fd, unsigned long req, void *arg) -> int {
       return ioctl(fd, static_cast<int>(req), arg);
     });
@@ -360,7 +360,7 @@ void format_fps_text(char *buf, size_t buf_sz) {
   uint64_t flips = 0;
   if (s_ioctl_bound && s_dce.sample(&flips)) {
     OrbisKernelTimespec ts{};
-    if (sceKernelClockGettime &&
+    if (&sceKernelClockGettime &&
         sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &ts) == 0) {
       const uint64_t now_ns =
           static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL +
@@ -435,14 +435,14 @@ void update_overlay_metrics(const max::Settings &cfg) {
   if (cfg.overlay_gpu) {
     int soc_temp = -1;
     const bool has_soc =
-        (sceKernelGetSocSensorTemperature &&
+        (&sceKernelGetSocSensorTemperature &&
          sceKernelGetSocSensorTemperature(0, &soc_temp) == 0);
     max::shellui::format_temp_value(has_soc ? soc_temp : -1,
                                     cfg.overlay_fahrenheit, g_overlay.gpu_temp,
                                     sizeof(g_overlay.gpu_temp));
     PageTableMemory vram{};
     uint32_t gpu_mhz = 0;
-    if (sceKernelGetSocClock) {
+    if (&sceKernelGetSocClock) {
       uint32_t soc_clocks[32] = {};
       if (sceKernelGetSocClock(soc_clocks) == 0)
         gpu_mhz = soc_clocks[20]; // GFXCLK
