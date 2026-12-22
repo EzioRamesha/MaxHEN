@@ -50,20 +50,28 @@ body{
   transition:background-color .25s ease,color .2s ease;
   font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   -webkit-font-smoothing:antialiased;
-  background:var(--bg);
+  background-color:#05080F;
+  background-image:radial-gradient(rgba(255,255,255,.045) 1px,transparent 1px);
+  background-size:24px 24px;
+}
+[data-theme="light"] body{
+  background-color:var(--bg);
+  background-image:radial-gradient(rgba(15,23,42,.05) 1px,transparent 1px);
 }
 body::before,body::after{
   content:"";position:fixed;inset:auto;pointer-events:none;z-index:-1;border-radius:999px;
-  filter:blur(72px);opacity:.85;will-change:transform;
+  filter:blur(96px);opacity:.65;will-change:transform;
 }
 body::before{
-  width:52vw;height:52vw;max-width:680px;max-height:680px;top:-16vw;left:-10vw;
-  background:radial-gradient(circle,var(--glow1) 0%,transparent 70%);
+  width:56vw;height:56vw;max-width:740px;max-height:740px;top:-18vw;left:-12vw;
+  background:radial-gradient(circle,var(--accent) 0%,transparent 68%);
+  opacity:.18;
   animation:orbDriftA 22s ease-in-out infinite alternate;
 }
 body::after{
-  width:46vw;height:46vw;max-width:620px;max-height:620px;bottom:-14vw;right:-8vw;
-  background:radial-gradient(circle,var(--glow2) 0%,transparent 70%);
+  width:50vw;height:50vw;max-width:660px;max-height:660px;bottom:-16vw;right:-10vw;
+  background:radial-gradient(circle,var(--accent2) 0%,transparent 68%);
+  opacity:.16;
   animation:orbDriftB 26s ease-in-out infinite alternate;
 }
 @keyframes orbDriftA{
@@ -123,13 +131,29 @@ body::after{
 [data-theme="light"] .top{background:rgba(255,255,255,.84);box-shadow:0 8px 24px rgba(15,23,42,.06)}
 .brand{display:flex;align-items:center;gap:12px}
 .logo{
-  width:38px;height:38px;border-radius:8px;display:grid;place-items:center;font-weight:800;
-  background:var(--panel2);color:var(--accent);font-size:17px;letter-spacing:-.04em;
-  border:1px solid var(--border-strong);box-shadow:inset 0 1px 0 rgba(255,255,255,.10);
+  width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-weight:800;
+  background:linear-gradient(135deg,var(--panel2),rgba(255,255,255,.04));color:var(--accent);font-size:17px;letter-spacing:-.04em;
+  border:1px solid var(--border-strong);box-shadow:0 0 20px var(--glow1),inset 0 1px 0 rgba(255,255,255,.14);
 }
 .title{margin:0;font-size:18px;font-weight:700;letter-spacing:-.025em;text-wrap:balance}
 .sub{font-size:12px;color:var(--muted);margin-top:1px}
-.pills{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pills{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.telemetry-strip{
+  display:flex;align-items:center;gap:0;border-radius:9px;overflow:hidden;
+  background:rgba(10,14,22,.65);border:1px solid var(--border);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+}
+[data-theme="light"] .telemetry-strip{background:rgba(241,245,249,.9)}
+.telemetry-strip .pill{
+  border:0;border-right:1px solid var(--border);border-radius:0;background:transparent;padding:6px 11px;
+  display:inline-flex;align-items:center;gap:6px;
+}
+.telemetry-strip .pill:last-child{border-right:0}
+.telemetry-strip .pill:hover{background:rgba(255,255,255,.05)}
+.live-dot{width:7px;height:7px;border-radius:999px;background:var(--ok);box-shadow:0 0 8px var(--ok);display:inline-block;flex-shrink:0}
+.nav-ico{width:15px;height:15px;flex-shrink:0;opacity:.78;transition:opacity .16s ease,color .16s ease}
+.tab{display:flex;align-items:center;gap:9px}
+.tab.active .nav-ico,.tab:hover .nav-ico{opacity:1;color:var(--accent)}
 .pill{
   font-size:12px;padding:5px 10px;border-radius:6px;background:var(--panel);
   border:1px solid var(--border);color:var(--muted);
@@ -371,10 +395,12 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       </div>
     </div>
     <div class="pills">
-      <div class="pill">App <b id="gameState">Home</b></div>
-      <div class="pill">Temp <b id="tempState">--</b></div>
-      <div class="pill">Free <b id="freeSpace">--</b></div>
-      <div class="pill">Bridge <b id="bridgeState">--</b></div>
+      <div class="telemetry-strip">
+        <div class="pill"><span class="live-dot" aria-hidden="true"></span>App <b id="gameState">Home</b></div>
+        <div class="pill">Temp <b id="tempState">--</b></div>
+        <div class="pill">Free <b id="freeSpace">--</b></div>
+        <div class="pill">Bridge <b id="bridgeState">--</b></div>
+      </div>
       <a id="ps4mPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">PS4Mount :8770</a>
       <a id="pldMgrPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">Payloads :8084</a>
       <a id="cheatRunPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent2);color:var(--accent2)">CheatRunner :9999</a>
@@ -6085,14 +6111,36 @@ refresh=async function(){
 $("guideBtn").onclick=()=>{
   alert("MaxHEN Studio (:9080) Quick-Start:\n\n1. Remote PKG: Drop .pkg or queue http:// URLs (with Auto Rest Mode).\n2. File Manager: Drag/drop files (>4MB resumes), click Scan NTFS for NTFS USB drives & direct PKG install.\n3. Bridge: Auto-scan LAN to connect PS4 <-> PS5 and transfer files/PKGs.\n4. Saves: Auto-backups on exit & auto-restores on reinstall; scan USB for PS4 -> PS5 saves.\n5. Cheats: Scan values or AOB patterns, and click Adopt on .json cheats for new versions.");
 };
+const navIcons={
+  pkg:'<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+  pkgmaker:'<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/>',
+  fm:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  bridge:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  games:'<rect width="20" height="12" x="2" y="6" rx="2"/><path d="M6 12h4"/><path d="M8 10v4"/><path d="M15 13h.01"/><path d="M18 11h.01"/>',
+  saves:'<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+  media:'<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+  music:'<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  cheats:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/>',
+  tools:'<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  logs:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/>',
+  cfg:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+  ui:'<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
+  screen:'<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  browser:'<circle cx="12" cy="12" r="10"/><line x1="2" x2="22" y1="12" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>'
+};
 const mhI18n={
-  en:{pkg:"📦 Remote PKG",pkgmaker:"🛠️ PKG Maker",fm:"📂 File Manager",bridge:"🌉 Bridge",games:"🕹️ Games",saves:"💾 Saves",media:"📸 Media",music:"🎵 Remote Music",cheats:"🎮 Cheats & Patches",tools:"🔌 Payloads & Plugins",logs:"📜 Logs",cfg:"⚙️ Console Settings",ui:"🎨 Themes & UI",screen:"📺 Screen",browser:"🌐 Browser"},
-  zh:{pkg:"📦 远程安装",fm:"📂 文件管理",bridge:"🌉 双机互联",games:"🕹️ 游戏",saves:"💾 存档",media:"📸 媒体",music:"🎵 远程音乐",cheats:"🎮 金手指与补丁",tools:"🔌 载荷与插件",logs:"📜 日志",cfg:"⚙️ 系统设置",ui:"🎨 主题界面",screen:"📺 屏幕",browser:"🌐 浏览器"},
-  es:{pkg:"📦 PKG Remoto",fm:"📂 Archivos",bridge:"🌉 Puente",games:"🕹️ Juegos",saves:"💾 Partidas",media:"📸 Medios",music:"🎵 Música",cheats:"🎮 Trucos y Parches",tools:"🔌 Payloads",logs:"📜 Registros",cfg:"⚙️ Ajustes",ui:"🎨 Temas",screen:"📺 Pantalla",browser:"🌐 Navegador"}
+  en:{pkg:"Remote PKG",pkgmaker:"PKG Maker",fm:"File Manager",bridge:"Bridge",games:"Games",saves:"Saves",media:"Media",music:"Remote Music",cheats:"Cheats & Patches",tools:"Payloads & Plugins",logs:"Logs",cfg:"Console Settings",ui:"Themes & UI",screen:"Screen",browser:"Browser"},
+  zh:{pkg:"远程安装",pkgmaker:"PKG 制作",fm:"文件管理",bridge:"双机互联",games:"游戏",saves:"存档",media:"媒体",music:"远程音乐",cheats:"金手指与补丁",tools:"载荷与插件",logs:"日志",cfg:"系统设置",ui:"主题界面",screen:"屏幕",browser:"浏览器"},
+  es:{pkg:"PKG Remoto",pkgmaker:"Crear PKG",fm:"Archivos",bridge:"Puente",games:"Juegos",saves:"Partidas",media:"Medios",music:"Música",cheats:"Trucos y Parches",tools:"Payloads",logs:"Registros",cfg:"Ajustes",ui:"Temas",screen:"Pantalla",browser:"Navegador"}
 };
 function applyLang(l){
   const m=mhI18n[l]||mhI18n.en;
-  document.querySelectorAll(".tab").forEach(b=>{if(m[b.dataset.tab])b.textContent=m[b.dataset.tab];});
+  document.querySelectorAll(".tab").forEach(b=>{
+    const k=b.dataset.tab;
+    if(!m[k])return;
+    const p=navIcons[k]||"";
+    b.innerHTML=`<svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg><span>${escHtml(m[k])}</span>`;
+  });
 }
 $("langSel").value=localStorage.getItem("mh_lang")||"en";
 applyLang($("langSel").value);
@@ -6175,7 +6223,7 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
   };
   setTimeout(syncTabSlider,40);
   window.addEventListener("resize",syncTabSlider,{passive:true});
-  document.querySelectorAll(".tabs .tab").forEach(b=>b.addEventListener("click",()=>requestAnimationFrame(syncTabSlider)));
+  document.querySelectorAll(".tabs .tab").forEach(b=>b.addEventListener("click",syncTabSlider));
 
   // Header pill quick-jump & live telemetry tooltips
   const pillMap=[
