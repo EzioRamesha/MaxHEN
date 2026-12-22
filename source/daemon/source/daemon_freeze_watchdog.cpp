@@ -256,6 +256,8 @@ WatchdogStatus status() noexcept {
           : 0;
   return st;
 }
+#else
+void reset_shellui_heartbeat() noexcept {}
 #endif // !MAX_HOST_TEST
 
 } // namespace max::daemon::freeze_watchdog
