@@ -275,9 +275,13 @@ void bootstrap_payload_autostart(void) {
         continue;
     }
 
-    LOG_INFO("Auto-start payload: %s priority=%d delay=%ds", entry->path,
-             entry->config.priority, entry->config.delay_seconds);
-    unsigned int remaining = (unsigned int)entry->config.delay_seconds;
+    unsigned int delay_sec = (unsigned int)entry->config.delay_seconds;
+    const unsigned int min_settle = (loaded > 0) ? 2u : 1u;
+    if (delay_sec < min_settle)
+      delay_sec = min_settle;
+    LOG_INFO("Auto-start payload: %s priority=%d delay=%us", entry->path,
+             entry->config.priority, delay_sec);
+    unsigned int remaining = delay_sec;
     while (remaining)
       remaining = sleep(remaining);
     if (!max_payload_load_with_key(entry->path, entry->filename, key)) {
