@@ -132,13 +132,14 @@ body::after{
 }
 .btn:not(.sec):not(.danger):hover:not(:disabled)::after{left:140%}
 .wrap{
-  max-width:1380px;margin:0 auto;
+  width:100%;max-width:1380px;margin:0 auto;box-sizing:border-box;
   padding:20px max(18px,env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));
 }
-.studio-shell{display:block}
-.studio-main{min-width:0}
+.studio-shell{display:block;min-width:0;max-width:100%}
+.studio-main{min-width:0;max-width:100%}
 .top{
   display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;
+  min-width:0;max-width:100%;box-sizing:border-box;
   margin-bottom:14px;padding:10px 16px;border-radius:999px;
   background:linear-gradient(135deg,rgba(10,16,32,.62),rgba(6,10,22,.72));
   backdrop-filter:blur(28px) saturate(170%);-webkit-backdrop-filter:blur(28px) saturate(170%);
@@ -158,6 +159,7 @@ body::after{
   transition:transform .35s cubic-bezier(.175,.885,.32,1.275),border-color .2s ease;
 }
 .hud-gauge:hover{transform:translateY(-3px);border-color:var(--accent)}
+html,body{overflow-x:hidden}
 .hud-ring{width:46px;height:46px;flex-shrink:0;transform:rotate(-90deg)}
 .hud-ring circle{fill:none;stroke-width:3.5;stroke-linecap:round}
 .hud-ring .bg{stroke:rgba(148,197,255,.14)}
@@ -380,7 +382,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
 [data-theme="light"] .desk-tip{background:rgba(15,23,42,.92);color:#FFFFFF}
 .desk-tip.hidden{opacity:0;transform:translateY(3px) scale(.98);display:none}
 @keyframes modalIn{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
-[id$="Modal"]:not(.hidden){backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+[id$="Modal"]:not(.hidden){backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);overscroll-behavior:contain}
 [id$="Modal"]:not(.hidden)>.card{animation:modalIn .18s cubic-bezier(.22,1,.36,1) both}
 .switch{transition:background-color .14s ease,border-color .14s ease;border-radius:8px;padding:9px 8px}
 .switch:hover{background:rgba(255,255,255,.035)}
@@ -406,10 +408,12 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   .mob-bar{display:flex}
   body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
   .wrap{padding:12px 10px calc(76px + env(safe-area-inset-bottom))}
-  .top{padding:10px 12px;gap:10px;margin-bottom:12px}
-  .pills{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px;scrollbar-width:none}
+  .top{padding:10px 12px;gap:10px;margin-bottom:12px;border-radius:16px}
+  .hud-hero{grid-template-columns:1fr}
+  .pills{flex-wrap:nowrap;overflow-x:auto;max-width:100%;min-width:0;padding-bottom:2px;scrollbar-width:none}
   .pills::-webkit-scrollbar{display:none}
   .pill{white-space:nowrap;flex-shrink:0}
+  .card{padding:14px;border-radius:16px}
   .btn{min-height:34px}
   .fm-panes.dual{grid-template-columns:1fr}
   .fm-row{padding:8px 9px}
@@ -466,15 +470,15 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   <div class="studio-shell">
   <section class="hud-hero" aria-label="Live Console Telemetry">
     <div class="hud-gauge">
-      <svg class="hud-ring" viewBox="0 0 40 40"><circle class="bg" cx="20" cy="20" r="16"/><circle id="ringTemp" class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="48"/></svg>
+      <svg class="hud-ring" aria-hidden="true" viewBox="0 0 40 40"><circle class="bg" cx="20" cy="20" r="16"/><circle id="ringTemp" class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="48"/></svg>
       <div><div class="hud-val" id="hudTempVal">51°C / 48°C</div><div class="hud-lbl">Core &amp; SoC Thermals</div></div>
     </div>
     <div class="hud-gauge">
-      <svg class="hud-ring" viewBox="0 0 40 40"><circle class="bg" cx="20" cy="20" r="16"/><circle id="ringDisk" class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="44"/></svg>
+      <svg class="hud-ring" aria-hidden="true" viewBox="0 0 40 40"><circle class="bg" cx="20" cy="20" r="16"/><circle id="ringDisk" class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="44"/></svg>
       <div><div class="hud-val" id="hudDiskVal">274.2 GB Free</div><div class="hud-lbl">NVMe Storage Headroom</div></div>
     </div>
     <div class="hud-gauge">
-      <svg class="hud-ring" viewBox="0 0 40 40"><circle class="bg" cx="20" cy="20" r="16"/><circle class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="15"/></svg>
+      <svg class="hud-ring" aria-hidden="true" viewBox="0 0 40 40"><circle class="bg" cx="20" cy="20" r="16"/><circle class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="15"/></svg>
       <div><div class="hud-val" id="hudLinkVal">Online · FW PS5</div><div class="hud-lbl" id="hudLinkSub">ShellUI Bridge Active</div></div>
     </div>
   </section>
@@ -509,7 +513,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div class="row" style="margin-top:10px;justify-content:space-between">
         <label style="font-size:12px;display:flex;align-items:center;gap:6px">
           Save to:
-          <select id="pkgTargetDir" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px">
+          <select id="pkgTargetDir" aria-label="Target save directory" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px">
             <option value="/data/MaxHEN/pkgs">/data/MaxHEN/pkgs</option>
           </select>
         </label>
@@ -525,11 +529,11 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
 
       <h2 style="margin-top:20px">Install from HTTP URL</h2>
       <div class="row">
-        <input id="urlInput" type="url" placeholder="http://192.168.x.x:8000/game.pkg">
+        <input id="urlInput" aria-label="PKG download URL" autocomplete="off" spellcheck="false" type="url" placeholder="http://192.168.x.x:8000/game.pkg">
         <button class="btn" id="urlBtn">Fetch &amp; Install</button>
       </div>
       <h2 style="margin-top:20px">📥 Background Download Queue</h2>
-      <textarea id="dlqUrls" rows="2" placeholder="Paste one or more http:// PKG URLs (one per line)..." style="width:100%;background:#0b0f17;color:#eef2ff;border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:12px;margin-bottom:6px"></textarea>
+      <textarea id="dlqUrls" rows="2" placeholder="Paste one or more http:// PKG URLs (one per line)…" style="width:100%;background:#0b0f17;color:#eef2ff;border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:12px;margin-bottom:6px"></textarea>
       <div class="row" style="margin-bottom:8px">
         <label class="row" style="gap:4px;font-size:11px"><input type="checkbox" id="dlqAutoInstall" checked> Auto-Install PKGs</label>
         <button class="btn sec" style="padding:5px 10px;font-size:11px" id="dlqAddBtn">Add to Queue</button>
@@ -538,7 +542,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div class="list" id="dlqList" style="max-height:130px;margin-bottom:8px"></div>
       <h2 style="margin-top:20px">🏪 Custom Homebrew Feed (LAN JSON)</h2>
       <div class="row" style="margin-bottom:8px">
-        <input id="feedUrlInput" type="url" placeholder="http://192.168.x.x:8000/feed.json">
+        <input id="feedUrlInput" aria-label="Homebrew feed JSON URL" autocomplete="off" spellcheck="false" type="url" placeholder="http://192.168.x.x:8000/feed.json">
         <button class="btn sec" id="feedFetchBtn">Load Feed</button>
       </div>
       <div class="list" id="feedList" style="max-height:170px"></div>
@@ -549,7 +553,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <span>Staged PKGs</span>
         <span class="row">
           <label class="row" style="gap:4px;font-size:11px"><input type="checkbox" id="pkgAutoDel"> Auto-del</label>
-          <select id="afterTaskSel" title="Power action after background task finishes" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:4px 7px;border-radius:8px;font-size:11px">
+          <select id="afterTaskSel" aria-label="Power action after task" title="Power action after background task finishes" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:4px 7px;border-radius:8px;font-size:11px">
             <option value="none">⏻ After: Stay On</option>
             <option value="rest">😴 After: Rest Mode</option>
             <option value="shutdown">⏻ After: Shutdown</option>
@@ -576,7 +580,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <div class="pb-section-title">1. Source Folder, Image, or Archive</div>
         <div class="sub">Supports game folders, .exfat / .ffpkg / .ffpfs / .ffpfsc images, and .zip / .rar / .7z / .tar archives.</div>
         <div class="row" style="gap:6px">
-          <input id="pbSrcInput" type="text" placeholder="/mnt/usb0/PPSA12345 or /data/game.ffpfsc" style="flex:1">
+          <input id="pbSrcInput" aria-label="Source folder or archive path" autocomplete="off" spellcheck="false" type="text" placeholder="/mnt/usb0/PPSA12345 or /data/game.ffpfsc" style="flex:1">
           <button type="button" class="btn sec" style="padding:7px 10px;font-size:12px" title="Use active File Manager folder" onclick="if(typeof fmPanes!=='undefined'&&fmPanes[fmActive]){$('pbSrcInput').value=fmPanes[fmActive].cur;setPbOutDrive('/data/MaxHEN/pkgs');inspectPbFolder();}">📂 From FM</button>
           <button type="button" class="btn" style="padding:7px 12px;font-size:12px" id="pbInspectBtn">🔍 Inspect</button>
         </div>
@@ -587,7 +591,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       </div>
       <div class="pb-section">
         <div class="pb-section-title">2. Output Destination</div>
-        <input id="pbOutInput" type="text" placeholder="/data/MaxHEN/pkgs/game.pkg">
+        <input id="pbOutInput" aria-label="Output PKG path" autocomplete="off" spellcheck="false" type="text" placeholder="/data/MaxHEN/pkgs/game.pkg">
         <div id="pbDriveBtns" class="row" style="gap:6px;flex-wrap:wrap">
           <button type="button" class="btn sec" style="padding:5px 9px;font-size:11px" onclick="setPbOutDrive('/data/MaxHEN/pkgs')">💾 /data/MaxHEN/pkgs</button>
           <button type="button" class="btn sec" style="padding:5px 9px;font-size:11px" onclick="setPbOutDrive('/mnt/ext1')">💿 EXT1</button>
@@ -599,21 +603,21 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <div class="row" style="gap:8px">
           <div style="flex:1;min-width:160px;display:flex;flex-direction:column;gap:4px">
             <label class="sub">Title Override</label>
-            <input id="pbTitleInput" type="text" placeholder="Auto from param.json" style="font-size:12px">
+            <input id="pbTitleInput" aria-label="Game title" type="text" placeholder="Auto from param.json" style="font-size:12px">
           </div>
           <div style="width:130px;display:flex;flex-direction:column;gap:4px">
             <label class="sub">Version</label>
-            <input id="pbVerInput" type="text" placeholder="01.000.000" style="font-family:monospace;font-size:12px">
+            <input id="pbVerInput" aria-label="Package version" autocomplete="off" spellcheck="false" type="text" placeholder="01.000.000" style="font-family:monospace;font-size:12px">
           </div>
         </div>
         <div class="row" style="gap:8px">
           <div style="flex:1;min-width:190px;display:flex;flex-direction:column;gap:4px">
             <label class="sub">Content ID (36 chars)</label>
-            <input id="pbCidInput" type="text" placeholder="Auto from param.json" style="font-family:monospace;font-size:12px">
+            <input id="pbCidInput" aria-label="Content ID" autocomplete="off" spellcheck="false" type="text" placeholder="Auto from param.json" style="font-family:monospace;font-size:12px">
           </div>
           <div style="width:190px;display:flex;flex-direction:column;gap:4px">
             <label class="sub">Passcode (32 chars)</label>
-            <input id="pbPassInput" type="text" value="00000000000000000000000000000000" style="font-family:monospace;font-size:12px">
+            <input id="pbPassInput" aria-label="Passcode" autocomplete="off" spellcheck="false" type="text" value="00000000000000000000000000000000" style="font-family:monospace;font-size:12px">
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:7px;margin-top:4px;font-size:12px">
@@ -657,11 +661,11 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       </div>
       <div class="card hidden" id="pbProgCard">
         <h2 style="margin-bottom:8px">
-          <span id="pbProgTitle">Building PKG...</span>
+          <span id="pbProgTitle">Building PKG…</span>
           <button class="btn sec hidden" style="padding:5px 10px;font-size:12px" id="pbProgInstallBtn">📦 Install Built PKG</button>
         </h2>
         <div class="bar" style="height:8px"><i id="pbProgBar"></i></div>
-        <div class="sub" id="pbProgStat">Preparing...</div>
+        <div class="sub" id="pbProgStat">Preparing…</div>
       </div>
     </div>
   </div>
@@ -669,14 +673,14 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   <div id="tab-fm" class="grid hidden">
     <div class="card hidden" id="fmTaskCard">
       <h2>
-        <span id="fmTaskTitle">Transferring...</span>
+        <span id="fmTaskTitle">Transferring…</span>
         <span class="row" style="gap:6px">
           <button class="btn hidden" style="padding:5px 10px;font-size:12px" id="fmTaskInstallBtn">📦 Install Built PKG</button>
           <button class="btn danger" style="padding:5px 10px;font-size:12px" id="fmTaskCancelBtn">Cancel</button>
         </span>
       </h2>
       <div class="bar"><i id="fmTaskBar"></i></div>
-      <div class="sub" id="fmTaskStat">Preparing...</div>
+      <div class="sub" id="fmTaskStat">Preparing…</div>
     </div>
 
     <div class="card">
@@ -692,14 +696,14 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       </h2>
       <div class="row" style="margin-bottom:8px;padding:7px 10px;border-radius:10px;background:rgba(56,189,248,.07);border:1px solid var(--border);flex-wrap:wrap">
         <span style="font-size:12px;font-weight:600">🌉 Console Bridge (PS4 ↔ PS5):</span>
-        <input id="bridgeIpIn" type="text" placeholder="Peer PS4/PS5 IP (e.g. 192.168.1.55)" style="flex:1 1 215px;min-width:180px;max-width:290px;padding:5px 9px;font-size:12px">
+        <input id="bridgeIpIn" aria-label="Peer PS4 or PS5 IP address" autocomplete="off" spellcheck="false" type="text" placeholder="Peer PS4/PS5 IP (e.g. 192.168.1.55)" style="flex:1 1 215px;min-width:180px;max-width:290px;padding:5px 9px;font-size:12px">
         <button class="btn" style="padding:5px 10px;font-size:12px" id="bridgeConnBtn">🔗 Connect</button>
         <button class="btn sec hidden" style="padding:5px 10px;font-size:12px" id="bridgeDiscBtn">Disconnect</button>
         <span class="sub" id="bridgeStat">Access internal &amp; external drives on another PS4/PS5 directly</span>
       </div>
       <div class="row" id="fmRoots" style="margin-bottom:10px"></div>
       <div class="row" style="margin-bottom:8px">
-        <input id="fmGlobalQ" type="text" placeholder="Global search in active drive (e.g. .pkg, param.sfo)..." style="flex:1;padding:6px 10px;font-size:12px">
+        <input id="fmGlobalQ" aria-label="Global drive search" autocomplete="off" spellcheck="false" type="text" placeholder="Global search in active drive (e.g. .pkg, param.sfo)…" style="flex:1;padding:6px 10px;font-size:12px">
         <button class="btn sec" style="padding:5px 10px;font-size:12px" id="fmGlobalGoBtn">🔍 Search</button>
         <button class="btn sec" style="padding:5px 10px;font-size:12px" id="fmBigFilesBtn">🐘 &gt;100MB</button>
       </div>
@@ -720,14 +724,14 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <label class="row" style="gap:6px;font-size:12px;margin-left:auto;cursor:pointer" title="Overwrite existing files without asking">
           <input type="checkbox" id="fmOverwrite"> Overwrite
         </label>
-        <select id="fmSort" title="Sort order" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px">
+        <select id="fmSort" aria-label="Sort files" title="Sort order" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px">
           <option value="az">🔤 Name A–Z</option>
           <option value="za">🔤 Name Z–A</option>
           <option value="type">🏷️ Type</option>
           <option value="szd">📊 Size ↓</option>
           <option value="sza">📊 Size ↑</option>
         </select>
-        <select id="fmClickMode" title="Mouse click behavior" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px">
+        <select id="fmClickMode" aria-label="Click open mode" title="Mouse click behavior" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px">
           <option value="dbl">🖱️ Double-Click Open</option>
           <option value="single">👆 Single-Click Open</option>
         </select>
@@ -739,7 +743,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <div class="crumbs" id="fmCrumbs0"></div>
           <div class="row" style="margin-bottom:8px">
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmUp0" title="Go to parent folder">⬆️ Up</button>
-            <input id="fmPath0" type="text" value="/data" style="flex:1;min-width:140px">
+            <input id="fmPath0" aria-label="Current folder path" autocomplete="off" spellcheck="false" type="text" value="/data" style="flex:1;min-width:140px">
             <button class="btn" style="padding:7px 11px;font-size:12px" id="fmGo0" title="Open path">➡️ Go</button>
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmMkdir0" title="Create new folder">📁+ Folder</button>
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmTouch0" title="Create new empty file">📄+ File</button>
@@ -747,7 +751,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
             <input id="fmFileInput0" type="file" multiple class="hidden">
           </div>
           <div class="row" style="margin-bottom:8px;justify-content:space-between">
-            <input id="fmSearch0" type="text" placeholder="🔍 Filter files in folder..." style="flex:1">
+            <input id="fmSearch0" aria-label="Filter current folder" autocomplete="off" spellcheck="false" type="text" placeholder="🔍 Filter files in folder…" style="flex:1">
             <span class="sub" id="fmDisk0">--</span>
           </div>
           <div class="list" id="fmList0" style="max-height:430px"></div>
@@ -757,7 +761,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <div class="crumbs" id="fmCrumbs1"></div>
           <div class="row" style="margin-bottom:8px">
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmUp1" title="Go to parent folder">⬆️ Up</button>
-            <input id="fmPath1" type="text" value="/mnt/usb0" style="flex:1;min-width:140px">
+            <input id="fmPath1" aria-label="Second pane folder path" autocomplete="off" spellcheck="false" type="text" value="/mnt/usb0" style="flex:1;min-width:140px">
             <button class="btn" style="padding:7px 11px;font-size:12px" id="fmGo1" title="Open path">➡️ Go</button>
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmMkdir1" title="Create new folder">📁+ Folder</button>
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmTouch1" title="Create new empty file">📄+ File</button>
@@ -765,7 +769,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
             <input id="fmFileInput1" type="file" multiple class="hidden">
           </div>
           <div class="row" style="margin-bottom:8px;justify-content:space-between">
-            <input id="fmSearch1" type="text" placeholder="🔍 Filter files in folder..." style="flex:1">
+            <input id="fmSearch1" aria-label="Filter second pane folder" autocomplete="off" spellcheck="false" type="text" placeholder="🔍 Filter files in folder…" style="flex:1">
             <span class="sub" id="fmDisk1">--</span>
           </div>
           <div class="list" id="fmList1" style="max-height:430px"></div>
@@ -787,10 +791,10 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savRefreshBtn">Refresh</button>
         </h2>
         <div class="row" style="margin-bottom:8px">
-          <input id="savTid" type="text" placeholder="Title ID (e.g. CUSA00001)" style="flex:1 1 175px;min-width:155px;max-width:220px">
-          <select id="savSrcUid" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px;border-radius:8px;font-size:12px"></select>
+          <input id="savTid" aria-label="Title ID for save restore" autocomplete="off" spellcheck="false" type="text" placeholder="Title ID (e.g. CUSA00001)" style="flex:1 1 175px;min-width:155px;max-width:220px">
+          <select id="savSrcUid" aria-label="Source user profile" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px;border-radius:8px;font-size:12px"></select>
           <span>→</span>
-          <select id="savDstUid" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px;border-radius:8px;font-size:12px"></select>
+          <select id="savDstUid" aria-label="Destination user profile" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px;border-radius:8px;font-size:12px"></select>
           <button class="btn" style="padding:7px 11px;font-size:12px" id="savCopyProfBtn">Copy Profile</button>
         </div>
         <div class="list" id="savBackupList" style="max-height:200px"></div>
@@ -798,7 +802,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div class="card">
         <h2>🌐 Remote LAN Share Browser</h2>
         <div class="row" style="margin-bottom:8px">
-          <input id="remUrl" type="text" placeholder="http://192.168.1.10:8000/">
+          <input id="remUrl" aria-label="Remote LAN share URL" autocomplete="off" spellcheck="false" type="text" placeholder="http://192.168.1.10:8000/">
           <button class="btn" style="padding:8px 12px;font-size:12px" id="remBrowseBtn">Browse</button>
         </div>
         <div class="list" id="remList" style="max-height:200px"></div>
@@ -811,7 +815,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <h2>
         <span>🕹️ Installed Games</span>
         <span class="row">
-          <input id="gameSearch" type="text" placeholder="Filter Title / ID..." style="width:150px;padding:6px 10px;font-size:12px">
+          <input id="gameSearch" aria-label="Filter installed games" autocomplete="off" spellcheck="false" type="text" placeholder="Filter Title / ID…" style="width:150px;padding:6px 10px;font-size:12px">
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="gameViewBtn">▦ Grid</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="gamesRefreshBtn">Refresh</button>
         </span>
@@ -867,7 +871,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;margin:10px 0">
         <div style="padding:12px;border-radius:12px;background:rgba(15,23,42,.72);border:1px solid var(--border)">
           <div style="font-size:13px;font-weight:700" id="brgLocalTitle">💻 This Console</div>
-          <div class="sub" id="brgLocalMeta">Detecting...</div>
+          <div class="sub" id="brgLocalMeta">Detecting…</div>
         </div>
         <div style="text-align:center">
           <div id="brgLinkBadge" class="sub" style="padding:5px 12px;border-radius:999px;border:1px solid var(--border);background:rgba(15,23,42,.8)">⚪ Not Connected</div>
@@ -913,7 +917,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <button class="btn sec" style="padding:5px 9px;font-size:12px" id="brBackBtn">◀</button>
         <button class="btn sec" style="padding:5px 9px;font-size:12px" id="brReloadBtn">↻</button>
         <button class="btn sec" style="padding:5px 9px;font-size:12px" id="brHomeBtn">🏠</button>
-        <input id="brUrlInput" type="text" placeholder="Enter http:// URL or pick a Speed-Dial bookmark..." style="flex:1;min-width:200px;padding:6px 10px;font-size:12px">
+        <input id="brUrlInput" type="text" placeholder="Enter http:// URL or pick a Speed-Dial bookmark…" style="flex:1;min-width:200px;padding:6px 10px;font-size:12px">
         <button class="btn" style="padding:6px 12px;font-size:12px" id="brGoBtn">Go</button>
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brShieldBtn" title="Brave-Style Built-in Ad &amp; Tracker Blocker">🛡️ Shields ON (<span id="brAdsBlocked">0</span>)</button>
         <button class="btn sec" style="padding:6px 9px;font-size:12px" id="brBmAddBtn" title="Bookmark current URL">⭐</button>
@@ -928,8 +932,8 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <h2>
         <span>Console Save Data</span>
         <span class="row">
-          <select id="savUidSel" style="padding:5px 8px;border-radius:7px;font-size:12px"><option value="">All users</option></select>
-          <input id="savSearch" type="text" placeholder="Filter CUSA / PPSA..." style="width:140px;padding:5px 9px;font-size:12px">
+          <select id="savUidSel" aria-label="Filter saves by user" style="padding:5px 8px;border-radius:7px;font-size:12px"><option value="">All users</option></select>
+          <input id="savSearch" type="text" placeholder="Filter CUSA / PPSA…" style="width:140px;padding:5px 9px;font-size:12px">
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savPageRefreshBtn">Refresh</button>
         </span>
       </h2>
@@ -942,7 +946,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       </h2>
       <div class="sub" style="margin-bottom:8px">Import a PS4 save (<b>CUSA*</b>) from USB or a <b>.zip</b> archive directly onto PS5.</div>
       <div class="row" style="margin-bottom:8px;flex-wrap:wrap">
-        <select id="savTargetUid" style="padding:6px 8px;border-radius:7px;font-size:12px"></select>
+        <select id="savTargetUid" aria-label="Restore target user" style="padding:6px 8px;border-radius:7px;font-size:12px"></select>
         <input id="savImportTid" type="text" placeholder="Title ID (e.g. CUSA00001)" style="max-width:170px;padding:6px 9px;font-size:12px">
         <button class="btn" style="padding:6px 11px;font-size:12px" id="savZipUpBtn">Import .zip</button>
         <input id="savZipUpIn" type="file" accept=".zip" class="hidden">
@@ -988,7 +992,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           2. Paste your Client ID &amp; Secret once below (or set <code>MAXHEN_GDRIVE_CLIENT_ID</code> / <code>MAXHEN_GDRIVE_CLIENT_SECRET</code> in GitHub Secrets for zero-config builds).
         </div>
         <div class="row" style="flex-wrap:wrap;gap:8px">
-          <input id="gdClientId" type="text" placeholder="Google OAuth Client ID (...apps.googleusercontent.com)" style="flex:2;min-width:220px;padding:6px 9px;font-size:12px">
+          <input id="gdClientId" aria-label="Google OAuth Client ID" autocomplete="off" spellcheck="false" type="text" placeholder="Google OAuth Client ID (...apps.googleusercontent.com)" style="flex:2;min-width:220px;padding:6px 9px;font-size:12px">
           <input id="gdClientSecret" type="password" placeholder="Google OAuth Client Secret" style="flex:1;min-width:160px;padding:6px 9px;font-size:12px">
           <button class="btn sec" style="padding:6px 11px;font-size:12px" id="gdSaveCfgBtn">Save Credentials</button>
         </div>
@@ -996,7 +1000,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div id="gdAuthBox" class="hidden" style="margin-bottom:10px;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);font-size:13px">
         <div>1. Open <a id="gdAuthUrl" href="https://www.google.com/device" target="_blank" style="color:var(--accent);font-weight:700">https://www.google.com/device</a> on your phone/PC</div>
         <div>2. Enter code: <span id="gdAuthCode" style="font-size:20px;font-weight:800;letter-spacing:3px;color:#fff">----</span></div>
-        <div class="sub" style="margin-top:4px">Waiting for Google approval... (auto-connects once approved)</div>
+        <div class="sub" style="margin-top:4px">Waiting for Google approval… (auto-connects once approved)</div>
       </div>
       <div class="list" id="gdFilesList" style="max-height:240px"></div>
     </div>
@@ -1014,12 +1018,12 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         </span>
       </h2>
       <div class="row" style="margin-bottom:8px">
-        <input id="cheatImportUrl" type="url" placeholder="http(s)://... (cheat .json/.mc4/.shn/.zip)">
+        <input id="cheatImportUrl" aria-label="Cheat file import URL" autocomplete="off" spellcheck="false" type="url" placeholder="http(s)://... (cheat .json/.mc4/.shn/.zip)">
         <button class="btn sec" id="cheatImportBtn">Import URL</button>
       </div>
       <div id="cheatSyncBar" class="hidden" style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:#0b101b;border:1px solid var(--border)">
         <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:6px">
-          <span id="cheatSyncTxt">Syncing...</span>
+          <span id="cheatSyncTxt">Syncing…</span>
           <span id="cheatSyncPct" class="sub">0%</span>
         </div>
         <div style="height:6px;background:#1e293b;border-radius:99px;overflow:hidden">
@@ -1031,7 +1035,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     <div class="card">
       <h2>XML Game Patches</h2>
       <div class="row" style="margin-bottom:8px">
-        <input id="patchImportUrl" type="url" placeholder="http(s)://... (patch .xml or .zip)">
+        <input id="patchImportUrl" aria-label="Patch XML import URL" autocomplete="off" spellcheck="false" type="url" placeholder="http(s)://... (patch .xml or .zip)">
         <button class="btn sec" id="patchImportBtn">Import URL</button>
       </div>
       <div class="list" id="patchList" style="margin-bottom:14px"></div>
@@ -1058,7 +1062,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <span class="sub" id="memStatus">Idle</span>
       </h2>
       <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
-        <select id="memType" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px 9px;border-radius:8px;font-size:12px">
+        <select id="memType" aria-label="Memory search value type" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px 9px;border-radius:8px;font-size:12px">
           <option value="u32">u32</option><option value="u16">u16</option><option value="u8">u8</option>
           <option value="u64">u64</option><option value="f32">f32</option><option value="f64">f64</option>
         </select>
@@ -1133,7 +1137,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <div id="rmEqPanel" class="hidden" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
           <div class="row" style="justify-content:space-between;margin-bottom:8px;gap:8px">
             <span style="font-weight:600;font-size:12px">🎛️ 10-Band Equalizer</span>
-            <select id="rmEqPreset" style="padding:4px 8px;font-size:12px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border)">
+            <select id="rmEqPreset" aria-label="Equalizer preset" style="padding:4px 8px;font-size:12px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border)">
               <option value="flat">Flat</option>
               <option value="bass">Bass Boost</option>
               <option value="rock">Rock</option>
@@ -1163,7 +1167,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <button type="button" class="btn sec" style="padding:4px 10px;font-size:11px" id="rmTabFolders">Folders</button>
         <button type="button" class="btn sec" style="padding:4px 10px;font-size:11px" id="rmTabFormats">Formats</button>
         <button type="button" class="btn sec" style="padding:4px 10px;font-size:11px" id="rmTabFavs">♥ Favs</button>
-        <select id="rmSort" style="margin-left:auto;padding:4px 8px;font-size:11px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border)">
+        <select id="rmSort" aria-label="Sort music library" style="margin-left:auto;padding:4px 8px;font-size:11px;border-radius:8px;background:var(--bg);color:var(--text);border:1px solid var(--border)">
           <option value="name">Sort: Name</option>
           <option value="folder">Sort: Folder</option>
           <option value="format">Sort: Format</option>
@@ -1171,7 +1175,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         </select>
       </div>
       <div class="row" style="gap:6px;margin-bottom:8px">
-        <input id="rmSearch" type="text" placeholder="🔍 Search tracks, albums, folders..." style="flex:1;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.05);color:var(--text);border:1px solid var(--border);font-size:12px">
+        <input id="rmSearch" type="text" placeholder="🔍 Search tracks, albums, folders…" style="flex:1;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.05);color:var(--text);border:1px solid var(--border);font-size:12px">
         <button type="button" class="btn sec hidden" style="padding:5px 9px;font-size:11px" id="rmFolderBack">⬅ All Folders</button>
       </div>
       <div class="list" id="rmQueue" style="max-height:420px"></div>
@@ -1211,7 +1215,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <button class="btn" style="font-size:11px" onclick="location.href='/api/system/diag_zip'">📦 Export Diag .zip</button>
       </div>
       <div class="row" style="margin-bottom:14px">
-        <input id="notifyMsgInput" type="text" placeholder="Send PS5 on-screen notification..." style="padding:6px 10px;font-size:12px">
+        <input id="notifyMsgInput" type="text" placeholder="Send PS5 on-screen notification…" style="padding:6px 10px;font-size:12px">
         <button class="btn sec" style="font-size:12px" id="notifySendBtn">🔔 Notify TV</button>
         <button class="btn danger" style="font-size:12px" id="shutdownStackBtn">⏻ Stop MaxHEN</button>
         <button class="btn danger" style="font-size:12px" id="emergencyRebootBtn">🔄 Emergency Clean Reboot</button>
@@ -1283,7 +1287,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <h2>
         <span>Console &amp; Daemon Logs</span>
         <span class="row">
-          <select id="logSel" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px"></select>
+          <select id="logSel" aria-label="Log source" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px"></select>
           <label class="row" style="gap:5px;font-size:12px"><input type="checkbox" id="logAuto"> Auto-refresh</label>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="logRefreshBtn">Refresh</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="logDlBtn">Download</button>
@@ -1291,7 +1295,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         </span>
       </h2>
       <div class="row" style="margin-bottom:8px">
-        <input id="logFilter" type="text" placeholder="Filter log lines...">
+        <input id="logFilter" type="text" placeholder="Filter log lines…">
       </div>
       <textarea id="logView" readonly style="width:100%;min-height:380px;background:#070b12;color:#cbd5e1;border:1px solid var(--border);border-radius:10px;padding:10px;font-family:monospace;font-size:11px"></textarea>
     </div>
@@ -1299,7 +1303,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <h2>
         <span>⚡ Live Kernel Log (/dev/klog &amp; TCP :3232)</span>
         <span class="row">
-          <select id="klogSevSel" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:4px 7px;border-radius:8px;font-size:11px">
+          <select id="klogSevSel" aria-label="Kernel log severity filter" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:4px 7px;border-radius:8px;font-size:11px">
             <option value="all">All Lines</option>
             <option value="err">Errors &amp; Panics</option>
             <option value="kstuff">kstuff</option>
@@ -1390,8 +1394,8 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <label>Value <input type="color" id="cfgOvValCol" value="#ffffff"></label>
           <label>BG <input type="color" id="cfgOvBgCol" value="#000000"></label>
           <label>Alpha <input type="range" id="cfgOvBgA" min="0" max="255" value="140" style="width:80px"></label>
-          <label>Size <select id="cfgOvFont" style="width:auto"><option value="0">Small</option><option value="1">Medium</option><option value="2">Large</option></select></label>
-          <label>Pos <select id="cfgOvPos" style="width:auto"><option value="0">Top</option><option value="2">Bottom</option></select></label>
+          <label>Size <select id="cfgOvFont" aria-label="Overlay font size" style="width:auto"><option value="0">Small</option><option value="1">Medium</option><option value="2">Large</option></select></label>
+          <label>Pos <select id="cfgOvPos" aria-label="Overlay position" style="width:auto"><option value="0">Top</option><option value="2">Bottom</option></select></label>
           <label>Align <select id="cfgOvAlign" style="width:auto"><option value="0">Left</option><option value="1">Center</option><option value="2">Right</option></select></label>
         </div>
       </div>
@@ -1593,7 +1597,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div id="imgModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.88);display:grid;place-items:center;z-index:80;padding:18px" onclick="if(event.target===this)closeMediaModal()">
+<div id="imgModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.88);display:grid;place-items:center;z-index:80;padding:18px" onclick="if(event.target===this)closeMediaModal()">
   <div class="card" style="max-width:92vw;max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:12px">
     <div class="row" style="justify-content:space-between">
       <span id="imgModalCap" class="sub" style="font-weight:600">--</span>
@@ -1601,27 +1605,27 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <button class="btn sec" style="padding:4px 9px;font-size:12px" id="imgPrevBtn">◀ Prev</button>
         <button class="btn sec" style="padding:4px 9px;font-size:12px" id="imgNextBtn">▶ Next</button>
         <button class="btn" style="padding:4px 9px;font-size:12px" id="imgDlBtn">⬇️ Download</button>
-        <button class="btn danger" style="padding:4px 9px;font-size:12px" id="imgDelBtn">🗑️</button>
-        <button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeMediaModal()">✕</button>
+        <button class="btn danger" style="padding:4px 9px;font-size:12px" id="imgDelBtn" aria-label="Delete media">🗑️</button>
+        <button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeMediaModal()" aria-label="Close modal">✕</button>
       </span>
     </div>
-    <img id="imgModalPic" style="max-width:88vw;max-height:76vh;border-radius:10px;object-fit:contain">
+    <img id="imgModalPic" alt="Media preview" style="max-width:88vw;max-height:76vh;border-radius:10px;object-fit:contain">
     <video id="imgModalVid" controls class="hidden" style="max-width:88vw;max-height:76vh;border-radius:10px;background:#000"></video>
     <audio id="imgModalAud" controls class="hidden" style="width:min(76vw,560px);margin:14px 0"></audio>
     <iframe id="imgModalFrame" class="hidden" style="width:82vw;height:74vh;border:0;border-radius:10px;background:#fff"></iframe>
     <pre id="imgModalTxt" class="hidden" style="width:82vw;max-height:74vh;overflow:auto;margin:0;padding:14px;border-radius:10px;background:#0b101b;color:#e5e7eb;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word"></pre>
   </div>
 </div>
-<div id="qrModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:84;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
+<div id="qrModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:84;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="card" style="max-width:340px;width:100%;text-align:center">
-    <h2><span>📱 Mobile Quick Connect</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('qrModal').classList.add('hidden')">✕</button></h2>
+    <h2><span>📱 Mobile Quick Connect</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('qrModal').classList.add('hidden')" aria-label="Close modal">✕</button></h2>
     <div id="qrBox" style="background:#fff;padding:12px;border-radius:12px;display:inline-block;margin:8px auto"></div>
     <div class="sub" id="qrUrlText" style="word-break:break-all;margin-top:6px"></div>
   </div>
 </div>
-<div id="profModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closeProfModal()">
+<div id="profModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closeProfModal()">
   <div class="card" style="max-width:440px;width:100%;display:flex;flex-direction:column;gap:12px">
-    <h2 style="margin:0"><span>⚙️ Per-Game Profile • <span id="profTidLabel">--</span></span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeProfModal()">✕</button></h2>
+    <h2 style="margin:0"><span>⚙️ Per-Game Profile • <span id="profTidLabel">--</span></span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeProfModal()" aria-label="Close modal">✕</button></h2>
     <label class="row" style="justify-content:space-between;cursor:pointer">
       <span>Enable Per-Game Profile</span>
       <input type="checkbox" id="profEnabled" checked>
@@ -1660,9 +1664,9 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     </div>
   </div>
 </div>
-<div id="extractModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closeExtractModal()">
+<div id="extractModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closeExtractModal()">
   <div class="card" style="max-width:480px;width:100%;display:flex;flex-direction:column;gap:12px">
-    <h2 style="margin:0"><span>📦 Extract Archive</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeExtractModal()">✕</button></h2>
+    <h2 style="margin:0"><span>📦 Extract Archive</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeExtractModal()" aria-label="Close modal">✕</button></h2>
     <div id="extSrcName" class="sub" style="word-break:break-all;font-weight:600">--</div>
     <div style="display:flex;flex-direction:column;gap:6px">
       <label class="sub">Destination Folder</label>
@@ -1692,9 +1696,9 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     </div>
   </div>
 </div>
-<div id="compressModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closeCompressModal()">
+<div id="compressModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closeCompressModal()">
   <div class="card" style="max-width:460px;width:100%;display:flex;flex-direction:column;gap:12px">
-    <h2 style="margin:0"><span>🗜️ Compress File / Folder</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeCompressModal()">✕</button></h2>
+    <h2 style="margin:0"><span>🗜️ Compress File / Folder</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closeCompressModal()" aria-label="Close modal">✕</button></h2>
     <div id="cmpSrcName" class="sub" style="word-break:break-all;font-weight:600">--</div>
     <div class="row" style="gap:8px">
       <div style="flex:1;display:flex;flex-direction:column;gap:6px">
@@ -1725,9 +1729,9 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     </div>
   </div>
 </div>
-<div id="permModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closePermModal()">
+<div id="permModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closePermModal()">
   <div class="card" style="max-width:440px;width:100%;display:flex;flex-direction:column;gap:12px">
-    <h2 style="margin:0"><span>🔒 Permissions (chmod)</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closePermModal()">✕</button></h2>
+    <h2 style="margin:0"><span>🔒 Permissions (chmod)</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closePermModal()" aria-label="Close modal">✕</button></h2>
     <div id="permPathLabel" class="sub" style="word-break:break-all;font-weight:600">--</div>
     <div style="display:grid;grid-template-columns:80px repeat(3,1fr);gap:8px;align-items:center;font-size:12px;text-align:center">
       <div></div><div class="sub">Read</div><div class="sub">Write</div><div class="sub">Exec</div>
@@ -1762,7 +1766,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     </div>
   </div>
 </div>
-<div id="hexModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
+<div id="hexModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="card" style="max-width:780px;width:100%">
     <h2>
       <span id="hexTitle">🔍 Hex Viewer</span>
@@ -1771,18 +1775,18 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <button class="btn sec" style="padding:4px 8px;font-size:11px" id="hexNextBtn">▶ +4KB</button>
         <input id="hexOffInput" type="text" placeholder="0x0" style="width:82px;padding:4px 7px;font-size:11px">
         <button class="btn sec" style="padding:4px 8px;font-size:11px" id="hexGoBtn">Go</button>
-        <input id="hexFilterInput" type="text" placeholder="Filter..." style="width:95px;padding:4px 7px;font-size:11px">
+        <input id="hexFilterInput" type="text" placeholder="Filter…" style="width:95px;padding:4px 7px;font-size:11px">
         <button class="btn sec" style="padding:4px 8px;font-size:11px" id="hexDlBtn">⬇️</button>
-        <button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('hexModal').classList.add('hidden')">✕</button>
+        <button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('hexModal').classList.add('hidden')" aria-label="Close modal">✕</button>
       </span>
     </h2>
     <div class="sub" id="hexPageInfo" style="margin-bottom:6px"></div>
     <pre id="hexBody" style="background:#070b12;color:#cbd5e1;border:1px solid var(--border);border-radius:10px;padding:12px;font-size:11px;max-height:420px;overflow:auto;margin:0;white-space:pre"></pre>
   </div>
 </div>
-<div id="pkgModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:85;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
+<div id="pkgModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:85;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="card" style="max-width:520px;width:100%;animation:fadeSlideUp .18s ease">
-    <h2><span>📦 PKG Preview</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('pkgModal').classList.add('hidden')">✕</button></h2>
+    <h2><span>📦 PKG Preview</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('pkgModal').classList.add('hidden')" aria-label="Close modal">✕</button></h2>
     <div class="row" style="align-items:flex-start;gap:14px;margin-bottom:12px">
       <img id="pkgPrevIcon" style="width:88px;height:88px;border-radius:12px;object-fit:cover;background:var(--panel2);border:1px solid var(--border)">
       <div style="flex:1;min-width:0">
@@ -1798,9 +1802,9 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     </div>
   </div>
 </div>
-<div id="artModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:87;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
+<div id="artModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:87;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="card" style="max-width:400px;width:100%">
-    <h2><span id="artTitle">🎨 Game Art</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('artModal').classList.add('hidden')">✕</button></h2>
+    <h2><span id="artTitle">🎨 Game Art</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('artModal').classList.add('hidden')" aria-label="Close modal">✕</button></h2>
     <div class="sub" style="margin-bottom:10px">Upload PNG to replace cover (icon0.png) or background (pic1.png). Originals are auto-backed up as .bak.</div>
     <div class="row" style="margin-bottom:10px">
       <select id="artKindSel" style="padding:6px 10px;border-radius:8px;flex:1">
@@ -1814,10 +1818,10 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     </div>
   </div>
 </div>
-<div id="cmdModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.76);display:grid;place-items:center;z-index:90;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
+<div id="cmdModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.76);display:grid;place-items:center;z-index:90;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="card" style="max-width:460px;width:100%">
-    <h2><span>⌘ Command Palette</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('cmdModal').classList.add('hidden')">✕</button></h2>
-    <input id="cmdInput" type="text" placeholder="Type tab, game, or action (e.g. speedtest, cool, media)..." style="margin-bottom:10px">
+    <h2><span>⌘ Command Palette</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('cmdModal').classList.add('hidden')" aria-label="Close modal">✕</button></h2>
+    <input id="cmdInput" type="text" placeholder="Type tab, game, or action (e.g. speedtest, cool, media)…" style="margin-bottom:10px">
     <div class="list" id="cmdList" style="max-height:260px"></div>
   </div>
 </div>
@@ -1884,7 +1888,7 @@ function updatePbsUi(d){
   if($("pbsProfSel"))$("pbsProfSel").value=prof;
   $("pbsToggleBtn").textContent=running?"⏹ Stop Stream":"▶ Start Stream";
   $("pbsToggleBtn").className=running?"btn danger":"btn";
-  $("pbsStat").textContent=active?("Live on :"+port+" ("+prof+")"):(running?"Starting Avcap2 ("+prof+")...":(err?("Stopped • "+err):"Stopped"));
+  $("pbsStat").textContent=active?("Live on :"+port+" ("+prof+")"):(running?"Starting Avcap2 ("+prof+")…":(err?("Stopped • "+err):"Stopped"));
   $("pbsOpenBtn").href=baseUrl+"/";
   $("pbsOpenBtn").classList.toggle("hidden",!active);
   $("pbsCopyObsBtn").dataset.url=baseUrl+"/video.h264";
@@ -1908,7 +1912,7 @@ $("pbsToggleBtn").onclick=async()=>{
     const action=$("pbsToggleBtn").textContent.includes("Stop")?"stop":"start";
     const profile=$("pbsProfSel").value||"1080p";
     const d=await apiFetch("/api/system/pbs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,profile})});
-    toast(d.error||(d.running?"Broadcast stream starting...":"Broadcast stream stopped"));
+    toast(d.error||(d.running?"Broadcast stream starting…":"Broadcast stream stopped"));
     setTimeout(refresh,600);
   }catch(e){toast(e.message||"Broadcast request failed");}
   $("pbsToggleBtn").disabled=false;
@@ -1917,7 +1921,7 @@ $("pbsProfSel").onchange=async()=>{
   if(!$("pbsToggleBtn").textContent.includes("Stop"))return;
   try{
     await apiFetch("/api/system/pbs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"profile",profile:$("pbsProfSel").value})});
-    toast("Switching broadcast profile...");
+    toast("Switching broadcast profile…");
     setTimeout(refresh,800);
   }catch(e){toast(e.message||"Failed");}
 };
@@ -1995,7 +1999,7 @@ $("tbResetBannerBtn").onclick=()=>saveTbTheme(true);
 $("tbUploadBannerBtn").onclick=()=>$("tbBannerFile").click();
 $("tbBannerFile").onchange=async()=>{
   const f=$("tbBannerFile").files[0];if(!f)return;
-  toast("Uploading custom Toolbox wallpaper...");
+  toast("Uploading custom Toolbox wallpaper…");
   try{
     const buf=await f.arrayBuffer();
     const r=await fetch("/api/hero-banner",{method:"POST",headers:{"Content-Type":f.type||"application/octet-stream"},body:buf});
@@ -2052,7 +2056,7 @@ $("streamBtn").onclick=async()=>{
     if(!idata.ok||!idata.id){toast(idata.message||"Stream init failed");throw new Error("init");}
     const sid=idata.id;streamActiveId=sid;
     toast("Direct Stream Install started — keep tab open!");
-    $("upStat").textContent="Waiting for PS5 installer...";
+    $("upStat").textContent="Waiting for PS5 installer…";
     const pump=async()=>{
       while(streamActiveId===sid){
         const nr=await fetch("/api/pkg/stream_next?id="+encodeURIComponent(sid));
@@ -2186,7 +2190,7 @@ $("saveCfgBtn").onclick=async()=>{
   }catch(e){toast("Failed to save: "+(e.message||"error"));}
 };
 async function runBrowserFs(action){
-  $("bfsStat").textContent=(action==="restore"?"Restoring...":"Applying...");
+  $("bfsStat").textContent=(action==="restore"?"Restoring…":"Applying…");
   try{
     const d=await apiFetch("/api/system/browser_fullscreen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action})});
     toast(d.message||(d.ok?"Done":"Failed"));
@@ -2518,7 +2522,7 @@ async function fmPreviewList(items,idx,p){
     $("imgModalTxt").classList.remove("hidden");
     if(it.size>2097152){$("imgModalTxt").textContent="File too large for inline text preview (>2 MB). Use Hex preview or Download.";}
     else{
-      $("imgModalTxt").textContent="Loading...";
+      $("imgModalTxt").textContent="Loading…";
       try{const r=await fetch(url);$("imgModalTxt").textContent=await r.text();}
       catch(_){$("imgModalTxt").textContent="Failed to load text preview.";}
     }
@@ -2601,7 +2605,7 @@ function fmRender(p){
         items.push({label:"📦 Install from Peer",fn:async()=>{
           const u="http://"+bridgePeerIp+":9080/api/fs/download?path="+encodeURIComponent(full);
           const r=await fetch("/api/install-url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u,install:true})});
-          const d=await r.json();toast(d.message||(d.ok?"Installing from peer...":"Failed"));
+          const d=await r.json();toast(d.message||(d.ok?"Installing from peer…":"Failed"));
         }});
       }
       if(!e.dir)items.push({label:"⬇️ Download from Peer",fn:()=>location.href="http://"+bridgePeerIp+":9080/api/fs/download?path="+encodeURIComponent(full)});
@@ -2612,7 +2616,7 @@ function fmRender(p){
         items.push({label:"📦 Install PKG (NTFS)",fn:async()=>{
           const np=parseNtfsPath(full);
           const r=await fetch("/api/ntfs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({vol:np.vol,path:np.sub})});
-          const d=await r.json();toast(d.message||(d.ok?"Installing PKG from NTFS...":"Install failed"));
+          const d=await r.json();toast(d.message||(d.ok?"Installing PKG from NTFS…":"Install failed"));
         }});
       }else{
         items.push({label:"📦 Install PKG",fn:()=>installPkg(full)});
@@ -2638,7 +2642,7 @@ function fmRender(p){
       }});
     }
     if(!e.dir&&isArchiveFileName(e.name)){
-      items.push({label:"📦 Extract Archive...",fn:()=>openExtractModal(full,pn.cur,e.name)});
+      items.push({label:"📦 Extract Archive…",fn:()=>openExtractModal(full,pn.cur,e.name)});
       if(!isNtfsPath(full))items.push({label:"🛠️ Open in PKG Maker",fn:()=>openPkgBuildModal(full)});
     }
     if(!e.dir&&/\.(exfat|ffpkg|ffpfs|ffpfsc)$/i.test(e.name)&&!isNtfsPath(full)){
@@ -2668,7 +2672,7 @@ function fmRender(p){
       }});
     }
     if(!isNtfsPath(full))items.push({label:"🔒 Permissions",fn:()=>openPermModal(full,e.dir,e.name)});
-    items.push({label:"🗜️ Compress...",fn:()=>openCompressModal(full,pn.cur,e.name)});
+    items.push({label:"🗜️ Compress…",fn:()=>openCompressModal(full,pn.cur,e.name)});
     items.push({label:"ℹ️ Properties & SHA-256",fn:async()=>{
       const wantSha=!e.dir&&confirm("Calculate SHA-256 checksum for "+e.name+"?\n(Click Cancel for quick size/info only)");
       if(wantSha)toast("Hashing "+e.name+"...");
@@ -2790,7 +2794,7 @@ function fmRender(p){
     if(bridgePeerIp&&p===0)act.appendChild(mkBtn("🌉 → Peer","btn","Send to peer",()=>bridgePush(full,e.dir)));
     else if(bridgePeerIp&&p===1)act.appendChild(mkBtn("🌉 ← Pull","btn","Pull from peer",()=>bridgePull(full,e.dir)));
     else if(isPkg)act.appendChild(mkBtn("📦 Install","btn","Install PKG on PS5",()=>installPkg(full)));
-    else if(!e.dir&&isNtfsPath(full)&&e.name.toLowerCase().endsWith(".pkg"))act.appendChild(mkBtn("📦 Install","btn","Install PKG from NTFS",async()=>{const np=parseNtfsPath(full);const r=await fetch("/api/ntfs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({vol:np.vol,path:np.sub})});const d=await r.json();toast(d.message||(d.ok?"Installing PKG from NTFS...":"Install failed"));}));
+    else if(!e.dir&&isNtfsPath(full)&&e.name.toLowerCase().endsWith(".pkg"))act.appendChild(mkBtn("📦 Install","btn","Install PKG from NTFS",async()=>{const np=parseNtfsPath(full);const r=await fetch("/api/ntfs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({vol:np.vol,path:np.sub})});const d=await r.json();toast(d.message||(d.ok?"Installing PKG from NTFS…":"Install failed"));}));
     else if(!e.dir&&isArchiveFileName(e.name))act.appendChild(mkBtn("📦 Extract","btn","Extract Archive",()=>openExtractModal(full,pn.cur,e.name)));
     else if(!e.dir&&/\.(elf|bin)$/i.test(e.name))act.appendChild(mkBtn("⚡ Inject","btn","Inject ELF/BIN payload",async()=>{if(!confirm("Inject payload "+e.name+"?"))return;const r=await fetch("/api/tools/payload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full})});const d=await r.json();toast(d.message||(d.ok?"Injected":"Inject failed"));}));
     else if(!e.dir&&(kind==="video"||kind==="audio"))act.appendChild(mkBtn("▶️ Play","btn","Stream & play",()=>fmPreviewList(previewables,pIdx,p)));
@@ -2941,7 +2945,7 @@ let fmActiveXhr=null;
 $("fmTaskCancelBtn").onclick=async()=>{
   if(!confirm("Cancel active transfer?"))return;
   if(fmActiveXhr){fmActiveXhr.abort();fmActiveXhr=null;toast("Upload cancelled");$("fmTaskCard").classList.add("hidden");return;}
-  await fetch("/api/fs/task/cancel",{method:"POST"});toast("Cancelling...");
+  await fetch("/api/fs/task/cancel",{method:"POST"});toast("Cancelling…");
 };
 $("fmBackupSavesBtn").onclick=async()=>{
   const usb=(fmRootsInfo.find(x=>x.path.startsWith("/mnt/usb"))||{}).path;
@@ -2961,7 +2965,7 @@ $("fmBackupLocalBtn").onclick=async()=>{
 };
 $("fmRefreshDrivesBtn").onclick=()=>{fmLoad(0,fmPanes[0].cur);if(fmDual)fmLoad(1,fmPanes[1].cur);};
 $("fmScanNtfsBtn").onclick=async()=>{
-  toast("Scanning USB for NTFS drives...");
+  toast("Scanning USB for NTFS drives…");
   const r=await fetch("/api/ntfs/rescan",{method:"POST"});const d=await r.json();
   toast(d.ok?("Found "+(d.volumes||[]).length+" NTFS volume(s)"):"NTFS scan failed");
   fmLoad(0,fmPanes[0].cur);
@@ -3004,7 +3008,7 @@ $("fmFavAddBtn").onclick=()=>{
 $("fmTarSelBtn").onclick=async()=>{
   const pn=fmPanes[fmActive];const paths=Array.from(pn.sel).map(n=>fmJoin(pn.cur,n));
   if(!paths.length)return;
-  toast("Bundling "+paths.length+" item(s) as .tar...");
+  toast("Bundling "+paths.length+" item(s) as .tar…");
   const r=await fetch("/api/fs/download_tar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({paths})});
   if(!r.ok)return toast("TAR download failed");
   const blob=await r.blob();const u=URL.createObjectURL(blob);
@@ -3342,11 +3346,11 @@ function pollCheatEndpoint(url,fmt){
   step();
 }
 $("cheatSyncBtn").onclick=async()=>{
-  showCheatBar("Starting cheat repo sync...",5);
+  showCheatBar("Starting cheat repo sync…",5);
   const r=await fetch("/api/cheats/sync",{method:"POST"});const d=await r.json();
   toast(d.message||(d.ok?"Sync started":"Failed"));
   if(d.ok)pollCheatEndpoint("/api/cheats/sync/status",s=>({
-    txt:"Syncing cheats ("+(s.phase||"working")+(s.catalog_id?" • "+s.catalog_id:"")+")...",
+    txt:"Syncing cheats ("+(s.phase||"working")+(s.catalog_id?" • "+s.catalog_id:"")+")…",
     pct:s.progress_percent>=0?s.progress_percent:25
   }));
 };
@@ -3370,8 +3374,8 @@ $("patchOfficialBtn").onclick=async()=>{
   }catch(e){toast(e.message||"Invalid Title ID");}
 };
 $("patchSyncBtn").onclick=async()=>{
-  showCheatBar("Syncing XML patches from 3 repos...",35);
-  toast("Syncing XML patches...");
+  showCheatBar("Syncing XML patches from 3 repos…",35);
+  toast("Syncing XML patches…");
   const r=await fetch("/api/patches/sync",{method:"POST"});const d=await r.json();
   if(d.ok){
     showCheatBar("Synced "+(d.count||0)+" XML patches ("+(d.sources||1)+" sources)",100);
@@ -3389,7 +3393,7 @@ $("killGameBtn").onclick=async()=>{
 $("restartUiBtn").onclick=async()=>{
   if(!confirm("Restart SceShellUI?"))return;
   await fetch("/api/tools/restart_shellui",{method:"POST"});
-  toast("ShellUI restarting...");
+  toast("ShellUI restarting…");
 };
 
 let gamesCache=[],playtimeMap={},profilesMap={};
@@ -3541,31 +3545,31 @@ $("fmInstallPkgsBtn").onclick=async()=>{
 };
 $("cheatImportBtn").onclick=async()=>{
   const url=$("cheatImportUrl").value.trim();if(!url)return toast("Enter a URL");
-  showCheatBar("Downloading cheat pack...",10);
+  showCheatBar("Downloading cheat pack…",10);
   const r=await fetch("/api/cheats/import_url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
   const d=await r.json();
   if(!d.ok){showCheatBar("Import failed: "+(d.message||"error"),0);return toast(d.message||"Import failed");}
   $("cheatImportUrl").value="";
   pollCheatEndpoint("/api/cheats/import/status",s=>({
-    txt:(s.phase==="extracting"?"Extracting cheats ("+(s.extracted||0)+" files)...":"Downloading cheat pack..."),
+    txt:(s.phase==="extracting"?"Extracting cheats ("+(s.extracted||0)+" files)…":"Downloading cheat pack…"),
     pct:s.percent||15
   }));
 };
 $("patchImportBtn").onclick=async()=>{
   const url=$("patchImportUrl").value.trim();if(!url)return toast("Enter a URL");
-  showCheatBar("Downloading patch pack...",10);
+  showCheatBar("Downloading patch pack…",10);
   const r=await fetch("/api/patches/import_url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
   const d=await r.json();
   if(!d.ok){showCheatBar("Import failed: "+(d.message||"error"),0);return toast(d.message||"Import failed");}
   $("patchImportUrl").value="";
   pollCheatEndpoint("/api/cheats/import/status",s=>({
-    txt:(s.phase==="extracting"?"Extracting patches ("+(s.extracted||0)+" files)...":"Downloading patch pack..."),
+    txt:(s.phase==="extracting"?"Extracting patches ("+(s.extracted||0)+" files)…":"Downloading patch pack…"),
     pct:s.percent||15
   }));
 };
 $("saveBackupsRefreshBtn").onclick=saveBackupsLoad;
 $("ps4mRefreshBtn").onclick=ps4mGamesLoad;
-$("ps4mRescanBtn").onclick=async()=>{await fetch("/api/ps4mount/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({endpoint:"/api/rescan"})});toast("ps4mount rescanning...");setTimeout(ps4mGamesLoad,600);};
+$("ps4mRescanBtn").onclick=async()=>{await fetch("/api/ps4mount/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({endpoint:"/api/rescan"})});toast("ps4mount rescanning…");setTimeout(ps4mGamesLoad,600);};
 let extCtx={path:"",curDir:"",name:"",subName:""};
 function archiveBaseName(n){
   return n.replace(/\.part\d+\.rar$/i,"").replace(/\.(tar\.gz|tgz|zip\.001|7z\.001|zip|7z|rar|tar|001)$/i,"")||"extracted";
