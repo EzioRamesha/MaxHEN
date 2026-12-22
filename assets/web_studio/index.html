@@ -701,6 +701,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <span class="row">
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="cheatSyncBtn">Sync Cheats Repo</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="patchSyncBtn">Sync XML Patches</button>
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="patchOfficialBtn">🌐 Official Updates</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="cheatRefreshBtn">Refresh</button>
         </span>
       </h2>
@@ -978,6 +979,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <label class="row" style="gap:5px;font-size:12px"><input type="checkbox" id="logAuto"> Auto-refresh</label>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="logRefreshBtn">Refresh</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="logDlBtn">Download</button>
+          <button class="btn sec" style="padding:5px 10px;font-size:12px" id="logBundleBtn">📦 Bundle</button>
         </span>
       </h2>
       <div class="row" style="margin-bottom:8px">
@@ -1106,6 +1108,11 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <label><input type="checkbox" id="cfgSvcGdb"> gdbsrv (:2159)</label>
           <label><input type="checkbox" id="cfgSvcRpc"> rpcsrv (:733)</label>
           <label><input type="checkbox" id="cfgSvcPbs"> pbs (:7520)</label>
+        </div>
+        <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">
+          <button type="button" class="btn sec" style="padding:5px 9px;font-size:11px" id="kstuffToggleBtn">⚡ Toggle kstuff</button>
+          <button type="button" class="btn sec" style="padding:5px 9px;font-size:11px" id="fwSpoofBtn">🛡️ Spoof FW 99.99</button>
+          <button type="button" class="btn sec" style="padding:5px 9px;font-size:11px" id="hushToggleBtn">🤫 Hush Recording</button>
         </div>
       </div>
       <div style="margin:10px 0;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border);font-size:11px;line-height:1.5;color:var(--muted)">
@@ -1945,6 +1952,16 @@ async function runBrowserFs(action){
 }
 $("bfsApplyBtn").onclick=()=>runBrowserFs("apply");
 $("bfsRestoreBtn").onclick=()=>runBrowserFs("restore");
+$("kstuffToggleBtn").onclick=async()=>{
+  try{const d=await apiFetch("/api/system/kstuff_toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({option:"3"})});toast(d.message||"Toggled");refresh();}catch(e){toast(e.message||"Failed");}
+};
+$("fwSpoofBtn").onclick=async()=>{
+  try{const d=await apiFetch("/api/system/fw_spoof",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});toast(d.message||"Spoofed");refresh();}catch(e){toast(e.message||"Failed");}
+};
+$("hushToggleBtn").onclick=async()=>{
+  const en=!$("hushToggleBtn").dataset.active;
+  try{const d=await apiFetch("/api/system/hush",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:en})});$("hushToggleBtn").dataset.active=en?"1":"";toast(d.message||"Updated");refresh();}catch(e){toast(e.message||"Failed");}
+};
 
 async function installPkg(path){
   try{
@@ -2906,6 +2923,7 @@ $("logSel").onchange=logsLoadTail;
 $("logRefreshBtn").onclick=logsLoadTail;
 $("logFilter").oninput=logRender;
 $("logDlBtn").onclick=()=>{const p=$("logSel").value;if(p)location.href="/api/fs/download?path="+encodeURIComponent(p);};
+$("logBundleBtn").onclick=()=>{location.href="/api/logs/bundle";};
 $("logAuto").onchange=()=>{
   if(logTm){clearTimeout(logTm);logTm=null;}
   const stepLog=async()=>{
@@ -3003,6 +3021,14 @@ $("cheatSyncBtn").onclick=async()=>{
     txt:"Syncing cheats ("+(s.phase||"working")+(s.catalog_id?" • "+s.catalog_id:"")+")...",
     pct:s.progress_percent>=0?s.progress_percent:25
   }));
+};
+$("patchOfficialBtn").onclick=async()=>{
+  const tid=(($("cheatTidSub").textContent||"").match(/(CUSA|PPSA)\d{5}/)||[])[0]||prompt("Enter Title ID (e.g. PPSA01234 or CUSA00001):");
+  if(!tid)return;
+  try{
+    const d=await apiFetch("/api/patches/official?tid="+encodeURIComponent(tid.trim().toUpperCase()));
+    if(d.portal_url)window.open(d.portal_url,"_blank","noopener");
+  }catch(e){toast(e.message||"Invalid Title ID");}
 };
 $("patchSyncBtn").onclick=async()=>{
   showCheatBar("Syncing XML patches from 3 repos...",35);

@@ -10,6 +10,8 @@
 #include "daemon_ntfs.hpp"
 #include "daemon_ops.hpp"
 #include "daemon_pbs.hpp"
+#include "daemon_system_tweaks.hpp"
+#include "miniz.h"
 #include "daemon_pkg_installer.hpp"
 #include "elfldr_remote.h"
 #include "game_profiles.hpp"
@@ -379,6 +381,56 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     send_json(fd, 200,
               "{\"ok\":true,\"size\":" + std::to_string(sz) +
                   ",\"content\":\"" + json_escape(content) + "\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/logs/bundle", [](const HttpRequest &rq) {
+    const int fd = rq.fd;
+    (void)::mkdir("/data/MaxHEN", 0777);
+    (void)::mkdir("/data/MaxHEN/tmp", 0777);
+    const std::string zip_path = "/data/MaxHEN/tmp/maxhen_diag_bundle.zip";
+    (void)::unlink(zip_path.c_str());
+    mz_zip_archive za{};
+    if (!mz_zip_writer_init_file(&za, zip_path.c_str(), 0)) {
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to create bundle\"}");
+      return;
+    }
+    const char *files[] = {
+        "/data/MaxHEN/MaxHEN.log",
+        "/data/MaxHEN/MaxHEN_crash.log",
+        "/data/MaxHEN/config.ini",
+        "/data/MaxHEN/playtime.cfg",
+    };
+    for (const char *p : files) {
+      struct stat st {};
+      if (::stat(p, &st) == 0 && S_ISREG(st.st_mode)) {
+        const char *base = std::strrchr(p, '/');
+        (void)mz_zip_writer_add_file(&za, base ? (base + 1) : p, p, nullptr, 0,
+                                     MZ_BEST_SPEED);
+      }
+    }
+    uint64_t kseq = 0;
+    const std::string kt = max::daemon::klog::tail(0, 65536, kseq);
+    if (!kt.empty()) {
+      (void)mz_zip_writer_add_mem(&za, "klog_tail.txt", kt.data(), kt.size(),
+                                  MZ_BEST_SPEED);
+    }
+    if (DIR *cd = ::opendir("/data/MaxHEN/crashes")) {
+      while (const dirent *de = ::readdir(cd)) {
+        if (de->d_name[0] == '.')
+          continue;
+        const std::string cp = std::string("/data/MaxHEN/crashes/") + de->d_name;
+        struct stat cst {};
+        if (::stat(cp.c_str(), &cst) == 0 && S_ISREG(cst.st_mode)) {
+          const std::string arc = std::string("crashes/") + de->d_name;
+          (void)mz_zip_writer_add_file(&za, arc.c_str(), cp.c_str(), nullptr, 0,
+                                       MZ_BEST_SPEED);
+        }
+      }
+      ::closedir(cd);
+    }
+    (void)mz_zip_writer_finalize_archive(&za);
+    (void)mz_zip_writer_end(&za);
+    handle_fs_download(fd, zip_path, false);
     return;
   });
   (void)api.register_route("GET", "/api/cheats/list", [](const HttpRequest &rq) {
@@ -1114,6 +1166,51 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                   ",\"port\":" + std::to_string(st.port) +
                   ",\"profile\":\"" + json_escape(st.profile) + "\"" +
                   ",\"error\":\"" + json_escape(err.empty() ? st.last_error : err) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/kstuff_toggle", [](const HttpRequest &rq) {
+    int opt = 3;
+    std::string tmp;
+    if (extract_json_string(rq.body, "option", tmp))
+      opt = std::atoi(tmp.c_str());
+    std::string msg;
+    const bool ok = max::daemon::tweaks::toggle_kstuff(opt, msg);
+    send_json(rq.fd, ok ? 200 : 500,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/fw_spoof", [](const HttpRequest &rq) {
+    std::string msg;
+    const bool ok = max::daemon::tweaks::apply_fw_spoof_9999(msg);
+    send_json(rq.fd, ok ? 200 : 500,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/system/hush", [](const HttpRequest &rq) {
+    bool en = true;
+    (void)extract_json_bool(rq.body, "enabled", en);
+    std::string msg;
+    const bool ok = max::daemon::tweaks::set_hush_recording(en, msg);
+    send_json(rq.fd, ok ? 200 : 500,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"message\":\"" + json_escape(msg) + "\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/patches/official", [](const HttpRequest &rq) {
+    const std::string tid = query_param(rq.query, "tid");
+    if (tid.size() != 9 || (tid.rfind("CUSA", 0) != 0 && tid.rfind("PPSA", 0) != 0)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid Title ID\"}");
+      return;
+    }
+    const std::string portal =
+        (tid.rfind("CUSA", 0) == 0)
+            ? ("https://orbispatches.com/" + tid)
+            : ("https://prosperopatches.com/" + tid);
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"tid\":\"" + json_escape(tid) +
+                  "\",\"portal_url\":\"" + json_escape(portal) + "\"}");
     return;
   });
   (void)api.register_route("POST", "/api/tools/plugin", [](const HttpRequest &rq) {

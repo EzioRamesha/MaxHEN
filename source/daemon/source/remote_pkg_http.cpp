@@ -17,6 +17,7 @@ extern "C" int _fstatfs(int, struct statfs *);
 #include "daemon_mem_scan.hpp"
 #include "daemon_ntfs.hpp"
 #include "daemon_pbs.hpp"
+#include "daemon_system_tweaks.hpp"
 #include "fs_store.hpp"
 #include "game_profiles.hpp"
 #include "daemon_ops.hpp"
@@ -260,7 +261,8 @@ bool is_protected_resolved_path(const std::string &p) {
       return full == root || full.rfind(root + "/", 0) == 0;
     };
     return is_protected_root(full) || under("/system") ||
-           under("/system_ex") || under("/dev");
+           under("/system_ex") || under("/dev") || under("/preinst") ||
+           under("/update") || under("/system_data") || under("/safemode");
   };
   std::string cur = p;
   while (cur.size() > 1 && cur.back() == '/')
@@ -393,10 +395,181 @@ bool download_http_pkg(const std::string &url, const std::string &dest_path,
     err_out = "DNS/host lookup failed";
     return false;
   }
-  const int s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-  if (s < 0 || connect(s, res->ai_addr, res->ai_addrlen) != 0) {
-    if (s >= 0)
-      close(s);
+
+  auto open_http_conn = [&]() -> int {
+    const int sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (sock < 0)
+      return -1;
+    struct timeval tv {15, 0};
+    (void)setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#ifdef SO_NOSIGPIPE
+    int one = 1;
+    (void)setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+    if (connect(sock, res->ai_addr, res->ai_addrlen) != 0) {
+      close(sock);
+      return -1;
+    }
+    return sock;
+  };
+
+  // Multi-range parallel fast path (direct-stream-ps5 pattern) for >= 16 MiB
+  // files when the server advertises Accept-Ranges: bytes.
+  {
+    const int hs = open_http_conn();
+    if (hs >= 0) {
+      char hreq[1024];
+      const int hn = std::snprintf(
+          hreq, sizeof(hreq),
+          "HEAD %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n",
+          req_path.c_str(), host.c_str());
+      std::string hresp;
+      if (hn > 0 && static_cast<size_t>(hn) < sizeof(hreq) &&
+          send(hs, hreq, static_cast<size_t>(hn), 0) == hn) {
+        char hbuf[2048];
+        while (hresp.size() < kMaxHeaderBytes) {
+          const ssize_t n = recv(hs, hbuf, sizeof(hbuf), 0);
+          if (n <= 0)
+            break;
+          hresp.append(hbuf, static_cast<size_t>(n));
+          if (hresp.find("\r\n\r\n") != std::string::npos)
+            break;
+        }
+      }
+      close(hs);
+      uint64_t total_cl = 0;
+      size_t cl_pos = hresp.find("Content-Length:");
+      if (cl_pos == std::string::npos)
+        cl_pos = hresp.find("content-length:");
+      if (cl_pos != std::string::npos)
+        total_cl = std::strtoull(hresp.c_str() + cl_pos + 15, nullptr, 10);
+      const bool has_ranges =
+          (hresp.find("Accept-Ranges: bytes") != std::string::npos ||
+           hresp.find("accept-ranges: bytes") != std::string::npos);
+      if (has_ranges && total_cl >= (16ULL * 1024ULL * 1024ULL)) {
+        (void)mkdir(kPkgStageDir, 0777);
+        const int pfd =
+            ::open(dest_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        if (pfd >= 0 && ::ftruncate(pfd, static_cast<off_t>(total_cl)) == 0) {
+          if (track_task)
+            fs_task_queue().set_totals(total_cl, 1);
+          constexpr int kWorkers = 4;
+          const uint64_t slice = total_cl / kWorkers;
+          std::atomic<bool> all_ok{true};
+          std::vector<std::thread> workers;
+          workers.reserve(kWorkers);
+          for (int w = 0; w < kWorkers; ++w) {
+            const uint64_t r0 = static_cast<uint64_t>(w) * slice;
+            const uint64_t r1 =
+                (w == kWorkers - 1) ? (total_cl - 1) : ((r0 + slice) - 1);
+            workers.emplace_back([&, r0, r1]() {
+              for (int attempt = 0; attempt < 2; ++attempt) {
+                if (!all_ok.load(std::memory_order_acquire))
+                  return;
+                const int cs = open_http_conn();
+                if (cs < 0)
+                  continue;
+                char greq[1024];
+                const int gn = std::snprintf(
+                    greq, sizeof(greq),
+                    "GET %s HTTP/1.1\r\nHost: %s\r\nRange: bytes=%llu-%llu\r\n"
+                    "Connection: close\r\n\r\n",
+                    req_path.c_str(), host.c_str(),
+                    static_cast<unsigned long long>(r0),
+                    static_cast<unsigned long long>(r1));
+                if (gn <= 0 || send(cs, greq, static_cast<size_t>(gn), 0) != gn) {
+                  close(cs);
+                  continue;
+                }
+                std::vector<char> cbuf(kIoBufBytes);
+                std::string chdr;
+                size_t cbstart = std::string::npos;
+                while (chdr.size() < kMaxHeaderBytes) {
+                  const ssize_t n = recv(cs, cbuf.data(), 4096, 0);
+                  if (n <= 0)
+                    break;
+                  chdr.append(cbuf.data(), static_cast<size_t>(n));
+                  cbstart = chdr.find("\r\n\r\n");
+                  if (cbstart != std::string::npos)
+                    break;
+                }
+                const size_t csp = chdr.find(' ');
+                const int cst =
+                    csp != std::string::npos ? std::atoi(chdr.c_str() + csp + 1) : 0;
+                if (cbstart == std::string::npos || cst != 206) {
+                  close(cs);
+                  continue;
+                }
+                uint64_t cur_off = r0;
+                const uint64_t need = (r1 - r0) + 1;
+                uint64_t got_bytes = 0;
+                const size_t init_off = cbstart + 4;
+                bool chunk_ok = true;
+                auto write_pwrite = [&](const char *ptr, size_t len) {
+                  size_t wo = 0;
+                  while (wo < len) {
+                    const ssize_t pw =
+                        ::pwrite(pfd, ptr + wo, len - wo,
+                                 static_cast<off_t>(cur_off + wo));
+                    if (pw <= 0)
+                      return false;
+                    wo += static_cast<size_t>(pw);
+                  }
+                  cur_off += len;
+                  got_bytes += len;
+                  if (track_task)
+                    fs_task_queue().add_progress(static_cast<uint64_t>(len), 0);
+                  return true;
+                };
+                if (chdr.size() > init_off) {
+                  const size_t ilen = std::min<size_t>(
+                      chdr.size() - init_off, static_cast<size_t>(need));
+                  if (!write_pwrite(chdr.data() + init_off, ilen))
+                    chunk_ok = false;
+                }
+                while (chunk_ok && got_bytes < need) {
+                  if (track_task && fs_task_queue().is_cancelled()) {
+                    chunk_ok = false;
+                    break;
+                  }
+                  const size_t want = static_cast<size_t>(
+                      std::min<uint64_t>(cbuf.size(), need - got_bytes));
+                  const ssize_t n = recv(cs, cbuf.data(), want, 0);
+                  if (n <= 0) {
+                    if (n < 0 && errno == EINTR)
+                      continue;
+                    chunk_ok = false;
+                    break;
+                  }
+                  if (!write_pwrite(cbuf.data(), static_cast<size_t>(n)))
+                    chunk_ok = false;
+                }
+                close(cs);
+                if (chunk_ok && got_bytes == need)
+                  return;
+              }
+              all_ok.store(false, std::memory_order_release);
+            });
+          }
+          for (auto &w : workers)
+            w.join();
+          close(pfd);
+          if (all_ok.load(std::memory_order_acquire)) {
+            freeaddrinfo(res);
+            return true;
+          }
+          (void)::unlink(dest_path.c_str());
+        } else if (pfd >= 0) {
+          close(pfd);
+          (void)::unlink(dest_path.c_str());
+        }
+      }
+    }
+  }
+
+  const int s = open_http_conn();
+  if (s < 0) {
     freeaddrinfo(res);
     err_out = "Connection failed";
     return false;
@@ -609,6 +782,13 @@ void handle_info(int fd) {
     json += "\"pbsPort\":" + std::to_string(ps.port) + ",";
     json += "\"pbsProfile\":\"" + json_escape(ps.profile) + "\",";
     json += "\"pbsError\":\"" + json_escape(ps.last_error) + "\",";
+  }
+  {
+    const auto tw = max::daemon::tweaks::status();
+    json += std::string("\"kstuffPs5Paused\":") + (tw.kstuff_ps5_paused ? "true" : "false") + ",";
+    json += std::string("\"kstuffPs4Paused\":") + (tw.kstuff_ps4_paused ? "true" : "false") + ",";
+    json += std::string("\"fwSpoofed\":") + (tw.fw_spoofed ? "true" : "false") + ",";
+    json += std::string("\"hushActive\":") + (tw.hush_active ? "true" : "false") + ",";
   }
   json += "\"cfg\":{";
   json += "\"enable_fan_speed\":" +

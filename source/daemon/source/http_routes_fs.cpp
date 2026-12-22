@@ -1,4 +1,5 @@
 #include "http_routes_internal.hpp"
+#include <sys/statvfs.h>
 
 #include "daemon_gdrive.hpp"
 #include "daemon_klog.hpp"
@@ -605,6 +606,21 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
                 "{\"ok\":false,\"exists\":true,\"message\":\"Destination exists\"}");
       return;
     }
+    {
+      struct stat fst {};
+      if (::stat(from.c_str(), &fst) == 0 && S_ISREG(fst.st_mode)) {
+        const size_t sl = to.find_last_of('/');
+        const std::string pdir = (sl == std::string::npos || sl == 0) ? "/" : to.substr(0, sl);
+        struct statvfs sv {};
+        if (::statvfs(pdir.c_str(), &sv) == 0) {
+          const uint64_t avail = static_cast<uint64_t>(sv.f_bavail) * static_cast<uint64_t>(sv.f_frsize);
+          if (avail < static_cast<uint64_t>(fst.st_size)) {
+            send_json(fd, 507, "{\"ok\":false,\"message\":\"Insufficient free disk space at destination\"}");
+            return;
+          }
+        }
+      }
+    }
     const bool ok = fs_task_queue().copy_recursive(from, to, overwrite);
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
@@ -630,9 +646,40 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     bool delete_after = false;
     if (!extract_json_string(body, "path", zpath) ||
         !extract_json_string(body, "dest", dest) ||
-        !is_safe_abs_path(zpath) || !is_safe_abs_path(dest)) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+        !is_safe_abs_path(zpath) || !is_safe_abs_path(dest) ||
+        is_protected_resolved_path(dest)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid or protected path\"}");
       return;
+    }
+    {
+      struct stat ast {};
+      if (::stat(zpath.c_str(), &ast) == 0 && S_ISREG(ast.st_mode)) {
+        std::string chk = dest;
+        struct statvfs sv {};
+        while (!chk.empty()) {
+          if (::statvfs(chk.c_str(), &sv) == 0) {
+            const uint64_t avail = static_cast<uint64_t>(sv.f_bavail) * static_cast<uint64_t>(sv.f_frsize);
+            if (avail < static_cast<uint64_t>(ast.st_size)) {
+              send_json(fd, 507, "{\"ok\":false,\"message\":\"Insufficient free space for extraction\"}");
+              return;
+            }
+            break;
+          }
+          const size_t sl = chk.find_last_of('/');
+          if (sl == std::string::npos) break;
+          chk = (sl == 0) ? "/" : chk.substr(0, sl);
+          if (chk == "/") {
+            if (::statvfs("/", &sv) == 0) {
+              const uint64_t avail = static_cast<uint64_t>(sv.f_bavail) * static_cast<uint64_t>(sv.f_frsize);
+              if (avail < static_cast<uint64_t>(ast.st_size)) {
+                send_json(fd, 507, "{\"ok\":false,\"message\":\"Insufficient free space for extraction\"}");
+                return;
+              }
+            }
+            break;
+          }
+        }
+      }
     }
     (void)extract_json_string(body, "password", password);
     (void)extract_json_bool(body, "delete_after", delete_after);
@@ -657,8 +704,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     uint64_t split_bytes = 0;
     if (!extract_json_string(body, "path", spath) ||
         !extract_json_string(body, "dest", dzip) ||
-        !is_safe_abs_path(spath) || !is_safe_abs_path(dzip)) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+        !is_safe_abs_path(spath) || !is_safe_abs_path(dzip) ||
+        is_protected_resolved_path(dzip)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid or protected path\"}");
       return;
     }
     (void)extract_json_u64(body, "split_bytes", split_bytes);
