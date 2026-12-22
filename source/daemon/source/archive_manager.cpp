@@ -4,8 +4,6 @@
  * with multi-part volume support, password-protected RAR, and split output.
  */
 #include "archive_manager.hpp"
-#include "fs_task_queue.hpp"
-#include "http_routes_internal.hpp"
 
 #include "miniz.h"
 
@@ -35,6 +33,72 @@ extern "C" {
 
 namespace max::daemon::http {
 namespace {
+
+static bool arch_write_all_fd(int fd, const void *buf, size_t len) {
+  const uint8_t *p = static_cast<const uint8_t *>(buf);
+  size_t off = 0;
+  while (off < len) {
+    const ssize_t w = ::write(fd, p + off, len - off);
+    if (w < 0) {
+      if (errno == EINTR)
+        continue;
+      return false;
+    }
+    if (w == 0)
+      return false;
+    off += static_cast<size_t>(w);
+  }
+  return true;
+}
+
+static void arch_mkdirs_for_parent(const std::string &file_path) {
+  for (size_t i = 1; i < file_path.size(); ++i) {
+    if (file_path[i] == '/')
+      (void)::mkdir(file_path.substr(0, i).c_str(), 0777);
+  }
+}
+
+static void arch_scan_size_recursive(const std::string &root, uint64_t &bytes,
+                                     uint64_t &files) {
+  struct stat st {};
+  if (::lstat(root.c_str(), &st) != 0)
+    return;
+  if (S_ISREG(st.st_mode)) {
+    bytes += static_cast<uint64_t>(st.st_size);
+    ++files;
+    return;
+  }
+  if (!S_ISDIR(st.st_mode))
+    return;
+  DIR *d = ::opendir(root.c_str());
+  if (!d)
+    return;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    arch_scan_size_recursive(
+        (root == "/" ? "/" : root + "/") + de->d_name, bytes, files);
+  }
+  ::closedir(d);
+}
+
+struct ArchiveProgAdapter {
+  const ArchiveProgress *cb = nullptr;
+  explicit operator bool() const { return cb != nullptr; }
+  void set_totals(uint64_t tb, uint64_t ti) const {
+    if (cb && cb->set_totals) cb->set_totals(tb, ti);
+  }
+  void add_progress(uint64_t db, uint64_t di) const {
+    if (cb && cb->add_progress) cb->add_progress(db, di);
+  }
+  void set_current_file(const std::string &f) const {
+    if (cb && cb->set_current_file) cb->set_current_file(f);
+  }
+  bool is_cancelled() const {
+    return cb && cb->is_cancelled && cb->is_cancelled();
+  }
+};
 
 std::string to_lower_str(std::string s) {
   for (char &c : s)
@@ -231,7 +295,7 @@ std::string utf16_to_utf8(const UInt16 *src, size_t len) {
 }
 
 bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
-                std::string &err, FsTaskQueue *tq) {
+                std::string &err, ArchiveProgAdapter tq) {
   out_files = 0;
   const auto vols = collect_archive_volumes(req.archive_path);
   MultiVolumeLookStream mv{};
@@ -264,7 +328,7 @@ bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
       if (!SzArEx_IsDir(&db, i))
         tot_b += SzArEx_GetFileSize(&db, i);
     }
-    tq->set_totals(tot_b, db.NumFiles);
+    tq.set_totals(tot_b, db.NumFiles);
   }
 
   UInt32 block_index = 0xFFFFFFFFu;
@@ -274,7 +338,7 @@ bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
   bool ok = true;
 
   for (UInt32 i = 0; i < db.NumFiles; ++i) {
-    if (tq && tq->is_cancelled()) {
+    if (tq && tq.is_cancelled()) {
       err = "Cancelled";
       ok = false;
       break;
@@ -290,15 +354,15 @@ bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
         (req.dest_dir == "/" ? "/" : req.dest_dir + "/") + rel;
 
     if (SzArEx_IsDir(&db, i)) {
-      mkdirs_for_parent(full + "/x");
+      arch_mkdirs_for_parent(full + "/x");
       (void)::mkdir(full.c_str(), 0777);
       if (tq)
-        tq->add_progress(0, 1);
+        tq.add_progress(0, 1);
       continue;
     }
 
     if (tq)
-      tq->set_current_file(rel);
+      tq.set_current_file(rel);
     size_t offset = 0;
     size_t out_size_proc = 0;
     res = SzArEx_Extract(&db, &mv.vt, i, &block_index, &out_buf,
@@ -309,14 +373,14 @@ bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
       ok = false;
       break;
     }
-    mkdirs_for_parent(full);
+    arch_mkdirs_for_parent(full);
     const int fd = ::open(full.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0) {
       err = "Cannot create output file: " + rel;
       ok = false;
       break;
     }
-    const bool w_ok = FsTaskQueue::write_all_fd(fd, out_buf + offset, out_size_proc);
+    const bool w_ok = arch_write_all_fd(fd, out_buf + offset, out_size_proc);
     ::close(fd);
     if (!w_ok) {
       err = "Write failed: " + rel;
@@ -324,7 +388,7 @@ bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
       break;
     }
     if (tq)
-      tq->add_progress(out_size_proc, 1);
+      tq.add_progress(out_size_proc, 1);
     ++out_files;
   }
 
@@ -336,7 +400,7 @@ bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
 
 #ifndef MAX_HOST_TEST
 struct RarCbCtx {
-  FsTaskQueue *tq = nullptr;
+  ArchiveProgAdapter tq{};
   std::string password;
 };
 
@@ -344,12 +408,12 @@ int CALLBACK rar_callback(UINT msg, LPARAM user_data, LPARAM p1, LPARAM p2) {
   auto *ctx = reinterpret_cast<RarCbCtx *>(user_data);
   if (!ctx)
     return 1;
-  if (ctx->tq && ctx->tq->is_cancelled())
+  if (ctx->tq && ctx->tq.is_cancelled())
     return -1;
   switch (msg) {
   case UCM_PROCESSDATA:
     if (ctx->tq && p2 > 0)
-      ctx->tq->add_progress(static_cast<uint64_t>(p2), 0);
+      ctx->tq.add_progress(static_cast<uint64_t>(p2), 0);
     return 1;
   case UCM_NEEDPASSWORD:
     if (!ctx->password.empty() && p1 && p2 > 0) {
@@ -381,12 +445,12 @@ int CALLBACK rar_callback(UINT msg, LPARAM user_data, LPARAM p1, LPARAM p2) {
 }
 
 bool extract_rar(const ArchiveExtractRequest &req, int &out_files,
-                 std::string &err, FsTaskQueue *tq) {
+                 std::string &err, ArchiveProgAdapter tq) {
   out_files = 0;
   const auto vols = collect_archive_volumes(req.archive_path);
   const uint64_t approx_total = total_volumes_bytes(vols);
   if (tq)
-    tq->set_totals(approx_total, 0);
+    tq.set_totals(approx_total, 0);
 
   RarCbCtx ctx{tq, req.password};
   RAROpenArchiveDataEx oad{};
@@ -411,7 +475,7 @@ bool extract_rar(const ArchiveExtractRequest &req, int &out_files,
     RARSetPassword(h, pw.data());
   }
 
-  mkdirs_for_parent(req.dest_dir + "/x");
+  arch_mkdirs_for_parent(req.dest_dir + "/x");
   (void)::mkdir(req.dest_dir.c_str(), 0777);
   std::string dest_mut = req.dest_dir;
   auto hdr = std::make_unique<RARHeaderDataEx>();
@@ -419,7 +483,7 @@ bool extract_rar(const ArchiveExtractRequest &req, int &out_files,
   bool ok = true;
 
   while ((rc = RARReadHeaderEx(h, hdr.get())) == ERAR_SUCCESS) {
-    if (tq && tq->is_cancelled()) {
+    if (tq && tq.is_cancelled()) {
       err = "Cancelled";
       ok = false;
       break;
@@ -432,12 +496,12 @@ bool extract_rar(const ArchiveExtractRequest &req, int &out_files,
       continue;
     }
     if ((hdr->Flags & RHDF_DIRECTORY) == 0 && tq)
-      tq->set_current_file(rel);
+      tq.set_current_file(rel);
     rc = RARProcessFile(h, RAR_EXTRACT, dest_mut.data(), nullptr);
     if (rc != ERAR_SUCCESS) {
       if (rc == ERAR_MISSING_PASSWORD || rc == ERAR_BAD_PASSWORD)
         err = "RAR password required or incorrect";
-      else if (tq && tq->is_cancelled())
+      else if (tq && tq.is_cancelled())
         err = "Cancelled";
       else
         err = "RAR extract failed (" + std::to_string(rc) + "): " + rel;
@@ -447,7 +511,7 @@ bool extract_rar(const ArchiveExtractRequest &req, int &out_files,
     if ((hdr->Flags & RHDF_DIRECTORY) == 0) {
       ++out_files;
       if (tq)
-        tq->add_progress(0, 1);
+        tq.add_progress(0, 1);
     }
   }
 
@@ -477,7 +541,7 @@ bool parse_tar_octal(const uint8_t *p, size_t n, uint64_t &out) {
 }
 
 bool extract_tar_file(const std::string &tar_path, const std::string &dest_dir,
-                      int &out_files, std::string &err, FsTaskQueue *tq) {
+                      int &out_files, std::string &err, ArchiveProgAdapter tq) {
   out_files = 0;
   struct stat st {};
   if (::stat(tar_path.c_str(), &st) != 0) {
@@ -491,13 +555,13 @@ bool extract_tar_file(const std::string &tar_path, const std::string &dest_dir,
   }
   (void)::mkdir(dest_dir.c_str(), 0777);
   if (tq)
-    tq->set_totals(static_cast<uint64_t>(st.st_size), 0);
+    tq.set_totals(static_cast<uint64_t>(st.st_size), 0);
 
   uint8_t hdr[512]{};
   uint8_t buf[64 * 1024]{};
   bool ok = true;
   while (std::fread(hdr, 1, 512, fp) == 512) {
-    if (tq && tq->is_cancelled()) {
+    if (tq && tq.is_cancelled()) {
       err = "Cancelled";
       ok = false;
       break;
@@ -533,15 +597,15 @@ bool extract_tar_file(const std::string &tar_path, const std::string &dest_dir,
     const std::string full =
         (dest_dir == "/" ? "/" : dest_dir + "/") + rel;
     if (typeflag == '5') {
-      mkdirs_for_parent(full + "/x");
+      arch_mkdirs_for_parent(full + "/x");
       (void)::mkdir(full.c_str(), 0777);
       (void)::fseeko(fp, static_cast<off_t>(fsize + pad), SEEK_CUR);
       continue;
     }
 
     if (tq)
-      tq->set_current_file(rel);
-    mkdirs_for_parent(full);
+      tq.set_current_file(rel);
+    arch_mkdirs_for_parent(full);
     const int fd = ::open(full.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0) {
       err = "Cannot create file: " + rel;
@@ -550,7 +614,7 @@ bool extract_tar_file(const std::string &tar_path, const std::string &dest_dir,
     }
     uint64_t rem = fsize;
     while (rem > 0) {
-      if (tq && tq->is_cancelled()) {
+      if (tq && tq.is_cancelled()) {
         err = "Cancelled";
         ok = false;
         break;
@@ -558,14 +622,14 @@ bool extract_tar_file(const std::string &tar_path, const std::string &dest_dir,
       const size_t chunk =
           static_cast<size_t>(std::min<uint64_t>(rem, sizeof(buf)));
       const size_t got = std::fread(buf, 1, chunk, fp);
-      if (got != chunk || !FsTaskQueue::write_all_fd(fd, buf, got)) {
+      if (got != chunk || !arch_write_all_fd(fd, buf, got)) {
         err = "TAR extract failed: " + rel;
         ok = false;
         break;
       }
       rem -= got;
       if (tq)
-        tq->add_progress(got, 0);
+        tq.add_progress(got, 0);
     }
     ::close(fd);
     if (!ok)
@@ -574,14 +638,14 @@ bool extract_tar_file(const std::string &tar_path, const std::string &dest_dir,
       (void)::fseeko(fp, static_cast<off_t>(pad), SEEK_CUR);
     ++out_files;
     if (tq)
-      tq->add_progress(0, 1);
+      tq.add_progress(0, 1);
   }
   std::fclose(fp);
   return ok;
 }
 
 bool gunzip_to_file(const std::string &gz_path, const std::string &out_path,
-                    std::string &err, FsTaskQueue *tq) {
+                    std::string &err, ArchiveProgAdapter tq) {
   FILE *in = std::fopen(gz_path.c_str(), "rb");
   if (!in) {
     err = "Cannot open .gz file";
@@ -633,7 +697,7 @@ bool gunzip_to_file(const std::string &gz_path, const std::string &out_path,
   bool ok = true;
   int rc = MZ_OK;
   while (rc != MZ_STREAM_END) {
-    if (tq && tq->is_cancelled()) {
+    if (tq && tq.is_cancelled()) {
       err = "Cancelled";
       ok = false;
       break;
@@ -649,7 +713,7 @@ bool gunzip_to_file(const std::string &gz_path, const std::string &out_path,
     zs.avail_out = static_cast<unsigned int>(outbuf.size());
     rc = mz_inflate(&zs, MZ_NO_FLUSH);
     const size_t have = outbuf.size() - zs.avail_out;
-    if (have > 0 && !FsTaskQueue::write_all_fd(out_fd, outbuf.data(), have)) {
+    if (have > 0 && !arch_write_all_fd(out_fd, outbuf.data(), have)) {
       err = "Write failed during gunzip";
       ok = false;
       break;
@@ -668,7 +732,7 @@ bool gunzip_to_file(const std::string &gz_path, const std::string &out_path,
 
 bool concat_volumes_to_temp(const std::vector<std::string> &vols,
                             const std::string &tmp_path, std::string &err,
-                            FsTaskQueue *tq) {
+                            ArchiveProgAdapter tq) {
   const int out_fd =
       ::open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
   if (out_fd < 0) {
@@ -686,12 +750,12 @@ bool concat_volumes_to_temp(const std::vector<std::string> &vols,
     }
     size_t n = 0;
     while ((n = std::fread(buf, 1, sizeof(buf), fp)) > 0) {
-      if (tq && tq->is_cancelled()) {
+      if (tq && tq.is_cancelled()) {
         err = "Cancelled";
         ok = false;
         break;
       }
-      if (!FsTaskQueue::write_all_fd(out_fd, buf, n)) {
+      if (!arch_write_all_fd(out_fd, buf, n)) {
         err = "Write failed merging volumes";
         ok = false;
         break;
@@ -708,7 +772,7 @@ bool concat_volumes_to_temp(const std::vector<std::string> &vols,
 }
 
 bool extract_zip_single(const std::string &zip_path, const std::string &dest_dir,
-                        int &out_files, std::string &err, FsTaskQueue *tq) {
+                        int &out_files, std::string &err, ArchiveProgAdapter tq) {
   out_files = 0;
   mz_zip_archive za{};
   if (!mz_zip_reader_init_file(&za, zip_path.c_str(), 0)) {
@@ -725,11 +789,11 @@ bool extract_zip_single(const std::string &zip_path, const std::string &dest_dir
           !mz_zip_reader_is_file_a_directory(&za, i))
         tot_b += st.m_uncomp_size;
     }
-    tq->set_totals(tot_b, num);
+    tq.set_totals(tot_b, num);
   }
   bool ok = true;
   for (mz_uint i = 0; i < num; ++i) {
-    if (tq && tq->is_cancelled()) {
+    if (tq && tq.is_cancelled()) {
       err = "Cancelled";
       ok = false;
       break;
@@ -743,22 +807,22 @@ bool extract_zip_single(const std::string &zip_path, const std::string &dest_dir
     const std::string full =
         (dest_dir == "/" ? "/" : dest_dir + "/") + rel;
     if (mz_zip_reader_is_file_a_directory(&za, i)) {
-      mkdirs_for_parent(full + "/x");
+      arch_mkdirs_for_parent(full + "/x");
       (void)::mkdir(full.c_str(), 0777);
       if (tq)
-        tq->add_progress(0, 1);
+        tq.add_progress(0, 1);
       continue;
     }
     if (tq)
-      tq->set_current_file(rel);
-    mkdirs_for_parent(full);
+      tq.set_current_file(rel);
+    arch_mkdirs_for_parent(full);
     if (!mz_zip_reader_extract_to_file(&za, i, full.c_str(), 0)) {
       err = "Extract failed (encrypted or corrupt): " + rel;
       ok = false;
       break;
     }
     if (tq)
-      tq->add_progress(st.m_uncomp_size, 1);
+      tq.add_progress(st.m_uncomp_size, 1);
     ++out_files;
   }
   mz_zip_reader_end(&za);
@@ -790,8 +854,8 @@ void write_tar_header(uint8_t hdr[512], const std::string &rel, uint64_t size,
 }
 
 bool tar_add_recursive(int out_fd, const std::string &src,
-                       const std::string &rel_base, FsTaskQueue *tq) {
-  if (tq && tq->is_cancelled())
+                       const std::string &rel_base, ArchiveProgAdapter tq) {
+  if (tq && tq.is_cancelled())
     return false;
   struct stat st {};
   if (::lstat(src.c_str(), &st) != 0)
@@ -799,7 +863,7 @@ bool tar_add_recursive(int out_fd, const std::string &src,
   if (S_ISDIR(st.st_mode)) {
     uint8_t hdr[512]{};
     write_tar_header(hdr, rel_base + "/", 0, true);
-    if (!FsTaskQueue::write_all_fd(out_fd, hdr, 512))
+    if (!arch_write_all_fd(out_fd, hdr, 512))
       return false;
     DIR *d = ::opendir(src.c_str());
     if (!d)
@@ -822,11 +886,11 @@ bool tar_add_recursive(int out_fd, const std::string &src,
   if (!S_ISREG(st.st_mode))
     return true;
   if (tq)
-    tq->set_current_file(rel_base);
+    tq.set_current_file(rel_base);
   const uint64_t fsize = static_cast<uint64_t>(st.st_size);
   uint8_t hdr[512]{};
   write_tar_header(hdr, rel_base, fsize, false);
-  if (!FsTaskQueue::write_all_fd(out_fd, hdr, 512))
+  if (!arch_write_all_fd(out_fd, hdr, 512))
     return false;
   FILE *fp = std::fopen(src.c_str(), "rb");
   if (!fp)
@@ -835,16 +899,16 @@ bool tar_add_recursive(int out_fd, const std::string &src,
   size_t n = 0;
   bool ok = true;
   while ((n = std::fread(buf.data(), 1, buf.size(), fp)) > 0) {
-    if (tq && tq->is_cancelled()) {
+    if (tq && tq.is_cancelled()) {
       ok = false;
       break;
     }
-    if (!FsTaskQueue::write_all_fd(out_fd, buf.data(), n)) {
+    if (!arch_write_all_fd(out_fd, buf.data(), n)) {
       ok = false;
       break;
     }
     if (tq)
-      tq->add_progress(n, 0);
+      tq.add_progress(n, 0);
   }
   std::fclose(fp);
   if (!ok)
@@ -852,16 +916,16 @@ bool tar_add_recursive(int out_fd, const std::string &src,
   const uint64_t pad = (512 - (fsize % 512)) % 512;
   if (pad > 0) {
     uint8_t zeros[512]{};
-    if (!FsTaskQueue::write_all_fd(out_fd, zeros, static_cast<size_t>(pad)))
+    if (!arch_write_all_fd(out_fd, zeros, static_cast<size_t>(pad)))
       return false;
   }
   if (tq)
-    tq->add_progress(0, 1);
+    tq.add_progress(0, 1);
   return true;
 }
 
 bool gzip_file(const std::string &in_path, const std::string &gz_path,
-               std::string &err, FsTaskQueue *tq) {
+               std::string &err, ArchiveProgAdapter tq) {
   FILE *in = std::fopen(in_path.c_str(), "rb");
   if (!in) {
     err = "Cannot open TAR for gzip";
@@ -874,7 +938,7 @@ bool gzip_file(const std::string &in_path, const std::string &gz_path,
     return false;
   }
   const uint8_t gz_hdr[10] = {0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3};
-  if (!FsTaskQueue::write_all_fd(out_fd, gz_hdr, 10)) {
+  if (!arch_write_all_fd(out_fd, gz_hdr, 10)) {
     ::close(out_fd);
     std::fclose(in);
     err = "Write failed";
@@ -895,7 +959,7 @@ bool gzip_file(const std::string &in_path, const std::string &gz_path,
   bool ok = true;
   int flush = MZ_NO_FLUSH;
   while (flush != MZ_FINISH) {
-    if (tq && tq->is_cancelled()) {
+    if (tq && tq.is_cancelled()) {
       err = "Cancelled";
       ok = false;
       break;
@@ -918,7 +982,7 @@ bool gzip_file(const std::string &in_path, const std::string &gz_path,
         break;
       }
       const size_t have = outbuf.size() - zs.avail_out;
-      if (have > 0 && !FsTaskQueue::write_all_fd(out_fd, outbuf.data(), have)) {
+      if (have > 0 && !arch_write_all_fd(out_fd, outbuf.data(), have)) {
         err = "Write failed";
         ok = false;
         break;
@@ -938,7 +1002,7 @@ bool gzip_file(const std::string &in_path, const std::string &gz_path,
     trailer[5] = static_cast<uint8_t>((isize >> 8) & 0xff);
     trailer[6] = static_cast<uint8_t>((isize >> 16) & 0xff);
     trailer[7] = static_cast<uint8_t>((isize >> 24) & 0xff);
-    if (!FsTaskQueue::write_all_fd(out_fd, trailer, 8)) {
+    if (!arch_write_all_fd(out_fd, trailer, 8)) {
       err = "Write failed";
       ok = false;
     }
@@ -949,8 +1013,8 @@ bool gzip_file(const std::string &in_path, const std::string &gz_path,
 }
 
 bool zip_add_recursive_ex(mz_zip_archive &za, const std::string &src,
-                          const std::string &rel_base, FsTaskQueue *tq) {
-  if (tq && tq->is_cancelled())
+                          const std::string &rel_base, ArchiveProgAdapter tq) {
+  if (tq && tq.is_cancelled())
     return false;
   struct stat st {};
   if (::lstat(src.c_str(), &st) != 0)
@@ -977,12 +1041,12 @@ bool zip_add_recursive_ex(mz_zip_archive &za, const std::string &src,
   if (!S_ISREG(st.st_mode))
     return true;
   if (tq)
-    tq->set_current_file(rel_base);
+    tq.set_current_file(rel_base);
   if (!mz_zip_writer_add_file(&za, rel_base.c_str(), src.c_str(), nullptr, 0,
                               MZ_DEFAULT_COMPRESSION))
     return false;
   if (tq)
-    tq->add_progress(static_cast<uint64_t>(st.st_size), 1);
+    tq.add_progress(static_cast<uint64_t>(st.st_size), 1);
   return true;
 }
 
@@ -1026,7 +1090,7 @@ bool split_output_file(const std::string &single_path, uint64_t split_bytes,
         eof = true;
         break;
       }
-      if (!FsTaskQueue::write_all_fd(fd, buf, n)) {
+      if (!arch_write_all_fd(fd, buf, n)) {
         err = "Split write failed";
         ok = false;
         break;
@@ -1126,7 +1190,8 @@ std::vector<std::string> collect_archive_volumes(const std::string &path) {
 }
 
 bool extract_archive_any(const ArchiveExtractRequest &req, int &out_files,
-                         std::string &err, FsTaskQueue *tq) {
+                         std::string &err, const ArchiveProgress &progress) {
+  ArchiveProgAdapter tq{&progress};
   out_files = 0;
   const std::string low = to_lower_str(req.archive_path);
   bool ok = false;
@@ -1173,14 +1238,15 @@ bool extract_archive_any(const ArchiveExtractRequest &req, int &out_files,
 }
 
 bool compress_archive_any(const ArchiveCompressRequest &req, std::string &err,
-                          FsTaskQueue *tq) {
+                          const ArchiveProgress &progress) {
+  ArchiveProgAdapter tq{&progress};
   const size_t sl = req.src_path.find_last_of('/');
   const std::string base =
       (sl == std::string::npos) ? "archive" : req.src_path.substr(sl + 1);
   if (tq) {
     uint64_t tot_b = 0, tot_f = 0;
-    FsTaskQueue::scan_size_recursive(req.src_path, tot_b, tot_f);
-    tq->set_totals(tot_b, tot_f);
+    arch_scan_size_recursive(req.src_path, tot_b, tot_f);
+    tq.set_totals(tot_b, tot_f);
   }
 
   const std::string low = to_lower_str(req.dest_path);
@@ -1196,7 +1262,7 @@ bool compress_archive_any(const ArchiveCompressRequest &req, std::string &err,
     ok = tar_add_recursive(fd, req.src_path, base, tq);
     if (ok) {
       uint8_t eof[1024]{};
-      ok = FsTaskQueue::write_all_fd(fd, eof, sizeof(eof));
+      ok = arch_write_all_fd(fd, eof, sizeof(eof));
     }
     ::close(fd);
     if (ok) {
@@ -1215,7 +1281,7 @@ bool compress_archive_any(const ArchiveCompressRequest &req, std::string &err,
     ok = tar_add_recursive(fd, req.src_path, base, tq);
     if (ok) {
       uint8_t eof[1024]{};
-      ok = FsTaskQueue::write_all_fd(fd, eof, sizeof(eof));
+      ok = arch_write_all_fd(fd, eof, sizeof(eof));
     }
     ::close(fd);
     if (!ok && err.empty())
@@ -1232,7 +1298,7 @@ bool compress_archive_any(const ArchiveCompressRequest &req, std::string &err,
     mz_zip_writer_end(&za);
     if (!ok) {
       (void)::unlink(req.dest_path.c_str());
-      err = (tq && tq->is_cancelled()) ? "Cancelled" : "ZIP creation failed";
+      err = (tq && tq.is_cancelled()) ? "Cancelled" : "ZIP creation failed";
     }
   }
 
@@ -1264,7 +1330,7 @@ bool extract_zip_flat_by_ext(
     err = "Cannot open ZIP archive";
     return false;
   }
-  mkdirs_for_parent(dest_dir + "/x");
+  arch_mkdirs_for_parent(dest_dir + "/x");
   (void)::mkdir(dest_dir.c_str(), 0777);
   const mz_uint num = mz_zip_reader_get_num_files(&za);
   for (mz_uint i = 0; i < num; ++i) {
@@ -1300,6 +1366,130 @@ bool extract_zip_flat_by_ext(
   }
   mz_zip_reader_end(&za);
   return true;
+}
+
+
+bool stream_tar_to_fd(const std::vector<std::string> &paths, int out_fd) {
+  auto write_tar_hdr = [](int fd, const std::string &name, uint64_t sz,
+                          char typeflag, mode_t mode) -> bool {
+    uint8_t h[512]{};
+    std::string short_name = name;
+    if (short_name.size() > 99) {
+      const std::string pax_kv = "path=" + name + "\n";
+      const std::string rec =
+          std::to_string(pax_kv.size() + 3 +
+                         std::to_string(pax_kv.size()).size()) +
+          " " + pax_kv;
+      uint8_t ph[512]{};
+      std::snprintf(
+          reinterpret_cast<char *>(ph), 100, "PaxHeader/%s",
+          short_name.substr(short_name.size() > 80 ? short_name.size() - 80 : 0)
+              .c_str());
+      std::snprintf(reinterpret_cast<char *>(ph + 100), 8, "%07o", 0644);
+      std::snprintf(reinterpret_cast<char *>(ph + 108), 8, "%07o", 0);
+      std::snprintf(reinterpret_cast<char *>(ph + 116), 8, "%07o", 0);
+      std::snprintf(reinterpret_cast<char *>(ph + 124), 12, "%011llo",
+                    static_cast<unsigned long long>(rec.size()));
+      ph[156] = 'x';
+      std::memcpy(ph + 257, "ustar", 6);
+      ph[263] = '0';
+      ph[264] = '0';
+      std::memset(ph + 148, ' ', 8);
+      unsigned psum = 0;
+      for (uint8_t b : ph)
+        psum += b;
+      std::snprintf(reinterpret_cast<char *>(ph + 148), 8, "%06o ", psum);
+      if (!arch_write_all_fd(fd, ph, 512) ||
+          !arch_write_all_fd(fd, rec.data(), rec.size()))
+        return false;
+      const size_t ppad = (512 - (rec.size() % 512)) % 512;
+      if (ppad > 0) {
+        uint8_t pz[512]{};
+        if (!arch_write_all_fd(fd, pz, ppad))
+          return false;
+      }
+      short_name.resize(99);
+    }
+    std::memcpy(h, short_name.data(), std::min<size_t>(short_name.size(), 99));
+    std::snprintf(reinterpret_cast<char *>(h + 100), 8, "%07o",
+                  static_cast<unsigned>(mode & 07777));
+    std::snprintf(reinterpret_cast<char *>(h + 108), 8, "%07o", 0);
+    std::snprintf(reinterpret_cast<char *>(h + 116), 8, "%07o", 0);
+    std::snprintf(reinterpret_cast<char *>(h + 124), 12, "%011llo",
+                  static_cast<unsigned long long>(sz));
+    h[156] = static_cast<uint8_t>(typeflag);
+    std::memcpy(h + 257, "ustar", 6);
+    h[263] = '0';
+    h[264] = '0';
+    std::memset(h + 148, ' ', 8);
+    unsigned sum = 0;
+    for (uint8_t b : h)
+      sum += b;
+    std::snprintf(reinterpret_cast<char *>(h + 148), 8, "%06o ", sum);
+    return arch_write_all_fd(fd, h, 512);
+  };
+
+  std::vector<uint8_t> fbuf(64 * 1024);
+  for (const auto &rp : paths) {
+    const size_t sl = rp.find_last_of('/');
+    const std::string base = (sl == std::string::npos) ? rp : rp.substr(sl + 1);
+    if (base.empty())
+      continue;
+    std::vector<std::pair<std::string, std::string>> stack{{rp, base}};
+    while (!stack.empty()) {
+      auto [abs_p, rel_p] = std::move(stack.back());
+      stack.pop_back();
+      struct stat st {};
+      if (::lstat(abs_p.c_str(), &st) != 0)
+        continue;
+      if (S_ISDIR(st.st_mode)) {
+        if (!write_tar_hdr(out_fd, rel_p + "/", 0, '5', st.st_mode))
+          return false;
+        DIR *d = ::opendir(abs_p.c_str());
+        if (!d)
+          continue;
+        struct dirent *de = nullptr;
+        while ((de = ::readdir(d)) != nullptr) {
+          if (std::strcmp(de->d_name, ".") == 0 ||
+              std::strcmp(de->d_name, "..") == 0)
+            continue;
+          stack.push_back({(abs_p == "/" ? "/" : abs_p + "/") + de->d_name,
+                           rel_p + "/" + de->d_name});
+        }
+        ::closedir(d);
+      } else if (S_ISREG(st.st_mode)) {
+        const int in_fd = ::open(abs_p.c_str(), O_RDONLY);
+        if (in_fd < 0)
+          continue;
+        const uint64_t fsz = static_cast<uint64_t>(st.st_size);
+        if (!write_tar_hdr(out_fd, rel_p, fsz, '0', st.st_mode)) {
+          ::close(in_fd);
+          return false;
+        }
+        uint64_t rem = fsz;
+        while (rem > 0) {
+          const ssize_t n = ::read(
+              in_fd, fbuf.data(),
+              std::min<size_t>(fbuf.size(), static_cast<size_t>(rem)));
+          if (n <= 0 ||
+              !arch_write_all_fd(out_fd, fbuf.data(), static_cast<size_t>(n))) {
+            ::close(in_fd);
+            return false;
+          }
+          rem -= static_cast<uint64_t>(n);
+        }
+        ::close(in_fd);
+        const size_t pad = static_cast<size_t>((512 - (fsz % 512)) % 512);
+        if (pad > 0) {
+          uint8_t pz[512]{};
+          if (!arch_write_all_fd(out_fd, pz, pad))
+            return false;
+        }
+      }
+    }
+  }
+  uint8_t eof[1024]{};
+  return arch_write_all_fd(out_fd, eof, sizeof(eof));
 }
 
 } // namespace max::daemon::http

@@ -2,6 +2,7 @@
 #include "test_harness.h"
 
 #include "daemon_pkg_installer.hpp"
+#include "fs_store.hpp"
 #include "pkg_meta_reader.hpp"
 #include "ps5_dds_encoder.hpp"
 #include "ps5_image_reader.hpp"
@@ -987,6 +988,92 @@ int test_ps5_pkg_builder_v2_fself_keystone_ublock(void) {
   return 0;
 }
 
+int test_deep_modules_pkg_meta_builder_and_fs_store(void) {
+  // 1. FsStore path protection, byte-range parsing, and optimistic text read/write
+  TEST_ASSERT_TRUE(max::daemon::fs_store::is_protected_system_path("/system/priv"));
+  TEST_ASSERT_TRUE(!max::daemon::fs_store::is_protected_system_path("/data/MaxHEN/test.txt"));
+
+  const auto r1 = max::daemon::fs_store::parse_http_byte_range("bytes=10-19", 100);
+  TEST_ASSERT_TRUE(r1.present && r1.valid);
+  TEST_ASSERT_EQ_U64(10, r1.start);
+  TEST_ASSERT_EQ_U64(19, r1.end);
+
+  const auto r2 = max::daemon::fs_store::parse_http_byte_range("bytes=-5", 100);
+  TEST_ASSERT_TRUE(r2.present && r2.valid);
+  TEST_ASSERT_EQ_U64(95, r2.start);
+  TEST_ASSERT_EQ_U64(99, r2.end);
+
+  const std::string fs_tmp = "/tmp/maxhen_fs_store_test.txt";
+  (void)::unlink(fs_tmp.c_str());
+  const auto w1 = max::daemon::fs_store::write_text_file_optimistic(
+      fs_tmp, "hello world", "");
+  TEST_ASSERT_TRUE(w1.ok);
+  const auto rd1 = max::daemon::fs_store::read_text_file(fs_tmp);
+  TEST_ASSERT_TRUE(rd1.ok);
+  TEST_ASSERT_STREQ("hello world", rd1.content.c_str());
+  TEST_ASSERT_STREQ(w1.etag.c_str(), rd1.etag.c_str());
+
+  const auto w_conflict = max::daemon::fs_store::write_text_file_optimistic(
+      fs_tmp, "overwrite", "0000000000000000");
+  TEST_ASSERT_TRUE(!w_conflict.ok);
+  TEST_ASSERT_EQ_INT(409, w_conflict.http_status);
+  (void)::unlink(fs_tmp.c_str());
+
+  // 2. Deepened Ps5PkgBuilder inspect + archive-seam build + PkgMeta::inspect_pkg_container
+  const std::string arch_stub = "/tmp/maxhen_arch_stub.zip";
+  const std::string stage_dir = "/tmp/maxhen_arch_stage";
+  const std::string out_pkg = "/tmp/maxhen_arch_out.pkg";
+  {
+    FILE *af = std::fopen(arch_stub.c_str(), "wb");
+    TEST_ASSERT_TRUE(af != nullptr);
+    std::fwrite("PK\x03\x04", 1, 4, af);
+    std::fclose(af);
+  }
+  const auto ainsp =
+      max::daemon::ps5_pkg::inspect_ps5_build_source(arch_stub, out_pkg, "/tmp");
+  TEST_ASSERT_TRUE(ainsp.ok);
+  TEST_ASSERT_STREQ("archive", ainsp.format.c_str());
+
+  max::daemon::ps5_pkg::Ps5PkgBuildOptions opts{};
+  opts.source_dir = arch_stub;
+  opts.output_path = out_pkg;
+  opts.stage_dir = stage_dir;
+  opts.deterministic_zero_seed = true;
+  std::atomic<bool> cancel{false};
+  auto stub_extract = [](const std::string &, const std::string &dst,
+                         const std::string &, std::string &) -> bool {
+    (void)::mkdir(dst.c_str(), 0755);
+    const std::string nested = dst + "/NestedGame";
+    const std::string sys = nested + "/sce_sys";
+    (void)::mkdir(nested.c_str(), 0755);
+    (void)::mkdir(sys.c_str(), 0755);
+    static constexpr const char kP[] =
+        "{\"titleId\":\"PPSA06666\",\"contentId\":\"UP0001-PPSA06666_00-ARCHSTUBTEST0001\","
+        "\"contentVersion\":\"01.000.000\",\"applicationCategoryType\":\"gd\","
+        "\"localizedParameters\":{\"en-US\":{\"titleName\":\"Archive Game\"}}}";
+    FILE *pf = std::fopen((sys + "/param.json").c_str(), "wb");
+    std::fwrite(kP, 1, sizeof(kP) - 1, pf);
+    std::fclose(pf);
+    FILE *ef = std::fopen((nested + "/eboot.bin").c_str(), "wb");
+    std::fwrite("SELF", 1, 4, ef);
+    std::fclose(ef);
+    return true;
+  };
+  const auto bres = max::daemon::ps5_pkg::build_ps5_fpkg_from_source(
+      opts, stub_extract, nullptr, cancel);
+  TEST_ASSERT_TRUE(bres.ok);
+
+  const auto cinfo = max::daemon::inspect_pkg_container(out_pkg);
+  TEST_ASSERT_TRUE(cinfo.valid);
+  TEST_ASSERT_STREQ("Archive Game", cinfo.title.c_str());
+  TEST_ASSERT_STREQ("PPSA06666", cinfo.title_id.c_str());
+  TEST_ASSERT_TRUE(!cinfo.entries.empty());
+
+  (void)::unlink(out_pkg.c_str());
+  (void)::unlink(arch_stub.c_str());
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_pkg_installer_suite(void) {
@@ -1011,5 +1098,7 @@ extern "C" int test_pkg_installer_suite(void) {
                         test_ps5_dds_encoder_and_ultrapack_rules);
   fails += max_test_run("pkg_installer.ps5_pkg_builder_v2_fself_keystone_ublock",
                         test_ps5_pkg_builder_v2_fself_keystone_ublock);
+  fails += max_test_run("pkg_installer.deep_modules_pkg_meta_builder_and_fs_store",
+                        test_deep_modules_pkg_meta_builder_and_fs_store);
   return fails;
 }

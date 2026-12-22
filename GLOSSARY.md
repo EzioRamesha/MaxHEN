@@ -11,7 +11,7 @@ Shared domain terms and architectural seams for MaxHEN. Architectural vocabulary
 - **HttpCodec**: Deep module owning HTTP request/query parsing, JSON escaping/extraction, URL encoding/decoding, and path-traversal guards (`is_safe_abs_path`, `sanitize_pkg_name`).
 - **FsTaskQueue**: Async background file-operation module (`PipeRing` + worker) handling copy, move, delete, and ZIP jobs with progress reporting.
 - **PkgStream**: Zero-storage direct PKG stream session module coordinating browser chunk uploads with local HTTP delivery to the console installer without deadlocking `stream_init`.
-- **PkgMeta**: Binary SFO and PKG header reader extracting `TitleID`, `ContentID`, title name, category, and icon/size metadata.
+- **PkgMeta**: Binary PSF/SFO and PKG container inspection module (`pkg_meta_reader.hpp/.cpp`) owning `parse_sfo_bytes`, `parse_param_json_bytes`, `read_pkg_metadata_any`, `inspect_pkg_container` (PS4 `CNT` + PS5 `FIH`/`LIH` metadata and entry tables), and `extract_pkg_icon_png`.
 - **SaveDataStore**: Root-parameterized deep module (`home_root`, `vault_root`) owning canonical PS4/PS5 save discovery across all four directories (`savedata_prospero`, `savedata_prospero_meta`, `savedata`, `savedata_meta`), directory fingerprinting, TAR archiving/extraction, Save Vault sync/restore, and USB mirroring.
 - **GDriveSync**: Google Drive OAuth device-flow and delta auto-sync module that delegates local save operations to `SaveDataStore` and network requests to an **HttpClient** seam (`CurlHttpAdapter` in production, in-memory adapter in host tests).
 - **DceSource**: Shared `/dev/dce` flip-counter sampler in `libmax_fps` with an injected `IoctlFn` seam so both `daemon_fps` and ShellUI `prx_overlay` share dual-ABI ioctl probing and `EBADF` recovery.

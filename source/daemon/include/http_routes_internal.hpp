@@ -49,45 +49,7 @@ bool is_port_open_local(uint16_t port);
 void handle_info(int fd);
 bool sha256_file_hex(const std::string &path, std::string &out_hex);
 bool read_at(int fd, uint64_t offset, void *buf, size_t len);
-
-struct SfoFields {
-  std::string title;
-  std::string title_id;
-  std::string category;
-  std::string version;
-};
-
-struct PkgEntryInfo {
-  uint32_t id = 0;
-  std::string name;
-  uint32_t offset = 0;
-  uint32_t size = 0;
-};
-
-struct PkgMeta {
-  bool valid = false;
-  uint64_t file_size = 0;
-  std::string content_id;
-  std::string title_id;
-  std::string title;
-  std::string category;
-  std::string version;
-  bool has_sfo = false;
-  uint32_t sfo_off = 0;
-  uint32_t sfo_size = 0;
-  bool has_icon = false;
-  uint32_t icon_off = 0;
-  uint32_t icon_size = 0;
-  std::vector<PkgEntryInfo> entries;
-};
-
-void parse_sfo_bytes(const uint8_t *sfo, size_t sfo_sz, SfoFields &out);
-PkgMeta inspect_pkg_file(const std::string &file_path);
 void mkdirs_for_parent(const std::string &file_path);
-bool unzip_archive(const std::string &zip_path_in, const std::string &dest_dir,
-                   int &out_files, std::string &err, bool track_task = false);
-bool zip_create_archive(const std::string &src, const std::string &dst_zip,
-                        std::string &err, bool track_task = false);
 void handle_fs_list(int fd, std::string dir_path);
 void handle_fs_download(int fd, const std::string &file_path,
                         bool inline_view = false,

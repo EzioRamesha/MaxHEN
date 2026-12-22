@@ -111,7 +111,33 @@ struct PkgLocatedEntries {
   bool param_is_json = false;
   uint64_t icon_off = 0;
   uint32_t icon_size = 0;
+  std::string header_cid;
+  std::vector<PkgContainerEntry> entries;
 };
+
+const char *pkg_entry_label(uint32_t id) {
+  switch (id) {
+  case 0x1000u: return "param.sfo";
+  case 0x1001u: return "playgo-chunk.dat";
+  case 0x1002u: return "playgo-chunk.sha";
+  case 0x1003u: return "playgo-manifest.xml";
+  case 0x1004u: return "pronunciation.xml";
+  case 0x1005u: return "pronunciation.sig";
+  case 0x1006u: return "pic1.png";
+  case 0x1007u: return "pubtoolinfo.dat";
+  case 0x1008u: return "app_playgo-chunk.dat";
+  case 0x1200u: return "icon0.png";
+  case 0x1220u: return "pic0.png";
+  case 0x1240u: return "snd0.at9";
+  case 0x1260u: return "changeinfo.xml";
+  case 0x1280u: return "icon0.dds";
+  case 0x2000u: return "param.json";
+  case 0x2010u: return "playgo-hash-table.dat";
+  case 0x2011u: return "playgo-ficm.dat";
+  case 0x3000u: return "playgo-scenario.json";
+  default: return nullptr;
+  }
+}
 
 bool locate_pkg_entries(int fd, uint64_t file_size, PkgLocatedEntries &out) {
   uint8_t hdr[0x438]{};
@@ -135,6 +161,13 @@ bool locate_pkg_entries(int fd, uint64_t file_size, PkgLocatedEntries &out) {
       return false;
   }
   const uint64_t cont_size = file_size - cont_off;
+  {
+    const char *cid_ptr = reinterpret_cast<const char *>(hdr + 0x40);
+    size_t cid_len = 0;
+    while (cid_len < 36 && cid_ptr[cid_len] != '\0')
+      ++cid_len;
+    out.header_cid.assign(cid_ptr, cid_len);
+  }
   const uint32_t entry_count = rd_be32(hdr + 0x10);
   const uint32_t table_offset = rd_be32(hdr + 0x18);
   if (entry_count == 0 || entry_count > 4096)
@@ -166,6 +199,10 @@ bool locate_pkg_entries(int fd, uint64_t file_size, PkgLocatedEntries &out) {
                (id == 0x1200u || out.icon_size == 0)) {
       out.icon_off = cont_off + off;
       out.icon_size = sz;
+    }
+    if (const char *ename = pkg_entry_label(id)) {
+      if (out.entries.size() < 64u)
+        out.entries.push_back({id, ename, cont_off + off, sz});
     }
   }
   return true;
@@ -206,24 +243,59 @@ SfoMetadata parse_param_json_bytes(const uint8_t *data, size_t len) {
 }
 
 SfoMetadata read_pkg_metadata_any(const std::string &pkg_path) {
+  const PkgContainerInfo info = inspect_pkg_container(pkg_path);
+  if (!info.valid)
+    return {};
+  SfoMetadata out{};
+  out.title = info.title;
+  out.title_id = info.title_id;
+  out.content_id = info.content_id;
+  out.version = info.version;
+  out.category = info.category;
+  out.valid = !out.title.empty() || !out.title_id.empty() ||
+              !out.content_id.empty();
+  return out;
+}
+
+PkgContainerInfo inspect_pkg_container(const std::string &pkg_path) {
+  PkgContainerInfo info{};
   const int fd = ::open(pkg_path.c_str(), O_RDONLY);
   if (fd < 0)
-    return {};
+    return info;
   struct stat st {};
   PkgLocatedEntries loc{};
-  SfoMetadata out{};
-  if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
-      locate_pkg_entries(fd, static_cast<uint64_t>(st.st_size), loc) &&
-      loc.param_size > 0) {
-    std::vector<uint8_t> buf(loc.param_size);
-    if (read_at_exact(fd, loc.param_off, buf.data(), buf.size())) {
-      out = loc.param_is_json
-                ? parse_param_json_bytes(buf.data(), buf.size())
-                : parse_sfo_bytes(buf.data(), buf.size());
+  if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+    info.file_size = static_cast<uint64_t>(st.st_size);
+    if (locate_pkg_entries(fd, info.file_size, loc)) {
+      info.valid = true;
+      info.content_id = loc.header_cid;
+      if (info.content_id.size() >= 16)
+        info.title_id = info.content_id.substr(7, 9);
+      info.has_icon = loc.icon_size > 0;
+      info.icon_off = loc.icon_off;
+      info.icon_size = loc.icon_size;
+      info.entries = std::move(loc.entries);
+      if (loc.param_size > 0) {
+        std::vector<uint8_t> buf(loc.param_size);
+        if (read_at_exact(fd, loc.param_off, buf.data(), buf.size())) {
+          const SfoMetadata meta =
+              loc.param_is_json ? parse_param_json_bytes(buf.data(), buf.size())
+                                : parse_sfo_bytes(buf.data(), buf.size());
+          if (meta.valid) {
+            info.title = meta.title;
+            if (!meta.title_id.empty())
+              info.title_id = meta.title_id;
+            if (!meta.content_id.empty())
+              info.content_id = meta.content_id;
+            info.version = meta.version;
+            info.category = meta.category;
+          }
+        }
+      }
     }
   }
   ::close(fd);
-  return out;
+  return info;
 }
 
 bool extract_pkg_icon_png(const std::string &pkg_path,

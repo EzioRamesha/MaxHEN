@@ -8,6 +8,7 @@
 #include "max_cjson.hpp"
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz.h"
+#include "pkg_meta_reader.hpp"
 #include "ps5_dds_encoder.hpp"
 #include "ps5_image_reader.hpp"
 #include "ps5_pkg_crypto.hpp"
@@ -24,6 +25,7 @@
 #include <map>
 #include <memory>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <thread>
 #include <unistd.h>
 #include <unordered_map>
@@ -2804,6 +2806,293 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
   res.package_size = cnt_start + cnt_size + archive.size();
   res.inner_files = static_cast<uint32_t>(plan.files.size());
   res.metadata_entries = cnt_count;
+  return res;
+}
+
+namespace {
+
+bool is_archive_file_path(const std::string &path) {
+  auto ends_ci = [&](const char *suf) {
+    const size_t sl = std::strlen(suf);
+    if (path.size() < sl)
+      return false;
+    return ::strcasecmp(path.c_str() + path.size() - sl, suf) == 0;
+  };
+  return ends_ci(".zip") || ends_ci(".7z") || ends_ci(".rar") ||
+         ends_ci(".tar") || ends_ci(".tgz") || ends_ci(".tar.gz") ||
+         ends_ci(".001");
+}
+
+uint64_t query_free_bytes_for(const std::string &path) {
+  std::string cur = path;
+  while (!cur.empty()) {
+    struct statvfs sv {};
+    if (::statvfs(cur.c_str(), &sv) == 0)
+      return static_cast<uint64_t>(sv.f_bavail) *
+             static_cast<uint64_t>(sv.f_frsize);
+    const size_t sl = cur.find_last_of('/');
+    if (sl == std::string::npos || sl == 0)
+      break;
+    cur.resize(sl);
+  }
+  return UINT64_MAX;
+}
+
+void scan_dir_stats(const std::string &dir, uint64_t &bytes, uint64_t &files) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    const std::string sub = dir + "/" + de->d_name;
+    struct stat st {};
+    if (::lstat(sub.c_str(), &st) != 0 || S_ISLNK(st.st_mode))
+      continue;
+    if (S_ISDIR(st.st_mode)) {
+      scan_dir_stats(sub, bytes, files);
+    } else if (S_ISREG(st.st_mode)) {
+      bytes += static_cast<uint64_t>(st.st_size);
+      ++files;
+    }
+  }
+  ::closedir(d);
+}
+
+void remove_dir_tree(const std::string &dir) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    const std::string sub = dir + "/" + de->d_name;
+    struct stat st {};
+    if (::lstat(sub.c_str(), &st) != 0)
+      continue;
+    if (S_ISDIR(st.st_mode))
+      remove_dir_tree(sub);
+    else
+      (void)::unlink(sub.c_str());
+  }
+  ::closedir(d);
+  (void)::rmdir(dir.c_str());
+}
+
+std::string find_extracted_pkg_source(const std::string &dir, int depth) {
+  struct stat pst {};
+  if (::stat((dir + "/sce_sys/param.json").c_str(), &pst) == 0 &&
+      S_ISREG(pst.st_mode)) {
+    return dir;
+  }
+  if (depth >= 3)
+    return "";
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return "";
+  std::string found;
+  struct dirent *de = nullptr;
+  while ((de = ::readdir(d)) != nullptr) {
+    if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+      continue;
+    const std::string sub = dir + "/" + de->d_name;
+    struct stat sst {};
+    if (::stat(sub.c_str(), &sst) != 0)
+      continue;
+    if (S_ISREG(sst.st_mode) &&
+        detect_ps5_image_format(sub) != Ps5ImageFormat::Unknown) {
+      found = sub;
+      break;
+    }
+    if (S_ISDIR(sst.st_mode)) {
+      found = find_extracted_pkg_source(sub, depth + 1);
+      if (!found.empty())
+        break;
+    }
+  }
+  ::closedir(d);
+  return found;
+}
+
+} // namespace
+
+Ps5BuildInspectResult inspect_ps5_build_source(const std::string &src_path,
+                                               const std::string &out_path,
+                                               const std::string &stage_root) {
+  Ps5BuildInspectResult res{};
+  struct stat st {};
+  if (::stat(src_path.c_str(), &st) != 0) {
+    res.error = "Source path not found";
+    return res;
+  }
+  res.out_free_bytes = query_free_bytes_for(
+      out_path.empty() ? "/data/MaxHEN/pkgs" : out_path);
+  res.temp_free_bytes = query_free_bytes_for(stage_root);
+
+  if (S_ISREG(st.st_mode)) {
+    if (detect_ps5_image_format(src_path) != Ps5ImageFormat::Unknown) {
+      const auto img = inspect_ps5_image(src_path);
+      if (!img.ok) {
+        res.error = img.error;
+        return res;
+      }
+      res.ok = true;
+      res.format = ps5_image_format_name(img.format);
+      res.title = img.meta.title;
+      res.title_id = img.meta.title_id;
+      res.content_id = img.meta.content_id;
+      res.version = img.meta.version;
+      res.has_icon = img.has_icon;
+      res.eboot_status = "image";
+      res.has_keystone = true;
+      res.bytes = img.image_size;
+      res.files = 1;
+      res.temp_free_bytes = 0; // Zero-temp direct stream
+      res.out_space_ok = (res.out_free_bytes >= 8ULL * 1024 * 1024 &&
+                          res.out_free_bytes - 8ULL * 1024 * 1024 >= res.bytes);
+      return res;
+    }
+    if (is_archive_file_path(src_path)) {
+      const size_t sl = src_path.find_last_of('/');
+      res.ok = true;
+      res.format = "archive";
+      res.title = (sl == std::string::npos) ? src_path : src_path.substr(sl + 1);
+      res.eboot_status = "archive";
+      res.has_keystone = true;
+      res.bytes = static_cast<uint64_t>(st.st_size);
+      res.files = 1;
+      res.out_space_ok = (res.out_free_bytes >= 8ULL * 1024 * 1024 &&
+                          res.out_free_bytes - 8ULL * 1024 * 1024 >= res.bytes);
+      res.temp_space_ok = (res.temp_free_bytes >= 16ULL * 1024 * 1024 &&
+                           res.temp_free_bytes - 16ULL * 1024 * 1024 >= res.bytes);
+      return res;
+    }
+    res.error = "Unsupported file (expected .exfat, .ffpkg, .ffpfs, .ffpfsc, or archive)";
+    return res;
+  }
+
+  if (!S_ISDIR(st.st_mode)) {
+    res.error = "Not a folder or image";
+    return res;
+  }
+
+  std::vector<uint8_t> buf;
+  SfoMetadata meta{};
+  if (read_file_all(src_path + "/sce_sys/param.json", buf))
+    meta = parse_param_json_bytes(buf.data(), buf.size());
+  else if (read_file_all(src_path + "/sce_sys/param.sfo", buf))
+    meta = parse_sfo_bytes(buf.data(), buf.size());
+  if (!meta.valid) {
+    res.error = "Missing or invalid sce_sys/param.json";
+    return res;
+  }
+
+  res.eboot_status = "missing";
+  const int efd = ::open((src_path + "/eboot.bin").c_str(), O_RDONLY);
+  if (efd >= 0) {
+    uint8_t m[4]{};
+    if (read_exact_fd(efd, 0, m, 4)) {
+      const uint32_t v = rd_le32(m);
+      if (v == 0x464C457Fu)
+        res.eboot_status = "raw_elf";
+      else if (v == 0xEEF51454u || v == 0x1D3D154Fu)
+        res.eboot_status = "fself";
+      else
+        res.eboot_status = "other";
+    }
+    ::close(efd);
+  }
+  struct stat kst {};
+  res.has_keystone =
+      (::stat((src_path + "/sce_sys/keystone").c_str(), &kst) == 0 &&
+       S_ISREG(kst.st_mode) && kst.st_size == 96);
+  res.has_dds =
+      (::stat((src_path + "/sce_sys/icon0.dds").c_str(), &kst) == 0 &&
+       S_ISREG(kst.st_mode));
+  res.has_icon =
+      res.has_dds ||
+      (::stat((src_path + "/sce_sys/icon0.png").c_str(), &kst) == 0 &&
+       S_ISREG(kst.st_mode));
+
+  scan_dir_stats(src_path, res.bytes, res.files);
+  res.ok = true;
+  res.title = meta.title;
+  res.title_id = meta.title_id;
+  res.content_id = meta.content_id;
+  res.version = meta.version;
+  res.out_space_ok = (res.out_free_bytes >= 8ULL * 1024 * 1024 &&
+                      res.out_free_bytes - 8ULL * 1024 * 1024 >= res.bytes);
+  return res;
+}
+
+Ps5PkgBuildResult build_ps5_fpkg_from_source(
+    const Ps5PkgBuildOptions &opts, const Ps5ArchiveExtractFn &extract_archive,
+    const Ps5PkgProgressCb &progress, std::atomic<bool> &cancel) {
+  Ps5PkgBuildResult res{};
+  const auto insp = inspect_ps5_build_source(
+      opts.source_dir, opts.output_path, opts.stage_dir);
+  if (!insp.ok) {
+    res.error = insp.error;
+    return res;
+  }
+  if (!insp.out_space_ok) {
+    res.error = "Insufficient free space on output drive";
+    return res;
+  }
+  if (insp.format == "archive" && !insp.temp_space_ok) {
+    res.error = "Insufficient free space on staging drive for archive";
+    return res;
+  }
+
+  if (insp.format != "archive")
+    return build_ps5_fpkg(opts, progress, cancel);
+
+  if (!extract_archive) {
+    res.error = "Archive extraction adapter not configured";
+    return res;
+  }
+  const uint64_t unit_total = insp.bytes > 0 ? insp.bytes : 1ULL;
+  const uint64_t weighted_total = unit_total * 2ULL;
+  if (progress)
+    progress("Extracting archive", 0, weighted_total, opts.source_dir);
+
+  remove_dir_tree(opts.stage_dir);
+  std::string ex_err;
+  if (!extract_archive(opts.source_dir, opts.stage_dir, opts.archive_password,
+                       ex_err)) {
+    remove_dir_tree(opts.stage_dir);
+    res.error = ex_err.empty() ? "Archive extraction failed" : ex_err;
+    return res;
+  }
+  if (cancel.load(std::memory_order_acquire)) {
+    remove_dir_tree(opts.stage_dir);
+    res.error = "Cancelled";
+    return res;
+  }
+
+  const std::string effective = find_extracted_pkg_source(opts.stage_dir, 0);
+  if (effective.empty()) {
+    remove_dir_tree(opts.stage_dir);
+    res.error = "Extracted archive does not contain sce_sys/param.json or a PS5 image";
+    return res;
+  }
+
+  Ps5PkgBuildOptions sub = opts;
+  sub.source_dir = effective;
+  auto wrapped_progress = [&](const std::string &stage, uint64_t done,
+                              uint64_t total, const std::string &cur) {
+    if (!progress)
+      return;
+    const uint64_t scaled =
+        unit_total +
+        (total > 0 ? std::min<uint64_t>(unit_total, (done * unit_total) / total)
+                   : 0ULL);
+    progress(stage, scaled, weighted_total, cur);
+  };
+  res = build_ps5_fpkg(sub, wrapped_progress, cancel);
+  remove_dir_tree(opts.stage_dir);
   return res;
 }
 

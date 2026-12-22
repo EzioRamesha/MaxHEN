@@ -227,8 +227,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
         if (sfd >= 0) {
           std::vector<uint8_t> buf(static_cast<size_t>(st.st_size));
           if (read_at(sfd, 0, buf.data(), buf.size())) {
-            SfoFields sf{};
-            parse_sfo_bytes(buf.data(), buf.size(), sf);
+            const max::daemon::SfoMetadata sf =
+                max::daemon::parse_sfo_bytes(buf.data(), buf.size());
             g_title = sf.title;
             g_ver = sf.version;
           }

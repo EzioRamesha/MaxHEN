@@ -7,6 +7,7 @@
 #include "daemon_ops.hpp"
 #include "daemon_pkg_installer.hpp"
 #include "elfldr_remote.h"
+#include "fs_store.hpp"
 #include "game_profiles.hpp"
 #include "globalconf.hpp"
 #include "http_codec.hpp"
@@ -349,37 +350,6 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_string(body, "eol", eol);
     (void)extract_json_bool(body, "bom", bom);
 
-    auto fnv1a_hex = [](const uint8_t *d, size_t n) -> std::string {
-      uint64_t h = 14695981039346656037ULL;
-      for (size_t i = 0; i < n; ++i) {
-        h ^= d[i];
-        h *= 1099511628211ULL;
-      }
-      char b[20]{};
-      std::snprintf(b, sizeof(b), "%016llx", static_cast<unsigned long long>(h));
-      return std::string(b);
-    };
-
-    if (!expected_ver.empty()) {
-      const int rfd = ::open(fpath.c_str(), O_RDONLY);
-      if (rfd >= 0) {
-        struct stat st {};
-        if (::fstat(rfd, &st) == 0 && st.st_size <= static_cast<off_t>(kMaxTextEditBytes)) {
-          std::vector<uint8_t> cur(static_cast<size_t>(st.st_size));
-          if (cur.empty() || read_at(rfd, 0, cur.data(), cur.size())) {
-            const std::string cur_ver = fnv1a_hex(cur.data(), cur.size());
-            if (cur_ver != expected_ver) {
-              ::close(rfd);
-              send_json(fd, 409,
-                        "{\"ok\":false,\"conflict\":true,\"message\":\"File was modified on disk\"}");
-              return;
-            }
-          }
-        }
-        ::close(rfd);
-      }
-    }
-
     std::string out;
     if (bom)
       out.append("\xEF\xBB\xBF", 3);
@@ -393,12 +363,16 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     } else {
       out += content;
     }
-    const bool ok = write_file_atomic(fpath.c_str(), out.data(), out.size());
-    const std::string new_ver = fnv1a_hex(
-        reinterpret_cast<const uint8_t *>(out.data()), out.size());
-    send_json(fd, ok ? 200 : 500,
-              ok ? ("{\"ok\":true,\"version\":\"" + new_ver + "\"}")
-                 : "{\"ok\":false}");
+    const auto wr = max::daemon::fs_store::write_text_file_optimistic(
+        fpath, out, expected_ver);
+    if (wr.http_status == 409) {
+      send_json(fd, 409,
+                "{\"ok\":false,\"conflict\":true,\"message\":\"File was modified on disk\"}");
+      return;
+    }
+    send_json(fd, wr.ok ? 200 : wr.http_status,
+              wr.ok ? ("{\"ok\":true,\"version\":\"" + wr.etag + "\"}")
+                    : "{\"ok\":false}");
     return;
   });
   (void)api.register_route("POST", "/api/fs/mkdir", [](const HttpRequest &rq) {
@@ -1280,122 +1254,7 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
         "Connection: close\r\n\r\n";
     if (!FsTaskQueue::write_all_fd(rq.fd, hdr, std::strlen(hdr)))
       return;
-
-    auto write_tar_hdr = [](int out_fd, const std::string &name, uint64_t sz,
-                            char typeflag, mode_t mode) -> bool {
-      uint8_t h[512]{};
-      std::string short_name = name;
-      if (short_name.size() > 99) {
-        const std::string pax_kv = "path=" + name + "\n";
-        const std::string rec = std::to_string(pax_kv.size() + 3 +
-                                               std::to_string(pax_kv.size()).size()) +
-                                " " + pax_kv;
-        uint8_t ph[512]{};
-        std::snprintf(reinterpret_cast<char *>(ph), 100, "PaxHeader/%s",
-                      short_name.substr(short_name.size() > 80 ? short_name.size() - 80 : 0).c_str());
-        std::snprintf(reinterpret_cast<char *>(ph + 100), 8, "%07o", 0644);
-        std::snprintf(reinterpret_cast<char *>(ph + 108), 8, "%07o", 0);
-        std::snprintf(reinterpret_cast<char *>(ph + 116), 8, "%07o", 0);
-        std::snprintf(reinterpret_cast<char *>(ph + 124), 12, "%011llo",
-                      static_cast<unsigned long long>(rec.size()));
-        ph[156] = 'x';
-        std::memcpy(ph + 257, "ustar", 6);
-        ph[263] = '0';
-        ph[264] = '0';
-        std::memset(ph + 148, ' ', 8);
-        unsigned psum = 0;
-        for (uint8_t b : ph) psum += b;
-        std::snprintf(reinterpret_cast<char *>(ph + 148), 8, "%06o ", psum);
-        if (!FsTaskQueue::write_all_fd(out_fd, ph, 512) ||
-            !FsTaskQueue::write_all_fd(out_fd, rec.data(), rec.size()))
-          return false;
-        const size_t ppad = (512 - (rec.size() % 512)) % 512;
-        if (ppad > 0) {
-          uint8_t pz[512]{};
-          if (!FsTaskQueue::write_all_fd(out_fd, pz, ppad))
-            return false;
-        }
-        short_name.resize(99);
-      }
-      std::memcpy(h, short_name.data(), std::min<size_t>(short_name.size(), 99));
-      std::snprintf(reinterpret_cast<char *>(h + 100), 8, "%07o",
-                    static_cast<unsigned>(mode & 07777));
-      std::snprintf(reinterpret_cast<char *>(h + 108), 8, "%07o", 0);
-      std::snprintf(reinterpret_cast<char *>(h + 116), 8, "%07o", 0);
-      std::snprintf(reinterpret_cast<char *>(h + 124), 12, "%011llo",
-                    static_cast<unsigned long long>(sz));
-      h[156] = static_cast<uint8_t>(typeflag);
-      std::memcpy(h + 257, "ustar", 6);
-      h[263] = '0';
-      h[264] = '0';
-      std::memset(h + 148, ' ', 8);
-      unsigned sum = 0;
-      for (uint8_t b : h) sum += b;
-      std::snprintf(reinterpret_cast<char *>(h + 148), 8, "%06o ", sum);
-      return FsTaskQueue::write_all_fd(out_fd, h, 512);
-    };
-
-    std::vector<uint8_t> fbuf(64 * 1024);
-    for (const auto &rp : roots) {
-      const size_t sl = rp.find_last_of('/');
-      const std::string base = (sl == std::string::npos) ? rp : rp.substr(sl + 1);
-      if (base.empty())
-        continue;
-      std::vector<std::pair<std::string, std::string>> stack{{rp, base}};
-      while (!stack.empty()) {
-        auto [abs_p, rel_p] = std::move(stack.back());
-        stack.pop_back();
-        struct stat st {};
-        if (::lstat(abs_p.c_str(), &st) != 0)
-          continue;
-        if (S_ISDIR(st.st_mode)) {
-          if (!write_tar_hdr(rq.fd, rel_p + "/", 0, '5', st.st_mode))
-            return;
-          DIR *d = ::opendir(abs_p.c_str());
-          if (!d)
-            continue;
-          struct dirent *de = nullptr;
-          while ((de = ::readdir(d)) != nullptr) {
-            if (std::strcmp(de->d_name, ".") == 0 ||
-                std::strcmp(de->d_name, "..") == 0)
-              continue;
-            stack.push_back({(abs_p == "/" ? "/" : abs_p + "/") + de->d_name,
-                             rel_p + "/" + de->d_name});
-          }
-          ::closedir(d);
-        } else if (S_ISREG(st.st_mode)) {
-          const int in_fd = ::open(abs_p.c_str(), O_RDONLY);
-          if (in_fd < 0)
-            continue;
-          const uint64_t fsz = static_cast<uint64_t>(st.st_size);
-          if (!write_tar_hdr(rq.fd, rel_p, fsz, '0', st.st_mode)) {
-            ::close(in_fd);
-            return;
-          }
-          uint64_t rem = fsz;
-          while (rem > 0) {
-            const ssize_t n = ::read(
-                in_fd, fbuf.data(),
-                std::min<size_t>(fbuf.size(), static_cast<size_t>(rem)));
-            if (n <= 0 || !FsTaskQueue::write_all_fd(rq.fd, fbuf.data(),
-                                                     static_cast<size_t>(n))) {
-              ::close(in_fd);
-              return;
-            }
-            rem -= static_cast<uint64_t>(n);
-          }
-          ::close(in_fd);
-          const size_t pad = static_cast<size_t>((512 - (fsz % 512)) % 512);
-          if (pad > 0) {
-            uint8_t pz[512]{};
-            if (!FsTaskQueue::write_all_fd(rq.fd, pz, pad))
-              return;
-          }
-        }
-      }
-    }
-    uint8_t eof[1024]{};
-    (void)FsTaskQueue::write_all_fd(rq.fd, eof, sizeof(eof));
+    (void)stream_tar_to_fd(roots, rq.fd);
   });
 }
 

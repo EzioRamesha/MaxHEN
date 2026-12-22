@@ -11,6 +11,7 @@
 #include "daemon_klog.hpp"
 #include "daemon_mem_scan.hpp"
 #include "daemon_ntfs.hpp"
+#include "fs_store.hpp"
 #include "game_profiles.hpp"
 #include "daemon_ops.hpp"
 #include "elfldr_remote.h"
@@ -304,13 +305,24 @@ void maybe_trigger_post_task_power();
 FsTaskQueue &fs_task_queue() {
   static FsTaskQueue q([]() {
     FsTaskHooks h;
-    h.unzip = [](const FsTaskItem &it, int &cnt, std::string &e, bool tr) {
-      return extract_archive_any({it.from, it.to, it.password, it.delete_after},
-                                 cnt, e, tr ? &fs_task_queue() : nullptr);
+    auto make_arch_prog = [](bool tr) -> ArchiveProgress {
+      if (!tr)
+        return {};
+      return {
+          [](uint64_t tb, uint64_t ti) { fs_task_queue().set_totals(tb, ti); },
+          [](uint64_t db, uint64_t di) { fs_task_queue().add_progress(db, di); },
+          [](const std::string &f) { fs_task_queue().set_current_file(f); },
+          []() { return fs_task_queue().is_cancelled(); },
+      };
     };
-    h.zip = [](const FsTaskItem &it, std::string &e, bool tr) {
+    h.unzip = [make_arch_prog](const FsTaskItem &it, int &cnt, std::string &e,
+                               bool tr) {
+      return extract_archive_any({it.from, it.to, it.password, it.delete_after},
+                                 cnt, e, make_arch_prog(tr));
+    };
+    h.zip = [make_arch_prog](const FsTaskItem &it, std::string &e, bool tr) {
       return compress_archive_any({it.from, it.to, it.split_bytes}, e,
-                                  tr ? &fs_task_queue() : nullptr);
+                                  make_arch_prog(tr));
     };
     h.url_dl = [](const std::string &u, const std::string &d, std::string &e,
                   bool tr) { return download_http_pkg(u, d, e, tr); };
@@ -672,36 +684,7 @@ void handle_info(int fd) {
 }
 
 bool sha256_file_hex(const std::string &path, std::string &out_hex) {
-  const int fd = ::open(path.c_str(), O_RDONLY);
-  if (fd < 0)
-    return false;
-  (void)posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
-  SHA256_CTX ctx{};
-  sha256_init(&ctx);
-  std::vector<uint8_t> buf(kCopyBufBytes);
-  off_t off = 0;
-  for (;;) {
-    const ssize_t n = ::read(fd, buf.data(), buf.size());
-    if (n == 0)
-      break;
-    if (n < 0) {
-      if (errno == EINTR)
-        continue;
-      ::close(fd);
-      return false;
-    }
-    sha256_update(&ctx, buf.data(), static_cast<size_t>(n));
-    (void)posix_fadvise(fd, off, static_cast<off_t>(n), POSIX_FADV_DONTNEED);
-    off += static_cast<off_t>(n);
-  }
-  ::close(fd);
-  uint8_t digest[SHA256_BLOCK_SIZE]{};
-  sha256_final(&ctx, digest);
-  char hex[65]{};
-  for (int i = 0; i < SHA256_BLOCK_SIZE; ++i)
-    std::snprintf(hex + i * 2, 3, "%02x", digest[i]);
-  out_hex = hex;
-  return true;
+  return max::daemon::fs_store::sha256_file_hex(path, out_hex);
 }
 
 void mkdirs_for_parent(const std::string &file_path) {
@@ -709,121 +692,6 @@ void mkdirs_for_parent(const std::string &file_path) {
     if (file_path[i] == '/')
       (void)::mkdir(file_path.substr(0, i).c_str(), 0777);
   }
-}
-
-bool unzip_archive(const std::string &zip_path_in, const std::string &dest_dir,
-                   int &out_files, std::string &err, bool track_task) {
-  out_files = 0;
-  mz_zip_archive za{};
-  if (!mz_zip_reader_init_file(&za, zip_path_in.c_str(), 0)) {
-    err = "Cannot open ZIP archive";
-    return false;
-  }
-  (void)::mkdir(dest_dir.c_str(), 0777);
-  const mz_uint num = mz_zip_reader_get_num_files(&za);
-  if (track_task) {
-    uint64_t tot_b = 0;
-    for (mz_uint i = 0; i < num; ++i) {
-      mz_zip_archive_file_stat st{};
-      if (mz_zip_reader_file_stat(&za, i, &st) && !mz_zip_reader_is_file_a_directory(&za, i))
-        tot_b += st.m_uncomp_size;
-    }
-    fs_task_queue().set_totals(tot_b, num);
-  }
-  bool ok = true;
-  for (mz_uint i = 0; i < num; ++i) {
-    if (track_task && fs_task_queue().is_cancelled()) {
-      err = "Cancelled";
-      ok = false;
-      break;
-    }
-    mz_zip_archive_file_stat st{};
-    if (!mz_zip_reader_file_stat(&za, i, &st))
-      continue;
-    std::string rel = st.m_filename;
-    while (!rel.empty() && rel.front() == '/')
-      rel.erase(rel.begin());
-    if (rel.empty() || rel.find("..") != std::string::npos)
-      continue;
-    const std::string full =
-        (dest_dir == "/" ? "/" : dest_dir + "/") + rel;
-    if (mz_zip_reader_is_file_a_directory(&za, i)) {
-      mkdirs_for_parent(full + "/x");
-      (void)::mkdir(full.c_str(), 0777);
-      if (track_task)
-        fs_task_queue().add_progress(0, 1);
-      continue;
-    }
-    if (track_task)
-      fs_task_queue().set_current_file(rel);
-    mkdirs_for_parent(full);
-    if (!mz_zip_reader_extract_to_file(&za, i, full.c_str(), 0)) {
-      err = "Extract failed: " + rel;
-      ok = false;
-      break;
-    }
-    if (track_task)
-      fs_task_queue().add_progress(st.m_uncomp_size, 1);
-    out_files++;
-  }
-  mz_zip_reader_end(&za);
-  return ok;
-}
-
-bool zip_add_recursive(mz_zip_archive &za, const std::string &src,
-                       const std::string &rel_base, bool track_task) {
-  if (track_task && fs_task_queue().is_cancelled())
-    return false;
-  struct stat st {};
-  if (::lstat(src.c_str(), &st) != 0)
-    return false;
-  if (S_ISDIR(st.st_mode)) {
-    DIR *d = ::opendir(src.c_str());
-    if (!d)
-      return false;
-    bool ok = true;
-    struct dirent *de = nullptr;
-    while ((de = ::readdir(d)) != nullptr) {
-      if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
-        continue;
-      const std::string sp = (src == "/" ? "/" : src + "/") + de->d_name;
-      const std::string rp = rel_base.empty() ? de->d_name : (rel_base + "/" + de->d_name);
-      if (!zip_add_recursive(za, sp, rp, track_task)) {
-        ok = false;
-        break;
-      }
-    }
-    ::closedir(d);
-    return ok;
-  }
-  if (track_task)
-    fs_task_queue().set_current_file(rel_base);
-  const bool ok = mz_zip_writer_add_file(&za, rel_base.c_str(), src.c_str(), nullptr, 0,
-                                         MZ_DEFAULT_COMPRESSION) != 0;
-  if (ok && track_task)
-    fs_task_queue().add_progress(static_cast<uint64_t>(st.st_size), 1);
-  return ok;
-}
-
-bool zip_create_archive(const std::string &src, const std::string &dst_zip,
-                        std::string &err, bool track_task) {
-  mz_zip_archive za{};
-  if (!mz_zip_writer_init_file(&za, dst_zip.c_str(), 0)) {
-    err = "Cannot create ZIP file";
-    return false;
-  }
-  const size_t sl = src.find_last_of('/');
-  const std::string base = sl == std::string::npos ? src : src.substr(sl + 1);
-  const bool ok = zip_add_recursive(za, src, base, track_task) &&
-                  mz_zip_writer_finalize_archive(&za);
-  mz_zip_writer_end(&za);
-  if (!ok) {
-    (void)::unlink(dst_zip.c_str());
-    err = (track_task && fs_task_queue().is_cancelled())
-              ? "Cancelled"
-              : "ZIP compression failed";
-  }
-  return ok;
 }
 
 void handle_fs_list(int fd, std::string dir_path) {
@@ -1161,116 +1029,8 @@ bool read_at(int fd, uint64_t offset, void *buf, size_t len) {
   return true;
 }
 
-void parse_sfo_bytes(const uint8_t *sfo, size_t sfo_sz, SfoFields &out) {
-  const max::daemon::SfoMetadata parsed = max::daemon::parse_sfo_bytes(sfo, sfo_sz);
-  if (!parsed.valid)
-    return;
-  out.title = parsed.title;
-  if (!parsed.title_id.empty())
-    out.title_id = parsed.title_id;
-  out.category = parsed.category;
-  out.version = parsed.version;
-}
-
-const char *pkg_entry_name(uint32_t id) {
-  switch (id) {
-    case 0x1000u: return "param.sfo";
-    case 0x1001u: return "playgo-chunk.dat";
-    case 0x1002u: return "playgo-chunk.sha";
-    case 0x1003u: return "playgo-manifest.xml";
-    case 0x1004u: return "pronunciation.xml";
-    case 0x1005u: return "pronunciation.sig";
-    case 0x1006u: return "pic1.png";
-    case 0x1007u: return "pubtoolinfo.dat";
-    case 0x1008u: return "app_playgo-chunk.dat";
-    case 0x1200u: return "icon0.png";
-    case 0x1220u: return "pic0.png";
-    case 0x1240u: return "pic1.png";
-    case 0x1260u: return "snd0.at9";
-    case 0x1280u: return "changeinfo.xml";
-    default: return nullptr;
-  }
-}
-
-PkgMeta inspect_pkg_file(const std::string &file_path) {
-  PkgMeta meta;
-  struct stat st {};
-  if (::stat(file_path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
-    return meta;
-  meta.file_size = static_cast<uint64_t>(st.st_size);
-  if (meta.file_size < 0x80)
-    return meta;
-
-  const int in_fd = ::open(file_path.c_str(), O_RDONLY);
-  if (in_fd < 0)
-    return meta;
-
-  uint8_t hdr[0x80] = {};
-  if (!read_at(in_fd, 0, hdr, sizeof(hdr)) || read_be32(hdr) != 0x7F434E54u) {
-    ::close(in_fd);
-    return meta;
-  }
-  meta.valid = true;
-
-  const char *cid_ptr = reinterpret_cast<const char *>(hdr + 0x40);
-  size_t cid_len = 0;
-  while (cid_len < 36 && cid_ptr[cid_len] != '\0')
-    ++cid_len;
-  meta.content_id.assign(cid_ptr, cid_len);
-
-  const char *tid_ptr = reinterpret_cast<const char *>(hdr + 0x47);
-  size_t tid_len = 0;
-  while (tid_len < 9 && tid_ptr[tid_len] != '\0')
-    ++tid_len;
-  meta.title_id.assign(tid_ptr, tid_len);
-
-  const uint32_t entry_count = read_be32(hdr + 0x10);
-  const uint32_t table_off = read_be32(hdr + 0x18);
-  const uint32_t max_entries = entry_count > 4096u ? 4096u : entry_count;
-  if (static_cast<uint64_t>(table_off) + static_cast<uint64_t>(max_entries) * 32ULL <= meta.file_size) {
-    std::vector<uint8_t> table(static_cast<size_t>(max_entries) * 32u);
-    if (read_at(in_fd, table_off, table.data(), table.size())) {
-      for (uint32_t i = 0; i < max_entries; ++i) {
-        const uint8_t *e = table.data() + static_cast<size_t>(i) * 32u;
-        const uint32_t id = read_be32(e);
-        const uint32_t off = read_be32(e + 16);
-        const uint32_t sz = read_be32(e + 20);
-        if (id == 0x1000u && sz > 0 && static_cast<uint64_t>(off) + sz <= meta.file_size) {
-          meta.has_sfo = true;
-          meta.sfo_off = off;
-          meta.sfo_size = sz;
-        } else if (id == 0x1200u && sz > 0 && static_cast<uint64_t>(off) + sz <= meta.file_size) {
-          meta.has_icon = true;
-          meta.icon_off = off;
-          meta.icon_size = sz;
-        }
-        const char *ename = pkg_entry_name(id);
-        if (ename && sz > 0 && static_cast<uint64_t>(off) + sz <= meta.file_size &&
-            meta.entries.size() < 32u) {
-          meta.entries.push_back({id, ename, off, sz});
-        }
-      }
-    }
-  }
-
-  if (meta.has_sfo && meta.sfo_size >= 20u && meta.sfo_size <= 262144u) {
-    std::vector<uint8_t> sfo(meta.sfo_size);
-    if (read_at(in_fd, meta.sfo_off, sfo.data(), sfo.size())) {
-      SfoFields sf{};
-      parse_sfo_bytes(sfo.data(), sfo.size(), sf);
-      meta.title = sf.title;
-      if (!sf.title_id.empty()) meta.title_id = sf.title_id;
-      meta.category = sf.category;
-      meta.version = sf.version;
-    }
-  }
-
-  ::close(in_fd);
-  return meta;
-}
-
-void stream_pkg_range(int fd, const std::string &file_path, uint32_t offset,
-                      uint32_t size, const char *ctype,
+void stream_pkg_range(int fd, const std::string &file_path, uint64_t offset,
+                      uint64_t size, const char *ctype,
                       const std::string &attach_name) {
   const int in_fd = ::open(file_path.c_str(), O_RDONLY);
   if (in_fd < 0) {
@@ -1287,7 +1047,7 @@ void stream_pkg_range(int fd, const std::string &file_path, uint32_t offset,
       ? std::snprintf(
             hdr, sizeof(hdr),
             "HTTP/1.1 200 OK\r\nContent-Type: %s\r\n"
-            "Content-Length: %u\r\nCache-Control: public, max-age=300\r\n"
+            "Content-Length: %llu\r\nCache-Control: public, max-age=300\r\n"
             "Connection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
             ctype, size)
       : std::snprintf(
@@ -1326,9 +1086,9 @@ void handle_pkg_preview(int fd, const std::string &file_path) {
     send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
     return;
   }
-  const PkgMeta m = inspect_pkg_file(file_path);
+  const max::daemon::PkgContainerInfo m = max::daemon::inspect_pkg_container(file_path);
   if (!m.valid) {
-    send_json(fd, 400, "{\"ok\":false,\"message\":\"Not a valid PS4 PKG\"}");
+    send_json(fd, 400, "{\"ok\":false,\"message\":\"Not a valid PKG\"}");
     return;
   }
   std::string json = "{\"ok\":true";
@@ -1355,7 +1115,7 @@ void handle_pkg_icon(int fd, const std::string &file_path) {
     send_response(fd, 400, "Bad Request", "text/plain", "Invalid path", 12);
     return;
   }
-  const PkgMeta m = inspect_pkg_file(file_path);
+  const max::daemon::PkgContainerInfo m = max::daemon::inspect_pkg_container(file_path);
   if (!m.valid || !m.has_icon || m.icon_size > 16u * 1024u * 1024u) {
     send_response(fd, 404, "Not Found", "text/plain", "No icon", 7);
     return;
@@ -1369,7 +1129,7 @@ void handle_pkg_entry(int fd, const std::string &file_path, const std::string &i
     return;
   }
   const uint32_t req_id = static_cast<uint32_t>(std::strtoul(id_str.c_str(), nullptr, 0));
-  const PkgMeta m = inspect_pkg_file(file_path);
+  const max::daemon::PkgContainerInfo m = max::daemon::inspect_pkg_container(file_path);
   if (!m.valid) {
     send_response(fd, 404, "Not Found", "text/plain", "Invalid PKG", 11);
     return;
@@ -1388,37 +1148,14 @@ void handle_fs_read(int fd, const std::string &file_path) {
     send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
     return;
   }
-  struct stat st {};
-  if (::stat(file_path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
-    send_json(fd, 404, "{\"ok\":false,\"message\":\"File not found\"}");
+  const auto rr = max::daemon::fs_store::read_text_file(file_path, kMaxTextEditBytes);
+  if (!rr.ok) {
+    send_json(fd, rr.http_status,
+              "{\"ok\":false,\"message\":\"" + json_escape(rr.error) + "\"}");
     return;
   }
-  if (static_cast<size_t>(st.st_size) > kMaxTextEditBytes) {
-    send_json(fd, 400, "{\"ok\":false,\"message\":\"File too large for text editor (max 512 KB)\"}");
-    return;
-  }
-  const int in_fd = ::open(file_path.c_str(), O_RDONLY);
-  if (in_fd < 0) {
-    send_json(fd, 500, "{\"ok\":false,\"message\":\"Cannot open file\"}");
-    return;
-  }
-  std::string content(static_cast<size_t>(st.st_size), '\0');
-  size_t off = 0;
-  while (off < content.size()) {
-    const ssize_t n = ::read(in_fd, content.data() + off, content.size() - off);
-    if (n <= 0)
-      break;
-    off += static_cast<size_t>(n);
-  }
-  content.resize(off);
-  ::close(in_fd);
-  uint64_t h = 14695981039346656037ULL;
-  for (unsigned char c : content) {
-    h ^= c;
-    h *= 1099511628211ULL;
-  }
-  char vbuf[20]{};
-  std::snprintf(vbuf, sizeof(vbuf), "%016llx", static_cast<unsigned long long>(h));
+  std::string content = rr.content;
+  const std::string &vbuf = rr.etag;
   const bool has_bom =
       (content.size() >= 3 && static_cast<unsigned char>(content[0]) == 0xEF &&
        static_cast<unsigned char>(content[1]) == 0xBB &&
