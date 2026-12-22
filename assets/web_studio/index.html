@@ -271,6 +271,23 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
 .fm-ctx hr{border:0;border-top:1px solid var(--border);margin:4px 6px}
 .pb-section{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)}
 .pb-section-title{font-size:12px;font-weight:700;color:var(--text);letter-spacing:-.01em}
+.desk-tip{
+  position:fixed;z-index:220;pointer-events:none;max-width:290px;padding:6px 10px;border-radius:8px;
+  background:rgba(15,20,30,.94);backdrop-filter:blur(12px);color:#F8FAFC;font-size:11.5px;line-height:1.35;font-weight:500;
+  border:1px solid var(--border-strong);box-shadow:0 10px 26px rgba(0,0,0,.48);
+  transition:opacity .12s ease,transform .12s cubic-bezier(.22,1,.36,1);
+}
+[data-theme="light"] .desk-tip{background:rgba(15,23,42,.92);color:#FFFFFF}
+.desk-tip.hidden{opacity:0;transform:translateY(3px) scale(.98);display:none}
+@keyframes modalIn{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+[id$="Modal"]:not(.hidden){backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+[id$="Modal"]:not(.hidden)>.card{animation:modalIn .18s cubic-bezier(.22,1,.36,1) both}
+.switch{transition:background-color .14s ease,border-color .14s ease;border-radius:8px;padding:9px 8px}
+.switch:hover{background:rgba(255,255,255,.035)}
+@media(hover:hover){
+  .item .row,.fm-row .fm-acts,.gcard .row{opacity:.58;transition:opacity .14s ease}
+  .item:hover .row,.item:focus-within .row,.fm-row:hover .fm-acts,.fm-row.sel .fm-acts,.fm-row:focus-within .fm-acts,.gcard:hover .row,.gcard:focus-within .row{opacity:1}
+}
 .hidden{display:none!important}
 .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
 .gcard{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;transition:border-color .14s}
@@ -6039,6 +6056,119 @@ function applyLang(l){
 $("langSel").value=localStorage.getItem("mh_lang")||"en";
 applyLang($("langSel").value);
 $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);applyLang($("langSel").value);};
+/* ---- Desktop Tooltip & Keyboard Navigation Layer ---- */
+(()=>{
+  const tip=$("deskTip");
+  if(!tip)return;
+  let tipTm=null,curEl=null;
+  const hideTip=()=>{if(tipTm){clearTimeout(tipTm);tipTm=null;}curEl=null;tip.classList.add("hidden");};
+  const showTip=(el)=>{
+    const msg=el.getAttribute("data-tip");
+    if(!msg){hideTip();return;}
+    tip.textContent=msg;
+    tip.classList.remove("hidden");
+    const r=el.getBoundingClientRect();
+    const tw=tip.offsetWidth||180,th=tip.offsetHeight||30;
+    let x=r.left+(r.width-tw)/2;
+    x=Math.max(8,Math.min(window.innerWidth-tw-8,x));
+    let y=r.top-th-8;
+    if(y<8)y=r.bottom+8;
+    tip.style.left=x+"px";tip.style.top=y+"px";
+  };
+  const findTipTarget=n=>{
+    while(n&&n!==document){
+      if(n.nodeType===1){
+        if(n.hasAttribute("title")){
+          const t=n.getAttribute("title");
+          if(t)n.setAttribute("data-tip",t);
+          n.removeAttribute("title");
+        }
+        if(n.hasAttribute("data-tip"))return n;
+      }
+      n=n.parentNode;
+    }
+    return null;
+  };
+  document.addEventListener("mouseover",e=>{
+    const t=findTipTarget(e.target);
+    if(!t){if(curEl)hideTip();return;}
+    if(t===curEl)return;
+    hideTip();curEl=t;
+    tipTm=setTimeout(()=>{if(curEl===t)showTip(t);},110);
+  });
+  document.addEventListener("mouseout",e=>{
+    if(!curEl)return;
+    const rel=e.relatedTarget;
+    if(!rel||!curEl.contains(rel))hideTip();
+  });
+  document.addEventListener("mousedown",hideTip);
+  window.addEventListener("scroll",hideTip,true);
+
+  // Header pill quick-jump & live telemetry tooltips
+  const pillMap=[
+    ["gameState","games","Running app / game — click to open Games"],
+    ["tempState","cfg","CPU / SoC temperature — click to open Console Settings"],
+    ["freeSpace","fm","Internal /user free space — click to open File Manager"],
+    ["bridgeState","bridge","PS4/PS5 Console Bridge — click to open Bridge"],
+    ["payPortPill","tools","Payload server port (:8084) — click to open Payloads & Plugins"],
+    ["cheatPortPill","cheats","CheatRunner TCP port (:9999) — click to open Cheats & Patches"]
+  ];
+  for(const [id,tab,msg] of pillMap){
+    const el=$(id);if(!el)continue;
+    const pill=el.classList.contains("pill")?el:el.closest(".pill");
+    if(!pill)continue;
+    pill.style.cursor="pointer";
+    pill.setAttribute("data-tip",msg);
+    pill.addEventListener("click",()=>{const b=document.querySelector('.tab[data-tab="'+tab+'"]');if(b)b.click();});
+  }
+
+  // Escape clears search boxes; File Manager desktop keyboard navigation
+  document.addEventListener("keydown",e=>{
+    const ae=document.activeElement;
+    const inInput=ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable);
+    if(inInput){
+      if(e.key==="Escape"&&ae.tagName==="INPUT"&&ae.type==="text"&&ae.value){
+        ae.value="";ae.dispatchEvent(new Event("input",{bubbles:true}));
+      }
+      return;
+    }
+    if(document.querySelector('[id$="Modal"]:not(.hidden)'))return;
+    const fmTab=$("tab-fm");
+    if(!fmTab||fmTab.classList.contains("hidden"))return;
+    const pn=typeof fmPanes!=="undefined"?fmPanes[fmActive]:null;
+    const list=$("fmList"+fmActive);
+    if(!pn||!list)return;
+    const rows=[...list.querySelectorAll(".fm-row,.fm-card")];
+    if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+      if(!rows.length)return;
+      e.preventDefault();
+      let idx=rows.findIndex(r=>r.classList.contains("sel"));
+      idx=(e.key==="ArrowDown")?Math.min(rows.length-1,idx+1):Math.max(0,idx<=0?0:idx-1);
+      rows[idx].click();
+      rows[idx].scrollIntoView({block:"nearest"});
+    }else if(e.key==="Enter"){
+      const sel=list.querySelector(".fm-row.sel,.fm-card.sel");
+      if(sel){e.preventDefault();sel.dispatchEvent(new MouseEvent("dblclick",{bubbles:true}));}
+    }else if(e.key==="Backspace"){
+      const up=$("fmUp"+fmActive);if(up){e.preventDefault();up.click();}
+    }else if(e.key==="F2"){
+      const sel=list.querySelector(".fm-row.sel,.fm-card.sel");
+      const mb=sel&&sel.querySelector(".fm-more-btn");
+      if(mb){e.preventDefault();mb.click();}
+    }else if(e.key==="Delete"){
+      const db=$("fmDelSelBtn");if(db&&!db.disabled){e.preventDefault();db.click();}
+    }else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="a"){
+      const sa=$("fmSelAll");if(sa){e.preventDefault();sa.checked=true;sa.dispatchEvent(new Event("change",{bubbles:true}));}
+    }else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="c"){
+      const cb=$("fmCopySelBtn");if(cb&&!cb.disabled){e.preventDefault();cb.click();}
+    }else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="x"){
+      const xb=$("fmCutSelBtn");if(xb&&!xb.disabled){e.preventDefault();xb.click();}
+    }else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="v"){
+      const pb=$("fmPasteBtn");if(pb&&!pb.disabled){e.preventDefault();pb.click();}
+    }
+  });
+})();
 </script>
+<div id="deskTip" class="desk-tip hidden" role="tooltip"></div>
 </body>
 </html>
