@@ -3590,6 +3590,7 @@ gamesRender=function(){
   const gFrag=document.createDocumentFragment();
   for(const g of arr.slice(0,gLimit)){
     const title=g.title||g.tid;const ver=g.ver?("v"+g.ver+" • "):"";
+    const gp=profilesMap[g.tid];
     const mkSave=(tid,where)=>async()=>{
       const usb=(fmRootsInfo.find(x=>x.path.startsWith("/mnt/usb"))||{}).path||"/mnt/usb0";
       const dest=where==="usb"?(usb+"/ps5_savedata_backup"):"/data/MaxHEN/backups/savedata";
@@ -3615,7 +3616,8 @@ gamesRender=function(){
       const ab=document.createElement("button");ab.className="btn sec";ab.style.cssText="padding:5px 7px;font-size:11px";ab.textContent="🎨";ab.title="Customize Art";ab.onclick=()=>openArtModal(g.tid,title);
       const ub=document.createElement("button");ub.className="btn sec";ub.style.cssText="padding:5px 7px;font-size:11px";ub.textContent="💾";ub.title="Save→USB";ub.onclick=mkSave(g.tid,"usb");
       const sb=document.createElement("button");sb.className="btn sec";sb.style.cssText="padding:5px 7px;font-size:11px";sb.textContent="📁";sb.title="Save→Local";sb.onclick=mkSave(g.tid,"local");
-      row.append(lb,ab,ub,sb);c.append(t,m,row);gFrag.appendChild(c);
+      const pb=document.createElement("button");pb.className="btn sec";pb.style.cssText="padding:5px 7px;font-size:11px";pb.textContent=(gp&&gp.enabled&&gp.enable_fan_speed)?("🌡️"+gp.fan_threshold):"⚙️";pb.title="Game Profile / Target Fan Temp";pb.onclick=()=>openProfileModal(g.tid);
+      row.append(lb,ab,ub,sb,pb);c.append(t,m,row);gFrag.appendChild(c);
     }else{
       const el=document.createElement("div");el.className="item";
       const left=document.createElement("div");left.className="row";
@@ -3632,7 +3634,8 @@ gamesRender=function(){
       const ab=document.createElement("button");ab.className="btn sec";ab.style.cssText="padding:6px 9px;font-size:11px";ab.textContent="🎨 Art";ab.onclick=()=>openArtModal(g.tid,title);
       const ub=document.createElement("button");ub.className="btn sec";ub.style.cssText="padding:6px 9px;font-size:11px";ub.textContent="💾 Save→USB";ub.onclick=mkSave(g.tid,"usb");
       const sb=document.createElement("button");sb.className="btn sec";sb.style.cssText="padding:6px 9px;font-size:11px";sb.textContent="📁 Save→Local";sb.onclick=mkSave(g.tid,"local");
-      act.append(lb,ab,ub,sb);el.append(left,act);gFrag.appendChild(el);
+      const pb=document.createElement("button");pb.className="btn sec";pb.style.cssText="padding:6px 9px;font-size:11px";pb.textContent=(gp&&gp.enabled&&gp.enable_fan_speed)?("🌡️ "+gp.fan_threshold+"°C"):"⚙️ Profile";pb.onclick=()=>openProfileModal(g.tid);
+      act.append(lb,ab,ub,sb,pb);el.append(left,act);gFrag.appendChild(el);
     }
   }
   gl.appendChild(gFrag);
