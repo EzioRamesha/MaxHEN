@@ -7,13 +7,24 @@
 #include <cctype>
 #include <cerrno>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <dirent.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <memory>
 #include <mutex>
 #include <string_view>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
+
+#ifndef MAX_HOST_TEST
+#include <max/log.h>
+#if !defined(__ORBIS__) && !defined(PS4)
+#include <ps5/kernel.h>
+#endif
+#endif
 
 namespace {
 
@@ -31,6 +42,7 @@ struct MetaInfo {
   const char *content_id;
   const char *content_name;
   const char *icon_url;
+  std::uint64_t tail[8]{};
 };
 
 struct AppInstallPkgInfo {
@@ -43,8 +55,9 @@ struct PlayGoInfo {
   char languages[kNumLanguages][kLanguageSize];
   char playgo_scenario_ids[kNumPlayGoIds][kScenarioIdSize];
   char content_ids[kNumPlayGoIds][kContentIdSize];
-  unsigned char unknown[6480];
+  unsigned char unknown[6488];
 };
+static_assert(sizeof(PlayGoInfo) == 0x2708, "PlayGoInfo ABI size mismatch");
 
 using InitializeFn = int (*)();
 using InstallByPackageFn = int (*)(MetaInfo *, AppInstallPkgInfo *, PlayGoInfo *);
@@ -91,6 +104,22 @@ int resolve_appinst_api() {
     return 0;
   void *initialize = ::dlsym(RTLD_DEFAULT, "sceAppInstUtilInitialize");
   void *install = ::dlsym(RTLD_DEFAULT, "sceAppInstUtilInstallByPackage");
+#if !defined(__ORBIS__) && !defined(PS4)
+  if (!initialize || !install) {
+    uint32_t dyn_h = 0;
+    if (kernel_dynlib_handle(::getpid(), "libSceAppInstUtil.sprx", &dyn_h) == 0 &&
+        dyn_h != 0) {
+      const intptr_t init_p =
+          kernel_dynlib_dlsym(::getpid(), dyn_h, "sceAppInstUtilInitialize");
+      const intptr_t inst_p = kernel_dynlib_dlsym(
+          ::getpid(), dyn_h, "sceAppInstUtilInstallByPackage");
+      if (init_p > 0 && inst_p > 0) {
+        initialize = reinterpret_cast<void *>(init_p);
+        install = reinterpret_cast<void *>(inst_p);
+      }
+    }
+  }
+#endif
   if (!initialize || !install) {
     if (g_appinst.module_id < 0) {
       std::vector<std::string> candidates = {
@@ -138,9 +167,8 @@ int resolve_appinst_api() {
   g_appinst.install_by_package = reinterpret_cast<InstallByPackageFn>(install);
   const int init_rc = g_appinst.initialize();
   if (init_rc != 0) {
-    g_appinst.initialize = nullptr;
-    g_appinst.install_by_package = nullptr;
-    return init_rc;
+    LOG_WARN("installer: sceAppInstUtilInitialize returned 0x%x; continuing",
+             static_cast<unsigned>(init_rc));
   }
   g_appinst.initialized = true;
   return 0;
@@ -224,6 +252,99 @@ bool is_http_url(std::string_view value) {
          value.find_first_of("\r\n") == std::string_view::npos;
 }
 
+std::uint16_t read_le16(const unsigned char *p) {
+  return static_cast<std::uint16_t>(p[0] | (p[1] << 8));
+}
+
+std::uint16_t read_be16(const unsigned char *p) {
+  return static_cast<std::uint16_t>((p[0] << 8) | p[1]);
+}
+
+std::uint64_t read_le64(const unsigned char *p) {
+  std::uint64_t value = 0;
+  for (int i = 0; i < 8; ++i)
+    value |= static_cast<std::uint64_t>(p[i]) << (i * 8);
+  return value;
+}
+
+std::string magic_hex(const unsigned char *p, size_t n = 4) {
+  char text[32]{};
+  size_t pos = 0;
+  for (size_t i = 0; i < n && pos + 2 < sizeof(text); ++i) {
+    const int added =
+        std::snprintf(text + pos, sizeof(text) - pos, "%02x", p[i]);
+    if (added <= 0)
+      break;
+    pos += static_cast<size_t>(added);
+  }
+  return std::string(text, pos);
+}
+
+bool read_pkg_content_id(const std::string &path, std::string *content_id) {
+  if (!content_id)
+    return false;
+  content_id->clear();
+  const int fd = ::open(path.c_str(), O_RDONLY);
+  if (fd < 0)
+    return false;
+  unsigned char header[0x40 + 36]{};
+  const ssize_t got = ::read(fd, header, sizeof(header));
+  ::close(fd);
+  if (got != static_cast<ssize_t>(sizeof(header)))
+    return false;
+  if (std::memcmp(header, "\x7f" "CNT", 4) != 0)
+    return false;
+  content_id->assign(reinterpret_cast<const char *>(header + 0x40), 36);
+  return true;
+}
+
+void log_pkg_header(const std::string &path) {
+#ifndef MAX_HOST_TEST
+  struct stat st {};
+  if (::stat(path.c_str(), &st) != 0)
+    return;
+  const int fd = ::open(path.c_str(), O_RDONLY);
+  if (fd < 0)
+    return;
+  unsigned char head[0x60]{};
+  const ssize_t got = ::pread(fd, head, sizeof(head), 0);
+  if (got >= 0x60) {
+    const std::string magic = magic_hex(head);
+    if (std::memcmp(head, "\x7f" "FIH", 4) == 0) {
+      const std::uint64_t cnt_off = read_le64(head + 0x58);
+      unsigned char cnt_magic[4]{};
+      const ssize_t cnt_got = ::pread(fd, cnt_magic, sizeof(cnt_magic),
+                                      static_cast<off_t>(cnt_off));
+      LOG_INFO("installer: PKG %s magic=%s FIH ver=%u cnt=0x%llx cnt_magic=%s size=%lld",
+               path.c_str(), magic.c_str(), read_le16(head + 6),
+               static_cast<unsigned long long>(cnt_off),
+               cnt_got == 4 ? magic_hex(cnt_magic).c_str() : "short",
+               static_cast<long long>(st.st_size));
+    } else if (std::memcmp(head, "\x7f" "LIH", 4) == 0) {
+      const std::uint64_t cnt_off = read_le64(head + 0x30);
+      unsigned char cnt_magic[4]{};
+      const ssize_t cnt_got = ::pread(fd, cnt_magic, sizeof(cnt_magic),
+                                      static_cast<off_t>(cnt_off));
+      LOG_INFO("installer: PKG %s magic=%s LIH ver=%u cnt=0x%llx cnt_magic=%s size=%lld",
+               path.c_str(), magic.c_str(), read_le16(head + 6),
+               static_cast<unsigned long long>(cnt_off),
+               cnt_got == 4 ? magic_hex(cnt_magic).c_str() : "short",
+               static_cast<long long>(st.st_size));
+    } else if (std::memcmp(head, "\x7f" "CNT", 4) == 0) {
+      LOG_INFO("installer: PKG %s magic=%s CNT ver=%u size=%lld", path.c_str(),
+               magic.c_str(), read_be16(head + 6),
+               static_cast<long long>(st.st_size));
+    } else {
+      LOG_WARN("installer: PKG %s unknown magic=%s size=%lld", path.c_str(),
+               magic.c_str(), static_cast<long long>(st.st_size));
+    }
+  }
+  ::close(fd);
+#else
+  (void)path;
+#endif
+}
+
 PkgInstallerResult install_pkg_file(const std::string &system_path,
                                     const std::string &shellui_path,
                                     const std::string &name) {
@@ -256,13 +377,22 @@ PkgInstallerResult install_pkg_file(const std::string &system_path,
       (!remote_url && has_prefix(system_path, "/user/data/"))
           ? ("/data/" + system_path.substr(11))
           : system_path;
+  std::string ps4_cid;
+  if (!remote_url) {
+    const std::string &inspect_path =
+        !shellui_path.empty() ? shellui_path : system_path;
+    log_pkg_header(inspect_path);
+    (void)read_pkg_content_id(inspect_path, &ps4_cid);
+  }
   auto playgo = std::make_unique<PlayGoInfo>();
   AppInstallPkgInfo pkg_info{};
-  MetaInfo meta{install_target.c_str(), "", "", "", display_name.c_str(), ""};
+  MetaInfo meta{install_target.c_str(), "", "", ps4_cid.c_str(),
+                display_name.c_str(), ""};
   int rc = g_appinst.install_by_package(&meta, &pkg_info, playgo.get());
   if (rc != 0 && !remote_url && !shellui_path.empty() &&
       shellui_path != install_target) {
-    MetaInfo sh_meta{shellui_path.c_str(), "", "", "", display_name.c_str(), ""};
+    MetaInfo sh_meta{shellui_path.c_str(), "", "", ps4_cid.c_str(),
+                     display_name.c_str(), ""};
     rc = g_appinst.install_by_package(&sh_meta, &pkg_info, playgo.get());
   }
   if (rc != 0) {
