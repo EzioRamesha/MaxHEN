@@ -219,7 +219,8 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/ps5_image_reader.cpp \
 	$(REPO_ROOT)/source/daemon/source/browser_fullscreen.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_freeze_watchdog.cpp \
-	$(REPO_ROOT)/source/daemon/source/daemon_pbs.cpp
+	$(REPO_ROOT)/source/daemon/source/daemon_pbs.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_ftp.cpp
 
 TEST_C_SRCS := \
 	test_harness.c \

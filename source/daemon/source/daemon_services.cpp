@@ -5,6 +5,7 @@
  */
 
 #include "daemon_services.hpp"
+#include "daemon_ftp.hpp"
 #include "daemon_klog.hpp"
 #include "daemon_pbs.hpp"
 #include "globalconf.hpp"
@@ -151,14 +152,24 @@ void sync() noexcept try {
   const max::Settings cfg = g_settings.snapshot();
   max::daemon::klog::set_tcp_enabled(cfg.klog_server_enabled);
 
+  if (cfg.svc_ftpsrv) {
+    if (!max::daemon::ftp::is_running() && !port_open_local(2121)) {
+      if (!max::daemon::ftp::start(2121, "/")) {
+        reconcile_one(kServices[0], true);
+      }
+    }
+  } else {
+    max::daemon::ftp::stop();
+    reconcile_one(kServices[0], false);
+  }
   const bool wanted[5] = {
-      cfg.svc_ftpsrv,
+      false,
       cfg.svc_binsrv,
       cfg.svc_shsrv,
       cfg.svc_gdbsrv,
       cfg.svc_rpcsrv,
   };
-  for (size_t i = 0; i < 5; ++i) {
+  for (size_t i = 1; i < 5; ++i) {
     reconcile_one(kServices[i], wanted[i]);
   }
   if (cfg.svc_pbs)

@@ -159,7 +159,55 @@ elseif(MAXHEN_PLATFORM STREQUAL "PS4")
   )
 endif()
 
-add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources} ${_7z_sources} ${_unrar_sources} ${_browser_fs_sources} ${_pbs_sources})
+set(_zftpd_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/zftpd")
+set(_zftpd_sources
+  "${_zftpd_dir}/src/platform/pal_network.c"
+  "${_zftpd_dir}/src/platform/fileio/basic.c"
+  "${_zftpd_dir}/src/platform/fileio/sendfile.c"
+  "${_zftpd_dir}/src/platform/fileio/copy.c"
+  "${_zftpd_dir}/src/platform/fileio/tree.c"
+  "${_zftpd_dir}/src/platform/fileio/directory.c"
+  "${_zftpd_dir}/src/platform/pal_alloc.c"
+  "${_zftpd_dir}/src/platform/pal_scratch.c"
+  "${_zftpd_dir}/src/platform/pal_notification.c"
+  "${_zftpd_dir}/src/platform/pal_disc.c"
+  "${_zftpd_dir}/src/platform/pal_volume.c"
+  "${_zftpd_dir}/src/platform/pal_dns_filter.c"
+  "${_zftpd_dir}/src/platform/pal_filesystem.c"
+  "${_zftpd_dir}/src/platform/pal_filesystem_psx.c"
+  "${_zftpd_dir}/src/platform/pal_resilient_server.c"
+  "${_zftpd_dir}/src/ftp/ftp_path.c"
+  "${_zftpd_dir}/src/ftp/ftp_server.c"
+  "${_zftpd_dir}/src/ftp/ftp_session.c"
+  "${_zftpd_dir}/src/ftp/ftp_protocol.c"
+  "${_zftpd_dir}/src/ftp/ftp_instance.c"
+  "${_zftpd_dir}/src/ftp/ftp_buffer_pool.c"
+  "${_zftpd_dir}/src/ftp/ftp_log.c"
+  "${_zftpd_dir}/src/ftp/ftp_crypto.c"
+  "${_zftpd_dir}/src/ftp/commands/control.c"
+  "${_zftpd_dir}/src/ftp/commands/listing.c"
+  "${_zftpd_dir}/src/ftp/commands/transfer.c"
+  "${_zftpd_dir}/src/ftp/commands/filesystem.c"
+  "${_zftpd_dir}/src/ftp/commands/data_connection.c"
+  "${_zftpd_dir}/src/ftp/commands/extensions.c"
+  "${_zftpd_dir}/src/ftp/commands/information.c"
+  "${_zftpd_dir}/src/ftp/commands/transfer_params.c"
+)
+if(MAXHEN_PLATFORM STREQUAL "PS5")
+  list(APPEND _zftpd_sources "${_zftpd_dir}/src/platform/ps5/ps5_fw_offsets.c")
+  set_source_files_properties(${_zftpd_sources} PROPERTIES
+    COMPILE_FLAGS "-w -I${_zftpd_dir}/include -I${_zftpd_dir}/include/ftp -I${_zftpd_dir}/include/platform -DPLATFORM_PS5 -DPS5 -DENABLE_PS5_NET_FILTER=0 -DENABLE_ZHTTPD=0"
+  )
+elseif(MAXHEN_PLATFORM STREQUAL "PS4")
+  set_source_files_properties(${_zftpd_sources} PROPERTIES
+    COMPILE_FLAGS "-w -I${_zftpd_dir}/include -I${_zftpd_dir}/include/ftp -I${_zftpd_dir}/include/platform -DPLATFORM_PS4 -DPS4 -DENABLE_ZHTTPD=0"
+  )
+endif()
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/source/daemon_ftp.cpp" PROPERTIES
+  COMPILE_FLAGS "-I${_zftpd_dir}/include"
+)
+
+add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources} ${_7z_sources} ${_unrar_sources} ${_browser_fs_sources} ${_pbs_sources} ${_zftpd_sources})
 max_configure_executable(daemon C_STANDARD 11 CXX_STANDARD 20)
 set(MAX_WEB_STUDIO_HTML "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/web_studio/index.html")
 target_compile_definitions(daemon PRIVATE

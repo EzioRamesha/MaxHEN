@@ -4,6 +4,10 @@
  * customization from any phone or PC browser on the local network.
  */
 #include "remote_pkg_http.hpp"
+#if !defined(MAX_HOST_TEST)
+#include <sys/mount.h>
+extern "C" int _fstatfs(int, struct statfs *);
+#endif
 #include "archive_manager.hpp"
 #include "daemon_freeze_watchdog.hpp"
 #include "http_routes_internal.hpp"
@@ -1005,8 +1009,53 @@ void handle_fs_download(int fd, const std::string &file_path, bool inline_view,
     return;
   }
 
-  std::vector<char> buf(kIoBufBytes);
+  bool use_sendfile = false;
+  off_t sf_off = static_cast<off_t>(is_range ? r_start : 0);
+#if !defined(MAX_HOST_TEST)
+  {
+    struct statfs sfs {};
+    if (_fstatfs(in_fd, &sfs) == 0 && sfs.f_fstypename[0] != '\0') {
+      static const char *const kUnsafeFs[] = {
+          "exfatfs", "exfat", "msdosfs", "nullfs", "pfsmnt", "pfs"};
+      use_sendfile = true;
+      for (const char *u : kUnsafeFs) {
+        if (std::strncmp(sfs.f_fstypename, u, sizeof(sfs.f_fstypename)) == 0) {
+          use_sendfile = false;
+          break;
+        }
+      }
+    }
+  }
+#endif
+
   uint64_t rem = send_len;
+  while (rem > 0 && use_sendfile) {
+#if !defined(MAX_HOST_TEST)
+    const size_t chunk =
+        rem > (1024u * 1024u) ? (1024u * 1024u) : static_cast<size_t>(rem);
+    off_t sbytes = 0;
+    const int rc = ::sendfile(in_fd, fd, sf_off, chunk, nullptr, &sbytes, 0);
+    if (sbytes > 0) {
+      sf_off += sbytes;
+      rem -= static_cast<uint64_t>(sbytes);
+    }
+    if (rc != 0) {
+      if (errno == EINTR || errno == EAGAIN)
+        continue;
+      if (errno == ENOSYS || errno == EINVAL || errno == EOPNOTSUPP) {
+        (void)::lseek(in_fd, sf_off, SEEK_SET);
+        use_sendfile = false;
+        break;
+      }
+      ::close(in_fd);
+      return;
+    }
+    if (sbytes == 0)
+      break;
+#endif
+  }
+
+  std::vector<char> buf(rem > 0 ? kIoBufBytes : 0);
   while (rem > 0) {
     const size_t want = rem > buf.size() ? buf.size() : static_cast<size_t>(rem);
     const ssize_t n = ::read(in_fd, buf.data(), want);
