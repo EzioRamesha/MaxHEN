@@ -228,6 +228,34 @@ public:
 
   const std::vector<ExfatEntry> &entries() const { return entries_; }
 
+  bool resolve_clusters(const ExfatEntry &e, std::vector<uint32_t> &clusters,
+                        std::string &err) {
+    return get_clusters(e.first_cluster, e.size, true, e.contiguous, clusters,
+                        err);
+  }
+
+  bool read_range(const std::vector<uint32_t> &clusters, uint64_t file_size,
+                  uint64_t off, uint8_t *dst, size_t len) {
+    if (off > file_size || len > file_size - off)
+      return false;
+    size_t done = 0;
+    while (done < len) {
+      const uint64_t cur = off + done;
+      const size_t cidx = static_cast<size_t>(cur / cluster_size_);
+      const size_t coff = static_cast<size_t>(cur % cluster_size_);
+      if (cidx >= clusters.size())
+        return false;
+      const size_t take = std::min<size_t>(cluster_size_ - coff, len - done);
+      const uint64_t src_off =
+          heap_off_ + static_cast<uint64_t>(clusters[cidx] - 2) * cluster_size_ +
+          coff;
+      if (!src_.read(src_off, dst + done, take))
+        return false;
+      done += take;
+    }
+    return true;
+  }
+
   bool read_file_bytes(const ExfatEntry &e, uint64_t max_bytes,
                        std::vector<uint8_t> &out, std::string &err) {
     out.clear();
@@ -531,6 +559,127 @@ public:
   }
 
   const std::vector<Ufs2Entry> &entries() const { return entries_; }
+
+  bool collect_inode_frags(uint32_t ino, uint64_t size,
+                           std::vector<int64_t> &frags, std::string &err) {
+    frags.clear();
+    if (size == 0)
+      return true;
+    uint8_t di[256]{};
+    if (!read_inode(ino, di, err))
+      return false;
+    const uint64_t need = (size + bsize_ - 1u) / bsize_;
+    if (need > 16777216ULL) {
+      err = "UFS2 file too large";
+      return false;
+    }
+    frags.reserve(static_cast<size_t>(need));
+    auto push_frag = [&](int64_t f) {
+      if (frags.size() < need)
+        frags.push_back(f);
+    };
+    for (int i = 0; i < 12 && frags.size() < need; ++i)
+      push_frag(static_cast<int64_t>(rd_le64(di + 0x70 + i * 8)));
+    const uint32_t ppb = bsize_ / 8u;
+    if (frags.size() < need) {
+      const int64_t ind1 = static_cast<int64_t>(rd_le64(di + 0xD0));
+      std::vector<uint8_t> ib1(bsize_);
+      if (ind1 > 0) {
+        if (!read_frag_checked(ind1, ib1.data(), bsize_, err))
+          return false;
+        for (uint32_t i = 0; i < ppb && frags.size() < need; ++i)
+          push_frag(static_cast<int64_t>(rd_le64(ib1.data() + i * 8)));
+      } else {
+        for (uint32_t i = 0; i < ppb && frags.size() < need; ++i)
+          push_frag(0);
+      }
+    }
+    if (frags.size() < need) {
+      const int64_t ind2 = static_cast<int64_t>(rd_le64(di + 0xD8));
+      std::vector<uint8_t> ib2(bsize_), ib1(bsize_);
+      if (ind2 > 0) {
+        if (!read_frag_checked(ind2, ib2.data(), bsize_, err))
+          return false;
+        for (uint32_t i = 0; i < ppb && frags.size() < need; ++i) {
+          const int64_t p1 = static_cast<int64_t>(rd_le64(ib2.data() + i * 8));
+          if (p1 <= 0) {
+            for (uint32_t j = 0; j < ppb && frags.size() < need; ++j)
+              push_frag(0);
+            continue;
+          }
+          if (!read_frag_checked(p1, ib1.data(), bsize_, err))
+            return false;
+          for (uint32_t j = 0; j < ppb && frags.size() < need; ++j)
+            push_frag(static_cast<int64_t>(rd_le64(ib1.data() + j * 8)));
+        }
+      } else {
+        for (uint64_t i = 0; i < static_cast<uint64_t>(ppb) * ppb && frags.size() < need; ++i)
+          push_frag(0);
+      }
+    }
+    if (frags.size() < need) {
+      const int64_t ind3 = static_cast<int64_t>(rd_le64(di + 0xE0));
+      if (ind3 > 0) {
+        std::vector<uint8_t> ib3(bsize_), ib2(bsize_), ib1(bsize_);
+        if (!read_frag_checked(ind3, ib3.data(), bsize_, err))
+          return false;
+        for (uint32_t k = 0; k < ppb && frags.size() < need; ++k) {
+          const int64_t p2 = static_cast<int64_t>(rd_le64(ib3.data() + k * 8));
+          if (p2 <= 0) {
+            for (uint64_t i = 0; i < static_cast<uint64_t>(ppb) * ppb && frags.size() < need; ++i)
+              push_frag(0);
+            continue;
+          }
+          if (!read_frag_checked(p2, ib2.data(), bsize_, err))
+            return false;
+          for (uint32_t i = 0; i < ppb && frags.size() < need; ++i) {
+            const int64_t p1 = static_cast<int64_t>(rd_le64(ib2.data() + i * 8));
+            if (p1 <= 0) {
+              for (uint32_t j = 0; j < ppb && frags.size() < need; ++j)
+                push_frag(0);
+              continue;
+            }
+            if (!read_frag_checked(p1, ib1.data(), bsize_, err))
+              return false;
+            for (uint32_t j = 0; j < ppb && frags.size() < need; ++j)
+              push_frag(static_cast<int64_t>(rd_le64(ib1.data() + j * 8)));
+          }
+        }
+      } else {
+        const uint64_t span3 = static_cast<uint64_t>(ppb) * ppb * ppb;
+        for (uint64_t i = 0; i < span3 && frags.size() < need; ++i)
+          push_frag(0);
+      }
+    }
+    return frags.size() == need;
+  }
+
+  bool read_range(const std::vector<int64_t> &frags, uint64_t file_size,
+                  uint64_t off, uint8_t *dst, size_t len) {
+    if (off > file_size || len > file_size - off)
+      return false;
+    size_t done = 0;
+    while (done < len) {
+      const uint64_t cur = off + done;
+      const size_t bidx = static_cast<size_t>(cur / bsize_);
+      const size_t boff = static_cast<size_t>(cur % bsize_);
+      if (bidx >= frags.size())
+        return false;
+      const size_t take = std::min<size_t>(bsize_ - boff, len - done);
+      if (frags[bidx] <= 0) {
+        std::memset(dst + done, 0, take);
+      } else {
+        uint64_t src_off = 0;
+        if (!mul_u64_checked(static_cast<uint64_t>(frags[bidx]), fsize_, src_off) ||
+            src_off > UINT64_MAX - boff ||
+            !src_.read(src_off + boff, dst + done, take)) {
+          return false;
+        }
+      }
+      done += take;
+    }
+    return true;
+  }
 
   const Ufs2Entry *find_icase(const std::string &rel) const {
     for (const auto &e : entries_) {
@@ -1103,27 +1252,27 @@ Ps5ImageInspectResult inspect_source(ByteSource &src, int depth,
       res.ok = res.meta.valid;
       return res;
     }
-    // Check if UFS2 wraps an inner .exfat / .ffpfsc image (<256MB in-mem or temp)
+    // Check if UFS2 wraps an inner .exfat / .ffpfsc image using zero-temp streaming
     for (const auto &e : rd.entries()) {
       if (!e.is_dir && (ends_with_icase(e.path, ".exfat") ||
                         ends_with_icase(e.path, ".ffpfsc"))) {
-        const std::string tmp_img = "/tmp/maxhen_ufs2_insp.img";
-        std::atomic<bool> c{false};
-        uint64_t db = 0;
-        if (rd.extract_entry_to_file(e, tmp_img, nullptr, db, e.size, c,
-                                     res.error)) {
-          const int tfd = ::open(tmp_img.c_str(), O_RDONLY);
-          struct stat tst {};
-          if (tfd >= 0 && ::fstat(tfd, &tst) == 0) {
-            FdSource inner(tfd, static_cast<uint64_t>(tst.st_size));
-            res = inspect_source(inner, depth + 1, out_icon_png);
-            res.format = Ps5ImageFormat::Ufs2;
-            res.image_size = src.size();
+        std::vector<int64_t> frags;
+        if (!rd.collect_inode_frags(e.ino, e.size, frags, res.error))
+          return res;
+        struct Ufs2WrapSource final : public ByteSource {
+          Ufs2Reader &rd_;
+          std::vector<int64_t> frags_;
+          uint64_t sz_;
+          Ufs2WrapSource(Ufs2Reader &r, std::vector<int64_t> f, uint64_t s)
+              : rd_(r), frags_(std::move(f)), sz_(s) {}
+          uint64_t size() const override { return sz_; }
+          bool read(uint64_t off, uint8_t *dst, size_t len) override {
+            return rd_.read_range(frags_, sz_, off, dst, len);
           }
-          if (tfd >= 0)
-            ::close(tfd);
-        }
-        (void)::unlink(tmp_img.c_str());
+        } inner(rd, std::move(frags), e.size);
+        res = inspect_source(inner, depth + 1, out_icon_png);
+        res.format = Ps5ImageFormat::Ufs2;
+        res.image_size = src.size();
         return res;
       }
     }
@@ -1300,6 +1449,144 @@ bool extract_ps5_image_to_dir(const std::string &image_path,
   }
   ::close(fd);
   return ok;
+}
+
+std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
+                                                        std::string &err_out) {
+  struct SessionImpl final : public Ps5ImageSession {
+    int fd = -1;
+    // Destroy items & owned_sources before readers (reverse declaration order).
+    std::vector<std::unique_ptr<ExfatReader>> owned_exfat;
+    std::vector<std::unique_ptr<Ufs2Reader>> owned_ufs2;
+    std::vector<std::unique_ptr<ByteSource>> owned_sources;
+    std::vector<Ps5ImageStreamEntry> items;
+    ~SessionImpl() override {
+      items.clear();
+      owned_sources.clear();
+      owned_exfat.clear();
+      owned_ufs2.clear();
+      if (fd >= 0)
+        ::close(fd);
+    }
+    const std::vector<Ps5ImageStreamEntry> &entries() const override {
+      return items;
+    }
+  };
+
+  struct Ufs2ChildSource final : public ByteSource {
+    Ufs2Reader *rd;
+    std::vector<int64_t> frags;
+    uint64_t sz;
+    Ufs2ChildSource(Ufs2Reader *r, std::vector<int64_t> f, uint64_t s)
+        : rd(r), frags(std::move(f)), sz(s) {}
+    uint64_t size() const override { return sz; }
+    bool read(uint64_t off, uint8_t *dst, size_t len) override {
+      return rd->read_range(frags, sz, off, dst, len);
+    }
+  };
+
+  const int fd = ::open(path.c_str(), O_RDONLY);
+  if (fd < 0) {
+    err_out = "Cannot open image file";
+    return nullptr;
+  }
+  struct stat st {};
+  if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+    ::close(fd);
+    err_out = "Not a regular file";
+    return nullptr;
+  }
+  auto sess = std::make_unique<SessionImpl>();
+  sess->fd = fd;
+  auto root_src =
+      std::make_unique<FdSource>(fd, static_cast<uint64_t>(st.st_size));
+  ByteSource *cur = root_src.get();
+  sess->owned_sources.push_back(std::move(root_src));
+
+  for (int depth = 0; depth < 4; ++depth) {
+    const Ps5ImageFormat fmt = detect_from_source(*cur);
+    if (fmt == Ps5ImageFormat::Exfat) {
+      auto ex = std::make_unique<ExfatReader>(*cur);
+      if (!ex->init(err_out))
+        return nullptr;
+      ExfatReader *ex_ptr = ex.get();
+      sess->owned_exfat.push_back(std::move(ex));
+      for (const auto &e : ex_ptr->entries()) {
+        if (e.is_dir) {
+          sess->items.push_back({e.path, 0, true, {}});
+          continue;
+        }
+        auto chains = std::make_shared<std::vector<uint32_t>>();
+        if (!ex_ptr->resolve_clusters(e, *chains, err_out))
+          return nullptr;
+        const uint64_t fsz = e.size;
+        sess->items.push_back(
+            {e.path, fsz, false,
+             [ex_ptr, chains, fsz](uint64_t off, uint8_t *dst, size_t len) {
+               return ex_ptr->read_range(*chains, fsz, off, dst, len);
+             }});
+      }
+      return sess;
+    }
+    if (fmt == Ps5ImageFormat::Pfs) {
+      PfscStream pfsc;
+      if (!open_ffpfsc_payload(*cur, pfsc, err_out))
+        return nullptr;
+      auto next_src = std::make_unique<PfscByteSource>(std::move(pfsc));
+      cur = next_src.get();
+      sess->owned_sources.push_back(std::move(next_src));
+      continue;
+    }
+    if (fmt == Ps5ImageFormat::Ufs2) {
+      auto u2 = std::make_unique<Ufs2Reader>(*cur);
+      if (!u2->init(err_out))
+        return nullptr;
+      if (!u2->find_icase("sce_sys/param.json")) {
+        const Ufs2Entry *wrapped = nullptr;
+        for (const auto &e : u2->entries()) {
+          if (!e.is_dir && (ends_with_icase(e.path, ".exfat") ||
+                            ends_with_icase(e.path, ".ffpfsc"))) {
+            wrapped = &e;
+            break;
+          }
+        }
+        if (wrapped) {
+          std::vector<int64_t> frags;
+          if (!u2->collect_inode_frags(wrapped->ino, wrapped->size, frags,
+                                       err_out))
+            return nullptr;
+          auto next_src = std::make_unique<Ufs2ChildSource>(
+              u2.get(), std::move(frags), wrapped->size);
+          sess->owned_ufs2.push_back(std::move(u2));
+          cur = next_src.get();
+          sess->owned_sources.push_back(std::move(next_src));
+          continue;
+        }
+      }
+      Ufs2Reader *u2_ptr = u2.get();
+      sess->owned_ufs2.push_back(std::move(u2));
+      for (const auto &e : u2_ptr->entries()) {
+        if (e.is_dir) {
+          sess->items.push_back({e.path, 0, true, {}});
+          continue;
+        }
+        auto frags = std::make_shared<std::vector<int64_t>>();
+        if (!u2_ptr->collect_inode_frags(e.ino, e.size, *frags, err_out))
+          return nullptr;
+        const uint64_t fsz = e.size;
+        sess->items.push_back(
+            {e.path, fsz, false,
+             [u2_ptr, frags, fsz](uint64_t off, uint8_t *dst, size_t len) {
+               return u2_ptr->read_range(*frags, fsz, off, dst, len);
+             }});
+      }
+      return sess;
+    }
+    err_out = "Unrecognized PS5 image format";
+    return nullptr;
+  }
+  err_out = "Nested container depth exceeded";
+  return nullptr;
 }
 
 } // namespace max::daemon::ps5_pkg

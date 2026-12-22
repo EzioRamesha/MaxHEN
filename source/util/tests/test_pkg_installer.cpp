@@ -671,6 +671,24 @@ int test_ps5_image_reader_exfat_ufs2_pfsc(void) {
     (void)::rmdir(pf_dir.c_str());
   }
 
+  // Zero-temp direct image-to-PKG streaming tests (exFAT, UFS2, FFPFSC)
+  for (const auto &pair : std::vector<std::pair<std::string, const char *>>{
+           {exfat_path, "Img Game"},
+           {ufs2_path, "UFS2 Game"},
+           {pfsc_path, "Img Game"}}) {
+    const std::string zpkg = root + "/direct.pkg";
+    max::daemon::ps5_pkg::Ps5PkgBuildOptions zopts{};
+    zopts.source_dir = pair.first;
+    zopts.output_path = zpkg;
+    zopts.deterministic_zero_seed = true;
+    const auto zres = max::daemon::ps5_pkg::build_ps5_fpkg(zopts, nullptr, cancel);
+    TEST_ASSERT_TRUE(zres.ok);
+    const auto zmeta = max::daemon::read_pkg_metadata_any(zpkg);
+    TEST_ASSERT_TRUE(zmeta.valid);
+    TEST_ASSERT_STREQ(pair.second, zmeta.title.c_str());
+    (void)::unlink(zpkg.c_str());
+  }
+
   (void)::unlink(out_pkg.c_str());
   (void)::unlink((out_dir + "/eboot.bin").c_str());
   (void)::unlink((out_dir + "/sce_sys/param.json").c_str());
@@ -862,6 +880,40 @@ int test_ps5_pkg_builder_v2_fself_keystone_ublock(void) {
   TEST_ASSERT_TRUE(meta.valid);
   TEST_ASSERT_STREQ("Overridden Game", meta.title.c_str());
   TEST_ASSERT_STREQ("03.210.000", meta.version.c_str());
+
+  // Verify license.dat (0x0400, 0x400 bytes) & playgo-scenario.json (0x3000) in CNT
+  {
+    bool found_lic = false, found_scen = false;
+    FILE *pf = std::fopen(out_pkg.c_str(), "rb");
+    TEST_ASSERT_TRUE(pf != nullptr);
+    uint8_t fih[0x100]{};
+    TEST_ASSERT_EQ_U64(sizeof(fih), std::fread(fih, 1, sizeof(fih), pf));
+    uint64_t cnt_start = 0;
+    std::memcpy(&cnt_start, fih + 0x58, 8);
+    std::fseek(pf, static_cast<long>(cnt_start), SEEK_SET);
+    uint8_t hdr[0x100]{};
+    TEST_ASSERT_EQ_U64(sizeof(hdr), std::fread(hdr, 1, sizeof(hdr), pf));
+    auto be32 = [](const uint8_t *p) {
+      return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) |
+             (uint32_t(p[2]) << 8) | uint32_t(p[3]);
+    };
+    const uint32_t entry_count = be32(hdr + 0x10);
+    const uint32_t table_off = be32(hdr + 0x18);
+    std::fseek(pf, static_cast<long>(cnt_start + table_off), SEEK_SET);
+    for (uint32_t i = 0; i < entry_count; ++i) {
+      uint8_t ent[32]{};
+      TEST_ASSERT_EQ_U64(32u, std::fread(ent, 1, 32u, pf));
+      const uint32_t eid = be32(ent);
+      const uint32_t esz = be32(ent + 0x14);
+      if (eid == 0x0400u && esz == 0x400u)
+        found_lic = true;
+      if (eid == 0x3000u && esz > 0)
+        found_scen = true;
+    }
+    std::fclose(pf);
+    TEST_ASSERT_TRUE(found_lic);
+    TEST_ASSERT_TRUE(found_scen);
+  }
 
   // Verify source eboot.bin on disk was NOT mutated
   FILE *ef = std::fopen((root + "/eboot.bin").c_str(), "rb");

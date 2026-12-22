@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,24 @@ bool extract_ps5_image_icon_png(const std::string &path,
 using Ps5ImageProgressCb = std::function<void(
     const std::string &stage, uint64_t done_bytes, uint64_t total_bytes,
     const std::string &current_file)>;
+
+struct Ps5ImageStreamEntry {
+  std::string rel_path;
+  uint64_t size = 0;
+  bool is_dir = false;
+  std::function<bool(uint64_t off, uint8_t *dst, size_t len)> read_at;
+};
+
+class Ps5ImageSession {
+public:
+  virtual ~Ps5ImageSession() = default;
+  virtual const std::vector<Ps5ImageStreamEntry> &entries() const = 0;
+};
+
+/// Open a PS5 image (.exfat, .ffpkg, .ffpfs, .ffpfsc) for zero-temp random-access
+/// streaming directly into build_ps5_fpkg().
+std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
+                                                        std::string &err_out);
 
 bool extract_ps5_image_to_dir(const std::string &image_path,
                               const std::string &dest_dir,

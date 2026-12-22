@@ -1,5 +1,6 @@
 #include "http_routes_internal.hpp"
 
+#include "archive_manager.hpp"
 #include "daemon_gdrive.hpp"
 #include "daemon_klog.hpp"
 #include "daemon_mem_scan.hpp"
@@ -587,6 +588,22 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
     if (S_ISREG(st.st_mode)) {
+      if (is_supported_archive_path(dir_path)) {
+        const size_t sl = dir_path.find_last_of('/');
+        const std::string fname =
+            (sl == std::string::npos) ? dir_path : dir_path.substr(sl + 1);
+        send_json(rq.fd, 200,
+                  std::string("{\"ok\":true,\"format\":\"archive\",\"title\":\"") +
+                      json_escape(fname) +
+                      "\",\"title_id\":\"\",\"content_id\":\"\",\"version\":\"\"" +
+                      ",\"has_icon\":false,\"eboot_status\":\"archive\"" +
+                      ",\"has_keystone\":true,\"has_dds\":false" +
+                      ",\"out_free_bytes\":" + std::to_string(out_free) +
+                      ",\"temp_free_bytes\":" + std::to_string(tmp_free) +
+                      ",\"bytes\":" + std::to_string(st.st_size) +
+                      ",\"files\":1}");
+        return;
+      }
       const auto img = max::daemon::ps5_pkg::inspect_ps5_image(dir_path);
       if (!img.ok) {
         send_json(rq.fd, 400,
@@ -603,7 +620,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
                     "\",\"has_icon\":" + (img.has_icon ? "true" : "false") +
                     ",\"eboot_status\":\"image\",\"has_keystone\":true,\"has_dds\":false" +
                     ",\"out_free_bytes\":" + std::to_string(out_free) +
-                    ",\"temp_free_bytes\":" + std::to_string(tmp_free) +
+                    ",\"temp_free_bytes\":0" +
                     ",\"bytes\":" + std::to_string(img.image_size) +
                     ",\"files\":1}");
       return;
@@ -685,6 +702,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
   });
   (void)api.register_route("POST", "/api/pkgs/build", [](const HttpRequest &rq) {
     std::string source_dir, output_path, content_id, title_ov, version_ov;
+    std::string archive_password;
     std::string passcode = "00000000000000000000000000000000";
     bool auto_install = false;
     bool delete_after_install = false;
@@ -703,16 +721,21 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
     bool src_is_image = false;
+    bool src_is_archive = false;
     uint64_t est_bytes = 0;
     if (S_ISREG(src_st.st_mode)) {
-      if (max::daemon::ps5_pkg::detect_ps5_image_format(source_dir) ==
+      if (max::daemon::ps5_pkg::detect_ps5_image_format(source_dir) !=
           max::daemon::ps5_pkg::Ps5ImageFormat::Unknown) {
+        src_is_image = true;
+        est_bytes = static_cast<uint64_t>(src_st.st_size);
+      } else if (is_supported_archive_path(source_dir)) {
+        src_is_archive = true;
+        est_bytes = static_cast<uint64_t>(src_st.st_size);
+      } else {
         send_json(rq.fd, 400,
-                  "{\"ok\":false,\"message\":\"Unsupported PS5 image format (expected .exfat, .ffpkg, .ffpfs, or .ffpfsc)\"}");
+                  "{\"ok\":false,\"message\":\"Unsupported file (expected .exfat, .ffpkg, .ffpfs, .ffpfsc, or archive)\"}");
         return;
       }
-      src_is_image = true;
-      est_bytes = static_cast<uint64_t>(src_st.st_size);
     } else if (S_ISDIR(src_st.st_mode)) {
       struct stat param_st {};
       const std::string param_path = source_dir + "/sce_sys/param.json";
@@ -730,6 +753,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_string(rq.body, "content_id", content_id);
     (void)extract_json_string(rq.body, "title", title_ov);
     (void)extract_json_string(rq.body, "version", version_ov);
+    (void)extract_json_string(rq.body, "archive_password", archive_password);
     std::string pc_tmp;
     if (extract_json_string(rq.body, "passcode", pc_tmp) && !pc_tmp.empty())
       passcode = pc_tmp;
@@ -742,7 +766,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_bool(rq.body, "auto_sign_elf", auto_sign_elf);
     (void)extract_json_bool(rq.body, "auto_keystone", auto_keystone);
 
-    // Pre-flight free space check on output directory (and /data/MaxHEN for image staging).
+    // Pre-flight free space check on output directory (and /data/MaxHEN for archive staging).
     {
       auto check_free = [](const std::string &p) -> uint64_t {
         std::string cur = p;
@@ -759,16 +783,18 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
         return UINT64_MAX;
       };
       const uint64_t out_free = check_free(output_path);
-      if (out_free < est_bytes + 8ULL * 1024 * 1024) {
+      if (out_free < 8ULL * 1024 * 1024 ||
+          out_free - 8ULL * 1024 * 1024 < est_bytes) {
         send_json(rq.fd, 400,
                   "{\"ok\":false,\"message\":\"Insufficient free space on output drive\"}");
         return;
       }
-      if (src_is_image) {
+      if (src_is_archive) {
         const uint64_t tmp_free = check_free("/data/MaxHEN");
-        if (tmp_free < est_bytes + 16ULL * 1024 * 1024) {
+        if (tmp_free < 16ULL * 1024 * 1024 ||
+            tmp_free - 16ULL * 1024 * 1024 < est_bytes) {
           send_json(rq.fd, 400,
-                    "{\"ok\":false,\"message\":\"Insufficient free space on /data for image staging\"}");
+                    "{\"ok\":false,\"message\":\"Insufficient free space on /data for archive staging\"}");
           return;
         }
       }
@@ -778,14 +804,15 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     item.from = source_dir;
     item.to = output_path;
     item.custom_fn = [source_dir, output_path, content_id, title_ov, version_ov,
-                      passcode, auto_install, delete_after_install,
-                      auto_sign_elf, auto_keystone, src_is_image,
-                      est_bytes](std::string &err) -> bool {
+                      archive_password, passcode, auto_install,
+                      delete_after_install, auto_sign_elf, auto_keystone,
+                      src_is_archive, est_bytes](std::string &err) -> bool {
       std::string effective_src = source_dir;
       std::string stage_dir;
       std::atomic<bool> cancel_bridge{false};
       const uint64_t unit_total = est_bytes > 0 ? est_bytes : 1ULL;
-      const uint64_t weighted_total = src_is_image ? (unit_total * 2ULL) : unit_total;
+      const uint64_t weighted_total =
+          src_is_archive ? (unit_total * 2ULL) : unit_total;
       fs_task_queue().set_totals(weighted_total, 1);
       uint64_t reported_done = 0;
       auto report_weighted = [&](uint64_t phase_base, uint64_t phase_span,
@@ -808,21 +835,63 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
             cur.empty() ? stage : (stage + ": " + cur));
       };
 
-      if (src_is_image) {
+      if (src_is_archive) {
         stage_dir = "/data/MaxHEN/tmp_pkg_build";
         (void)fs_task_queue().remove_recursive(stage_dir);
-        const bool ex_ok = max::daemon::ps5_pkg::extract_ps5_image_to_dir(
-            source_dir, stage_dir,
-            [&](const std::string &stage, uint64_t done, uint64_t total,
-                const std::string &cur) {
-              report_weighted(0, unit_total, done, total, stage, cur);
-            },
-            cancel_bridge, err);
-        if (!ex_ok) {
+        fs_task_queue().set_current_file("Extracting archive...");
+        int ex_files = 0;
+        if (!extract_archive_any({source_dir, stage_dir, archive_password, false},
+                                 ex_files, err, &fs_task_queue())) {
           (void)fs_task_queue().remove_recursive(stage_dir);
           return false;
         }
-        effective_src = stage_dir;
+        reported_done = unit_total;
+        // Locate game root folder or inner PS5 image up to 3 levels deep.
+        auto has_param = [](const std::string &dir) {
+          struct stat pst {};
+          return ::stat((dir + "/sce_sys/param.json").c_str(), &pst) == 0 &&
+                 S_ISREG(pst.st_mode);
+        };
+        std::function<std::string(const std::string &, int)> find_src =
+            [&](const std::string &dir, int depth) -> std::string {
+          if (has_param(dir))
+            return dir;
+          if (depth >= 3)
+            return "";
+          DIR *d = ::opendir(dir.c_str());
+          if (!d)
+            return "";
+          std::string found;
+          struct dirent *de = nullptr;
+          while ((de = ::readdir(d)) != nullptr) {
+            if (std::strcmp(de->d_name, ".") == 0 ||
+                std::strcmp(de->d_name, "..") == 0)
+              continue;
+            const std::string sub = dir + "/" + de->d_name;
+            struct stat sst {};
+            if (::stat(sub.c_str(), &sst) != 0)
+              continue;
+            if (S_ISREG(sst.st_mode) &&
+                max::daemon::ps5_pkg::detect_ps5_image_format(sub) !=
+                    max::daemon::ps5_pkg::Ps5ImageFormat::Unknown) {
+              found = sub;
+              break;
+            }
+            if (S_ISDIR(sst.st_mode)) {
+              found = find_src(sub, depth + 1);
+              if (!found.empty())
+                break;
+            }
+          }
+          ::closedir(d);
+          return found;
+        };
+        effective_src = find_src(stage_dir, 0);
+        if (effective_src.empty()) {
+          (void)fs_task_queue().remove_recursive(stage_dir);
+          err = "Extracted archive does not contain sce_sys/param.json or a PS5 image";
+          return false;
+        }
       }
       max::daemon::ps5_pkg::Ps5PkgBuildOptions opts{};
       opts.source_dir = effective_src;
@@ -833,7 +902,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       opts.passcode = passcode;
       opts.auto_sign_elf = auto_sign_elf;
       opts.auto_keystone = auto_keystone;
-      const uint64_t build_base = src_is_image ? unit_total : 0ULL;
+      const uint64_t build_base = src_is_archive ? unit_total : 0ULL;
       const auto res = max::daemon::ps5_pkg::build_ps5_fpkg(
           opts,
           [&](const std::string &stage, uint64_t done, uint64_t total,

@@ -9,6 +9,7 @@
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz.h"
 #include "ps5_dds_encoder.hpp"
+#include "ps5_image_reader.hpp"
 #include "ps5_pkg_crypto.hpp"
 
 #include <algorithm>
@@ -565,6 +566,7 @@ struct SourceItem {
   uint64_t size = 0;
   bool is_module = false;
   std::vector<uint8_t> inline_data;
+  std::function<bool(uint64_t off, uint8_t *dst, size_t len)> stream_read;
 };
 
 std::string fold_ascii_lower(const std::string &s) {
@@ -673,7 +675,7 @@ bool collect_tree(const std::string &root, const std::string &rel_prefix,
       }
     } else if (S_ISREG(st.st_mode)) {
       const uint64_t sz = static_cast<uint64_t>(st.st_size);
-      files.push_back({rel, abs, sz, is_module_file(abs, sz), {}});
+      files.push_back({rel, abs, sz, is_module_file(abs, sz), {}, {}});
     }
   }
   ::closedir(d);
@@ -691,6 +693,7 @@ struct InnerFilePlan {
   bool is_exec = false;
   bool in_sce_sys = false;
   std::vector<uint8_t> inline_data;
+  std::function<bool(uint64_t off, uint8_t *dst, size_t len)> stream_read;
 };
 
 struct InnerDir;
@@ -1178,7 +1181,8 @@ bool plan_inner_image(const std::vector<SourceItem> &ordered_items,
                          afid_order[i]->logical_offset,
                          afid_order[i]->is_exec,
                          afid_order[i]->in_sce_sys(),
-                         ordered_items[i].inline_data});
+                         ordered_items[i].inline_data,
+                         ordered_items[i].stream_read});
   }
   out.data_end = data_end;
   out.metadata_offset = sb_block * kBlockSize;
@@ -1885,10 +1889,47 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
     return res;
   }
 
-  report("Scanning folder", 0, 0, opts.source_dir);
+  report("Scanning source", 0, 0, opts.source_dir);
   std::vector<std::string> raw_dirs;
   std::vector<SourceItem> raw_files;
-  if (!collect_tree(opts.source_dir, "", raw_dirs, raw_files)) {
+  std::unique_ptr<Ps5ImageSession> img_session;
+  struct stat src_st {};
+  if (::stat(opts.source_dir.c_str(), &src_st) != 0) {
+    res.error = "Cannot access source path";
+    return res;
+  }
+  if (S_ISREG(src_st.st_mode)) {
+    img_session = open_ps5_image_session(opts.source_dir, res.error);
+    if (!img_session)
+      return res;
+    for (const auto &e : img_session->entries()) {
+      if (e.rel_path.empty())
+        continue;
+      const size_t sl = e.rel_path.find_last_of('/');
+      const std::string base =
+          (sl == std::string::npos) ? e.rel_path : e.rel_path.substr(sl + 1);
+      if (is_fs_junk_name(base.c_str()))
+        continue;
+      if (e.rel_path == "entitlements.txt" ||
+          e.rel_path == "entitlement_key.dat" ||
+          e.rel_path == "decrypted" ||
+          e.rel_path.rfind("decrypted/", 0) == 0)
+        continue;
+      if (e.is_dir) {
+        raw_dirs.push_back(e.rel_path);
+      } else {
+        bool mod = false;
+        if (e.size >= 4 && e.read_at) {
+          uint8_t m[4]{};
+          if (e.read_at(0, m, 4)) {
+            const uint32_t v = rd_le32(m);
+            mod = (v == 0x1D3D154Fu || v == 0xEEF51454u || v == 0x464C457Fu);
+          }
+        }
+        raw_files.push_back({e.rel_path, "", e.size, mod, {}, e.read_at});
+      }
+    }
+  } else if (!collect_tree(opts.source_dir, "", raw_dirs, raw_files)) {
     res.error = "Cannot scan source directory";
     return res;
   }
@@ -1905,8 +1946,21 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
     if (f.rel_path.rfind("sce_sys/", 0) == 0) {
       uint32_t eid = 0;
       if (entry_id_of_sce_sys(f.rel_path.substr(8), eid)) {
-        if (meta_map.find(eid) == meta_map.end())
-          meta_map[eid] = {eid, f.abs_path, f.size, {}};
+        if (meta_map.find(eid) == meta_map.end()) {
+          MetaSource ms{eid, f.abs_path, f.size, {}};
+          if (ms.abs_path.empty() && f.stream_read) {
+            if (f.size > 32ULL * 1024 * 1024) {
+              res.error = "Metadata entry too large: " + f.rel_path;
+              return res;
+            }
+            ms.data.resize(static_cast<size_t>(f.size));
+            if (f.size > 0 && !f.stream_read(0, ms.data.data(), ms.data.size())) {
+              res.error = "Failed reading " + f.rel_path + " from image";
+              return res;
+            }
+          }
+          meta_map[eid] = std::move(ms);
+        }
         continue;
       }
       if (f.rel_path == "sce_sys/imagedigs.dat")
@@ -1923,8 +1977,9 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
     return res;
   }
 
-  std::vector<uint8_t> param_bytes;
-  if (!read_file_all(meta_map[kIdParamJson].abs_path, param_bytes)) {
+  std::vector<uint8_t> param_bytes = meta_map[kIdParamJson].data;
+  if (param_bytes.empty() &&
+      !read_file_all(meta_map[kIdParamJson].abs_path, param_bytes)) {
     res.error = "Cannot read sce_sys/param.json";
     return res;
   }
@@ -2005,13 +2060,20 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
   // Auto-sign loose unencrypted 64-bit ELFs (\x7FELF) to PS5 FSELF in memory.
   if (opts.auto_sign_elf) {
     for (auto &it : inner_items) {
-      if (!it.is_module || !it.inline_data.empty() || it.abs_path.empty() ||
+      if (!it.is_module || !it.inline_data.empty() ||
           it.size > 128ULL * 1024 * 1024) {
         continue;
       }
       std::vector<uint8_t> elf_bytes;
-      if (read_file_all(it.abs_path, elf_bytes) &&
-          is_raw_elf_bytes(elf_bytes.data(), elf_bytes.size())) {
+      bool loaded = false;
+      if (!it.abs_path.empty()) {
+        loaded = read_file_all(it.abs_path, elf_bytes);
+      } else if (it.stream_read) {
+        elf_bytes.resize(static_cast<size_t>(it.size));
+        loaded = (it.size == 0) ||
+                 it.stream_read(0, elf_bytes.data(), elf_bytes.size());
+      }
+      if (loaded && is_raw_elf_bytes(elf_bytes.data(), elf_bytes.size())) {
         std::vector<uint8_t> fself_bytes;
         if (make_ps5_fself(elf_bytes, fself_bytes)) {
           it.inline_data = std::move(fself_bytes);
@@ -2029,7 +2091,7 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
     if (!has_ks) {
       auto ks = create_ps5_keystone(opts.passcode);
       inner_items.push_back(
-          {"sce_sys/keystone", "", ks.size(), false, std::move(ks)});
+          {"sce_sys/keystone", "", ks.size(), false, std::move(ks), {}});
     }
   }
 
@@ -2054,7 +2116,7 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
     const std::string pfs_ver = normalize_pfs_content_version(content_ver);
     std::vector<uint8_t> ver_bytes(pfs_ver.begin(), pfs_ver.end());
     inner_items.push_back({"sce_sys/pfs-version.dat", "", ver_bytes.size(),
-                           false, std::move(ver_bytes)});
+                           false, std::move(ver_bytes), {}});
   }
 
   // Convert PNG media (icon0/pic0/pic1/pic2 + localized variants) to BC7 DDS
@@ -2200,6 +2262,9 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
               return true;
             },
             pf.rel_path);
+      } else if (pf.stream_read) {
+        ok = emit_segment(pf.logical_offset, pf.size, raw, pf.stream_read,
+                          pf.rel_path);
       } else {
         const int sfd = ::open(pf.abs_path.c_str(), O_RDONLY);
         if (sfd < 0) {
@@ -2318,6 +2383,51 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
   if (meta_map.find(kIdPlayGoChunk) == meta_map.end()) {
     auto ch = make_playgo_chunk(cid, stored_size, mount_sz - stored_size);
     meta_map[kIdPlayGoChunk] = {kIdPlayGoChunk, "", ch.size(), std::move(ch)};
+  } else {
+    // Patch existing plgx mchunk_attrs table so physical image sizes match rebuilt PFS.
+    auto &pg = meta_map[kIdPlayGoChunk].data;
+    if (pg.size() >= 0xE0u && std::memcmp(pg.data(), "plgx", 4) == 0) {
+      const uint32_t mchunk_off = rd_le32(pg.data() + 0xD8);
+      const uint32_t mchunk_sz = rd_le32(pg.data() + 0xDC);
+      const uint32_t nchunks = mchunk_sz / 0x20u;
+      if (nchunks >= 1 &&
+          static_cast<uint64_t>(mchunk_off) + static_cast<uint64_t>(mchunk_sz) <=
+              pg.size()) {
+        if (nchunks == 1) {
+          wr_le64(pg.data() + mchunk_off + 0x08u, stored_size);
+          wr_le64(pg.data() + mchunk_off + 0x10u, stored_size);
+          wr_le64(pg.data() + mchunk_off + 0x18u, mount_sz - stored_size);
+        } else {
+          for (uint32_t c = 0; c < nchunks; ++c) {
+            const size_t at = static_cast<size_t>(mchunk_off) +
+                              static_cast<size_t>(c) * 0x20u;
+            const uint64_t off_val = rd_le64(pg.data() + at);
+            const uint64_t img_off = rd_le64(pg.data() + at + 0x08u);
+            const uint64_t req_sz = rd_le64(pg.data() + at + 0x10u);
+            if (off_val > stored_size)
+              wr_le64(pg.data() + at, stored_size);
+            if (img_off > stored_size)
+              wr_le64(pg.data() + at + 0x08u, stored_size);
+            if (req_sz > stored_size)
+              wr_le64(pg.data() + at + 0x10u, stored_size);
+            if (c + 1 == nchunks) {
+              wr_le64(pg.data() + at + 0x08u, stored_size);
+              wr_le64(pg.data() + at + 0x10u, stored_size);
+              wr_le64(pg.data() + at + 0x18u, mount_sz - stored_size);
+            }
+          }
+        }
+      }
+    }
+  }
+  if (is_app_pkg && meta_map.find(0x0400u) == meta_map.end()) {
+    // Generate minimal 0x400-byte debug license.dat if missing.
+    std::vector<uint8_t> lic(0x400u, 0);
+    std::memcpy(lic.data(), "PS5L", 4);
+    wr_be32(lic.data() + 0x04u, 0x00010000u);
+    std::memcpy(lic.data() + 0x20u, cid.data(), std::min<size_t>(cid.size(), 36));
+    lic[0x56u] = upgradable ? 2u : 3u; // 2=upgradable, 3=standard (CHANGES.md)
+    meta_map[0x0400u] = {0x0400u, "", lic.size(), std::move(lic)};
   }
   if (meta_map.find(kIdPlayGoHashTable) == meta_map.end()) {
     auto ht = make_playgo_hash_table(pg_fcount / 2u);

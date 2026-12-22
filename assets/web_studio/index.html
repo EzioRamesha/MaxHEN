@@ -1400,11 +1400,15 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
   <div class="card" style="max-width:560px;width:100%;display:flex;flex-direction:column;gap:10px;max-height:90vh;overflow:auto">
     <h2 style="margin:0"><span>🛠️ PS5 FPKG Builder</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closePkgBuildModal()">✕</button></h2>
     <div style="display:flex;flex-direction:column;gap:6px">
-      <label class="sub">1. Game Folder or Image (.exfat / .ffpkg / .ffpfs / .ffpfsc)</label>
+      <label class="sub">1. Game Folder, Image (.exfat / .ffpkg / .ffpfs / .ffpfsc), or Archive (.zip / .rar / .7z / .tar / .tar.gz)</label>
       <div class="row" style="gap:6px">
         <input id="pbSrcInput" type="text" placeholder="/mnt/usb0/PPSA12345 or game.ffpfsc" style="flex:1">
         <button type="button" class="btn sec" style="padding:6px 9px;font-size:12px" title="Use current File Manager folder" onclick="if(typeof fmPath==='string'&&fmPath){$('pbSrcInput').value=fmPath;setPbOutDrive('/data/MaxHEN/pkgs');inspectPbFolder();}">📂 Current</button>
         <button type="button" class="btn sec" style="padding:6px 10px;font-size:12px" id="pbInspectBtn">🔍 Inspect</button>
+      </div>
+      <div id="pbArchPassRow" class="hidden" style="display:flex;gap:8px;align-items:center">
+        <label class="sub" style="white-space:nowrap">🔑 Archive Password</label>
+        <input id="pbArchPassInput" type="password" placeholder="Optional (for encrypted RAR/7z/ZIP)" style="flex:1;font-size:12px">
       </div>
     </div>
     <div id="pbInfoCard" class="hidden" style="display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
@@ -2261,6 +2265,7 @@ function fmRender(p){
     }
     if(!e.dir && /\.(zip|7z|rar|tar|tgz|001)$/i.test(e.name) || (!e.dir && /\.tar\.gz$/i.test(e.name))){
       act.appendChild(mkBtn("📦 Extract","btn","Extract Here / Extract To... (ZIP, 7Z, RAR, TAR, multi-part, password)",()=>openExtractModal(full,pn.cur,e.name)));
+      if(!isNtfsPath(full))act.appendChild(mkBtn("🛠️ FPKG","btn sec","Extract & build PS5 .pkg from this archive",()=>openPkgBuildModal(full)));
     }
     if(!e.dir && /\.(exfat|ffpkg|ffpfs|ffpfsc)$/i.test(e.name) && !isNtfsPath(full)){
       act.appendChild(mkBtn("🛠️ FPKG","btn","Build PS5 .pkg from this image",()=>openPkgBuildModal(full)));
@@ -3245,7 +3250,7 @@ function renderPbDriveBtns(){
 function closePkgBuildModal(){$("pkgBuildModal").classList.add("hidden");}
 function setPbOutDrive(root){
   const src=$("pbSrcInput").value.trim().replace(/\/+$/,"");
-  const base=((src.split("/").pop()||"game").replace(/\.(exfat|ffpkg|ffpfs|ffpfsc)$/i,""))+".pkg";
+  const base=((src.split("/").pop()||"game").replace(/\.(part\d+\.rar|rar|zip\.\d+|zip|7z\.\d+|7z|tar\.gz|tgz|tar|001|exfat|ffpkg|ffpfs|ffpfsc)$/i,""))+".pkg";
   $("pbOutInput").value=fmJoin(root,base);
 }
 async function inspectPbFolder(){
@@ -3276,7 +3281,16 @@ async function inspectPbFolder(){
     const enough=d.out_free_bytes>=d.bytes+8*1024*1024;
     badges.push(b((enough?"✓ ":"⚠ ")+"Out free: "+fmtBytes(d.out_free_bytes),enough,false));
   }
-  if(d.format&&d.temp_free_bytes>0){
+  if(d.format==="archive"){
+    badges.push(b("📦 Archive → auto-extract + build",false,true));
+    $("pbArchPassRow").classList.remove("hidden");
+  }else{
+    $("pbArchPassRow").classList.add("hidden");
+  }
+  if(d.format&&d.format!=="archive"){
+    badges.push(b("⚡ Zero-temp direct stream",true,false));
+  }
+  if(d.format==="archive"&&d.temp_free_bytes>0){
     const enoughT=d.temp_free_bytes>=d.bytes+16*1024*1024;
     badges.push(b((enoughT?"✓ ":"⚠ ")+"Stage free: "+fmtBytes(d.temp_free_bytes),enoughT,false));
   }
@@ -3290,6 +3304,8 @@ function openPkgBuildModal(srcPath){
   $("pbCidInput").value="";
   $("pbTitleInput").value="";
   $("pbVerInput").value="";
+  $("pbArchPassInput").value="";
+  $("pbArchPassRow").classList.add("hidden");
   $("pbInfoCard").classList.add("hidden");
   $("pbAutoSign").checked=true;
   $("pbAutoKeystone").checked=true;
@@ -3313,8 +3329,9 @@ $("pbStartBtn").onclick=async()=>{
   const auto_keystone=$("pbAutoKeystone").checked;
   const auto_install=$("pbAutoInst").checked;
   const delete_after_install=$("pbDelAfter").checked;
+  const archive_password=$("pbArchPassInput").value;
   if(!source_dir||!output_path)return toast("Source folder and output .pkg path required");
-  const r=await fetch("/api/pkgs/build",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_dir,output_path,content_id,title,version,passcode,auto_sign_elf,auto_keystone,auto_install,delete_after_install})});
+  const r=await fetch("/api/pkgs/build",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_dir,output_path,content_id,title,version,passcode,archive_password,auto_sign_elf,auto_keystone,auto_install,delete_after_install})});
   const d=await r.json();
   if(!d.ok)return toast(d.message||"Build failed to start");
   lastPkgBuildOut=(auto_install&&delete_after_install)?"":output_path;
