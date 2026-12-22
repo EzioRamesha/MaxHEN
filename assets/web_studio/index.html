@@ -50,13 +50,25 @@ body{
   transition:background-color .25s ease,color .2s ease;
   font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   -webkit-font-smoothing:antialiased;
-  background-color:#03050B;
+  background-color:#02040A;
   background-image:
-    radial-gradient(ellipse 80% 50% at 50% -15%,rgba(56,189,248,.16),transparent 65%),
-    radial-gradient(rgba(148,197,255,.055) 1px,transparent 1px);
-  background-size:100% 100%,28px 28px;
+    radial-gradient(ellipse 90% 55% at 50% -18%,rgba(34,211,238,.20),transparent 62%),
+    radial-gradient(ellipse 60% 45% at 85% 110%,rgba(168,85,247,.16),transparent 65%),
+    radial-gradient(rgba(148,197,255,.07) 1px,transparent 1px);
+  background-size:100% 100%,100% 100%,26px 26px;
 }
-#bgFx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-2;opacity:.75}
+#bgFx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-2;opacity:.92}
+.horizon-grid{
+  position:fixed;left:-15vw;right:-15vw;bottom:-12vh;height:48vh;pointer-events:none;z-index:-1;
+  background-image:
+    linear-gradient(to right,rgba(56,189,248,.10) 1px,transparent 1px),
+    linear-gradient(to bottom,rgba(56,189,248,.10) 1px,transparent 1px);
+  background-size:54px 44px;
+  transform:perspective(520px) rotateX(68deg);
+  mask-image:linear-gradient(to top,rgba(0,0,0,.65) 0%,transparent 85%);
+  -webkit-mask-image:linear-gradient(to top,rgba(0,0,0,.65) 0%,transparent 85%);
+}
+[data-theme="light"] .horizon-grid{opacity:.15}
 [data-theme="light"] #bgFx{opacity:.28}
 [data-theme="light"] body{
   background-color:var(--bg);
@@ -127,12 +139,31 @@ body::after{
 .studio-main{min-width:0}
 .top{
   display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;
-  margin-bottom:20px;padding:13px 18px;border-radius:20px;
-  background:linear-gradient(135deg,rgba(14,22,40,.58),rgba(8,13,26,.68));
-  backdrop-filter:blur(28px) saturate(165%);-webkit-backdrop-filter:blur(28px) saturate(165%);
-  border:1px solid rgba(148,197,255,.14);
-  box-shadow:0 16px 40px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.14);
+  margin-bottom:14px;padding:10px 16px;border-radius:999px;
+  background:linear-gradient(135deg,rgba(10,16,32,.62),rgba(6,10,22,.72));
+  backdrop-filter:blur(28px) saturate(170%);-webkit-backdrop-filter:blur(28px) saturate(170%);
+  border:1px solid rgba(148,197,255,.18);
+  box-shadow:0 16px 44px rgba(0,0,0,.45),0 0 32px var(--glow1),inset 0 1px 0 rgba(255,255,255,.16);
 }
+@media(max-width:960px){.top{border-radius:18px}}
+.hud-hero{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px;
+}
+.hud-gauge{
+  display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:18px;
+  background:linear-gradient(145deg,rgba(12,20,38,.56),rgba(7,12,24,.64));
+  backdrop-filter:blur(22px) saturate(155%);-webkit-backdrop-filter:blur(22px) saturate(155%);
+  border:1px solid rgba(148,197,255,.14);
+  box-shadow:0 10px 28px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.12);
+  transition:transform .35s cubic-bezier(.175,.885,.32,1.275),border-color .2s ease;
+}
+.hud-gauge:hover{transform:translateY(-3px);border-color:var(--accent)}
+.hud-ring{width:46px;height:46px;flex-shrink:0;transform:rotate(-90deg)}
+.hud-ring circle{fill:none;stroke-width:3.5;stroke-linecap:round}
+.hud-ring .bg{stroke:rgba(148,197,255,.14)}
+.hud-ring .fg{stroke:var(--accent);transition:stroke-dashoffset .7s cubic-bezier(.22,1,.36,1);filter:drop-shadow(0 0 6px var(--accent))}
+.hud-val{font-size:15px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.hud-lbl{font-size:11px;color:var(--muted)}
 [data-theme="light"] .top{background:rgba(255,255,255,.84);box-shadow:0 8px 24px rgba(15,23,42,.06)}
 .brand{display:flex;align-items:center;gap:12px}
 .logo{
@@ -183,33 +214,31 @@ body::after{
   color:var(--accent);border-bottom-color:var(--accent);font-weight:600;background:transparent;
 }
 @media(min-width:980px){
-  .studio-shell{display:grid;grid-template-columns:232px minmax(0,1fr);gap:20px;align-items:start}
+  .studio-shell{display:block}
   .tabs{
-    position:sticky;top:16px;flex-direction:column;gap:4px;margin-bottom:0;
-    padding:12px;border-bottom:none;background:rgba(10,16,30,.54);
-    backdrop-filter:blur(28px) saturate(160%);-webkit-backdrop-filter:blur(28px) saturate(160%);
-    border:1px solid rgba(148,197,255,.13);border-radius:22px;
-    box-shadow:0 16px 40px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.12);
+    position:relative;display:flex;flex-direction:row;flex-wrap:nowrap;overflow-x:auto;gap:4px;
+    margin-bottom:18px;padding:7px;border-radius:18px;
+    background:rgba(9,15,28,.62);
+    backdrop-filter:blur(28px) saturate(165%);-webkit-backdrop-filter:blur(28px) saturate(165%);
+    border:1px solid rgba(148,197,255,.15);
+    box-shadow:0 14px 36px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.12);
+    scrollbar-width:none;
   }
-  [data-theme="light"] .tabs{background:rgba(255,255,255,.86)}
   .tab-slider{
-    position:absolute;left:12px;right:12px;top:0;height:36px;border-radius:13px;pointer-events:none;
-    background:linear-gradient(90deg,var(--glow1),rgba(255,255,255,.03));
-    border:1px solid rgba(255,255,255,.14);border-left:3px solid var(--accent);
-    box-shadow:0 6px 20px var(--glow1);
-    transition:transform .32s cubic-bezier(.175,.885,.32,1.275),height .2s ease,opacity .2s ease;
+    position:absolute;top:7px;bottom:7px;left:0;width:110px;border-radius:12px;pointer-events:none;
+    background:linear-gradient(135deg,var(--glow1),rgba(255,255,255,.06));
+    border:1px solid rgba(255,255,255,.20);
+    box-shadow:0 4px 18px var(--glow1);
+    transition:transform .34s cubic-bezier(.175,.885,.32,1.275),width .24s ease;
     z-index:0;
   }
   .tab{
-    position:relative;z-index:1;width:100%;border-bottom:none;border-left:3px solid transparent;
-    border-radius:13px;padding:9px 12px;font-size:13px;
-    transition:color .18s ease,transform .2s cubic-bezier(.175,.885,.32,1.275),background-color .16s ease;
+    position:relative;z-index:1;width:auto;border:none;
+    border-radius:12px;padding:8px 13px;font-size:12.5px;white-space:nowrap;flex-shrink:0;
+    transition:color .18s ease,transform .22s cubic-bezier(.175,.885,.32,1.275);
   }
-  .tab:hover{transform:translateX(3px)}
-  .tab.active{
-    border-bottom-color:transparent;border-left-color:transparent;
-    background:transparent;color:var(--accent);
-  }
+  .tab:hover{transform:translateY(-2px);background:transparent}
+  .tab.active{color:var(--accent);background:transparent}
 }
 @media(max-width:979px){.tab-slider{display:none}}
 .grid{display:grid;grid-template-columns:1fr;gap:var(--gap)}
@@ -392,6 +421,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
 </head>
 <body>
 <canvas id="bgFx" aria-hidden="true"></canvas>
+<div class="horizon-grid" aria-hidden="true"></div>
 <a class="skip-link" href="#mainContent">Skip to content</a>
 <div class="wrap">
   <header class="top">
@@ -434,6 +464,20 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   </header>
 
   <div class="studio-shell">
+  <section class="hud-hero" aria-label="Live Console Telemetry">
+    <div class="hud-gauge">
+      <svg class="hud-ring" viewBox="0 0 40 40"><circle class="bg" cx="20" cy="20" r="16"/><circle id="ringTemp" class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="48"/></svg>
+      <div><div class="hud-val" id="hudTempVal">51°C / 48°C</div><div class="hud-lbl">Core &amp; SoC Thermals</div></div>
+    </div>
+    <div class="hud-gauge">
+      <svg class="hud-ring" viewBox="0 0 40 40"><circle class="bg" cx="20" cy="20" r="16"/><circle id="ringDisk" class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="44"/></svg>
+      <div><div class="hud-val" id="hudDiskVal">274.2 GB Free</div><div class="hud-lbl">NVMe Storage Headroom</div></div>
+    </div>
+    <div class="hud-gauge">
+      <svg class="hud-ring" viewBox="0 0 40 40"><circle class="bg" cx="20" cy="20" r="16"/><circle class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="15"/></svg>
+      <div><div class="hud-val" id="hudLinkVal">Online · FW PS5</div><div class="hud-lbl" id="hudLinkSub">ShellUI Bridge Active</div></div>
+    </div>
+  </section>
   <nav class="tabs" aria-label="Studio sections">
     <div id="tabSlider" class="tab-slider" aria-hidden="true"></div>
     <button class="tab active" data-tab="pkg">Remote PKG</button>
@@ -6265,16 +6309,37 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
     if(tile&&(!e.relatedTarget||!tile.contains(e.relatedTarget)))tile.style.transform="";
   });
 
-  // Sliding sidebar indicator sync
+  // Sliding spatial dock indicator sync
   const syncTabSlider=()=>{
     const sl=$("tabSlider"),act=document.querySelector(".tabs .tab.active");
     if(!sl||!act)return;
-    sl.style.height=act.offsetHeight+"px";
-    sl.style.transform=`translate3d(0,${act.offsetTop}px,0)`;
+    sl.style.width=act.offsetWidth+"px";
+    sl.style.transform=`translate3d(${act.offsetLeft}px,0,0)`;
   };
   setTimeout(syncTabSlider,40);
   window.addEventListener("resize",syncTabSlider,{passive:true});
   document.querySelectorAll(".tabs .tab").forEach(b=>b.addEventListener("click",syncTabSlider));
+  // Sync orbital telemetry rings on refresh
+  const _origRef=typeof refresh==="function"?refresh:null;
+  if(_origRef){
+    const _wrapRef=async function(){
+      await _origRef();
+      try{
+        const t=($("tempState")&&$("tempState").textContent)||"--";
+        const f=($("freeSpace")&&$("freeSpace").textContent)||"--";
+        const g=($("gameState")&&$("gameState").textContent)||"Home";
+        if($("hudTempVal"))$("hudTempVal").textContent=t;
+        if($("hudDiskVal"))$("hudDiskVal").textContent=f+" Free";
+        if($("hudLinkVal"))$("hudLinkVal").textContent="App: "+g;
+        const mTemp=t.match(/(\d+)/);
+        if(mTemp&&$("ringTemp")){
+          const pct=Math.max(10,Math.min(100,Number(mTemp[1])));
+          $("ringTemp").style.strokeDashoffset=(100.5*(1-pct/100)).toFixed(1);
+        }
+      }catch{}
+    };
+    refresh=_wrapRef;
+  }
 
   // Header pill quick-jump & live telemetry tooltips
   const pillMap=[
