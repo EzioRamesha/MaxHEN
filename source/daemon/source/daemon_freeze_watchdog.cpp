@@ -178,10 +178,14 @@ void *watchdog_worker(void *) {
     if (have_hb)
       g_armed.store(true, std::memory_order_release);
 
-    const uint64_t vfs_inflight =
+    const uint64_t raw_vfs_inflight =
         g_vfs_probe_inflight.load(std::memory_order_acquire)
             ? (now - g_vfs_probe_start_ms.load(std::memory_order_acquire))
             : 0;
+    // Require >= 18s for VFS fsync probe so normal NVMe I/O spikes during
+    // Big App launch/PFS mount do not falsely trigger safe poweroff.
+    const uint64_t vfs_inflight =
+        (raw_vfs_inflight >= 18000) ? raw_vfs_inflight : 0;
 
     FreezeEvalInput in{};
     in.now_ms = now;

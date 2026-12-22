@@ -240,6 +240,15 @@ void append_fan(std::vector<WidgetConfig> &out, const OverlayLayout &layout) {
   append_sep(out, "id_fan_sep", x + kVal0 + 56.0f, y);
 }
 
+void append_time(std::vector<WidgetConfig> &out, const OverlayLayout &layout) {
+  const float x = layout.overlay_time_x;
+  const float y = layout.overlay_time_y;
+  push_label(out, "id_time_label", x + kLbl, y, "TIME", kNetR, kNetG, kNetB);
+  push_label(out, "id_time_value", x + kVal0, y, "--:--:--", kValR, kValG,
+             kValB);
+  append_sep(out, "id_time_sep", x + kVal0 + 96.0f, y);
+}
+
 MonoObject *find_root_widget() {
   auto &rt = max::shellui::runtime();
   if (!rt.mono.pui_img || !rt.game_scene())
@@ -545,6 +554,8 @@ bool shellui_create_enabled_overlay_widgets(
     append_ip(configs, refreshed.layout);
   if (refreshed.settings.overlay_fan)
     append_fan(configs, refreshed.layout);
+  if (refreshed.settings.overlay_time)
+    append_time(configs, refreshed.layout);
 
   return create_configs_on_root(root, refreshed, configs);
 }
