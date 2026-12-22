@@ -186,7 +186,8 @@ void *watchdog_worker(void *) {
     FreezeEvalInput in{};
     in.now_ms = now;
     in.auto_poweroff = get_auto_poweroff_on_freeze();
-    in.is_sleeping = daemon_power_state_is_sleeping();
+    in.is_sleeping =
+        daemon_power_state_is_sleeping() || (get_running_bigapp_id_fast() > 0);
     in.big_app_running = (get_running_bigapp_id_fast() > 0);
     in.shellui_hb_mono_ms = have_hb ? (hb_ns / 1000000ull) : 0;
     in.game_render_live = daemon_fps_is_live();

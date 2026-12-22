@@ -450,7 +450,8 @@ void perform_clean_poweroff() noexcept {
     // before falling back to raw kernel halt on a truly hung system.
     ::sleep(8);
   }
-  // FreeBSD RB_POWEROFF (0x4000) | RB_HALT (0x08) via SYS_reboot (55).
+  // FreeBSD RB_POWEROFF (0x4000) via SYS_reboot (55) without RB_HALT (0x08),
+  // since RB_HALT can leave the CPU halted with a solid white LED.
   timed_sync(1500);
-  (void)::syscall(55, 0x4008);
+  (void)::syscall(55, 0x4000);
 }
