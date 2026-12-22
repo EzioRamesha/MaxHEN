@@ -276,9 +276,8 @@ void bootstrap_payload_autostart(void) {
     }
 
     unsigned int delay_sec = (unsigned int)entry->config.delay_seconds;
-    const unsigned int min_settle = (loaded > 0) ? 2u : 1u;
-    if (delay_sec < min_settle)
-      delay_sec = min_settle;
+    if (loaded > 0 && delay_sec < 2u)
+      delay_sec = 2u;
     LOG_INFO("Auto-start payload: %s priority=%d delay=%us", entry->path,
              entry->config.priority, delay_sec);
     unsigned int remaining = delay_sec;

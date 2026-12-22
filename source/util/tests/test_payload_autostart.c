@@ -181,17 +181,19 @@ static int test_autostart_schedule(void) {
   interrupt_wait = true;
   bootstrap_payload_autostart();
   TEST_ASSERT_EQ_INT(3, (int)launch_count);
-  TEST_ASSERT_EQ_INT(3, (int)wait_count);
+  TEST_ASSERT_EQ_INT(4, (int)wait_count);
   TEST_ASSERT_EQ_INT(5, (int)waits[0]);
   TEST_ASSERT_EQ_INT(2, (int)waits[1]);
   TEST_ASSERT_EQ_INT(2, (int)waits[2]);
-  TEST_ASSERT_EQ_INT(6, (int)event_count);
+  TEST_ASSERT_EQ_INT(2, (int)waits[3]);
+  TEST_ASSERT_EQ_INT(7, (int)event_count);
   TEST_ASSERT_STREQ("wait:5", events[0]);
   TEST_ASSERT_STREQ("wait:2", events[1]);
   TEST_ASSERT_STREQ("load:a.elf", events[2]);
   TEST_ASSERT_STREQ("wait:2", events[3]);
   TEST_ASSERT_STREQ("load:b.elf", events[4]);
-  TEST_ASSERT_STREQ("load:c.elf", events[5]);
+  TEST_ASSERT_STREQ("wait:2", events[5]);
+  TEST_ASSERT_STREQ("load:c.elf", events[6]);
   TEST_ASSERT_EQ_INT(1, failures_notified);
   TEST_ASSERT_EQ_INT(0, invalid_launches);
 
