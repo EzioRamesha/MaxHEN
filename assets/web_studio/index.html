@@ -82,8 +82,8 @@ body{
 .pill:hover{border-color:var(--border-strong);color:var(--text)}
 .pill b{color:var(--text);font-weight:600}
 .tabs{
-  display:flex;flex-wrap:wrap;gap:2px 4px;margin-bottom:20px;
-  border-bottom:1px solid var(--border);padding-bottom:0;
+  display:flex;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;gap:4px;margin-bottom:16px;
+  border-bottom:1px solid var(--border);padding-bottom:6px;scrollbar-width:none;
 }
 .tabs::-webkit-scrollbar{display:none}
 .tab{
@@ -155,7 +155,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   display:block;height:100%;width:0%;transition:width .2s ease;
   background:var(--accent);
 }
-.list{display:flex;flex-direction:column;gap:8px;max-height:380px;overflow:auto;overscroll-behavior:contain}
+.list{display:flex;flex-direction:column;gap:8px;max-height:380px;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .item{
   display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;
   padding:10px 12px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);
@@ -187,7 +187,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   display:none;z-index:50;max-width:340px;
 }
 .fm-panes{display:grid;grid-template-columns:1fr;gap:14px}
-.fm-panes.dual{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+.fm-panes.dual{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
 .fm-pane{border:1px solid var(--border);border-radius:10px;padding:12px;background:rgba(10,13,18,.55)}
 .fm-pane.active{border-color:var(--accent)}
 .fm-pane.dropover{border-color:var(--accent);background:var(--glow1)}
@@ -246,7 +246,18 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
 }
 .mob-bar button{background:none;border:none;color:var(--muted);font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
 .mob-bar button.active{color:var(--accent);font-weight:600}
-@media(max-width:720px){.mob-bar{display:flex}body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}}
+@media(max-width:720px){
+  .mob-bar{display:flex}
+  body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+  .wrap{padding:12px 10px calc(76px + env(safe-area-inset-bottom))}
+  .top{padding:10px 12px;gap:10px;margin-bottom:12px}
+  .pills{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px;scrollbar-width:none}
+  .pills::-webkit-scrollbar{display:none}
+  .pill{white-space:nowrap;flex-shrink:0}
+  .btn{min-height:34px}
+  .fm-panes.dual{grid-template-columns:1fr}
+  .fm-row{padding:8px 9px}
+}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
@@ -1639,10 +1650,10 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
 </div>
 <nav class="mob-bar" id="mobBar" aria-label="Quick navigation">
   <button data-mt="pkg" class="active">PKG</button>
+  <button data-mt="pkgmaker">Maker</button>
   <button data-mt="fm">Files</button>
   <button data-mt="games">Games</button>
-  <button data-mt="saves">Saves</button>
-  <button data-mt="tools">Tools</button>
+  <button data-mt="screen">Screen</button>
 </nav>
 <script>
 const $=id=>document.getElementById(id);
@@ -5069,7 +5080,9 @@ function cmdRender(){
   const q=($("cmdInput").value||"").toLowerCase(),cl=$("cmdList");cl.innerHTML="";
   const cmds=[
     {n:"📦 Go to Remote PKG",fn:()=>document.querySelector('.tab[data-tab="pkg"]').click()},
+    {n:"🛠️ Go to PKG Maker",fn:()=>document.querySelector('.tab[data-tab="pkgmaker"]').click()},
     {n:"📂 Go to File Manager",fn:()=>document.querySelector('.tab[data-tab="fm"]').click()},
+    {n:"📺 Go to Screen & Stream",fn:()=>document.querySelector('.tab[data-tab="screen"]').click()},
     {n:"🕹️ Go to Installed Games",fn:()=>document.querySelector('.tab[data-tab="games"]').click()},
     {n:"📸 Go to Media Gallery",fn:()=>document.querySelector('.tab[data-tab="media"]').click()},
     {n:"🔌 Go to Tools & Speedtest",fn:()=>document.querySelector('.tab[data-tab="tools"]').click()},
