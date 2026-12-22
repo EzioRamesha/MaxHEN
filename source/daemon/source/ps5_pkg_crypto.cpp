@@ -130,44 +130,96 @@ void add_round_key(uint8_t s[16], const uint32_t *rk) {
   }
 }
 
+// 4-KB AES T-tables for fast portable encryption (Te0..Te3).
+struct AesTables {
+  uint32_t te0[256];
+  uint32_t te1[256];
+  uint32_t te2[256];
+  uint32_t te3[256];
+};
+
+const AesTables &get_aes_tables() {
+  static const AesTables tbl = []() {
+    AesTables t{};
+    for (int i = 0; i < 256; ++i) {
+      const uint8_t s = kSbox[i];
+      const uint8_t s2 = xtime(s);
+      const uint8_t s3 = s2 ^ s;
+      const uint32_t v0 = (static_cast<uint32_t>(s2) << 24) |
+                          (static_cast<uint32_t>(s) << 16) |
+                          (static_cast<uint32_t>(s) << 8) |
+                          static_cast<uint32_t>(s3);
+      t.te0[i] = v0;
+      t.te1[i] = (v0 >> 8) | (v0 << 24);
+      t.te2[i] = (v0 >> 16) | (v0 << 16);
+      t.te3[i] = (v0 >> 24) | (v0 << 8);
+    }
+    return t;
+  }();
+  return tbl;
+}
+
+inline uint32_t rd_be32_u(const uint8_t *p) {
+  return (static_cast<uint32_t>(p[0]) << 24) |
+         (static_cast<uint32_t>(p[1]) << 16) |
+         (static_cast<uint32_t>(p[2]) << 8) |
+         static_cast<uint32_t>(p[3]);
+}
+
+inline void wr_be32_u(uint8_t *p, uint32_t v) {
+  p[0] = static_cast<uint8_t>(v >> 24);
+  p[1] = static_cast<uint8_t>(v >> 16);
+  p[2] = static_cast<uint8_t>(v >> 8);
+  p[3] = static_cast<uint8_t>(v);
+}
+
 void aes128_enc_block(const uint32_t rk[44], const uint8_t in[16],
                       uint8_t out[16]) {
-  uint8_t s[16];
-  std::memcpy(s, in, 16);
-  add_round_key(s, rk);
-  for (int r = 1; r <= 10; ++r) {
-    for (int i = 0; i < 16; ++i)
-      s[i] = kSbox[s[i]];
-    uint8_t t = s[1];
-    s[1] = s[5];
-    s[5] = s[9];
-    s[9] = s[13];
-    s[13] = t;
-    t = s[2];
-    s[2] = s[10];
-    s[10] = t;
-    t = s[6];
-    s[6] = s[14];
-    s[14] = t;
-    t = s[15];
-    s[15] = s[11];
-    s[11] = s[7];
-    s[7] = s[3];
-    s[3] = t;
-    if (r < 10) {
-      for (int c = 0; c < 4; ++c) {
-        const uint8_t a0 = s[4 * c], a1 = s[4 * c + 1], a2 = s[4 * c + 2],
-                      a3 = s[4 * c + 3];
-        const uint8_t xr = a0 ^ a1 ^ a2 ^ a3;
-        s[4 * c] ^= xr ^ xtime(a0 ^ a1);
-        s[4 * c + 1] ^= xr ^ xtime(a1 ^ a2);
-        s[4 * c + 2] ^= xr ^ xtime(a2 ^ a3);
-        s[4 * c + 3] ^= xr ^ xtime(a3 ^ a0);
-      }
-    }
-    add_round_key(s, rk + r * 4);
+  const AesTables &tbl = get_aes_tables();
+  uint32_t s0 = rd_be32_u(in) ^ rk[0];
+  uint32_t s1 = rd_be32_u(in + 4) ^ rk[1];
+  uint32_t s2 = rd_be32_u(in + 8) ^ rk[2];
+  uint32_t s3 = rd_be32_u(in + 12) ^ rk[3];
+
+  for (int r = 1; r <= 9; ++r) {
+    const uint32_t t0 = tbl.te0[s0 >> 24] ^ tbl.te1[(s1 >> 16) & 0xffu] ^
+                        tbl.te2[(s2 >> 8) & 0xffu] ^ tbl.te3[s3 & 0xffu] ^
+                        rk[r * 4];
+    const uint32_t t1 = tbl.te0[s1 >> 24] ^ tbl.te1[(s2 >> 16) & 0xffu] ^
+                        tbl.te2[(s3 >> 8) & 0xffu] ^ tbl.te3[s0 & 0xffu] ^
+                        rk[r * 4 + 1];
+    const uint32_t t2 = tbl.te0[s2 >> 24] ^ tbl.te1[(s3 >> 16) & 0xffu] ^
+                        tbl.te2[(s0 >> 8) & 0xffu] ^ tbl.te3[s1 & 0xffu] ^
+                        rk[r * 4 + 2];
+    const uint32_t t3 = tbl.te0[s3 >> 24] ^ tbl.te1[(s0 >> 16) & 0xffu] ^
+                        tbl.te2[(s1 >> 8) & 0xffu] ^ tbl.te3[s2 & 0xffu] ^
+                        rk[r * 4 + 3];
+    s0 = t0;
+    s1 = t1;
+    s2 = t2;
+    s3 = t3;
   }
-  std::memcpy(out, s, 16);
+
+  const uint32_t f0 = ((static_cast<uint32_t>(kSbox[s0 >> 24]) << 24) |
+                       (static_cast<uint32_t>(kSbox[(s1 >> 16) & 0xffu]) << 16) |
+                       (static_cast<uint32_t>(kSbox[(s2 >> 8) & 0xffu]) << 8) |
+                       static_cast<uint32_t>(kSbox[s3 & 0xffu])) ^ rk[40];
+  const uint32_t f1 = ((static_cast<uint32_t>(kSbox[s1 >> 24]) << 24) |
+                       (static_cast<uint32_t>(kSbox[(s2 >> 16) & 0xffu]) << 16) |
+                       (static_cast<uint32_t>(kSbox[(s3 >> 8) & 0xffu]) << 8) |
+                       static_cast<uint32_t>(kSbox[s0 & 0xffu])) ^ rk[41];
+  const uint32_t f2 = ((static_cast<uint32_t>(kSbox[s2 >> 24]) << 24) |
+                       (static_cast<uint32_t>(kSbox[(s3 >> 16) & 0xffu]) << 16) |
+                       (static_cast<uint32_t>(kSbox[(s0 >> 8) & 0xffu]) << 8) |
+                       static_cast<uint32_t>(kSbox[s1 & 0xffu])) ^ rk[42];
+  const uint32_t f3 = ((static_cast<uint32_t>(kSbox[s3 >> 24]) << 24) |
+                       (static_cast<uint32_t>(kSbox[(s0 >> 16) & 0xffu]) << 16) |
+                       (static_cast<uint32_t>(kSbox[(s1 >> 8) & 0xffu]) << 8) |
+                       static_cast<uint32_t>(kSbox[s2 & 0xffu])) ^ rk[43];
+  wr_be32_u(out, f0);
+  wr_be32_u(out + 4, f1);
+  wr_be32_u(out + 8, f2);
+  wr_be32_u(out + 12, f3);
 }
 
 void aes128_dec_block(const uint32_t rk[44], const uint8_t in[16],
@@ -216,19 +268,44 @@ void aes128_dec_block(const uint32_t rk[44], const uint8_t in[16],
 } // namespace
 
 uint32_t crc32c(const uint8_t *data, size_t len) {
-  static constexpr auto kTable = []() {
-    std::array<uint32_t, 256> t{};
+  static const auto kTables = []() {
+    std::array<std::array<uint32_t, 256>, 8> t{};
     for (uint32_t i = 0; i < 256; ++i) {
       uint32_t c = i;
       for (int k = 0; k < 8; ++k)
         c = (c & 1u) ? ((c >> 1) ^ 0x82F63B78u) : (c >> 1);
-      t[i] = c;
+      t[0][i] = c;
+    }
+    for (size_t s = 1; s < 8; ++s) {
+      for (uint32_t i = 0; i < 256; ++i)
+        t[s][i] = (t[s - 1][i] >> 8) ^ t[0][t[s - 1][i] & 0xFFu];
     }
     return t;
   }();
   uint32_t crc = 0xFFFFFFFFu;
-  for (size_t i = 0; i < len; ++i)
-    crc = (crc >> 8) ^ kTable[(crc ^ data[i]) & 0xFFu];
+  size_t i = 0;
+  while (i + 8u <= len) {
+    uint32_t lo = static_cast<uint32_t>(data[i]) |
+                  (static_cast<uint32_t>(data[i + 1]) << 8) |
+                  (static_cast<uint32_t>(data[i + 2]) << 16) |
+                  (static_cast<uint32_t>(data[i + 3]) << 24);
+    uint32_t hi = static_cast<uint32_t>(data[i + 4]) |
+                  (static_cast<uint32_t>(data[i + 5]) << 8) |
+                  (static_cast<uint32_t>(data[i + 6]) << 16) |
+                  (static_cast<uint32_t>(data[i + 7]) << 24);
+    lo ^= crc;
+    crc = kTables[7][lo & 0xFFu] ^
+          kTables[6][(lo >> 8) & 0xFFu] ^
+          kTables[5][(lo >> 16) & 0xFFu] ^
+          kTables[4][(lo >> 24) & 0xFFu] ^
+          kTables[3][hi & 0xFFu] ^
+          kTables[2][(hi >> 8) & 0xFFu] ^
+          kTables[1][(hi >> 16) & 0xFFu] ^
+          kTables[0][(hi >> 24) & 0xFFu];
+    i += 8u;
+  }
+  for (; i < len; ++i)
+    crc = (crc >> 8) ^ kTables[0][(crc ^ data[i]) & 0xFFu];
   return ~crc;
 }
 

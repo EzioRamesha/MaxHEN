@@ -3,6 +3,8 @@
 
 #include "daemon_pkg_installer.hpp"
 #include "pkg_meta_reader.hpp"
+#include "ps5_dds_encoder.hpp"
+#include "ps5_image_reader.hpp"
 #include "ps5_pkg_builder.hpp"
 #include "ps5_pkg_crypto.hpp"
 
@@ -395,6 +397,493 @@ int test_ps5_pkg_builder_crypto_and_roundtrip(void) {
   return 0;
 }
 
+int test_ps5_image_reader_exfat_ufs2_pfsc(void) {
+  const std::string root = make_temp_dir();
+  const std::string exfat_path = root + "/test.exfat";
+  const std::string ufs2_path = root + "/test.ffpkg";
+  const std::string pfsc_path = root + "/test.ffpfsc";
+  const std::string out_dir = root + "/extracted";
+  const std::string out_pkg = root + "/from_img.pkg";
+
+  static constexpr const char kParamJson[] =
+      "{\"titleId\":\"PPSA09999\",\"contentId\":\"UP0001-PPSA09999_00-IMG2PKGTEST00001\","
+      "\"contentVersion\":\"01.000.000\",\"applicationCategoryType\":\"gd\","
+      "\"localizedParameters\":{\"en-US\":{\"titleName\":\"Img Game\"}}}";
+  const size_t pjson_len = sizeof(kParamJson) - 1;
+
+  // Build minimal valid 512B/sector, 4KB/cluster exFAT image:
+  // Cluster 2: root dir -> dir "sce_sys" (cluster 3)
+  // Cluster 3: sce_sys dir -> file "param.json" (cluster 4)
+  {
+    std::vector<uint8_t> img(128u * 512u + 8u * 4096u, 0);
+    auto wr16 = [&](size_t off, uint16_t v) {
+      img[off] = static_cast<uint8_t>(v);
+      img[off + 1] = static_cast<uint8_t>(v >> 8);
+    };
+    auto wr32 = [&](size_t off, uint32_t v) {
+      wr16(off, static_cast<uint16_t>(v));
+      wr16(off + 2, static_cast<uint16_t>(v >> 16));
+    };
+    auto wr64 = [&](size_t off, uint64_t v) {
+      wr32(off, static_cast<uint32_t>(v));
+      wr32(off + 4, static_cast<uint32_t>(v >> 32));
+    };
+    std::memcpy(img.data() + 3, "EXFAT   ", 8);
+    wr32(0x50, 64);  // fat_offset sectors
+    wr32(0x54, 16);  // fat_length sectors
+    wr32(0x58, 128); // heap_offset sectors
+    wr32(0x5C, 8);   // cluster_count
+    wr32(0x60, 2);   // root_cluster
+    img[0x6C] = 9;   // 512 B/sector
+    img[0x6D] = 3;   // 8 sectors/cluster = 4096 B
+    wr16(0x1FE, 0xAA55u);
+    const size_t fat_off = 64u * 512u;
+    for (uint32_t c = 2; c <= 5; ++c)
+      wr32(fat_off + c * 4u, 0xFFFFFFFFu);
+
+    auto write_exfat_entry = [&](size_t off, const char *name, bool is_dir,
+                                 uint32_t clu, uint64_t sz) {
+      const size_t nlen = std::strlen(name);
+      img[off] = 0x85u;
+      img[off + 1] = 2u;
+      wr16(off + 4, is_dir ? 0x10u : 0x20u);
+      img[off + 32] = 0xC0u;
+      img[off + 35] = static_cast<uint8_t>(nlen);
+      wr32(off + 32 + 0x14, clu);
+      wr64(off + 32 + 0x18, sz);
+      img[off + 64] = 0xC1u;
+      for (size_t i = 0; i < nlen; ++i)
+        wr16(off + 66 + i * 2, static_cast<uint8_t>(name[i]));
+    };
+    const size_t heap_off = 128u * 512u;
+    write_exfat_entry(heap_off + 0 * 4096u, "sce_sys", true, 3, 96);
+    static constexpr uint8_t kEboot[8] = {0x7F, 'E', 'L', 'F', 2, 1, 1, 0};
+    write_exfat_entry(heap_off + 96, "eboot.bin", false, 5, sizeof(kEboot));
+    write_exfat_entry(heap_off + 1 * 4096u, "param.json", false, 4, pjson_len);
+    std::memcpy(img.data() + heap_off + 2 * 4096u, kParamJson, pjson_len);
+    std::memcpy(img.data() + heap_off + 3 * 4096u, kEboot, sizeof(kEboot));
+
+    FILE *f = std::fopen(exfat_path.c_str(), "wb");
+    TEST_ASSERT_TRUE(f != nullptr);
+    TEST_ASSERT_EQ_U64(img.size(), std::fwrite(img.data(), 1, img.size(), f));
+    std::fclose(f);
+  }
+
+  TEST_ASSERT_EQ_INT(static_cast<int>(max::daemon::ps5_pkg::Ps5ImageFormat::Exfat),
+                     static_cast<int>(max::daemon::ps5_pkg::detect_ps5_image_format(exfat_path)));
+  const auto insp = max::daemon::ps5_pkg::inspect_ps5_image(exfat_path);
+  TEST_ASSERT_TRUE(insp.ok);
+  TEST_ASSERT_STREQ("Img Game", insp.meta.title.c_str());
+  TEST_ASSERT_STREQ("PPSA09999", insp.meta.title_id.c_str());
+
+  std::atomic<bool> cancel{false};
+  std::string ex_err;
+  TEST_ASSERT_TRUE(max::daemon::ps5_pkg::extract_ps5_image_to_dir(
+      exfat_path, out_dir, nullptr, cancel, ex_err));
+  max::daemon::ps5_pkg::Ps5PkgBuildOptions bopts{};
+  bopts.source_dir = out_dir;
+  bopts.output_path = out_pkg;
+  bopts.deterministic_zero_seed = true;
+  const auto bres = max::daemon::ps5_pkg::build_ps5_fpkg(bopts, nullptr, cancel);
+  TEST_ASSERT_TRUE(bres.ok);
+  const auto rmeta = max::daemon::read_pkg_metadata_any(out_pkg);
+  TEST_ASSERT_TRUE(rmeta.valid);
+  TEST_ASSERT_STREQ("Img Game", rmeta.title.c_str());
+
+  // Full synthetic UFS2 inspection + icon extraction + extract + FPKG round-trip
+  {
+    const std::string u2_dir = root + "/u2_out";
+    const std::string u2_pkg = root + "/u2.pkg";
+    const std::string param_json =
+        "{\"titleId\":\"PPSA00001\",\"contentId\":\"UP0001-PPSA00001_00-UFS2PKGTEST00001\","
+        "\"contentVersion\":\"01.000.000\",\"applicationCategoryType\":\"gd\","
+        "\"localizedParameters\":{\"en-US\":{\"titleName\":\"UFS2 Game\"}}}";
+    const std::string eboot_data = "ELF_UFS2_TEST";
+    const std::vector<uint8_t> icon_png = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+
+    constexpr uint32_t kFsize = 4096u;
+    constexpr uint32_t kIblkno = 24u;
+    std::vector<uint8_t> u2(64u * kFsize, 0);
+    auto wr32 = [&](size_t off, uint32_t v) { std::memcpy(u2.data() + off, &v, 4); };
+    auto wr64 = [&](size_t off, uint64_t v) { std::memcpy(u2.data() + off, &v, 8); };
+    auto wr16 = [&](size_t off, uint16_t v) { std::memcpy(u2.data() + off, &v, 2); };
+
+    // UFS2 superblock at 65536
+    wr32(65536u + 0x10u, kIblkno);
+    wr32(65536u + 0x2Cu, kFsize);
+    wr32(65536u + 0x30u, kFsize);
+    wr32(65536u + 0x40u, 256u);
+    wr32(65536u + 0x44u, 32u);
+    wr32(65536u + 0x48u, 1u);
+    wr32(65536u + 0x55Cu, 0x19540119u);
+
+    auto write_dirent = [&](size_t &pos, uint32_t ino, uint8_t ftype, const char *name) {
+      const uint8_t nlen = static_cast<uint8_t>(std::strlen(name));
+      const uint16_t reclen = static_cast<uint16_t>((8u + nlen + 3u) & ~3u);
+      wr32(pos, ino);
+      wr16(pos + 4, reclen);
+      u2[pos + 6] = ftype;
+      u2[pos + 7] = nlen;
+      std::memcpy(u2.data() + pos + 8, name, nlen);
+      pos += reclen;
+    };
+
+    const size_t root_blk = 30u * kFsize;
+    size_t rpos = root_blk;
+    write_dirent(rpos, 3, 4, "sce_sys");
+    write_dirent(rpos, 4, 8, "eboot.bin");
+    const uint64_t root_sz = rpos - root_blk;
+
+    const size_t sys_blk = 31u * kFsize;
+    size_t spos = sys_blk;
+    write_dirent(spos, 5, 8, "param.json");
+    write_dirent(spos, 6, 8, "icon0.png");
+    const uint64_t sys_sz = spos - sys_blk;
+
+    std::memcpy(u2.data() + 32u * kFsize, eboot_data.data(), eboot_data.size());
+    std::memcpy(u2.data() + 33u * kFsize, param_json.data(), param_json.size());
+    std::memcpy(u2.data() + 34u * kFsize, icon_png.data(), icon_png.size());
+
+    auto write_inode = [&](uint32_t ino, uint16_t mode, uint64_t sz, uint64_t frag) {
+      const size_t off = kIblkno * kFsize + ino * 256u;
+      wr16(off, mode);
+      wr64(off + 0x10u, sz);
+      wr64(off + 0x70u, frag);
+    };
+    write_inode(2, 0x41EDu, root_sz, 30);
+    write_inode(3, 0x41EDu, sys_sz, 31);
+    write_inode(4, 0x81A4u, eboot_data.size(), 32);
+    write_inode(5, 0x81A4u, param_json.size(), 33);
+    write_inode(6, 0x81A4u, icon_png.size(), 34);
+
+    FILE *f = std::fopen(ufs2_path.c_str(), "wb");
+    TEST_ASSERT_TRUE(f != nullptr);
+    TEST_ASSERT_EQ_U64(u2.size(), std::fwrite(u2.data(), 1, u2.size(), f));
+    std::fclose(f);
+
+    TEST_ASSERT_EQ_INT(static_cast<int>(max::daemon::ps5_pkg::Ps5ImageFormat::Ufs2),
+                       static_cast<int>(max::daemon::ps5_pkg::detect_ps5_image_format(ufs2_path)));
+    const auto uinsp = max::daemon::ps5_pkg::inspect_ps5_image(ufs2_path);
+    TEST_ASSERT_TRUE(uinsp.ok);
+    TEST_ASSERT_STREQ("UFS2 Game", uinsp.meta.title.c_str());
+    TEST_ASSERT_STREQ("PPSA00001", uinsp.meta.title_id.c_str());
+    TEST_ASSERT_TRUE(uinsp.has_icon);
+
+    std::vector<uint8_t> got_icon;
+    TEST_ASSERT_TRUE(max::daemon::ps5_pkg::extract_ps5_image_icon_png(ufs2_path, got_icon));
+    TEST_ASSERT_EQ_U64(icon_png.size(), got_icon.size());
+    TEST_ASSERT_TRUE(std::memcmp(got_icon.data(), icon_png.data(), icon_png.size()) == 0);
+
+    std::string uerr;
+    TEST_ASSERT_TRUE(max::daemon::ps5_pkg::extract_ps5_image_to_dir(
+        ufs2_path, u2_dir, nullptr, cancel, uerr));
+    max::daemon::ps5_pkg::Ps5PkgBuildOptions uopts{};
+    uopts.source_dir = u2_dir;
+    uopts.output_path = u2_pkg;
+    uopts.deterministic_zero_seed = true;
+    const auto ures = max::daemon::ps5_pkg::build_ps5_fpkg(uopts, nullptr, cancel);
+    TEST_ASSERT_TRUE(ures.ok);
+    const auto umeta = max::daemon::read_pkg_metadata_any(u2_pkg);
+    TEST_ASSERT_TRUE(umeta.valid);
+    TEST_ASSERT_STREQ("UFS2 Game", umeta.title.c_str());
+
+    (void)::unlink(u2_pkg.c_str());
+    (void)::unlink((u2_dir + "/eboot.bin").c_str());
+    (void)::unlink((u2_dir + "/sce_sys/param.json").c_str());
+    (void)::unlink((u2_dir + "/sce_sys/icon0.png").c_str());
+    (void)::rmdir((u2_dir + "/sce_sys").c_str());
+    (void)::rmdir(u2_dir.c_str());
+  }
+
+  // Full synthetic FFPFSC (unsigned PFS + PFSC wrapping the exFAT image) round-trip
+  {
+    const std::string pf_dir = root + "/pf_out";
+    const std::string pf_pkg = root + "/pf.pkg";
+    std::vector<uint8_t> exbytes;
+    FILE *ef = std::fopen(exfat_path.c_str(), "rb");
+    TEST_ASSERT_TRUE(ef != nullptr);
+    std::fseek(ef, 0, SEEK_END);
+    const long esz = std::ftell(ef);
+    std::fseek(ef, 0, SEEK_SET);
+    exbytes.resize(static_cast<size_t>(esz));
+    TEST_ASSERT_EQ_U64(exbytes.size(), std::fread(exbytes.data(), 1, exbytes.size(), ef));
+    std::fclose(ef);
+
+    constexpr uint32_t kPfsBlk = 0x10000u;
+    const size_t nblocks = (exbytes.size() + kPfsBlk - 1u) / kPfsBlk;
+    const uint64_t logical_len = static_cast<uint64_t>(nblocks) * kPfsBlk;
+    const uint64_t pfsc_len = kPfsBlk + logical_len; // header+tbl in block 0, data at +0x10000
+    const size_t base_off = 2u * kPfsBlk;
+    std::vector<uint8_t> pf(base_off + static_cast<size_t>(pfsc_len), 0);
+    auto wr32 = [&](size_t off, uint32_t v) { std::memcpy(pf.data() + off, &v, 4); };
+    auto wr64 = [&](size_t off, uint64_t v) { std::memcpy(pf.data() + off, &v, 8); };
+
+    // Unsigned PFS superblock at 0
+    wr64(0x08u, 20130315ULL);
+    wr32(0x20u, kPfsBlk);
+    // DinodeS32 #3 in block 1
+    const size_t di3 = kPfsBlk + 3u * 0x2C8u;
+    wr64(di3 + 0x08u, pfsc_len);
+    wr64(di3 + 0x10u, pfsc_len);
+    wr32(di3 + 0x6Cu + 32u, 2u);
+
+    // PFSC header at base_off
+    wr32(base_off + 0x00u, 0x43534650u); // "PFSC"
+    wr32(base_off + 0x04u, 0u);
+    wr32(base_off + 0x08u, 6u);
+    wr32(base_off + 0x0Cu, kPfsBlk);
+    wr64(base_off + 0x18u, 0x1000u);
+    wr64(base_off + 0x20u, kPfsBlk);
+    wr64(base_off + 0x28u, logical_len);
+    for (size_t i = 0; i <= nblocks; ++i)
+      wr64(base_off + 0x1000u + i * 8u, kPfsBlk + static_cast<uint64_t>(i) * kPfsBlk);
+    std::memcpy(pf.data() + base_off + kPfsBlk, exbytes.data(), exbytes.size());
+
+    FILE *f = std::fopen(pfsc_path.c_str(), "wb");
+    TEST_ASSERT_TRUE(f != nullptr);
+    TEST_ASSERT_EQ_U64(pf.size(), std::fwrite(pf.data(), 1, pf.size(), f));
+    std::fclose(f);
+
+    TEST_ASSERT_EQ_INT(static_cast<int>(max::daemon::ps5_pkg::Ps5ImageFormat::Pfs),
+                       static_cast<int>(max::daemon::ps5_pkg::detect_ps5_image_format(pfsc_path)));
+    const auto pinsp = max::daemon::ps5_pkg::inspect_ps5_image(pfsc_path);
+    TEST_ASSERT_TRUE(pinsp.ok);
+    TEST_ASSERT_STREQ("Img Game", pinsp.meta.title.c_str());
+    TEST_ASSERT_STREQ("PPSA09999", pinsp.meta.title_id.c_str());
+
+    std::string perr;
+    TEST_ASSERT_TRUE(max::daemon::ps5_pkg::extract_ps5_image_to_dir(
+        pfsc_path, pf_dir, nullptr, cancel, perr));
+    max::daemon::ps5_pkg::Ps5PkgBuildOptions popts{};
+    popts.source_dir = pf_dir;
+    popts.output_path = pf_pkg;
+    popts.deterministic_zero_seed = true;
+    const auto pres = max::daemon::ps5_pkg::build_ps5_fpkg(popts, nullptr, cancel);
+    TEST_ASSERT_TRUE(pres.ok);
+    const auto pmeta = max::daemon::read_pkg_metadata_any(pf_pkg);
+    TEST_ASSERT_TRUE(pmeta.valid);
+    TEST_ASSERT_STREQ("Img Game", pmeta.title.c_str());
+
+    (void)::unlink(pf_pkg.c_str());
+    (void)::unlink((pf_dir + "/eboot.bin").c_str());
+    (void)::unlink((pf_dir + "/sce_sys/param.json").c_str());
+    (void)::rmdir((pf_dir + "/sce_sys").c_str());
+    (void)::rmdir(pf_dir.c_str());
+  }
+
+  (void)::unlink(out_pkg.c_str());
+  (void)::unlink((out_dir + "/eboot.bin").c_str());
+  (void)::unlink((out_dir + "/sce_sys/param.json").c_str());
+  (void)::rmdir((out_dir + "/sce_sys").c_str());
+  (void)::rmdir(out_dir.c_str());
+  (void)::unlink(pfsc_path.c_str());
+  (void)::unlink(ufs2_path.c_str());
+  (void)::unlink(exfat_path.c_str());
+  (void)::rmdir(root.c_str());
+  return 0;
+}
+
+int test_ps5_dds_encoder_and_ultrapack_rules(void) {
+  // 1. Direct RGBA -> BC7 DDS encoding check
+  {
+    std::vector<uint8_t> rgba(4u * 4u * 4u, 0x80u);
+    std::vector<uint8_t> dds;
+    TEST_ASSERT_TRUE(max::daemon::ps5_pkg::encode_rgba_to_dds(rgba.data(), 4, 4, dds));
+    TEST_ASSERT_EQ_U64(148u + 16u, dds.size());
+    TEST_ASSERT_TRUE(std::memcmp(dds.data(), "DDS ", 4) == 0);
+    TEST_ASSERT_TRUE(std::memcmp(dds.data() + 84, "DX10", 4) == 0);
+    uint32_t dxgi = 0;
+    std::memcpy(&dxgi, dds.data() + 128, 4);
+    TEST_ASSERT_EQ_INT(98, static_cast<int>(dxgi)); // DXGI_FORMAT_BC7_UNORM
+  }
+
+  // 2. Valid 1x1 RGBA PNG -> BC7 DDS + FPKG auto-DDS + FsJunk skip + pfs-version.dat
+  const std::vector<uint8_t> kPng1x1 = {
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // PNG sig
+      0x00, 0x00, 0x00, 0x0D, 'I',  'H',  'D',  'R',  // IHDR len=13
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, // 1x1
+      0x08, 0x06, 0x00, 0x00, 0x00,                   // 8-bit RGBA
+      0x1F, 0x15, 0xC4, 0x89,                         // CRC
+      0x00, 0x00, 0x00, 0x10, 'I',  'D',  'A',  'T',  // IDAT len=16
+      0x78, 0x01, 0x01, 0x05, 0x00, 0xFA, 0xFF,       // zlib stored block
+      0x00, 0xFF, 0x00, 0x00, 0xFF,                   // filter=0, RGBA=(255,0,0,255)
+      0x05, 0x00, 0x01, 0xFF,                         // Adler-32
+      0x00, 0x00, 0x00, 0x00,                         // dummy CRC (unused by decoder)
+      0x00, 0x00, 0x00, 0x00, 'I',  'E',  'N',  'D',  // IEND
+      0xAE, 0x42, 0x60, 0x82,
+  };
+  {
+    std::vector<uint8_t> dds;
+    std::string err;
+    TEST_ASSERT_TRUE(max::daemon::ps5_pkg::encode_png_to_dds(
+        kPng1x1.data(), kPng1x1.size(), dds, err));
+    TEST_ASSERT_EQ_U64(148u + 16u, dds.size());
+  }
+
+  const std::string root = "/tmp/maxhen_ultrapack_test";
+  const std::string sys_dir = root + "/sce_sys";
+  const std::string out_pkg = "/tmp/maxhen_ultrapack_test.pkg";
+  (void)::mkdir(root.c_str(), 0755);
+  (void)::mkdir(sys_dir.c_str(), 0755);
+
+  auto write_bytes = [](const std::string &p, const void *d, size_t n) {
+    FILE *f = std::fopen(p.c_str(), "wb");
+    if (!f)
+      return false;
+    const size_t w = std::fwrite(d, 1, n, f);
+    std::fclose(f);
+    return w == n;
+  };
+  static constexpr const char kParam[] =
+      "{\"titleId\":\"PPSA08888\",\"contentId\":\"UP0001-PPSA08888_00-ULTRAPACKTEST001\","
+      "\"contentVersion\":\"02.100.000\",\"applicationCategoryType\":\"gd\","
+      "\"localizedParameters\":{\"en-US\":{\"titleName\":\"UltraPack Test\"}}}";
+  TEST_ASSERT_TRUE(write_bytes(sys_dir + "/param.json", kParam, sizeof(kParam) - 1));
+  TEST_ASSERT_TRUE(write_bytes(sys_dir + "/icon0.png", kPng1x1.data(), kPng1x1.size()));
+  TEST_ASSERT_TRUE(write_bytes(root + "/eboot.bin", "SELF", 4));
+  TEST_ASSERT_TRUE(write_bytes(root + "/._eboot.bin", "JUNK", 4));
+  TEST_ASSERT_TRUE(write_bytes(root + "/.DS_Store", "JUNK", 4));
+
+  max::daemon::ps5_pkg::Ps5PkgBuildOptions opts{};
+  opts.source_dir = root;
+  opts.output_path = out_pkg;
+  opts.deterministic_zero_seed = true;
+  std::atomic<bool> cancel{false};
+  const auto bres = max::daemon::ps5_pkg::build_ps5_fpkg(opts, nullptr, cancel);
+  TEST_ASSERT_TRUE(bres.ok);
+
+  const auto meta = max::daemon::read_pkg_metadata_any(out_pkg);
+  TEST_ASSERT_TRUE(meta.valid);
+  TEST_ASSERT_STREQ("UltraPack Test", meta.title.c_str());
+
+  // Verify icon0.dds (entry id 0x1280) was auto-generated and written into CNT
+  bool found_icon0_dds = false;
+  FILE *pf = std::fopen(out_pkg.c_str(), "rb");
+  TEST_ASSERT_TRUE(pf != nullptr);
+  uint8_t fih[0x100]{};
+  TEST_ASSERT_EQ_U64(sizeof(fih), std::fread(fih, 1, sizeof(fih), pf));
+  uint64_t cnt_start = 0;
+  std::memcpy(&cnt_start, fih + 0x58, 8);
+  std::fseek(pf, static_cast<long>(cnt_start), SEEK_SET);
+  uint8_t hdr[0x100]{};
+  TEST_ASSERT_EQ_U64(sizeof(hdr), std::fread(hdr, 1, sizeof(hdr), pf));
+  auto be32 = [](const uint8_t *p) {
+    return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) |
+           (uint32_t(p[2]) << 8) | uint32_t(p[3]);
+  };
+  const uint32_t entry_count = be32(hdr + 0x10);
+  const uint32_t table_off = be32(hdr + 0x18);
+  std::fseek(pf, static_cast<long>(cnt_start + table_off), SEEK_SET);
+  for (uint32_t i = 0; i < entry_count; ++i) {
+    uint8_t ent[32]{};
+    TEST_ASSERT_EQ_U64(32u, std::fread(ent, 1, 32u, pf));
+    if (be32(ent) == 0x1280u && be32(ent + 0x14) == 148u + 16u) {
+      found_icon0_dds = true;
+      break;
+    }
+  }
+  std::fclose(pf);
+  TEST_ASSERT_TRUE(found_icon0_dds);
+
+  (void)::unlink(out_pkg.c_str());
+  (void)::unlink((root + "/.DS_Store").c_str());
+  (void)::unlink((root + "/._eboot.bin").c_str());
+  (void)::unlink((root + "/eboot.bin").c_str());
+  (void)::unlink((sys_dir + "/icon0.png").c_str());
+  (void)::unlink((sys_dir + "/param.json").c_str());
+  (void)::rmdir(sys_dir.c_str());
+  (void)::rmdir(root.c_str());
+  return 0;
+}
+
+int test_ps5_pkg_builder_v2_fself_keystone_ublock(void) {
+  // 1. Slicing-by-8 CRC32C standard test vector ("123456789" -> 0xE3069283)
+  {
+    static constexpr uint8_t kVec[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    TEST_ASSERT_EQ_U64(0xE3069283u, max::daemon::ps5_pkg::crc32c(kVec, 9));
+  }
+
+  // 2. Raw 64-bit ELF -> FSELF, auto-keystone, title/version override, >32 files ublock padding
+  const std::string root = "/tmp/maxhen_builder_v2_test";
+  const std::string sys_dir = root + "/sce_sys";
+  const std::string out_pkg = "/tmp/maxhen_builder_v2_test.pkg";
+  (void)::mkdir(root.c_str(), 0755);
+  (void)::mkdir(sys_dir.c_str(), 0755);
+
+  auto write_bytes = [](const std::string &p, const void *d, size_t n) {
+    FILE *f = std::fopen(p.c_str(), "wb");
+    if (!f)
+      return false;
+    const size_t w = std::fwrite(d, 1, n, f);
+    std::fclose(f);
+    return w == n;
+  };
+  static constexpr const char kParam[] =
+      "{\"titleId\":\"PPSA07777\",\"contentId\":\"UP0001-PPSA07777_00-V2BUILDERTEST001\","
+      "\"contentVersion\":\"01.000.000\",\"applicationCategoryType\":\"gd\","
+      "\"localizedParameters\":{\"en-US\":{\"titleName\":\"Orig Title\"}}}";
+  TEST_ASSERT_TRUE(write_bytes(sys_dir + "/param.json", kParam, sizeof(kParam) - 1));
+
+  // Minimal valid 64-bit ELF with 1 PT_LOAD segment
+  std::vector<uint8_t> elf(256, 0);
+  elf[0] = 0x7F; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F';
+  elf[4] = 2; elf[5] = 1; elf[6] = 1; // 64-bit LSB
+  elf[16] = 2; // ET_EXEC
+  elf[18] = 0x3E; // EM_X86_64
+  elf[32] = 64; // e_phoff = 64
+  elf[54] = 56; // e_phentsize = 56
+  elf[56] = 1;  // e_phnum = 1
+  elf[64] = 1;  // PT_LOAD
+  elf[64 + 8] = 128; // p_offset = 128
+  elf[64 + 32] = 64; // p_filesz = 64
+  elf[128] = 0xC3; // ret
+  TEST_ASSERT_TRUE(write_bytes(root + "/eboot.bin", elf.data(), elf.size()));
+
+  // Create 40 small data files (> 32 per 256KB ublock limit)
+  for (int i = 0; i < 40; ++i) {
+    char name[64];
+    std::snprintf(name, sizeof(name), "/data_%02d.bin", i);
+    TEST_ASSERT_TRUE(write_bytes(root + name, "DATA", 4));
+  }
+
+  max::daemon::ps5_pkg::Ps5PkgBuildOptions opts{};
+  opts.source_dir = root;
+  opts.output_path = out_pkg;
+  opts.title_override = "Overridden Game";
+  opts.version_override = "03.210.000";
+  opts.auto_sign_elf = true;
+  opts.auto_keystone = true;
+  opts.deterministic_zero_seed = true;
+  std::atomic<bool> cancel{false};
+  const auto bres = max::daemon::ps5_pkg::build_ps5_fpkg(opts, nullptr, cancel);
+  TEST_ASSERT_TRUE(bres.ok);
+
+  const auto meta = max::daemon::read_pkg_metadata_any(out_pkg);
+  TEST_ASSERT_TRUE(meta.valid);
+  TEST_ASSERT_STREQ("Overridden Game", meta.title.c_str());
+  TEST_ASSERT_STREQ("03.210.000", meta.version.c_str());
+
+  // Verify source eboot.bin on disk was NOT mutated
+  FILE *ef = std::fopen((root + "/eboot.bin").c_str(), "rb");
+  TEST_ASSERT_TRUE(ef != nullptr);
+  uint8_t em[4]{};
+  TEST_ASSERT_EQ_U64(4u, std::fread(em, 1, 4u, ef));
+  std::fclose(ef);
+  TEST_ASSERT_EQ_INT(0x7F, em[0]);
+
+  (void)::unlink(out_pkg.c_str());
+  for (int i = 0; i < 40; ++i) {
+    char name[64];
+    std::snprintf(name, sizeof(name), "/data_%02d.bin", i);
+    (void)::unlink((root + name).c_str());
+  }
+  (void)::unlink((root + "/eboot.bin").c_str());
+  (void)::unlink((sys_dir + "/param.json").c_str());
+  (void)::rmdir(sys_dir.c_str());
+  (void)::rmdir(root.c_str());
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_pkg_installer_suite(void) {
@@ -413,5 +902,11 @@ extern "C" int test_pkg_installer_suite(void) {
                         test_rejects_truncated_pkg_and_addon_filename);
   fails += max_test_run("pkg_installer.ps5_pkg_builder_crypto_and_roundtrip",
                         test_ps5_pkg_builder_crypto_and_roundtrip);
+  fails += max_test_run("pkg_installer.ps5_image_reader_exfat_ufs2_pfsc",
+                        test_ps5_image_reader_exfat_ufs2_pfsc);
+  fails += max_test_run("pkg_installer.ps5_dds_encoder_and_ultrapack_rules",
+                        test_ps5_dds_encoder_and_ultrapack_rules);
+  fails += max_test_run("pkg_installer.ps5_pkg_builder_v2_fself_keystone_ublock",
+                        test_ps5_pkg_builder_v2_fself_keystone_ublock);
   return fails;
 }

@@ -1397,29 +1397,43 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
   </div>
 </div>
 <div id="pkgBuildModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closePkgBuildModal()">
-  <div class="card" style="max-width:520px;width:100%;display:flex;flex-direction:column;gap:12px">
+  <div class="card" style="max-width:560px;width:100%;display:flex;flex-direction:column;gap:10px;max-height:90vh;overflow:auto">
     <h2 style="margin:0"><span>🛠️ PS5 FPKG Builder</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closePkgBuildModal()">✕</button></h2>
     <div style="display:flex;flex-direction:column;gap:6px">
-      <label class="sub">1. Game Folder (contains sce_sys/param.json)</label>
+      <label class="sub">1. Game Folder or Image (.exfat / .ffpkg / .ffpfs / .ffpfsc)</label>
       <div class="row" style="gap:6px">
-        <input id="pbSrcInput" type="text" placeholder="/mnt/usb0/PPSA12345" style="flex:1">
+        <input id="pbSrcInput" type="text" placeholder="/mnt/usb0/PPSA12345 or game.ffpfsc" style="flex:1">
+        <button type="button" class="btn sec" style="padding:6px 9px;font-size:12px" title="Use current File Manager folder" onclick="if(typeof fmPath==='string'&&fmPath){$('pbSrcInput').value=fmPath;setPbOutDrive('/data/MaxHEN/pkgs');inspectPbFolder();}">📂 Current</button>
         <button type="button" class="btn sec" style="padding:6px 10px;font-size:12px" id="pbInspectBtn">🔍 Inspect</button>
       </div>
     </div>
-    <div id="pbInfoCard" class="hidden" style="display:flex;gap:12px;align-items:center;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
-      <img id="pbIcon" style="width:60px;height:60px;border-radius:8px;object-fit:cover;background:#000">
-      <div style="min-width:0;flex:1">
-        <div id="pbTitle" style="font-weight:700;font-size:14px">--</div>
-        <div id="pbMeta" class="sub" style="line-height:1.45">--</div>
+    <div id="pbInfoCard" class="hidden" style="display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
+      <div style="display:flex;gap:12px;align-items:center">
+        <img id="pbIcon" style="width:56px;height:56px;border-radius:8px;object-fit:cover;background:#000">
+        <div style="min-width:0;flex:1">
+          <div id="pbTitle" style="font-weight:700;font-size:14px">--</div>
+          <div id="pbMeta" class="sub" style="line-height:1.45">--</div>
+        </div>
       </div>
+      <div id="pbChecklist" style="display:flex;flex-wrap:wrap;gap:6px;font-size:11px"></div>
     </div>
     <div style="display:flex;flex-direction:column;gap:6px">
       <label class="sub">2. Output .pkg Path</label>
       <input id="pbOutInput" type="text" placeholder="/data/MaxHEN/pkgs/game.pkg">
-      <div class="row" style="gap:6px;flex-wrap:wrap">
+      <div id="pbDriveBtns" class="row" style="gap:6px;flex-wrap:wrap">
         <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setPbOutDrive('/data/MaxHEN/pkgs')">💾 /data/MaxHEN/pkgs</button>
         <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setPbOutDrive('/mnt/ext1')">💿 EXT1</button>
         <button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setPbOutDrive('/mnt/usb0')">🔌 USB0</button>
+      </div>
+    </div>
+    <div class="row" style="gap:8px">
+      <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+        <label class="sub">Title Override</label>
+        <input id="pbTitleInput" type="text" placeholder="Auto from param.json" style="font-size:12px">
+      </div>
+      <div style="width:130px;display:flex;flex-direction:column;gap:4px">
+        <label class="sub">Version</label>
+        <input id="pbVerInput" type="text" placeholder="01.000.000" style="font-family:monospace;font-size:12px">
       </div>
     </div>
     <div class="row" style="gap:8px">
@@ -1432,11 +1446,25 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
         <input id="pbPassInput" type="text" value="00000000000000000000000000000000" style="font-family:monospace;font-size:12px">
       </div>
     </div>
-    <label class="row" style="justify-content:space-between;cursor:pointer;font-size:12px">
-      <span>📦 Auto-install on PS5 after build finishes</span>
-      <input type="checkbox" id="pbAutoInst">
-    </label>
-    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:4px">
+    <div style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);font-size:12px">
+      <label class="row" style="justify-content:space-between;cursor:pointer">
+        <span>🔏 Auto-sign raw ELFs to PS5 FSELF (recommended)</span>
+        <input type="checkbox" id="pbAutoSign" checked>
+      </label>
+      <label class="row" style="justify-content:space-between;cursor:pointer">
+        <span>🔑 Auto-generate missing sce_sys/keystone</span>
+        <input type="checkbox" id="pbAutoKeystone" checked>
+      </label>
+      <label class="row" style="justify-content:space-between;cursor:pointer">
+        <span>📦 Auto-install on PS5 after build finishes</span>
+        <input type="checkbox" id="pbAutoInst" onchange="$('pbDelAfterRow').style.display=this.checked?'flex':'none'">
+      </label>
+      <label id="pbDelAfterRow" class="row" style="justify-content:space-between;cursor:pointer;display:none;padding-left:14px;opacity:.9">
+        <span>🗑️ Delete built .pkg after install</span>
+        <input type="checkbox" id="pbDelAfter">
+      </label>
+    </div>
+    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:2px">
       <button type="button" class="btn sec" onclick="closePkgBuildModal()">Cancel</button>
       <button type="button" class="btn" id="pbStartBtn">🛠️ Build PS5 FPKG</button>
     </div>
@@ -2233,6 +2261,9 @@ function fmRender(p){
     }
     if(!e.dir && /\.(zip|7z|rar|tar|tgz|001)$/i.test(e.name) || (!e.dir && /\.tar\.gz$/i.test(e.name))){
       act.appendChild(mkBtn("📦 Extract","btn","Extract Here / Extract To... (ZIP, 7Z, RAR, TAR, multi-part, password)",()=>openExtractModal(full,pn.cur,e.name)));
+    }
+    if(!e.dir && /\.(exfat|ffpkg|ffpfs|ffpfsc)$/i.test(e.name) && !isNtfsPath(full)){
+      act.appendChild(mkBtn("🛠️ FPKG","btn","Build PS5 .pkg from this image",()=>openPkgBuildModal(full)));
     }
     if(e.dir && !isNtfsPath(full)){
       act.appendChild(mkBtn("📏","btn sec","Measure folder size",async()=>{
@@ -3190,32 +3221,81 @@ document.addEventListener("keydown",e=>{
   else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();fmDoUndo();}
 });
 
+function renderPbDriveBtns(){
+  const box=$("pbDriveBtns");if(!box)return;
+  const roots=(typeof fmRootsInfo!=="undefined"&&Array.isArray(fmRootsInfo)&&fmRootsInfo.length)?fmRootsInfo:[];
+  if(!roots.length)return;
+  const items=[];
+  const seen=new Set();
+  for(const r of roots){
+    if(r.path==="/data"){
+      items.push({path:"/data/MaxHEN/pkgs",label:"💾 /data/MaxHEN/pkgs",free:r.free_bytes});
+      seen.add("/data/MaxHEN/pkgs");
+    }else if(r.path.startsWith("/mnt/")){
+      items.push({path:r.path,label:"🔌 "+r.path.replace("/mnt/","").toUpperCase(),free:r.free_bytes});
+      seen.add(r.path);
+    }
+  }
+  if(!seen.has("/data/MaxHEN/pkgs"))items.unshift({path:"/data/MaxHEN/pkgs",label:"💾 /data/MaxHEN/pkgs",free:0});
+  box.innerHTML=items.map(it=>{
+    const ftxt=it.free>0?(" ("+fmtBytes(it.free)+" free)"):"";
+    return `<button type="button" class="btn sec" style="padding:4px 8px;font-size:11px" onclick="setPbOutDrive('${escHtml(it.path)}')">${escHtml(it.label+ftxt)}</button>`;
+  }).join("");
+}
 function closePkgBuildModal(){$("pkgBuildModal").classList.add("hidden");}
 function setPbOutDrive(root){
   const src=$("pbSrcInput").value.trim().replace(/\/+$/,"");
-  const base=(src.split("/").pop()||"game")+".pkg";
+  const base=((src.split("/").pop()||"game").replace(/\.(exfat|ffpkg|ffpfs|ffpfsc)$/i,""))+".pkg";
   $("pbOutInput").value=fmJoin(root,base);
 }
 async function inspectPbFolder(){
   const src=$("pbSrcInput").value.trim();if(!src)return toast("Enter source folder");
   $("pbInfoCard").classList.add("hidden");
-  const r=await fetch("/api/pkgs/inspect_dir?path="+encodeURIComponent(src));
+  const out=$("pbOutInput").value.trim();
+  const r=await fetch("/api/pkgs/inspect_dir?path="+encodeURIComponent(src)+(out?("&out="+encodeURIComponent(out)):""));
   const d=await r.json();
   if(!d.ok)return toast(d.message||"Cannot inspect folder");
   $("pbTitle").textContent=d.title||d.title_id||src.split("/").pop();
-  $("pbMeta").textContent=(d.title_id||"--")+" • v"+(d.version||"--")+" • "+fmtBytes(d.bytes)+" ("+d.files+" files)";
-  $("pbIcon").style.display=d.has_icon?"block":"none";
-  $("pbIcon").src=d.has_icon?("/api/pkgs/icon?path="+encodeURIComponent(src)):"";
+  $("pbMeta").textContent=(d.title_id||"--")+" • v"+(d.version||"--")+(d.format?" • "+d.format.toUpperCase():"")+" • "+fmtBytes(d.bytes)+(d.format?"":" ("+d.files+" files)");
+  const showIcon=!!d.has_icon;
+  $("pbIcon").style.display=showIcon?"block":"none";
+  $("pbIcon").src=showIcon?("/api/pkgs/icon?path="+encodeURIComponent(src)):"";
   if(d.content_id)$("pbCidInput").value=d.content_id;
+  if(d.title)$("pbTitleInput").placeholder=d.title;
+  if(d.version)$("pbVerInput").placeholder=d.version;
   if(!$("pbOutInput").value.trim())setPbOutDrive("/data/MaxHEN/pkgs");
+  const badges=[];
+  const b=(txt,ok,warn)=>`<span style="padding:2px 7px;border-radius:6px;background:${ok?'rgba(34,197,94,.16)':(warn?'rgba(234,179,8,.16)':'rgba(239,68,68,.18)')};color:${ok?'#4ade80':(warn?'#facc15':'#f87171')}">${escHtml(txt)}</span>`;
+  badges.push(b("✓ param.json",true,false));
+  if(d.eboot_status==="fself")badges.push(b("✓ eboot FSELF",true,false));
+  else if(d.eboot_status==="raw_elf")badges.push(b("⚡ raw ELF → auto-FSELF",false,true));
+  else if(d.eboot_status==="missing")badges.push(b("⚠ no eboot.bin",false,true));
+  badges.push(b(d.has_keystone?"✓ keystone":"🔑 auto-keystone",true,false));
+  badges.push(b(d.has_dds?"✓ icon0.dds":(d.has_icon?"🎨 PNG→BC7 DDS":"⚠ no icon0"),d.has_dds||d.has_icon,false));
+  if(d.out_free_bytes>0){
+    const enough=d.out_free_bytes>=d.bytes+8*1024*1024;
+    badges.push(b((enough?"✓ ":"⚠ ")+"Out free: "+fmtBytes(d.out_free_bytes),enough,false));
+  }
+  if(d.format&&d.temp_free_bytes>0){
+    const enoughT=d.temp_free_bytes>=d.bytes+16*1024*1024;
+    badges.push(b((enoughT?"✓ ":"⚠ ")+"Stage free: "+fmtBytes(d.temp_free_bytes),enoughT,false));
+  }
+  $("pbChecklist").innerHTML=badges.join("");
   $("pbInfoCard").classList.remove("hidden");
 }
 function openPkgBuildModal(srcPath){
+  renderPbDriveBtns();
   $("pbSrcInput").value=srcPath||"";
   $("pbOutInput").value="";
   $("pbCidInput").value="";
+  $("pbTitleInput").value="";
+  $("pbVerInput").value="";
   $("pbInfoCard").classList.add("hidden");
+  $("pbAutoSign").checked=true;
+  $("pbAutoKeystone").checked=true;
   $("pbAutoInst").checked=false;
+  $("pbDelAfter").checked=false;
+  $("pbDelAfterRow").style.display="none";
   $("pkgBuildModal").classList.remove("hidden");
   if(srcPath){setPbOutDrive("/data/MaxHEN/pkgs");inspectPbFolder();}
 }
@@ -3226,13 +3306,18 @@ $("pbStartBtn").onclick=async()=>{
   const source_dir=$("pbSrcInput").value.trim();
   const output_path=$("pbOutInput").value.trim();
   const content_id=$("pbCidInput").value.trim();
+  const title=$("pbTitleInput").value.trim();
+  const version=$("pbVerInput").value.trim();
   const passcode=$("pbPassInput").value.trim();
+  const auto_sign_elf=$("pbAutoSign").checked;
+  const auto_keystone=$("pbAutoKeystone").checked;
   const auto_install=$("pbAutoInst").checked;
+  const delete_after_install=$("pbDelAfter").checked;
   if(!source_dir||!output_path)return toast("Source folder and output .pkg path required");
-  const r=await fetch("/api/pkgs/build",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_dir,output_path,content_id,passcode,auto_install})});
+  const r=await fetch("/api/pkgs/build",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_dir,output_path,content_id,title,version,passcode,auto_sign_elf,auto_keystone,auto_install,delete_after_install})});
   const d=await r.json();
   if(!d.ok)return toast(d.message||"Build failed to start");
-  lastPkgBuildOut=auto_install?"":output_path;
+  lastPkgBuildOut=(auto_install&&delete_after_install)?"":output_path;
   closePkgBuildModal();
   document.querySelector('.tab[data-tab="fm"]').click();
   fmStartTaskPoll();

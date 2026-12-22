@@ -17,7 +17,11 @@ struct Ps5PkgBuildOptions {
   std::string source_dir;
   std::string output_path;
   std::string content_id; // 36 chars (if empty, read from sce_sys/param.json)
+  std::string title_override;
+  std::string version_override;
   std::string passcode = "00000000000000000000000000000000"; // 32 chars
+  bool auto_sign_elf = true;
+  bool auto_keystone = true;
   bool deterministic_zero_seed = false; // for reproducible host tests
 };
 

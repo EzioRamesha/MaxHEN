@@ -13,6 +13,7 @@
 #include "max_cjson.hpp"
 #include "miniz.h"
 #include "pkg_meta_reader.hpp"
+#include "ps5_image_reader.hpp"
 #include "ps5_pkg_builder.hpp"
 #include "plugin_manager_runtime.hpp"
 #include "plugin_ui_bridge_server.hpp"
@@ -52,6 +53,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sys/statvfs.h>
 #include <pthread.h>
 #include <signal.h>
 #include <string>
@@ -540,7 +542,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
         ::close(fd);
       }
     } else {
-      (void)max::daemon::extract_pkg_icon_png(p, png);
+      if (!max::daemon::extract_pkg_icon_png(p, png))
+        (void)max::daemon::ps5_pkg::extract_ps5_image_icon_png(p, png);
     }
     if (png.empty()) {
       send_json(rq.fd, 404, "{\"ok\":false,\"message\":\"No icon0.png\"}");
@@ -556,9 +559,57 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid folder path\"}");
       return;
     }
+    auto free_bytes_for = [](const std::string &p) -> uint64_t {
+      std::string cur = p;
+      while (!cur.empty()) {
+        struct statvfs sv {};
+        if (::statvfs(cur.c_str(), &sv) == 0)
+          return static_cast<uint64_t>(sv.f_bavail) *
+                 static_cast<uint64_t>(sv.f_frsize);
+        const size_t sl = cur.find_last_of('/');
+        if (sl == std::string::npos || sl == 0)
+          break;
+        cur.resize(sl);
+      }
+      struct statvfs sv {};
+      if (::statvfs("/data", &sv) == 0)
+        return static_cast<uint64_t>(sv.f_bavail) *
+               static_cast<uint64_t>(sv.f_frsize);
+      return 0;
+    };
+    const std::string out_q = query_param(rq.query, "out");
+    const uint64_t out_free = free_bytes_for(out_q.empty() ? "/data/MaxHEN/pkgs" : out_q);
+    const uint64_t tmp_free = free_bytes_for("/data/MaxHEN");
+
     struct stat st {};
-    if (::stat(dir_path.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
-      send_json(rq.fd, 404, "{\"ok\":false,\"message\":\"Folder not found\"}");
+    if (::stat(dir_path.c_str(), &st) != 0) {
+      send_json(rq.fd, 404, "{\"ok\":false,\"message\":\"Source path not found\"}");
+      return;
+    }
+    if (S_ISREG(st.st_mode)) {
+      const auto img = max::daemon::ps5_pkg::inspect_ps5_image(dir_path);
+      if (!img.ok) {
+        send_json(rq.fd, 400,
+                  "{\"ok\":false,\"message\":\"" + json_escape(img.error) + "\"}");
+        return;
+      }
+      send_json(rq.fd, 200,
+                std::string("{\"ok\":true,\"format\":\"") +
+                    max::daemon::ps5_pkg::ps5_image_format_name(img.format) +
+                    "\",\"title\":\"" + json_escape(img.meta.title) +
+                    "\",\"title_id\":\"" + json_escape(img.meta.title_id) +
+                    "\",\"content_id\":\"" + json_escape(img.meta.content_id) +
+                    "\",\"version\":\"" + json_escape(img.meta.version) +
+                    "\",\"has_icon\":" + (img.has_icon ? "true" : "false") +
+                    ",\"eboot_status\":\"image\",\"has_keystone\":true,\"has_dds\":false" +
+                    ",\"out_free_bytes\":" + std::to_string(out_free) +
+                    ",\"temp_free_bytes\":" + std::to_string(tmp_free) +
+                    ",\"bytes\":" + std::to_string(img.image_size) +
+                    ",\"files\":1}");
+      return;
+    }
+    if (!S_ISDIR(st.st_mode)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Not a folder or image\"}");
       return;
     }
     max::daemon::SfoMetadata meta{};
@@ -587,6 +638,33 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
                 "{\"ok\":false,\"message\":\"Missing or invalid sce_sys/param.json\"}");
       return;
     }
+    std::string eboot_status = "missing";
+    {
+      const int efd = ::open((dir_path + "/eboot.bin").c_str(), O_RDONLY);
+      if (efd >= 0) {
+        uint8_t m[4]{};
+        if (read_at(efd, 0, m, 4)) {
+          const uint32_t v = static_cast<uint32_t>(m[0]) |
+                             (static_cast<uint32_t>(m[1]) << 8) |
+                             (static_cast<uint32_t>(m[2]) << 16) |
+                             (static_cast<uint32_t>(m[3]) << 24);
+          if (v == 0x464C457Fu)
+            eboot_status = "raw_elf";
+          else if (v == 0xEEF51454u || v == 0x1D3D154Fu)
+            eboot_status = "fself";
+          else
+            eboot_status = "other";
+        }
+        ::close(efd);
+      }
+    }
+    struct stat kst {};
+    const bool has_keystone =
+        (::stat((dir_path + "/sce_sys/keystone").c_str(), &kst) == 0 &&
+         S_ISREG(kst.st_mode) && kst.st_size == 96);
+    const bool has_dds =
+        (::stat((dir_path + "/sce_sys/icon0.dds").c_str(), &kst) == 0 &&
+         S_ISREG(kst.st_mode));
     const auto tinfo = max::daemon::resolve_entry_title_info(dir_path, true);
     uint64_t bytes = 0, files = 0;
     FsTaskQueue::scan_size_recursive(dir_path, bytes, files);
@@ -596,14 +674,22 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
                   "\",\"content_id\":\"" + json_escape(meta.content_id) +
                   "\",\"version\":\"" + json_escape(meta.version) +
                   "\",\"has_icon\":" + (tinfo.has_icon ? "true" : "false") +
+                  ",\"eboot_status\":\"" + eboot_status +
+                  "\",\"has_keystone\":" + (has_keystone ? "true" : "false") +
+                  ",\"has_dds\":" + (has_dds ? "true" : "false") +
+                  ",\"out_free_bytes\":" + std::to_string(out_free) +
+                  ",\"temp_free_bytes\":" + std::to_string(tmp_free) +
                   ",\"bytes\":" + std::to_string(bytes) +
                   ",\"files\":" + std::to_string(files) + "}");
     return;
   });
   (void)api.register_route("POST", "/api/pkgs/build", [](const HttpRequest &rq) {
-    std::string source_dir, output_path, content_id;
+    std::string source_dir, output_path, content_id, title_ov, version_ov;
     std::string passcode = "00000000000000000000000000000000";
     bool auto_install = false;
+    bool delete_after_install = false;
+    bool auto_sign_elf = true;
+    bool auto_keystone = true;
     if (!extract_json_string(rq.body, "source_dir", source_dir) ||
         !extract_json_string(rq.body, "output_path", output_path) ||
         !is_safe_abs_path(source_dir) || !is_safe_abs_path(output_path) ||
@@ -612,15 +698,38 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
     struct stat src_st {};
-    struct stat param_st {};
-    const std::string param_path = source_dir + "/sce_sys/param.json";
-    if (::stat(source_dir.c_str(), &src_st) != 0 || !S_ISDIR(src_st.st_mode) ||
-        ::stat(param_path.c_str(), &param_st) != 0 || !S_ISREG(param_st.st_mode)) {
-      send_json(rq.fd, 400,
-                "{\"ok\":false,\"message\":\"Source folder must exist and contain sce_sys/param.json\"}");
+    if (::stat(source_dir.c_str(), &src_st) != 0) {
+      send_json(rq.fd, 404, "{\"ok\":false,\"message\":\"Source not found\"}");
+      return;
+    }
+    bool src_is_image = false;
+    uint64_t est_bytes = 0;
+    if (S_ISREG(src_st.st_mode)) {
+      if (max::daemon::ps5_pkg::detect_ps5_image_format(source_dir) ==
+          max::daemon::ps5_pkg::Ps5ImageFormat::Unknown) {
+        send_json(rq.fd, 400,
+                  "{\"ok\":false,\"message\":\"Unsupported PS5 image format (expected .exfat, .ffpkg, .ffpfs, or .ffpfsc)\"}");
+        return;
+      }
+      src_is_image = true;
+      est_bytes = static_cast<uint64_t>(src_st.st_size);
+    } else if (S_ISDIR(src_st.st_mode)) {
+      struct stat param_st {};
+      const std::string param_path = source_dir + "/sce_sys/param.json";
+      if (::stat(param_path.c_str(), &param_st) != 0 || !S_ISREG(param_st.st_mode)) {
+        send_json(rq.fd, 400,
+                  "{\"ok\":false,\"message\":\"Source folder must contain sce_sys/param.json\"}");
+        return;
+      }
+      uint64_t fcnt = 0;
+      FsTaskQueue::scan_size_recursive(source_dir, est_bytes, fcnt);
+    } else {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid source type\"}");
       return;
     }
     (void)extract_json_string(rq.body, "content_id", content_id);
+    (void)extract_json_string(rq.body, "title", title_ov);
+    (void)extract_json_string(rq.body, "version", version_ov);
     std::string pc_tmp;
     if (extract_json_string(rq.body, "passcode", pc_tmp) && !pc_tmp.empty())
       passcode = pc_tmp;
@@ -629,46 +738,127 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
     (void)extract_json_bool(rq.body, "auto_install", auto_install);
+    (void)extract_json_bool(rq.body, "delete_after_install", delete_after_install);
+    (void)extract_json_bool(rq.body, "auto_sign_elf", auto_sign_elf);
+    (void)extract_json_bool(rq.body, "auto_keystone", auto_keystone);
+
+    // Pre-flight free space check on output directory (and /data/MaxHEN for image staging).
+    {
+      auto check_free = [](const std::string &p) -> uint64_t {
+        std::string cur = p;
+        while (!cur.empty()) {
+          struct statvfs sv {};
+          if (::statvfs(cur.c_str(), &sv) == 0)
+            return static_cast<uint64_t>(sv.f_bavail) *
+                   static_cast<uint64_t>(sv.f_frsize);
+          const size_t sl = cur.find_last_of('/');
+          if (sl == std::string::npos || sl == 0)
+            break;
+          cur.resize(sl);
+        }
+        return UINT64_MAX;
+      };
+      const uint64_t out_free = check_free(output_path);
+      if (out_free < est_bytes + 8ULL * 1024 * 1024) {
+        send_json(rq.fd, 400,
+                  "{\"ok\":false,\"message\":\"Insufficient free space on output drive\"}");
+        return;
+      }
+      if (src_is_image) {
+        const uint64_t tmp_free = check_free("/data/MaxHEN");
+        if (tmp_free < est_bytes + 16ULL * 1024 * 1024) {
+          send_json(rq.fd, 400,
+                    "{\"ok\":false,\"message\":\"Insufficient free space on /data for image staging\"}");
+          return;
+        }
+      }
+    }
 
     FsTaskItem item{};
     item.from = source_dir;
     item.to = output_path;
-    item.custom_fn = [source_dir, output_path, content_id, passcode,
-                      auto_install](std::string &err) -> bool {
+    item.custom_fn = [source_dir, output_path, content_id, title_ov, version_ov,
+                      passcode, auto_install, delete_after_install,
+                      auto_sign_elf, auto_keystone, src_is_image,
+                      est_bytes](std::string &err) -> bool {
+      std::string effective_src = source_dir;
+      std::string stage_dir;
+      std::atomic<bool> cancel_bridge{false};
+      const uint64_t unit_total = est_bytes > 0 ? est_bytes : 1ULL;
+      const uint64_t weighted_total = src_is_image ? (unit_total * 2ULL) : unit_total;
+      fs_task_queue().set_totals(weighted_total, 1);
+      uint64_t reported_done = 0;
+      auto report_weighted = [&](uint64_t phase_base, uint64_t phase_span,
+                                 uint64_t done, uint64_t total,
+                                 const std::string &stage,
+                                 const std::string &cur) {
+        if (fs_task_queue().is_cancelled())
+          cancel_bridge.store(true, std::memory_order_release);
+        const uint64_t scaled =
+            (total > 0)
+                ? (phase_base +
+                   std::min<uint64_t>(phase_span,
+                                      (done * phase_span) / total))
+                : phase_base;
+        if (scaled > reported_done) {
+          fs_task_queue().add_progress(scaled - reported_done, 0);
+          reported_done = scaled;
+        }
+        fs_task_queue().set_current_file(
+            cur.empty() ? stage : (stage + ": " + cur));
+      };
+
+      if (src_is_image) {
+        stage_dir = "/data/MaxHEN/tmp_pkg_build";
+        (void)fs_task_queue().remove_recursive(stage_dir);
+        const bool ex_ok = max::daemon::ps5_pkg::extract_ps5_image_to_dir(
+            source_dir, stage_dir,
+            [&](const std::string &stage, uint64_t done, uint64_t total,
+                const std::string &cur) {
+              report_weighted(0, unit_total, done, total, stage, cur);
+            },
+            cancel_bridge, err);
+        if (!ex_ok) {
+          (void)fs_task_queue().remove_recursive(stage_dir);
+          return false;
+        }
+        effective_src = stage_dir;
+      }
       max::daemon::ps5_pkg::Ps5PkgBuildOptions opts{};
-      opts.source_dir = source_dir;
+      opts.source_dir = effective_src;
       opts.output_path = output_path;
       opts.content_id = content_id;
+      opts.title_override = title_ov;
+      opts.version_override = version_ov;
       opts.passcode = passcode;
-      std::atomic<bool> cancel_bridge{false};
-      uint64_t prev_done = 0;
-      uint64_t last_total = 0;
+      opts.auto_sign_elf = auto_sign_elf;
+      opts.auto_keystone = auto_keystone;
+      const uint64_t build_base = src_is_image ? unit_total : 0ULL;
       const auto res = max::daemon::ps5_pkg::build_ps5_fpkg(
           opts,
           [&](const std::string &stage, uint64_t done, uint64_t total,
               const std::string &cur) {
-            if (fs_task_queue().is_cancelled())
-              cancel_bridge.store(true, std::memory_order_release);
-            if (total > 0 && total != last_total) {
-              fs_task_queue().set_totals(total, 1);
-              last_total = total;
-            }
-            if (done > prev_done) {
-              fs_task_queue().add_progress(done - prev_done, 0);
-              prev_done = done;
-            }
-            fs_task_queue().set_current_file(
-                cur.empty() ? stage : (stage + ": " + cur));
+            report_weighted(build_base, unit_total, done, total, stage, cur);
           },
           cancel_bridge);
+      if (!stage_dir.empty())
+        (void)fs_task_queue().remove_recursive(stage_dir);
       if (!res.ok) {
         err = res.error;
         return false;
       }
-      fs_task_queue().add_progress(0, 1);
+      if (weighted_total > reported_done)
+        fs_task_queue().add_progress(weighted_total - reported_done, 1);
+      else
+        fs_task_queue().add_progress(0, 1);
       if (auto_install) {
+        fs_task_queue().set_current_file("Installing PKG on PS5...");
         std::string ierr;
-        (void)max::daemon::install_pkg_to_ps5(output_path, false, ierr);
+        if (!max::daemon::install_pkg_to_ps5(output_path, delete_after_install,
+                                             ierr)) {
+          err = ierr.empty() ? "PKG built, but PS5 install failed" : ierr;
+          return false;
+        }
       }
       return true;
     };

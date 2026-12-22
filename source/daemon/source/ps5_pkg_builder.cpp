@@ -8,6 +8,7 @@
 #include "max_cjson.hpp"
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz.h"
+#include "ps5_dds_encoder.hpp"
 #include "ps5_pkg_crypto.hpp"
 
 #include <algorithm>
@@ -22,8 +23,10 @@
 #include <map>
 #include <memory>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace max::daemon::ps5_pkg {
@@ -69,6 +72,9 @@ uint32_t rd_le32(const uint8_t *p) {
   return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
          (static_cast<uint32_t>(p[2]) << 16) |
          (static_cast<uint32_t>(p[3]) << 24);
+}
+uint16_t rd_le16(const uint8_t *p) {
+  return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
 }
 uint64_t rd_le64(const uint8_t *p) {
   return static_cast<uint64_t>(rd_le32(p)) |
@@ -401,6 +407,143 @@ bool read_file_all(const std::string &path, std::vector<uint8_t> &out) {
   return ok;
 }
 
+bool is_raw_elf_bytes(const uint8_t *d, size_t len) {
+  return len >= 64 && rd_le32(d) == 0x464C457Fu && d[4] == 2u;
+}
+
+uint64_t derive_fself_auth_id(const uint8_t *elf, size_t len, uint16_t e_type) {
+  const bool is_exec_type = (e_type == 2u || e_type == 0xFE00u || e_type == 0xFE10u);
+  const uint8_t tag = (16128u < len) ? elf[16128u] : 0u;
+  if (tag == 64u)
+    return is_exec_type ? 3530822107858473217ULL : 3530822107858473218ULL;
+  if (tag == 128u)
+    return is_exec_type ? 3530822107858472961ULL : 3530822107858472962ULL;
+  return is_exec_type ? 3530822107858468865ULL : 3530822107858468866ULL;
+}
+
+bool make_ps5_fself(const std::vector<uint8_t> &elf,
+                    std::vector<uint8_t> &out_self) {
+  if (!is_raw_elf_bytes(elf.data(), elf.size()))
+    return false;
+  const uint16_t e_type = rd_le16(elf.data() + 16);
+  const uint64_t e_phoff = rd_le64(elf.data() + 32);
+  const uint16_t e_phentsize = rd_le16(elf.data() + 54);
+  const uint16_t e_phnum = rd_le16(elf.data() + 56);
+  if (e_phoff != 64u || e_phentsize != 56u ||
+      64ULL + static_cast<uint64_t>(e_phnum) * 56ULL > elf.size()) {
+    return false;
+  }
+  struct Seg {
+    uint32_t phdr_idx;
+    uint32_t file_off;
+    uint32_t file_sz;
+  };
+  std::vector<Seg> segs;
+  for (uint32_t i = 0; i < e_phnum; ++i) {
+    const size_t p = 64u + i * 56u;
+    const uint32_t p_type = rd_le32(elf.data() + p);
+    const uint64_t p_off = rd_le64(elf.data() + p + 8);
+    const uint64_t p_filesz = rd_le64(elf.data() + p + 32);
+    if (p_filesz > 0 && p_off <= elf.size() && p_filesz <= elf.size() - p_off &&
+        p_filesz <= 0x7FFFFFFFULL &&
+        (p_type == 1u || p_type == 0x61000000u || p_type == 0x61000010u ||
+         p_type == 0x6FFFFF00u)) {
+      segs.push_back(
+          {i, static_cast<uint32_t>(p_off), static_cast<uint32_t>(p_filesz)});
+    }
+  }
+  if (segs.empty())
+    return false;
+  const uint32_t entry_count = static_cast<uint32_t>(segs.size() * 2u);
+  const uint32_t entries_sz = 32u + entry_count * 32u;
+  const uint32_t elf_hdr_sz = 64u + e_phnum * 56u;
+  const uint32_t ex_info_off =
+      static_cast<uint32_t>(align_up(entries_sz + elf_hdr_sz, 16));
+  const uint32_t header_sz = ex_info_off + 64u + 48u;
+  const uint32_t meta_sz = entry_count * 80u + 80u + 544u;
+  if (header_sz > 65535u || meta_sz > 65535u)
+    return false;
+
+  std::vector<uint32_t> seg_offs(entry_count, 0);
+  std::vector<uint32_t> dig_sizes(segs.size(), 0);
+  uint32_t cur = header_sz + meta_sz;
+  for (size_t i = 0; i < segs.size(); ++i) {
+    dig_sizes[i] = ((segs[i].file_sz + 16384u - 1u) / 16384u) * 32u;
+    seg_offs[i * 2] = cur;
+    cur += dig_sizes[i];
+    seg_offs[i * 2 + 1] = cur;
+    cur += segs[i].file_sz;
+    if (i + 1 < segs.size())
+      cur = static_cast<uint32_t>(align_up(cur, 16));
+  }
+
+  out_self.assign(cur, 0);
+  uint8_t *s = out_self.data();
+  wr_le32(s, 0xEEF51454u);
+  s[4] = 16;
+  s[5] = 1;
+  s[6] = 1;
+  s[7] = 18;
+  wr_le32(s + 8, 0x10000101u);
+  wr_le16(s + 12, static_cast<uint16_t>(header_sz));
+  wr_le16(s + 14, static_cast<uint16_t>(meta_sz));
+  wr_le64(s + 16, cur);
+  wr_le16(s + 24, static_cast<uint16_t>(entry_count));
+  wr_le16(s + 26, 50u);
+
+  for (size_t j = 0; j < segs.size(); ++j) {
+    auto wr_ent = [&](size_t off, uint64_t flags, uint64_t foff, uint64_t sz) {
+      wr_le64(s + off, flags);
+      wr_le64(s + off + 8, foff);
+      wr_le64(s + off + 16, sz);
+      wr_le64(s + off + 24, sz);
+    };
+    const uint64_t f0 = (static_cast<uint64_t>(j * 2 + 1) << 20) | 0x10004ULL;
+    const uint64_t f1 = (static_cast<uint64_t>(segs[j].phdr_idx) << 20) | 0x2804ULL;
+    wr_ent(32u + j * 2u * 32u, f0, seg_offs[j * 2], dig_sizes[j]);
+    wr_ent(32u + (j * 2u + 1u) * 32u, f1, seg_offs[j * 2 + 1], segs[j].file_sz);
+  }
+
+  std::memcpy(s + entries_sz, elf.data(), elf_hdr_sz);
+  const uint64_t auth_id = derive_fself_auth_id(elf.data(), elf.size(), e_type);
+  wr_le64(s + ex_info_off, auth_id);
+  wr_le64(s + ex_info_off + 8, 1ULL);
+  const auto elf_sha = sha256(elf.data(), elf.size());
+  std::memcpy(s + ex_info_off + 32, elf_sha.data(), 32);
+  wr_le64(s + ex_info_off + 64, 3ULL);
+  wr_le32(s + header_sz + entry_count * 80u + 48u, 65536u);
+
+  for (size_t k = 0; k < segs.size(); ++k) {
+    std::memcpy(s + seg_offs[k * 2 + 1], elf.data() + segs[k].file_off,
+                segs[k].file_sz);
+  }
+  return true;
+}
+
+std::vector<uint8_t> create_ps5_keystone(const std::string &passcode) {
+  static constexpr uint8_t kHmacKey[32] = {
+      0xFE, 0x2F, 0x86, 0xDC, 0x4C, 0x11, 0x0C, 0x93, 0xB1, 0xF6, 0x87,
+      0xD2, 0xDA, 0x21, 0xB8, 0x78, 0x62, 0xFD, 0x16, 0xE3, 0x1D, 0xC0,
+      0xF0, 0xA8, 0x32, 0x10, 0x35, 0xFD, 0xDF, 0x6C, 0x56, 0xB7,
+  };
+  static constexpr uint8_t kMacData[32] = {
+      0x4B, 0xAC, 0x10, 0x05, 0x83, 0xDC, 0x7E, 0xD2, 0x17, 0x8D, 0x0C,
+      0xE1, 0x99, 0xFE, 0xE9, 0xA2, 0xD7, 0x2C, 0x7B, 0x7B, 0x0A, 0x10,
+      0xB7, 0x2F, 0xE4, 0xBE, 0x51, 0xD8, 0xBC, 0xA1, 0x88, 0x28,
+  };
+  std::vector<uint8_t> ks(96, 0);
+  std::memcpy(ks.data(), "keystone", 8);
+  wr_le16(ks.data() + 8, 3u);
+  ks[10] = 0x01;
+  const auto fp = hmac_sha256(kHmacKey, 32,
+                              reinterpret_cast<const uint8_t *>(passcode.data()),
+                              passcode.size());
+  std::memcpy(ks.data() + 32, fp.data(), 32);
+  const auto fin = hmac_sha256(kMacData, 32, ks.data(), 64);
+  std::memcpy(ks.data() + 64, fin.data(), 32);
+  return ks;
+}
+
 bool is_module_file(const std::string &abs_path, uint64_t size) {
   if (size < 4)
     return false;
@@ -421,7 +564,84 @@ struct SourceItem {
   std::string abs_path;
   uint64_t size = 0;
   bool is_module = false;
+  std::vector<uint8_t> inline_data;
 };
+
+std::string fold_ascii_lower(const std::string &s) {
+  std::string out = s;
+  for (char &c : out) {
+    if (c >= 'A' && c <= 'Z')
+      c = static_cast<char>(c + 32);
+  }
+  return out;
+}
+
+bool is_fs_junk_name(const char *name) {
+  if (!name || !*name)
+    return true;
+  if (name[0] == '.' && name[1] == '_')
+    return true;
+  const std::string low = fold_ascii_lower(name);
+  static const std::unordered_set<std::string> kJunk = {
+      ".ds_store", ".localized", ".lsoverride", ".apdisk", ".volumeicon.icns",
+      "icon\r", "thumbs.db", "ehthumbs.db", "desktop.ini", "__macosx",
+      ".spotlight-v100", ".trashes", ".fseventsd", ".temporaryitems",
+      ".documentrevisions-v100", ".appledouble", "$recycle.bin",
+      "system volume information",
+  };
+  return kJunk.find(low) != kJunk.end();
+}
+
+bool validate_inner_name_rules(const std::vector<SourceItem> &files,
+                               const std::vector<std::string> &dirs,
+                               std::string &err) {
+  std::map<std::string, std::unordered_map<std::string, std::string>> per_dir;
+  auto check_entry = [&](const std::string &rel) -> bool {
+    if (rel.empty())
+      return true;
+    const size_t sl = rel.find_last_of('/');
+    const std::string parent = (sl == std::string::npos) ? "" : rel.substr(0, sl);
+    const std::string name = (sl == std::string::npos) ? rel : rel.substr(sl + 1);
+    if (name.size() > 255u) {
+      err = "Filename exceeds 255 bytes: " + rel;
+      return false;
+    }
+    const std::string folded = fold_ascii_lower(name);
+    auto &seen = per_dir[parent];
+    auto it = seen.find(folded);
+    if (it != seen.end() && it->second != rel) {
+      err = "Case-colliding names in folder: " + it->second + " and " + rel;
+      return false;
+    }
+    seen[folded] = rel;
+    return true;
+  };
+  for (const auto &d : dirs) {
+    if (!check_entry(d))
+      return false;
+  }
+  for (const auto &f : files) {
+    if (!check_entry(f.rel_path))
+      return false;
+  }
+  return true;
+}
+
+std::string normalize_pfs_content_version(const std::string &raw) {
+  // Expected format: NN.NNN.NNN (10 ASCII bytes)
+  if (raw.size() == 10 &&
+      std::isdigit(static_cast<unsigned char>(raw[0])) &&
+      std::isdigit(static_cast<unsigned char>(raw[1])) && raw[2] == '.' &&
+      std::isdigit(static_cast<unsigned char>(raw[3])) &&
+      std::isdigit(static_cast<unsigned char>(raw[4])) &&
+      std::isdigit(static_cast<unsigned char>(raw[5])) && raw[6] == '.' &&
+      std::isdigit(static_cast<unsigned char>(raw[7])) &&
+      std::isdigit(static_cast<unsigned char>(raw[8])) &&
+      std::isdigit(static_cast<unsigned char>(raw[9]))) {
+    return raw;
+  }
+  return "01.000.000";
+}
 
 bool collect_tree(const std::string &root, const std::string &rel_prefix,
                   std::vector<std::string> &dirs,
@@ -434,8 +654,13 @@ bool collect_tree(const std::string &root, const std::string &rel_prefix,
   while ((de = ::readdir(d)) != nullptr) {
     if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
       continue;
+    if (is_fs_junk_name(de->d_name))
+      continue;
     const std::string rel =
         rel_prefix.empty() ? de->d_name : (rel_prefix + "/" + de->d_name);
+    if (rel == "entitlements.txt" || rel == "entitlement_key.dat" ||
+        rel == "decrypted")
+      continue;
     const std::string abs = root + "/" + rel;
     struct stat st {};
     if (::lstat(abs.c_str(), &st) != 0 || S_ISLNK(st.st_mode))
@@ -448,7 +673,7 @@ bool collect_tree(const std::string &root, const std::string &rel_prefix,
       }
     } else if (S_ISREG(st.st_mode)) {
       const uint64_t sz = static_cast<uint64_t>(st.st_size);
-      files.push_back({rel, abs, sz, is_module_file(abs, sz)});
+      files.push_back({rel, abs, sz, is_module_file(abs, sz), {}});
     }
   }
   ::closedir(d);
@@ -465,6 +690,7 @@ struct InnerFilePlan {
   uint64_t logical_offset = 0;
   bool is_exec = false;
   bool in_sce_sys = false;
+  std::vector<uint8_t> inline_data;
 };
 
 struct InnerDir;
@@ -591,6 +817,7 @@ struct InnerPlanResult {
 bool plan_inner_image(const std::vector<SourceItem> &ordered_items,
                       const std::vector<std::string> &dirs,
                       InnerPlanResult &out, std::string &err) {
+  (void)err;
   std::vector<std::unique_ptr<InnerDir>> dir_pool;
   std::vector<std::unique_ptr<InnerFileNode>> file_pool;
   std::unordered_map<std::string, InnerDir *> dir_map;
@@ -687,10 +914,37 @@ bool plan_inner_image(const std::vector<SourceItem> &ordered_items,
   }
   const uint32_t inode_count = next_ino;
   uint64_t cursor = 0;
+  uint64_t cur_ublk = 0;
+  uint32_t cur_ublk_entries = 0;
   for (size_t i = 0; i < afid_order.size(); ++i) {
+    const uint64_t fsz = afid_order[i]->size;
+    if (fsz > 0) {
+      const uint64_t ublk = cursor >> 18;
+      if (ublk != cur_ublk) {
+        cur_ublk = ublk;
+        cur_ublk_entries = 0;
+      }
+      // Keep <= 28 file spans per 256 KiB ublock so NAPS RUN records never push
+      // a ublock past the 32-entry PS5 limit.
+      if (cur_ublk_entries >= 28u) {
+        cursor = align_up(cursor, 0x40000ULL);
+        cur_ublk = cursor >> 18;
+        cur_ublk_entries = 0;
+      }
+    }
     afid_order[i]->afid = static_cast<uint32_t>(i);
     afid_order[i]->logical_offset = cursor;
-    cursor += afid_order[i]->size;
+    if (fsz > 0) {
+      const uint64_t end_off = cursor + fsz;
+      const uint64_t end_ublk = (end_off - 1u) >> 18;
+      if (end_ublk == cur_ublk) {
+        ++cur_ublk_entries;
+      } else {
+        cur_ublk = end_ublk;
+        cur_ublk_entries = 1;
+      }
+      cursor = end_off;
+    }
   }
   const uint64_t data_end = cursor;
 
@@ -794,19 +1048,11 @@ bool plan_inner_image(const std::vector<SourceItem> &ordered_items,
   }
   contents.emplace_back(kBlockSize, 0); // trailing empty block
 
-  uint64_t data_blocks = (data_end + kBlockSize - 1) / kBlockSize;
-  constexpr uint64_t kReserveBlocks = 61;
-  while ((data_blocks + kReserveBlocks) % 4 != 0)
-    ++data_blocks;
-  const uint64_t sb_block = data_blocks + kReserveBlocks;
+  const uint64_t sb_block = ((data_end / 0x40000ULL) * 4ULL) + 64ULL;
   const uint32_t inode_size = 0xA8u;
   const uint32_t inodes_per_block = kBlockSize / inode_size;
   const uint32_t inode_blocks =
       (inode_count + inodes_per_block - 1) / inodes_per_block;
-  if (inode_blocks > 12) {
-    err = "Folder has too many files (>4600) for single-block inner inode table";
-    return false;
-  }
   const uint64_t first_content_block = sb_block + 1 + inode_blocks;
   uint64_t total_blocks = first_content_block;
   for (const auto &c : contents)
@@ -894,8 +1140,8 @@ bool plan_inner_image(const std::vector<SourceItem> &ordered_items,
   wr_le32(sb + 0x60, inode_blocks * kBlockSize);
   wr_le64(sb + 0xB0, inode_blocks);
   wr_le64(sb + 0xD8, sb_block + 1);
-  for (uint32_t k = 1; k < inode_blocks; ++k)
-    wr_le64(sb + 0xD8 + 0x28 * k, static_cast<uint64_t>(-1));
+  if (inode_blocks > 1)
+    std::memset(sb + 0xE0, 0xFF, 11u * 8u);
   sb[0x368] = 1;
 
   for (const auto &n : nodes) {
@@ -931,7 +1177,8 @@ bool plan_inner_image(const std::vector<SourceItem> &ordered_items,
                          afid_order[i]->afid,
                          afid_order[i]->logical_offset,
                          afid_order[i]->is_exec,
-                         afid_order[i]->in_sce_sys()});
+                         afid_order[i]->in_sce_sys(),
+                         ordered_items[i].inline_data});
   }
   out.data_end = data_end;
   out.metadata_offset = sb_block * kBlockSize;
@@ -1087,6 +1334,8 @@ public:
     uint8_t tweak_key[16]{}, data_key[16]{};
     pfs_gen_enc_key(ekpfs, seed, true, tweak_key, data_key);
     xts_ = std::make_unique<Aes128Xts>(data_key, tweak_key);
+    batch_plain_.resize(kBatchBlocks * kBlockSize);
+    batch_enc_.resize(kBatchBlocks * kBlockSize);
   }
 
   uint64_t image_bytes() const {
@@ -1101,7 +1350,7 @@ public:
       data += take;
       len -= take;
       if (fill_ == kBlockSize) {
-        if (!emit(image_blocks_++, block_.data(), false, false))
+        if (!queue_image_block(image_blocks_++, block_.data()))
           return false;
         fill_ = 0;
       }
@@ -1112,10 +1361,12 @@ public:
   bool finish_image(uint64_t &out_stored_size) {
     if (fill_ > 0) {
       std::memset(block_.data() + fill_, 0, kBlockSize - fill_);
-      if (!emit(image_blocks_++, block_.data(), false, false))
+      if (!queue_image_block(image_blocks_++, block_.data()))
         return false;
       fill_ = 0;
     }
+    if (!flush_batch())
+      return false;
     out_stored_size = static_cast<uint64_t>(image_blocks_) * kBlockSize;
     return image_blocks_ > 0;
   }
@@ -1355,21 +1606,88 @@ public:
   }
 
 private:
+  static constexpr size_t kBatchBlocks = 64; // 4 MiB write batches
+
+  bool queue_image_block(uint32_t idx, const uint8_t *plain) {
+    if (batch_count_ == 0)
+      batch_start_idx_ = idx;
+    std::memcpy(batch_plain_.data() + batch_count_ * kBlockSize, plain,
+                kBlockSize);
+    ++batch_count_;
+    if (batch_count_ == kBatchBlocks)
+      return flush_batch();
+    return true;
+  }
+
+  bool flush_batch() {
+    if (batch_count_ == 0)
+      return true;
+    const uint32_t end_idx =
+        batch_start_idx_ + static_cast<uint32_t>(batch_count_);
+    if (end_idx * 32u > digests_.size()) {
+      digests_.resize((end_idx + 1024u) * 32u, 0);
+      crcs_.resize(end_idx + 1024u, 0);
+    }
+
+    auto process_range = [&](size_t b0, size_t b1) {
+      for (size_t b = b0; b < b1; ++b) {
+        const uint32_t idx = batch_start_idx_ + static_cast<uint32_t>(b);
+        const uint8_t *src = batch_plain_.data() + b * kBlockSize;
+        uint8_t *dst = batch_enc_.data() + b * kBlockSize;
+        const auto dg = sha3_256(src, kBlockSize);
+        std::memcpy(digests_.data() + idx * 32u, dg.data(), 32);
+        std::memcpy(dst, src, kBlockSize);
+        xts_->encrypt_unit(dst, kBlockSize, idx);
+        crcs_[idx] = crc32c(dst, kBlockSize);
+      }
+    };
+
+    const unsigned hw = std::thread::hardware_concurrency();
+    const size_t nthreads =
+        (batch_count_ >= 8)
+            ? std::min<size_t>({batch_count_ / 2, hw ? hw : 2u, 4u})
+            : 1u;
+    if (nthreads <= 1) {
+      process_range(0, batch_count_);
+    } else {
+      std::vector<std::thread> workers;
+      workers.reserve(nthreads - 1);
+      const size_t step = (batch_count_ + nthreads - 1) / nthreads;
+      for (size_t t = 1; t < nthreads; ++t) {
+        const size_t b0 = t * step;
+        if (b0 >= batch_count_)
+          break;
+        const size_t b1 = std::min(batch_count_, b0 + step);
+        workers.emplace_back(process_range, b0, b1);
+      }
+      process_range(0, std::min(batch_count_, step));
+      for (auto &w : workers)
+        w.join();
+    }
+
+    const size_t total_bytes = batch_count_ * kBlockSize;
+    const uint64_t off =
+        start_ + static_cast<uint64_t>(batch_start_idx_) * kBlockSize;
+    batch_count_ = 0;
+    return write_exact_fd(fd_, off, batch_enc_.data(), total_bytes);
+  }
+
   bool emit(uint32_t idx, const uint8_t *plain, bool is_signed, bool is_sb) {
+    if (!flush_batch())
+      return false;
     if ((idx + 1u) * 32u > digests_.size()) {
       digests_.resize((idx + 1024u) * 32u, 0);
       crcs_.resize(idx + 1024u, 0);
     }
     const auto dg = sha3_256(plain, kBlockSize);
     std::memcpy(digests_.data() + idx * 32u, dg.data(), 32);
-    std::vector<uint8_t> enc_buf;
     const uint8_t *to_write = plain;
     if (!is_sb) {
-      enc_buf.assign(plain, plain + kBlockSize);
+      std::memcpy(enc_scratch_.data(), plain, kBlockSize);
       const uint64_t unit =
           is_signed ? (kSignedFlag | static_cast<uint64_t>(idx)) : idx;
-      xts_->encrypt_unit(enc_buf.data(), kBlockSize, unit);
-      to_write = enc_buf.data();
+      xts_->encrypt_unit(enc_scratch_.data(), kBlockSize, unit);
+      to_write = enc_scratch_.data();
     }
     crcs_[idx] = crc32c(to_write, kBlockSize);
     return write_exact_fd(fd_, start_ + static_cast<uint64_t>(idx) * kBlockSize,
@@ -1381,6 +1699,11 @@ private:
   uint8_t seed_[16]{};
   std::unique_ptr<Aes128Xts> xts_;
   std::array<uint8_t, kBlockSize> block_{};
+  std::array<uint8_t, kBlockSize> enc_scratch_{};
+  std::vector<uint8_t> batch_plain_;
+  std::vector<uint8_t> batch_enc_;
+  uint32_t batch_start_idx_ = 0;
+  size_t batch_count_ = 0;
   size_t fill_ = 0;
   uint32_t image_blocks_ = 0;
   std::vector<uint8_t> digests_;
@@ -1438,7 +1761,7 @@ std::vector<uint8_t> make_playgo_chunk(const std::string &cid,
   };
   ptr(0xC0, 0x100, 0x20);
   ptr(0xC8, 0x120, 0x08);
-  ptr(0xD0, 0x130, 9);
+  ptr(0xD0, 0x130, 1);
   ptr(0xD8, 0x140, 0x20);
   ptr(0xE0, 0x160, 0x20);
   ptr(0xE8, 0x180, 2);
@@ -1449,7 +1772,7 @@ std::vector<uint8_t> make_playgo_chunk(const std::string &cid,
   d[0x108] = 0x11;
   wr_le64(d.data() + 0x110, 0xFFFFFFFFFFFFFFFFULL);
   wr_le32(d.data() + 0x124, 1);
-  std::memcpy(d.data() + 0x130, "Chunk #0", 8);
+  d[0x130] = 0; // empty chunk label matching official packages
   wr_le64(d.data() + 0x148, img_size);
   wr_le64(d.data() + 0x150, img_size);
   wr_le64(d.data() + 0x158, tail_size);
@@ -1608,12 +1931,51 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
   std::string cid = opts.content_id;
   std::string content_ver;
   bool upgradable = false;
+  bool is_app_pkg = true;
   {
     max_cjson::Root root(reinterpret_cast<const char *>(param_bytes.data()),
                          param_bytes.size());
     if (!root || !cJSON_IsObject(root.get())) {
       res.error = "Invalid sce_sys/param.json";
       return res;
+    }
+    bool mutated = false;
+    if (!opts.content_id.empty()) {
+      cJSON_DeleteItemFromObjectCaseSensitive(root.get(), "contentId");
+      cJSON_AddStringToObject(root.get(), "contentId", opts.content_id.c_str());
+      mutated = true;
+    }
+    if (!opts.version_override.empty()) {
+      cJSON_DeleteItemFromObjectCaseSensitive(root.get(), "contentVersion");
+      cJSON_AddStringToObject(root.get(), "contentVersion",
+                              opts.version_override.c_str());
+      mutated = true;
+    }
+    if (!opts.title_override.empty()) {
+      cJSON *lp = cJSON_GetObjectItemCaseSensitive(root.get(), "localizedParameters");
+      if (!lp || !cJSON_IsObject(lp)) {
+        cJSON_DeleteItemFromObjectCaseSensitive(root.get(), "localizedParameters");
+        lp = cJSON_AddObjectToObject(root.get(), "localizedParameters");
+      }
+      cJSON *en = cJSON_GetObjectItemCaseSensitive(lp, "en-US");
+      if (!en || !cJSON_IsObject(en)) {
+        cJSON_DeleteItemFromObjectCaseSensitive(lp, "en-US");
+        en = cJSON_AddObjectToObject(lp, "en-US");
+      }
+      cJSON_DeleteItemFromObjectCaseSensitive(en, "titleName");
+      cJSON_AddStringToObject(en, "titleName", opts.title_override.c_str());
+      mutated = true;
+    }
+    if (mutated) {
+      char *printed = cJSON_PrintUnformatted(root.get());
+      if (printed) {
+        const size_t plen = std::strlen(printed);
+        param_bytes.assign(reinterpret_cast<const uint8_t *>(printed),
+                           reinterpret_cast<const uint8_t *>(printed) + plen);
+        std::free(printed);
+        meta_map[kIdParamJson].data = param_bytes;
+        meta_map[kIdParamJson].size = param_bytes.size();
+      }
     }
     if (cid.empty()) {
       if (const char *c = max_cjson::string_item(root.get(), "contentId"))
@@ -1625,12 +1987,106 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
             max_cjson::string_item(root.get(), "applicationDrmType")) {
       upgradable = (std::string(d) == "upgradable");
     }
+    if (const char *cat =
+            max_cjson::string_item(root.get(), "applicationCategoryType")) {
+      is_app_pkg = (std::string(cat) == "gd" || std::string(cat) == "gp" ||
+                    std::string(cat) == "0" || std::string(cat).empty());
+    }
   }
   if (cid.size() != 36) {
     res.error = "Content ID must be 36 characters (check param.json)";
     return res;
   }
   res.content_id = cid;
+
+  if (!validate_inner_name_rules(inner_items, raw_dirs, res.error))
+    return res;
+
+  // Auto-sign loose unencrypted 64-bit ELFs (\x7FELF) to PS5 FSELF in memory.
+  if (opts.auto_sign_elf) {
+    for (auto &it : inner_items) {
+      if (!it.is_module || !it.inline_data.empty() || it.abs_path.empty() ||
+          it.size > 128ULL * 1024 * 1024) {
+        continue;
+      }
+      std::vector<uint8_t> elf_bytes;
+      if (read_file_all(it.abs_path, elf_bytes) &&
+          is_raw_elf_bytes(elf_bytes.data(), elf_bytes.size())) {
+        std::vector<uint8_t> fself_bytes;
+        if (make_ps5_fself(elf_bytes, fself_bytes)) {
+          it.inline_data = std::move(fself_bytes);
+          it.size = it.inline_data.size();
+        }
+      }
+    }
+  }
+
+  // Generate missing sce_sys/keystone for Applications.
+  if (opts.auto_keystone && is_app_pkg) {
+    const bool has_ks = std::any_of(
+        inner_items.begin(), inner_items.end(),
+        [](const SourceItem &it) { return it.rel_path == "sce_sys/keystone"; });
+    if (!has_ks) {
+      auto ks = create_ps5_keystone(opts.passcode);
+      inner_items.push_back(
+          {"sce_sys/keystone", "", ks.size(), false, std::move(ks)});
+    }
+  }
+
+  // Generate missing sce_sys/playgo-scenario.json (0x3000).
+  if (meta_map.find(0x3000u) == meta_map.end()) {
+    static constexpr const char kScenarioJson[] =
+        "{\"scenarioCount\":1,\"defaultScenarioId\":0,"
+        "\"scenarios\":[{\"id\":0,\"type\":\"single\",\"chunks\":[0]}]}";
+    std::vector<uint8_t> sc(
+        kScenarioJson, kScenarioJson + sizeof(kScenarioJson) - 1);
+    meta_map[0x3000u] = {0x3000u, "", sc.size(), std::move(sc)};
+  }
+
+  // Always write sce_sys/pfs-version.dat (10 bytes NN.NNN.NNN) from param.json.
+  inner_items.erase(
+      std::remove_if(inner_items.begin(), inner_items.end(),
+                     [](const SourceItem &it) {
+                       return it.rel_path == "sce_sys/pfs-version.dat";
+                     }),
+      inner_items.end());
+  {
+    const std::string pfs_ver = normalize_pfs_content_version(content_ver);
+    std::vector<uint8_t> ver_bytes(pfs_ver.begin(), pfs_ver.end());
+    inner_items.push_back({"sce_sys/pfs-version.dat", "", ver_bytes.size(),
+                           false, std::move(ver_bytes)});
+  }
+
+  // Convert PNG media (icon0/pic0/pic1/pic2 + localized variants) to BC7 DDS
+  // when the corresponding .dds CNT entry is missing.
+  {
+    auto try_gen_dds = [&](uint32_t png_id, uint32_t dds_id) {
+      if (meta_map.find(dds_id) != meta_map.end())
+        return;
+      auto pit = meta_map.find(png_id);
+      if (pit == meta_map.end())
+        return;
+      std::vector<uint8_t> png_bytes;
+      if (!pit->second.data.empty())
+        png_bytes = pit->second.data;
+      else if (!read_file_all(pit->second.abs_path, png_bytes))
+        return;
+      std::vector<uint8_t> dds_bytes;
+      std::string dds_err;
+      if (encode_png_to_dds(png_bytes.data(), png_bytes.size(), dds_bytes,
+                            dds_err)) {
+        meta_map[dds_id] = {dds_id, "", dds_bytes.size(), std::move(dds_bytes)};
+      }
+    };
+    try_gen_dds(0x1200u, 0x1280u); // icon0.png -> icon0.dds
+    try_gen_dds(0x1220u, 0x12A0u); // pic0.png -> pic0.dds
+    try_gen_dds(0x1006u, 0x12C0u); // pic1.png -> pic1.dds
+    try_gen_dds(0x2040u, 0x2060u); // pic2.png -> pic2.dds
+    for (uint32_t n = 0; n <= 30; ++n) {
+      try_gen_dds(0x1201u + n, 0x1281u + n); // icon0_NN.png -> icon0_NN.dds
+      try_gen_dds(0x1241u + n, 0x12C1u + n); // pic1_NN.png -> pic1_NN.dds
+    }
+  }
 
   std::sort(inner_items.begin(), inner_items.end(),
             [](const SourceItem &a, const SourceItem &b) {
@@ -1698,8 +2154,10 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
     while (done < length) {
       if (cancel.load(std::memory_order_acquire))
         return false;
-      const uint32_t take =
-          static_cast<uint32_t>(std::min<uint64_t>(kSpanSize, length - done));
+      const uint64_t ublk_rem =
+          kSpanSize - ((logical_start + done) & (kSpanSize - 1u));
+      const uint32_t take = static_cast<uint32_t>(
+          std::min<uint64_t>({kSpanSize, ublk_rem, length - done}));
       if (!rd(done, io_buf.data(), take))
         return false;
       const uint64_t stored_at = outer_writer.image_bytes();
@@ -1731,19 +2189,32 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
     file_starts.push_back(pf.logical_offset);
     const bool raw = pf.is_exec || pf.in_sce_sys;
     if (pf.size > 0) {
-      const int sfd = ::open(pf.abs_path.c_str(), O_RDONLY);
-      if (sfd < 0) {
-        res.error = "Cannot open source file: " + pf.rel_path;
-        cleanup_part();
-        return res;
+      bool ok = false;
+      if (!pf.inline_data.empty()) {
+        ok = emit_segment(
+            pf.logical_offset, pf.size, raw,
+            [&pf](uint64_t off, uint8_t *dst, size_t n) {
+              if (off > pf.inline_data.size() || n > pf.inline_data.size() - off)
+                return false;
+              std::memcpy(dst, pf.inline_data.data() + off, n);
+              return true;
+            },
+            pf.rel_path);
+      } else {
+        const int sfd = ::open(pf.abs_path.c_str(), O_RDONLY);
+        if (sfd < 0) {
+          res.error = "Cannot open source file: " + pf.rel_path;
+          cleanup_part();
+          return res;
+        }
+        ok = emit_segment(
+            pf.logical_offset, pf.size, raw,
+            [sfd](uint64_t off, uint8_t *dst, size_t n) {
+              return read_exact_fd(sfd, off, dst, n);
+            },
+            pf.rel_path);
+        ::close(sfd);
       }
-      const bool ok = emit_segment(
-          pf.logical_offset, pf.size, raw,
-          [sfd](uint64_t off, uint8_t *dst, size_t n) {
-            return read_exact_fd(sfd, off, dst, n);
-          },
-          pf.rel_path);
-      ::close(sfd);
       if (!ok) {
         res.error = cancel.load() ? "Cancelled" : ("Failed reading " + pf.rel_path);
         cleanup_part();
@@ -1826,7 +2297,8 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
   // ---- Build CNT Entries & Container ----------------------------------------
   report("Writing CNT", processed, plan.mount_size, "metadata");
   for (auto &kv : meta_map) {
-    if (kv.first != kIdImageDigests && !read_file_all(kv.second.abs_path, kv.second.data)) {
+    if (kv.first != kIdImageDigests && kv.second.data.empty() &&
+        !read_file_all(kv.second.abs_path, kv.second.data)) {
       res.error = "Cannot read metadata file";
       cleanup_part();
       return res;
