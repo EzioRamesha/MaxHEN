@@ -598,12 +598,20 @@ bool is_fs_junk_name(const char *name) {
   if (name[0] == '.' && name[1] == '_')
     return true;
   const std::string low = fold_ascii_lower(name);
+  if (low.size() > 4 && low.compare(low.size() - 4, 4, ".url") == 0)
+    return true;
+  if (low.size() > 4 &&
+      (low.compare(low.size() - 4, 4, ".gp4") == 0 ||
+       low.compare(low.size() - 4, 4, ".gp5") == 0))
+    return true;
+  if (low.size() > 6 && low.compare(low.size() - 6, 6, ".esbak") == 0)
+    return true;
   static const std::unordered_set<std::string> kJunk = {
       ".ds_store", ".localized", ".lsoverride", ".apdisk", ".volumeicon.icns",
-      "icon\r", "thumbs.db", "ehthumbs.db", "desktop.ini", "__macosx",
-      ".spotlight-v100", ".trashes", ".fseventsd", ".temporaryitems",
-      ".documentrevisions-v100", ".appledouble", "$recycle.bin",
-      "system volume information",
+      "icon\r", "thumbs.db", "ehthumbs.db", "ehthumbs_vista.db", "desktop.ini",
+      "__macosx", ".spotlight-v100", ".trashes", ".fseventsd",
+      ".temporaryitems", ".documentrevisions-v100", ".appledouble",
+      "$recycle.bin", "system volume information",
   };
   return kJunk.find(low) != kJunk.end();
 }
@@ -702,9 +710,36 @@ bool is_excluded_dump_leftover(const std::string &rel) {
       iequals_ascii(rel, "ampr_emu.index") ||
       iequals_ascii(rel, "fakelib/ampr_emu.index") ||
       iequals_ascii(rel, "fakelib/libSceAmpr.sprx") ||
+      iequals_ascii(rel, "fakelib/libScePlayGo.sprx") ||
+      iequals_ascii(rel, "fakelib2/libScePlayGo.sprx") ||
+      iequals_ascii(rel, "dlc_emu.ini") ||
+      iequals_ascii(rel, "fakelib/libSceAppContent.sprx") ||
+      iequals_ascii(rel, "fakelib/libSceAppContent.prx") ||
+      iequals_ascii(rel, "fakelib/libSceNpEntitlementAccess.sprx") ||
+      iequals_ascii(rel, "fakelib/libSceNpEntitlementAccess.prx") ||
+      iequals_ascii(rel, "fakelib/libSceGameUpdate.sprx") ||
+      iequals_ascii(rel, "fakelib/libSceGameUpdate.prx") ||
+      iequals_ascii(rel, "fakelib2/libSceAppContent.sprx") ||
+      iequals_ascii(rel, "fakelib2/libSceAppContent.prx") ||
+      iequals_ascii(rel, "fakelib2/libSceNpEntitlementAccess.sprx") ||
+      iequals_ascii(rel, "fakelib2/libSceNpEntitlementAccess.prx") ||
+      iequals_ascii(rel, "fakelib2/libSceGameUpdate.sprx") ||
+      iequals_ascii(rel, "fakelib2/libSceGameUpdate.prx") ||
+      iequals_ascii(rel, "ampr_commands.bin") ||
+      iequals_ascii(rel, "ampr_emu.log") ||
+      iequals_ascii(rel, "apr_emu.log") ||
+      iequals_ascii(rel, "ampr_assets.index") ||
+      iequals_ascii(rel, "ampr_assets.index.crc") ||
+      iequals_ascii(rel, "ampr_assets.index.runtime") ||
+      iequals_ascii(rel, "sce_suppl") ||
+      starts_with_icase(rel, "sce_suppl/") ||
+      iequals_ascii(rel, "sce_sc") ||
+      starts_with_icase(rel, "sce_sc/") ||
       iequals_ascii(rel, "sce_sys/lem_notification.dat") ||
       iequals_ascii(rel, "playgo-languages") ||
-      starts_with_icase(rel, "playgo-languages/")) {
+      starts_with_icase(rel, "playgo-languages/") ||
+      iequals_ascii(rel, "playgo-chunks") ||
+      starts_with_icase(rel, "playgo-chunks/")) {
     return true;
   }
   // Strip */Saved/Config/*/*.ini left behind by Unreal Engine dumps.
@@ -2122,29 +2157,43 @@ uint64_t playgo_path_hash(const std::string &path, uint64_t seed, uint64_t key) 
   return a;
 }
 
-std::vector<uint8_t> make_playgo_ficm(uint32_t file_count) {
+std::vector<uint8_t> make_playgo_ficm_mapped(const std::vector<uint16_t> &chunk_ids) {
+  const uint32_t file_count = static_cast<uint32_t>(chunk_ids.size());
   const uint32_t tbl = file_count * 2u;
   std::vector<uint8_t> d(16u + tbl, 0);
   wr_le32(d.data(), 1);
   wr_le32(d.data() + 8, 16);
   wr_le32(d.data() + 12, tbl);
+  for (uint32_t i = 0; i < file_count; ++i)
+    wr_le16(d.data() + 16u + i * 2u, chunk_ids[i]);
   return d;
 }
 
 std::vector<uint8_t>
 make_playgo_hash_table(const std::vector<InnerFilePlan> &files,
-                       uint32_t &out_count) {
+                       const std::unordered_map<std::string, uint16_t> &chunks,
+                       std::vector<uint16_t> &out_chunk_ids) {
   constexpr uint64_t kSeed = 0x92CA8AAB26A24F51ULL;
   constexpr uint64_t kKey = 0x09BBB761A41BC44DULL;
-  std::vector<uint64_t> hashes;
-  hashes.reserve(files.size());
+  std::vector<std::pair<uint64_t, uint16_t>> pairs;
+  pairs.reserve(files.size());
   for (const auto &pf : files) {
-    if (!pf.rel_path.empty())
-      hashes.push_back(playgo_path_hash(pf.rel_path, kSeed, kKey));
+    if (pf.rel_path.empty())
+      continue;
+    uint16_t cid = 0;
+    auto it = chunks.find(pf.rel_path);
+    if (it != chunks.end())
+      cid = it->second;
+    pairs.push_back({playgo_path_hash(pf.rel_path, kSeed, kKey), cid});
   }
-  std::sort(hashes.begin(), hashes.end());
-  hashes.erase(std::unique(hashes.begin(), hashes.end()), hashes.end());
-  out_count = static_cast<uint32_t>(hashes.size());
+  std::sort(pairs.begin(), pairs.end(),
+            [](const auto &a, const auto &b) { return a.first < b.first; });
+  pairs.erase(
+      std::unique(pairs.begin(), pairs.end(),
+                  [](const auto &a, const auto &b) { return a.first == b.first; }),
+      pairs.end());
+  const uint32_t out_count = static_cast<uint32_t>(pairs.size());
+  out_chunk_ids.resize(out_count);
   const uint32_t tbl = out_count * 8u;
   std::vector<uint8_t> d(0x38u + tbl, 0);
   wr_le32(d.data(), 1);
@@ -2158,8 +2207,10 @@ make_playgo_hash_table(const std::vector<InnerFilePlan> &files,
   wr_le32(d.data() + 0x24, out_count);
   wr_le64(d.data() + 0x28, kSeed);
   wr_le64(d.data() + 0x30, kKey);
-  for (uint32_t i = 0; i < out_count; ++i)
-    wr_le64(d.data() + 0x38u + i * 8u, hashes[i]);
+  for (uint32_t i = 0; i < out_count; ++i) {
+    wr_le64(d.data() + 0x38u + i * 8u, pairs[i].first);
+    out_chunk_ids[i] = pairs[i].second;
+  }
   return d;
 }
 
@@ -2298,6 +2349,14 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
                                        return is_ue_saved(it.rel_path);
                                      }),
                       raw_files.end());
+    }
+  }
+
+  for (const auto &f : raw_files) {
+    if (iequals_ascii(f.rel_path, "ampr_zstd.index")) {
+      res.error = "Source dump is ZSTD-packed (ampr_zstd.index); unpack AMPR "
+                  "ZSTD before building PKG";
+      return res;
     }
   }
 
@@ -2448,6 +2507,57 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
         }
       }
     }
+    // Lower requiredSystemSoftwareVersion to sdkVersion major.minor if higher.
+    {
+      const char *cur_sdk = max_cjson::string_item(root.get(), "sdkVersion");
+      const char *cur_req =
+          max_cjson::string_item(root.get(), "requiredSystemSoftwareVersion");
+      if (cur_sdk && cur_req && cur_sdk[0] && cur_req[0]) {
+        const uint64_t sdk_v = std::strtoull(cur_sdk, nullptr, 0);
+        const uint64_t req_v = std::strtoull(cur_req, nullptr, 0);
+        const uint64_t mask =
+            (sdk_v > 0xFFFFFFFFULL) ? 0xFFFF000000000000ULL : 0xFFFF0000ULL;
+        const uint64_t target = sdk_v & mask;
+        if (target != 0 && req_v > target) {
+          char rbuf[24]{};
+          if (sdk_v > 0xFFFFFFFFULL) {
+            std::snprintf(rbuf, sizeof(rbuf), "0x%016llX",
+                          static_cast<unsigned long long>(target));
+          } else {
+            std::snprintf(rbuf, sizeof(rbuf), "0x%08llX",
+                          static_cast<unsigned long long>(target));
+          }
+          cJSON_DeleteItemFromObjectCaseSensitive(
+              root.get(), "requiredSystemSoftwareVersion");
+          cJSON_AddStringToObject(root.get(), "requiredSystemSoftwareVersion",
+                                  rbuf);
+          mutated = true;
+        }
+      }
+    }
+    // Auto-size attributePub for >151 GiB / >182 GiB packages.
+    {
+      uint64_t unpacked = 0;
+      for (const auto &it : inner_items)
+        unpacked += it.size;
+      const uint64_t est =
+          unpacked + std::max<uint64_t>(512ULL * 1024 * 1024, unpacked / 100) +
+          static_cast<uint64_t>(inner_items.size()) * 4096ULL;
+      int want_pub = 0;
+      if (est > 195878191104ULL)
+        want_pub = 2;
+      else if (est > 162514599936ULL)
+        want_pub = 1;
+      if (want_pub > 0) {
+        cJSON *ap = cJSON_GetObjectItemCaseSensitive(root.get(), "attributePub");
+        const int cur_pub = (ap && cJSON_IsNumber(ap)) ? ap->valueint : 0;
+        if (cur_pub < want_pub) {
+          cJSON_DeleteItemFromObjectCaseSensitive(root.get(), "attributePub");
+          cJSON_AddNumberToObject(root.get(), "attributePub", want_pub);
+          mutated = true;
+        }
+      }
+    }
     if (mutated) {
       char *printed = cJSON_PrintUnformatted(root.get());
       if (printed) {
@@ -2524,6 +2634,128 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
       auto ks = create_ps5_keystone(opts.passcode);
       inner_items.push_back(
           {"sce_sys/keystone", "", ks.size(), false, std::move(ks), {}});
+    }
+  }
+
+  // PlayGo multi-chunk EmptyChunkFillers & all-chunks-initial scenario fix.
+  std::unordered_map<std::string, uint16_t> explicit_chunk_map;
+  {
+    auto is_valid_flt = [](const std::vector<uint8_t> &d, uint32_t &fcount) {
+      if (d.size() < 0x38u || rd_le32(d.data()) != 1u ||
+          rd_le32(d.data() + 8) != 0x38u ||
+          std::memcmp(d.data() + 0x18, "\x7f" "FLT", 4) != 0)
+        return false;
+      fcount = rd_le32(d.data() + 0x24);
+      const uint32_t tbl = rd_le32(d.data() + 12);
+      return tbl == fcount * 8u && d.size() == 0x38u + tbl;
+    };
+    auto is_valid_ficm = [](const std::vector<uint8_t> &d, uint32_t fcount) {
+      return d.size() >= 16u && rd_le32(d.data()) == 1u &&
+             rd_le32(d.data() + 8) == 16u &&
+             rd_le32(d.data() + 12) == fcount * 2u &&
+             d.size() == 16u + fcount * 2u;
+    };
+    auto load_meta = [&](uint32_t id) -> std::vector<uint8_t> * {
+      auto it = meta_map.find(id);
+      if (it == meta_map.end())
+        return nullptr;
+      if (it->second.data.empty() && !it->second.abs_path.empty())
+        (void)read_file_all(it->second.abs_path, it->second.data);
+      return &it->second.data;
+    };
+    if (auto *pg = load_meta(kIdPlayGoChunk);
+        pg && pg->size() >= 0x100u && std::memcmp(pg->data(), "plgx", 4) == 0) {
+      const uint16_t nchunks = rd_le16(pg->data() + 0x0A);
+      if (nchunks > 1 && nchunks <= 255) {
+        std::vector<bool> chunk_has_data(nchunks, false);
+        uint32_t flt_count = 0;
+        auto *ht = load_meta(kIdPlayGoHashTable);
+        auto *fc = load_meta(kIdPlayGoFicm);
+        if (ht && fc && is_valid_flt(*ht, flt_count) &&
+            is_valid_ficm(*fc, flt_count)) {
+          const uint64_t seed = rd_le64(ht->data() + 0x28);
+          const uint64_t key = rd_le64(ht->data() + 0x30);
+          std::unordered_map<uint64_t, uint16_t> h2c;
+          h2c.reserve(flt_count);
+          for (uint32_t i = 0; i < flt_count; ++i) {
+            h2c[rd_le64(ht->data() + 0x38u + i * 8u)] =
+                rd_le16(fc->data() + 16u + i * 2u);
+          }
+          for (const auto &it : inner_items) {
+            if (it.size == 0)
+              continue;
+            const uint64_t h = playgo_path_hash(it.rel_path, seed, key);
+            auto hit = h2c.find(h);
+            const uint16_t c = (hit != h2c.end()) ? hit->second : 0u;
+            if (c < nchunks) {
+              chunk_has_data[c] = true;
+              explicit_chunk_map[it.rel_path] = c;
+            }
+          }
+        } else {
+          for (const auto &it : inner_items) {
+            if (it.size > 0) {
+              chunk_has_data[0] = true;
+              break;
+            }
+          }
+        }
+        bool added_filler = false;
+        for (uint16_t c = 0; c < nchunks; ++c) {
+          if (chunk_has_data[c])
+            continue;
+          char fname[32]{};
+          std::snprintf(fname, sizeof(fname), "playgo-chunks/%03u.bin", c);
+          std::vector<uint8_t> z(1024u * 1024u, 0);
+          inner_items.push_back(
+              {fname, "", z.size(), false, std::move(z), {}});
+          explicit_chunk_map[fname] = c;
+          added_filler = true;
+        }
+        if (added_filler) {
+          // Force regeneration of FLT/FICM with the new filler files mapped.
+          meta_map.erase(kIdPlayGoHashTable);
+          meta_map.erase(kIdPlayGoFicm);
+        }
+      }
+      // Patch playgo-scenario.json (0x3000) so all scenarios list all chunks.
+      if (nchunks > 1) {
+        if (auto *sc = load_meta(0x3000u); sc && !sc->empty()) {
+          max_cjson::Root sroot(reinterpret_cast<const char *>(sc->data()),
+                                sc->size());
+          if (sroot && cJSON_IsObject(sroot.get())) {
+            cJSON *arr =
+                cJSON_GetObjectItemCaseSensitive(sroot.get(), "scenarios");
+            if (arr && cJSON_IsArray(arr)) {
+              bool smod = false;
+              cJSON *item = nullptr;
+              cJSON_ArrayForEach(item, arr) {
+                if (!cJSON_IsObject(item))
+                  continue;
+                cJSON *ch = cJSON_GetObjectItemCaseSensitive(item, "chunks");
+                if (!ch || cJSON_GetArraySize(ch) != nchunks) {
+                  cJSON_DeleteItemFromObjectCaseSensitive(item, "chunks");
+                  cJSON *nch = cJSON_AddArrayToObject(item, "chunks");
+                  for (uint16_t c = 0; c < nchunks; ++c)
+                    cJSON_AddItemToArray(nch, cJSON_CreateNumber(c));
+                  smod = true;
+                }
+              }
+              if (smod) {
+                char *sp = cJSON_PrintUnformatted(sroot.get());
+                if (sp) {
+                  sc->assign(reinterpret_cast<const uint8_t *>(sp),
+                             reinterpret_cast<const uint8_t *>(sp) +
+                                 std::strlen(sp));
+                  std::free(sp);
+                  meta_map[0x3000u].abs_path.clear();
+                  meta_map[0x3000u].size = sc->size();
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 
@@ -2898,9 +3130,10 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
     }
   }
   if (need_pg_tables) {
-    uint32_t pg_count = 0;
-    auto ht = make_playgo_hash_table(plan.files, pg_count);
-    auto fc = make_playgo_ficm(pg_count);
+    std::vector<uint16_t> chunk_ids;
+    auto ht =
+        make_playgo_hash_table(plan.files, explicit_chunk_map, chunk_ids);
+    auto fc = make_playgo_ficm_mapped(chunk_ids);
     meta_map[kIdPlayGoHashTable] = {kIdPlayGoHashTable, "", ht.size(),
                                     std::move(ht)};
     meta_map[kIdPlayGoFicm] = {kIdPlayGoFicm, "", fc.size(), std::move(fc)};

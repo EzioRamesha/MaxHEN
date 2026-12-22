@@ -205,7 +205,7 @@ set(_zftpd_sources
 if(MAXHEN_PLATFORM STREQUAL "PS5")
   list(APPEND _zftpd_sources "${_zftpd_dir}/src/platform/ps5/ps5_fw_offsets.c")
   set_source_files_properties(${_zftpd_sources} PROPERTIES
-    COMPILE_FLAGS "-w -I${_zftpd_dir}/include -I${_zftpd_dir}/include/ftp -I${_zftpd_dir}/include/platform -DPLATFORM_PS5 -DPS5 -DENABLE_PS5_NET_FILTER=0 -DENABLE_ZHTTPD=0"
+    COMPILE_FLAGS "-w -I${_zftpd_dir}/include -I${_zftpd_dir}/include/ftp -I${_zftpd_dir}/include/platform -I${_zftpd_dir}/include/platform/ps5 -DPLATFORM_PS5 -DPS5 -DENABLE_PS5_NET_FILTER=0 -DENABLE_ZHTTPD=0"
   )
 elseif(MAXHEN_PLATFORM STREQUAL "PS4")
   set_source_files_properties(${_zftpd_sources} PROPERTIES
@@ -218,6 +218,7 @@ set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/source/daemon_ftp.cpp" 
 
 add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources} ${_7z_sources} ${_unrar_sources} ${_browser_fs_sources} ${_pbs_sources} ${_zftpd_sources})
 max_configure_executable(daemon C_STANDARD 11 CXX_STANDARD 20)
+target_link_options(daemon PRIVATE -Wl,-z,nostart-stop-gc)
 set(MAX_WEB_STUDIO_HTML "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/web_studio/index.html")
 target_compile_definitions(daemon PRIVATE
   MAX_WEB_STUDIO_HTML="${MAX_WEB_STUDIO_HTML}"

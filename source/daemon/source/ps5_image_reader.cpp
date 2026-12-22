@@ -140,17 +140,100 @@ private:
   uint64_t size_;
 };
 
-Ps5ImageFormat detect_from_source(ByteSource &src) {
+bool find_exfat_partition_offset(ByteSource &src, uint64_t &out_off) {
   const uint64_t sz = src.size();
-  if (sz >= 16) {
-    uint8_t hdr[16]{};
-    if (src.read(0, hdr, 16)) {
-      if (std::memcmp(hdr + 3, "EXFAT   ", 8) == 0)
-        return Ps5ImageFormat::Exfat;
-      if (rd_le64(hdr + 8) == 20130315ULL)
-        return Ps5ImageFormat::Pfs;
+  if (sz < 512)
+    return false;
+  uint8_t sec[512]{};
+  if (!src.read(0, sec, 512))
+    return false;
+  if (std::memcmp(sec + 3, "EXFAT   ", 8) == 0 &&
+      rd_le16(sec + 0x1FE) == 0xAA55u) {
+    out_off = 0;
+    return true;
+  }
+  auto check_vbr = [&](uint64_t off) {
+    if (off + 512 > sz)
+      return false;
+    uint8_t b[512]{};
+    return src.read(off, b, 512) &&
+           std::memcmp(b + 3, "EXFAT   ", 8) == 0 &&
+           rd_le16(b + 0x1FE) == 0xAA55u;
+  };
+  // Check GPT at 512 and 4096 sector sizes.
+  for (uint32_t ssz : {512u, 4096u}) {
+    if (sz < static_cast<uint64_t>(ssz) * 3ULL)
+      continue;
+    uint8_t gpt[512]{};
+    if (src.read(ssz, gpt, sizeof(gpt)) &&
+        std::memcmp(gpt, "EFI PART", 8) == 0) {
+      const uint64_t ent_lba = rd_le64(gpt + 0x48);
+      const uint32_t num_ent = std::min<uint32_t>(rd_le32(gpt + 0x50), 32u);
+      const uint32_t ent_sz = rd_le32(gpt + 0x54);
+      if (ent_sz >= 128 && ent_sz <= 512) {
+        for (uint32_t i = 0; i < num_ent; ++i) {
+          uint8_t pe[128]{};
+          const uint64_t poff =
+              ent_lba * ssz + static_cast<uint64_t>(i) * ent_sz;
+          if (!src.read(poff, pe, sizeof(pe)))
+            break;
+          const uint64_t first_lba = rd_le64(pe + 0x20);
+          if (first_lba > 0 && check_vbr(first_lba * ssz)) {
+            out_off = first_lba * ssz;
+            return true;
+          }
+        }
+      }
     }
   }
+  // Check MBR partition table (4 entries at 0x1BE).
+  if (rd_le16(sec + 0x1FE) == 0xAA55u) {
+    for (int i = 0; i < 4; ++i) {
+      const uint8_t *pe = sec + 0x1BE + i * 16;
+      const uint8_t ptype = pe[4];
+      const uint32_t lba = rd_le32(pe + 8);
+      if (ptype == 0 || ptype == 0xEE || lba == 0)
+        continue;
+      for (uint32_t ssz : {512u, 4096u}) {
+        if (check_vbr(static_cast<uint64_t>(lba) * ssz)) {
+          out_off = static_cast<uint64_t>(lba) * ssz;
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+bool find_pfs_superblock_offset(ByteSource &src, uint64_t &out_off) {
+  const uint64_t sz = src.size();
+  if (sz < 0x1000)
+    return false;
+  uint8_t hdr[16]{};
+  if (src.read(0, hdr, 16) && rd_le64(hdr + 8) == 20130315ULL) {
+    out_off = 0;
+    return true;
+  }
+  // Scan backwards in 64 KiB steps for data-first .ffpfsc/.ffpfs images.
+  constexpr uint64_t kStep = 0x10000ULL;
+  uint64_t pos = (sz >= kStep) ? ((sz - kStep) & ~(kStep - 1ULL)) : 0;
+  for (int probe = 0; probe < 256 && pos >= kStep; ++probe, pos -= kStep) {
+    if (src.read(pos, hdr, 16) && rd_le64(hdr) == 2ULL &&
+        rd_le64(hdr + 8) == 20130315ULL) {
+      out_off = pos;
+      return true;
+    }
+  }
+  return false;
+}
+
+Ps5ImageFormat detect_from_source(ByteSource &src) {
+  uint64_t off = 0;
+  if (find_exfat_partition_offset(src, off))
+    return Ps5ImageFormat::Exfat;
+  if (find_pfs_superblock_offset(src, off))
+    return Ps5ImageFormat::Pfs;
+  const uint64_t sz = src.size();
   constexpr uint64_t kUfs2MagicOff = 65536ULL + 0x55CULL;
   if (sz >= kUfs2MagicOff + 4) {
     uint8_t m[4]{};
@@ -165,6 +248,7 @@ struct ExfatEntry {
   std::string path;
   bool is_dir = false;
   uint64_t size = 0;
+  uint64_t valid_size = 0;
   uint32_t first_cluster = 0;
   bool contiguous = false;
 };
@@ -174,12 +258,12 @@ public:
   explicit ExfatReader(ByteSource &src) : src_(src) {}
 
   bool init(std::string &err) {
-    if (src_.size() < 512) {
-      err = "exFAT image too small";
+    if (!find_exfat_partition_offset(src_, part_off_)) {
+      err = "Invalid exFAT boot sector";
       return false;
     }
     uint8_t boot[512]{};
-    if (!src_.read(0, boot, 512) ||
+    if (!src_.read(part_off_, boot, 512) ||
         std::memcmp(boot + 3, "EXFAT   ", 8) != 0 ||
         rd_le16(boot + 0x1FE) != 0xAA55u) {
       err = "Invalid exFAT boot sector";
@@ -195,10 +279,11 @@ public:
     sector_size_ = 1u << sec_shift;
     cluster_size_ = sector_size_ << clu_shift;
     const uint64_t fat_off =
-        static_cast<uint64_t>(rd_le32(boot + 0x50)) * sector_size_;
+        part_off_ + static_cast<uint64_t>(rd_le32(boot + 0x50)) * sector_size_;
     const uint64_t fat_bytes =
         static_cast<uint64_t>(rd_le32(boot + 0x54)) * sector_size_;
-    heap_off_ = static_cast<uint64_t>(rd_le32(boot + 0x58)) * sector_size_;
+    heap_off_ =
+        part_off_ + static_cast<uint64_t>(rd_le32(boot + 0x58)) * sector_size_;
     cluster_count_ = rd_le32(boot + 0x5C);
     root_cluster_ = rd_le32(boot + 0x60);
     if (cluster_count_ == 0 || cluster_count_ > 0x0FFFFFF0u ||
@@ -235,25 +320,39 @@ public:
   }
 
   bool read_range(const std::vector<uint32_t> &clusters, uint64_t file_size,
-                  uint64_t off, uint8_t *dst, size_t len) {
+                  uint64_t valid_size, uint64_t off, uint8_t *dst, size_t len) {
     if (off > file_size || len > file_size - off)
       return false;
+    const uint64_t vlim = std::min(file_size, valid_size);
     size_t done = 0;
     while (done < len) {
       const uint64_t cur = off + done;
       const size_t cidx = static_cast<size_t>(cur / cluster_size_);
       const size_t coff = static_cast<size_t>(cur % cluster_size_);
-      if (cidx >= clusters.size())
-        return false;
       const size_t take = std::min<size_t>(cluster_size_ - coff, len - done);
-      const uint64_t src_off =
-          heap_off_ + static_cast<uint64_t>(clusters[cidx] - 2) * cluster_size_ +
-          coff;
-      if (!src_.read(src_off, dst + done, take))
-        return false;
+      if (cur >= vlim) {
+        std::memset(dst + done, 0, take);
+      } else {
+        if (cidx >= clusters.size())
+          return false;
+        const size_t valid_take = static_cast<size_t>(
+            std::min<uint64_t>(take, vlim - cur));
+        const uint64_t src_off =
+            heap_off_ +
+            static_cast<uint64_t>(clusters[cidx] - 2) * cluster_size_ + coff;
+        if (!src_.read(src_off, dst + done, valid_take))
+          return false;
+        if (valid_take < take)
+          std::memset(dst + done + valid_take, 0, take - valid_take);
+      }
       done += take;
     }
     return true;
+  }
+
+  bool read_range(const std::vector<uint32_t> &clusters, uint64_t file_size,
+                  uint64_t off, uint8_t *dst, size_t len) {
+    return read_range(clusters, file_size, file_size, off, dst, len);
   }
 
   bool read_file_bytes(const ExfatEntry &e, uint64_t max_bytes,
@@ -492,8 +591,9 @@ private:
       const bool no_fat = (stm[1] & 0x02u) != 0;
       const uint32_t child_c = rd_le32(stm + 0x14);
       const uint64_t sz = rd_le64(stm + 0x18);
+      const uint64_t vsz = std::min(sz, rd_le64(stm + 0x08));
       const std::string full = parent.empty() ? name : (parent + "/" + name);
-      entries_.push_back({full, is_dir, sz, child_c, no_fat});
+      entries_.push_back({full, is_dir, sz, vsz, child_c, no_fat});
       if (entries_.size() > 500000) {
         err = "Too many exFAT entries";
         return false;
@@ -508,6 +608,7 @@ private:
   }
 
   ByteSource &src_;
+  uint64_t part_off_ = 0;
   uint32_t sector_size_ = 512;
   uint32_t cluster_size_ = 4096;
   uint64_t heap_off_ = 0;
@@ -1159,12 +1260,12 @@ public:
   explicit UnsignedPfsReader(ByteSource &src) : src_(src) {}
 
   bool init(std::string &err) {
-    if (src_.size() < 0x1000) {
-      err = "PFS image too small";
+    if (!find_pfs_superblock_offset(src_, sb_off_)) {
+      err = "Invalid unsigned PFS superblock";
       return false;
     }
     uint8_t sb[0x100]{};
-    if (!src_.read(0, sb, sizeof(sb)) || rd_le64(sb + 8) != 20130315ULL) {
+    if (!src_.read(sb_off_, sb, sizeof(sb)) || rd_le64(sb + 8) != 20130315ULL) {
       err = "Invalid unsigned PFS superblock";
       return false;
     }
@@ -1178,7 +1279,7 @@ public:
     inode_blocks_ = rd_le64(sb + 0x40);
     const uint16_t mode_flags = rd_le16(sb + 0x1C);
     if (inode_blocks_ == 0 || inode_count_ == 0 ||
-        (inode_start_blk_ + inode_blocks_) * bsz_ > src_.size()) {
+        sb_off_ + (inode_start_blk_ + inode_blocks_) * bsz_ > src_.size()) {
       err = "Invalid PFS inode table geometry";
       return false;
     }
@@ -1243,7 +1344,8 @@ public:
       if (bi >= blks.size() || blks[bi] == 0) {
         std::memset(dst + done, 0, take);
       } else {
-        const uint64_t phys = static_cast<uint64_t>(blks[bi]) * bsz_ + bo;
+        const uint64_t phys =
+            sb_off_ + static_cast<uint64_t>(blks[bi]) * bsz_ + bo;
         if (phys + take > src_.size() || !src_.read(phys, dst + done, take))
           return false;
       }
@@ -1339,7 +1441,8 @@ private:
       return false;
     }
     const uint64_t blk = inode_start_blk_ + (ino / inodes_per_blk_);
-    const uint64_t off = blk * bsz_ + (ino % inodes_per_blk_) * dinode_sz_;
+    const uint64_t off =
+        sb_off_ + blk * bsz_ + (ino % inodes_per_blk_) * dinode_sz_;
     di.resize(dinode_sz_);
     if (!src_.read(off, di.data(), dinode_sz_)) {
       err = "Failed reading PFS dinode";
@@ -1472,6 +1575,7 @@ private:
   }
 
   ByteSource &src_;
+  uint64_t sb_off_ = 0;
   uint32_t bsz_ = 0x10000u;
   uint64_t inode_start_blk_ = 1;
   uint64_t inode_count_ = 0;
@@ -1940,7 +2044,8 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
                  st_ptr->resolved = true;
                }
                return ex_ptr->read_range(st_ptr->clusters, st_ptr->entry.size,
-                                         off, dst, len);
+                                         st_ptr->entry.valid_size, off, dst,
+                                         len);
              }});
       }
       return sess;
