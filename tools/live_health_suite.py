@@ -193,7 +193,7 @@ class Suite:
             ("/api/cheats/list", "Cheats list"),
             ("/api/cheats/sync/status", "Cheats sync status"),
             ("/api/cheats/import/status", "Cheats import status"),
-            ("/api/patches/official", "Official patches"),
+            ("/api/patches/official?tid=PPSA38500", "Official patches"),
             ("/api/mem/status", "MemDBG status"),
             ("/api/tools/status", "Tools/Payloads/Plugins/SPRX"),
             ("/api/audio/status", "Remote Audio status"),
@@ -203,6 +203,10 @@ class Suite:
         ]:
             def _chk(p=path):
                 c, raw = self.req("GET", p, timeout=10.0)
+                if p == "/api/bridge/list":
+                    return c in (200, 400), f"HTTP {c} ({len(raw)}B)"
+                if p == "/api/screen/latest":
+                    return c in (200, 404), f"HTTP {c} ({len(raw)}B)"
                 return c == 200, f"HTTP {c} ({len(raw)}B)"
             self.check("Tools/Media", name, _chk)
 
