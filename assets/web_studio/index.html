@@ -134,32 +134,52 @@ body::after{
   color:var(--accent);border-bottom-color:var(--accent);font-weight:600;background:transparent;
 }
 @media(min-width:980px){
-  .studio-shell{display:grid;grid-template-columns:220px minmax(0,1fr);gap:18px;align-items:start}
+  .studio-shell{display:grid;grid-template-columns:224px minmax(0,1fr);gap:18px;align-items:start}
   .tabs{
     position:sticky;top:16px;flex-direction:column;gap:4px;margin-bottom:0;
-    padding:10px;border-bottom:none;background:var(--panel);
-    border:1px solid var(--border);border-radius:var(--rad);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
+    padding:10px;border-bottom:none;background:rgba(14,20,32,.78);
+    backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);
+    border:1px solid var(--border);border-radius:14px;
+    box-shadow:0 8px 28px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  [data-theme="light"] .tabs{background:rgba(255,255,255,.86)}
+  .tab-slider{
+    position:absolute;left:10px;right:10px;top:0;height:36px;border-radius:9px;pointer-events:none;
+    background:var(--glow1);border-left:3px solid var(--accent);
+    box-shadow:0 4px 16px var(--glow1);
+    transition:transform .32s cubic-bezier(.175,.885,.32,1.275),height .2s ease,opacity .2s ease;
+    z-index:0;
   }
   .tab{
-    width:100%;border-bottom:none;border-left:3px solid transparent;
-    border-radius:7px;padding:9px 11px;font-size:13px;
+    position:relative;z-index:1;width:100%;border-bottom:none;border-left:3px solid transparent;
+    border-radius:9px;padding:9px 11px;font-size:13px;
+    transition:color .18s ease,transform .2s cubic-bezier(.175,.885,.32,1.275),background-color .16s ease;
   }
+  .tab:hover{transform:translateX(3px)}
   .tab.active{
-    border-bottom-color:transparent;border-left-color:var(--accent);
-    background:var(--glow1);color:var(--accent);
+    border-bottom-color:transparent;border-left-color:transparent;
+    background:transparent;color:var(--accent);
   }
 }
+@media(max-width:979px){.tab-slider{display:none}}
 .grid{display:grid;grid-template-columns:1fr;gap:var(--gap)}
 @media(min-width:760px){.grid.two{grid-template-columns:1.15fr .85fr}}
 .card{
-  background:rgba(18,23,34,.82);backdrop-filter:blur(12px) saturate(130%);-webkit-backdrop-filter:blur(12px) saturate(130%);
+  position:relative;overflow:hidden;
+  background:rgba(14,20,32,.78);backdrop-filter:blur(16px) saturate(135%);-webkit-backdrop-filter:blur(16px) saturate(135%);
   border:1px solid var(--border);border-radius:14px;padding:var(--pad);
-  box-shadow:0 6px 24px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.07);
-  transition:border-color .2s cubic-bezier(.22,1,.36,1),box-shadow .2s cubic-bezier(.22,1,.36,1),transform .2s cubic-bezier(.22,1,.36,1);
+  box-shadow:0 8px 28px rgba(0,0,0,.20),inset 0 1px 0 rgba(255,255,255,.08);
+  transition:border-color .22s cubic-bezier(.22,1,.36,1),box-shadow .28s cubic-bezier(.22,1,.36,1);
 }
+.card::before{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:0;z-index:0;
+  background:radial-gradient(440px circle at var(--mx,50%) var(--my,50%),var(--glow1),transparent 65%);
+  transition:opacity .28s ease;
+}
+.card:hover::before{opacity:.85}
+.card>*{position:relative;z-index:1}
 [data-theme="light"] .card{background:rgba(255,255,255,.88);box-shadow:0 6px 20px rgba(15,23,42,.05)}
-.card:hover{border-color:var(--border-strong);box-shadow:0 10px 30px rgba(0,0,0,.24),inset 0 1px 0 rgba(255,255,255,.09)}
+.card:hover{border-color:var(--border-strong);box-shadow:0 14px 36px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.11)}
 .card h2{scroll-margin-top:16px;margin:0 0 14px;font-size:15px;font-weight:600;letter-spacing:-.015em;text-wrap:balance;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .drop{
   border:1.5px dashed var(--border-strong);border-radius:8px;padding:26px 16px;text-align:center;
@@ -290,11 +310,11 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
 }
 .hidden{display:none!important}
 .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
-.gcard{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;transition:border-color .14s}
-.gcard:hover{border-color:var(--accent)}
+.gcard{background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:10px;display:flex;flex-direction:column;gap:6px;transition:transform .42s cubic-bezier(.175,.885,.32,1.275),border-color .2s ease,box-shadow .25s ease;will-change:transform}
+.gcard:hover{border-color:var(--accent);transform:translateY(-4px);box-shadow:0 12px 26px rgba(0,0,0,.32),0 0 18px var(--glow1)}
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
-.mcard{background:var(--panel2);border:1px solid var(--border);border-radius:8px;overflow:hidden;cursor:pointer;transition:border-color .14s}
-.mcard:hover{border-color:var(--accent)}
+.mcard{background:var(--panel2);border:1px solid var(--border);border-radius:11px;overflow:hidden;cursor:pointer;transition:transform .42s cubic-bezier(.175,.885,.32,1.275),border-color .2s ease,box-shadow .25s ease;will-change:transform}
+.mcard:hover{border-color:var(--accent);transform:translateY(-4px) scale(1.015);box-shadow:0 12px 26px rgba(0,0,0,.32),0 0 18px var(--glow1)}
 .mob-bar{
   display:none;position:fixed;bottom:0;left:0;right:0;z-index:75;
   background:var(--panel);border-top:1px solid var(--border);
@@ -361,6 +381,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
 
   <div class="studio-shell">
   <nav class="tabs" aria-label="Studio sections">
+    <div id="tabSlider" class="tab-slider" aria-hidden="true"></div>
     <button class="tab active" data-tab="pkg">Remote PKG</button>
     <button class="tab" data-tab="pkgmaker">PKG Maker</button>
     <button class="tab" data-tab="fm">File Manager</button>
@@ -6103,6 +6124,38 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
   });
   document.addEventListener("mousedown",hideTip);
   window.addEventListener("scroll",hideTip,true);
+
+  // Interactive pointer spotlight glow on .card & spring 3D tilt on .gcard/.mcard
+  document.addEventListener("mousemove",e=>{
+    const card=e.target.closest&&e.target.closest(".card");
+    if(card){
+      const r=card.getBoundingClientRect();
+      card.style.setProperty("--mx",(e.clientX-r.left)+"px");
+      card.style.setProperty("--my",(e.clientY-r.top)+"px");
+    }
+    const tile=e.target.closest&&e.target.closest(".gcard,.mcard");
+    if(tile){
+      const r=tile.getBoundingClientRect();
+      const rx=((e.clientY-r.top-r.height/2)/(r.height/2))*-6;
+      const ry=((e.clientX-r.left-r.width/2)/(r.width/2))*6;
+      tile.style.transform=`perspective(700px) translateY(-4px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale3d(1.015,1.015,1.015)`;
+    }
+  },{passive:true});
+  document.addEventListener("mouseout",e=>{
+    const tile=e.target.closest&&e.target.closest(".gcard,.mcard");
+    if(tile&&(!e.relatedTarget||!tile.contains(e.relatedTarget)))tile.style.transform="";
+  });
+
+  // Sliding sidebar indicator sync
+  const syncTabSlider=()=>{
+    const sl=$("tabSlider"),act=document.querySelector(".tabs .tab.active");
+    if(!sl||!act)return;
+    sl.style.height=act.offsetHeight+"px";
+    sl.style.transform=`translate3d(0,${act.offsetTop}px,0)`;
+  };
+  setTimeout(syncTabSlider,40);
+  window.addEventListener("resize",syncTabSlider,{passive:true});
+  document.querySelectorAll(".tabs .tab").forEach(b=>b.addEventListener("click",()=>requestAnimationFrame(syncTabSlider)));
 
   // Header pill quick-jump & live telemetry tooltips
   const pillMap=[
