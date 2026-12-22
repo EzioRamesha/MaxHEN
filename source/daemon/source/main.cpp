@@ -269,6 +269,21 @@ static void sig_handler(int signo, siginfo_t *info, void *uctx) {
     max_log_emergency("signal %d (code=%d addr=%p) received; main MaxHEN has crashed",
                       signo, fault_code, fault_addr);
     max_print_backtrace(max_log_emergency);
+    {
+      // Async-signal-safe stock fan restore on fatal crash so console never stays pinned.
+      const int ffd = ::open("/dev/icc_fan", O_RDONLY, 0);
+      if (ffd >= 0) {
+        uint8_t fbuf[28]{};
+        if (::ioctl(ffd, 0xC01C8F08UL, fbuf) == 0) {
+          fbuf[4] = 0;
+          fbuf[5] = 91; // Stock 91 C automatic threshold
+          fbuf[6] = 0;
+          fbuf[7] = 0;
+          (void)::ioctl(ffd, 0xC01C8F07UL, fbuf);
+        }
+        ::close(ffd);
+      }
+    }
     (void)max_ready_clear(MAX_READY_DAEMON);
     max_notify_emergency(1, "notify.crash.main");
     _exit(max_fault_exit_code(signo));

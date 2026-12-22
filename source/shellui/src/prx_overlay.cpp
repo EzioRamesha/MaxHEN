@@ -351,7 +351,7 @@ void format_fps_text(char *buf, size_t buf_sz) {
   static uint64_t s_prev_flips = 0;
   static uint64_t s_prev_ns = 0;
   static float s_last_dce_fps = 0.0f;
-  if (!s_ioctl_bound && &ioctl) {
+  if (!s_ioctl_bound) {
     s_dce.set_ioctl_fn([](int fd, unsigned long req, void *arg) -> int {
       return ioctl(fd, static_cast<int>(req), arg);
     });
@@ -434,15 +434,13 @@ void update_overlay_metrics(const max::Settings &cfg) {
 
   if (cfg.overlay_gpu) {
     int soc_temp = -1;
-    const bool has_soc =
-        (&sceKernelGetSocSensorTemperature &&
-         sceKernelGetSocSensorTemperature(0, &soc_temp) == 0);
+    const bool has_soc = (sceKernelGetSocSensorTemperature(0, &soc_temp) == 0);
     max::shellui::format_temp_value(has_soc ? soc_temp : -1,
                                     cfg.overlay_fahrenheit, g_overlay.gpu_temp,
                                     sizeof(g_overlay.gpu_temp));
     PageTableMemory vram{};
     uint32_t gpu_mhz = 0;
-    if (&sceKernelGetSocClock) {
+    {
       uint32_t soc_clocks[32] = {};
       if (sceKernelGetSocClock(soc_clocks) == 0)
         gpu_mhz = soc_clocks[20]; // GFXCLK
@@ -474,8 +472,7 @@ void update_overlay_metrics(const max::Settings &cfg) {
 
   if (cfg.overlay_cpu || cfg.all_cpu_usage) {
     int cpu_t = -1;
-    const bool has_cpu =
-        (sceKernelGetCpuTemperature && sceKernelGetCpuTemperature(&cpu_t) == 0);
+    const bool has_cpu = (sceKernelGetCpuTemperature(&cpu_t) == 0);
     max::shellui::format_temp_value(has_cpu ? cpu_t : -1,
                                     cfg.overlay_fahrenheit, g_overlay.cpu_temp,
                                     sizeof(g_overlay.cpu_temp));
@@ -611,7 +608,7 @@ void OnRender_Hook(MonoObject *instance) {
   (void)shellui_poll_home_reload();
   max::shellui::folders::run_pending_folder_edit();
 
-  if (sceKernelClockGettime) {
+  {
     static int64_t s_last_render_sec = 0;
     OrbisKernelTimespec now_ts{};
     if (sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &now_ts) == 0) {

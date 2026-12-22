@@ -209,19 +209,21 @@ Force120HzPlanner::make_module_space(const ModuleSpaceLayout &layout) const {
 ModuleSpace::ModuleSpace(TargetPatchMemory &mem,
                          const ModuleSpaceLayout &layout)
     : mem_(mem) {
+  // Allocate caves from the END of eh_frame and text_tail downward to avoid
+  // colliding with ShadowMount+ / kstuff which allocate from the start.
   if (layout.eh_frame != 0 && layout.eh_frame_size >= 256u) {
     eh_base_ = (layout.eh_frame + 15u) & ~15ull;
-    const uintptr_t eh_end = layout.eh_frame + layout.eh_frame_size;
+    const uintptr_t eh_end = (layout.eh_frame + layout.eh_frame_size) & ~15ull;
     if (eh_end > eh_base_)
       eh_avail_ = static_cast<size_t>(eh_end - eh_base_);
-    eh_cursor_ = eh_base_;
+    eh_cursor_ = eh_end;
   }
   if (layout.text_start != 0 && layout.text_length != 0) {
     const uintptr_t raw_end = layout.text_start + layout.text_length;
     const uintptr_t aligned_tail = (raw_end + 15u) & ~15ull;
-    const uintptr_t page_end = (raw_end + kPageMask) & ~kPageMask;
+    const uintptr_t page_end = ((raw_end + kPageMask) & ~kPageMask) & ~15ull;
     if (page_end > aligned_tail) {
-      text_cursor_ = aligned_tail;
+      text_cursor_ = page_end;
       text_avail_ = static_cast<size_t>(page_end - aligned_tail);
     }
   }
@@ -230,9 +232,9 @@ ModuleSpace::ModuleSpace(TargetPatchMemory &mem,
 uintptr_t ModuleSpace::allocate(size_t bytes) {
   const size_t aligned = (bytes + 15u) & ~15u;
   if (eh_avail_ >= aligned) {
-    const uintptr_t addr = eh_cursor_;
+    const uintptr_t addr = eh_cursor_ - aligned;
     if (mem_.is_mapped(addr, aligned)) {
-      eh_cursor_ += aligned;
+      eh_cursor_ = addr;
       eh_avail_ -= aligned;
       mark_allocated_range(addr, aligned);
       return addr;
@@ -240,9 +242,9 @@ uintptr_t ModuleSpace::allocate(size_t bytes) {
     eh_avail_ = 0;
   }
   if (text_avail_ >= aligned) {
-    const uintptr_t addr = text_cursor_;
+    const uintptr_t addr = text_cursor_ - aligned;
     if (mem_.is_mapped(addr, aligned)) {
-      text_cursor_ += aligned;
+      text_cursor_ = addr;
       text_avail_ -= aligned;
       mark_allocated_range(addr, aligned);
       return addr;

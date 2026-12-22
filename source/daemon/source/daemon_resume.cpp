@@ -30,7 +30,7 @@ void signal_ps4_payload_servers(int sig) {
   static constexpr const char *kServers[] = {
       "ftpsrv.elf", "klogsrv.elf", "shsrv.elf", "gdbsrv.elf", "rpcsrv.elf"};
   for (const char *name : kServers) {
-    const pid_t pid = max_find_pid_ex(name, 0, nullptr);
+    const pid_t pid = max_find_pid(name);
     if (pid > 1)
       (void)::kill(pid, sig);
   }

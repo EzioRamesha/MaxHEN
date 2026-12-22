@@ -42,6 +42,7 @@ pid_t scan_kinfo(const char *name, bool substr) {
   if (sysctl(mib, 4, nullptr, &buf_size, nullptr, 0)) {
     return -1;
   }
+  buf_size += buf_size / 8 + sizeof(struct kinfo_proc);
   void *buf = malloc(buf_size);
   if (!buf) {
     return -1;
@@ -249,6 +250,7 @@ extern "C" pid_t max_find_pid_ex(const char *name, bool needle,
   if (sysctl(mib, 4, nullptr, &buf_size, nullptr, 0)) {
     return -1;
   }
+  buf_size += buf_size / 8 + sizeof(struct kinfo_proc);
   void *buf = malloc(buf_size);
   if (!buf) {
     return -1;

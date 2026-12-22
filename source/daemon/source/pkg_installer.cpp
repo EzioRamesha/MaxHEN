@@ -357,6 +357,18 @@ private:
         if (s_handle == 0 &&
             kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &s_handle) !=
                 0) {
+          static constexpr const char *kAppInstDeps[] = {
+              "libSceIpmi.sprx", "libSceSsl.sprx", "libSceHttp2.sprx",
+              "libSceSystemService.sprx", "libSceNetCtl.sprx",
+              "libSceUserService.sprx",
+          };
+          for (const char *dep : kAppInstDeps) {
+            uint32_t dh = 0;
+            if (kernel_dynlib_handle(-1, dep, &dh) != 0) {
+              const std::string p = std::string("/system/common/lib/") + dep;
+              (void)sceKernelLoadStartModule(p.c_str(), 0, nullptr, 0, 0, nullptr);
+            }
+          }
           const int loaded = sceKernelLoadStartModule(
               "/system/common/lib/libSceAppInstUtil.sprx", 0, nullptr, 0, 0,
               nullptr);

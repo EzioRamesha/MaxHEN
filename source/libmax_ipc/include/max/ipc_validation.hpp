@@ -68,8 +68,11 @@ inline bool validate_remount_paths(std::string_view src,
                                    std::string_view dest) noexcept {
   if (!is_safe_abs_path(src) || !is_safe_abs_path(dest))
     return false;
+  // PS5/FreeBSD 11 MNAMELEN is 88 bytes (87 chars + NUL).
+  if (src.size() > 87 || dest.size() > 87)
+    return false;
   constexpr std::string_view kSystemExAppPrefix = "/system_ex/app/";
-  if (dest.find("/user") != std::string_view::npos)
+  if (dest.rfind("/user/", 0) == 0)
     return true;
   return dest.size() > kSystemExAppPrefix.size() &&
          dest.substr(0, kSystemExAppPrefix.size()) == kSystemExAppPrefix;

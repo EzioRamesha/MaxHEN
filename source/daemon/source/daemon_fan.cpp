@@ -101,8 +101,8 @@ FanWriteResult write_icc_fan_threshold(int temp) {
   const int rc = ioctl(fd, kFanSetIoctl, data10);
   const int ioctl_err = errno;
   close(fd);
-  if (rc < 0) {
-    errno = ioctl_err;
+  if (rc < 0 || data10[0] != 0 || data10[1] != 0) {
+    errno = (rc < 0) ? ioctl_err : EIO;
     return FanWriteResult::IoctlFailed;
   }
   return FanWriteResult::Ok;

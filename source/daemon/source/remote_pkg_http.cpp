@@ -118,7 +118,18 @@ int launch_app_by_tid(const char *tid) {
   WebUiLncAppParam param{sizeof(WebUiLncAppParam), uid, 0, 0, 0};
   const char *noargs[] = {nullptr};
 #if !defined(__ORBIS__) && !defined(PS4)
-  const int rc = sceSystemServiceLaunchApp(tid, noargs, &param);
+  int rc = -1;
+  using LncInitFn = int (*)();
+  using LncLaunchFn = int (*)(const char *, const char *[], WebUiLncAppParam *);
+  auto lnc_init = reinterpret_cast<LncInitFn>(::dlsym(RTLD_DEFAULT, "sceLncUtilInitialize"));
+  auto lnc_launch = reinterpret_cast<LncLaunchFn>(::dlsym(RTLD_DEFAULT, "sceLncUtilLaunchApp"));
+  if (lnc_launch) {
+    if (lnc_init) (void)lnc_init();
+    rc = lnc_launch(tid, noargs, &param);
+  }
+  if (rc < 0) {
+    rc = sceSystemServiceLaunchApp(tid, noargs, &param);
+  }
 #else
   const int rc = sceLncUtilLaunchApp(tid, noargs, &param);
 #endif
@@ -1444,7 +1455,8 @@ void handle_fs_read(int fd, const std::string &file_path) {
 
 bool stream_upload_to_file(int fd, const std::string &req, size_t body_off,
                            uint64_t content_len, const std::string &dest) {
-  const int out_fd = ::open(dest.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  const std::string tmp = dest + ".maxtmp." + std::to_string(static_cast<long>(::getpid()));
+  const int out_fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
   if (out_fd < 0)
     return false;
   uint64_t written = 0;
@@ -1472,9 +1484,12 @@ bool stream_upload_to_file(int fd, const std::string &req, size_t body_off,
     ok = FsTaskQueue::write_all_fd(out_fd, io_buf.data(), static_cast<size_t>(n));
     written += static_cast<size_t>(n);
   }
+  if (ok && ::fsync(out_fd) != 0)
+    ok = false;
   ::close(out_fd);
-  if (!ok || (content_len > 0 && written < content_len)) {
-    (void)::unlink(dest.c_str());
+  if (!ok || (content_len > 0 && written < content_len) ||
+      ::rename(tmp.c_str(), dest.c_str()) != 0) {
+    (void)::unlink(tmp.c_str());
     return false;
   }
   return true;

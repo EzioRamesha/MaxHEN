@@ -8,8 +8,8 @@
 
 namespace max::daemon::force_120hz {
 
-constexpr uintptr_t kPageMask = 0xFFFull;
-constexpr size_t kPageSize = 0x1000u;
+constexpr uintptr_t kPageMask = 0x3FFFull;
+constexpr size_t kPageSize = 0x4000u;
 constexpr size_t kScanChunkBytes = 65536u;
 constexpr size_t kDataHeadScanLimit = 512u * 1024u;
 

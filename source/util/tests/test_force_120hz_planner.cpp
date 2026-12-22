@@ -90,8 +90,8 @@ static int test_fw_offsets_and_page_math(void) {
   TEST_ASSERT_EQ_U64(0x1FCu, Force120HzPlanner::shellcore_attr3_offset_for_fw(0x1200u));
   TEST_ASSERT_EQ_U64(0x21Cu, Force120HzPlanner::shellcore_attr3_offset_for_fw(0x1400u));
 
-  TEST_ASSERT_EQ_U64(0x12000u, Force120HzPlanner::page_align_down(0x12345u));
-  TEST_ASSERT_EQ_U64(0x2000u, Force120HzPlanner::page_span_bytes(0x12FFF, 2));
+  TEST_ASSERT_EQ_U64(0x10000u, Force120HzPlanner::page_align_down(0x12345u));
+  TEST_ASSERT_EQ_U64(0x8000u, Force120HzPlanner::page_span_bytes(0x13FFF, 2));
   TEST_ASSERT_TRUE(Force120HzPlanner::ranges_overlap(0x1000, 0x1000, 0x1800, 0x1000));
   TEST_ASSERT_TRUE(!Force120HzPlanner::ranges_overlap(0x1000, 0x1000, 0x2000, 0x1000));
 
@@ -102,7 +102,7 @@ static int test_fw_offsets_and_page_math(void) {
 
 static int test_module_space_and_got_scan(void) {
   FakePatchMemory mem;
-  mem.add_region(0x400000, std::vector<uint8_t>(0x2000, 0));
+  mem.add_region(0x400000, std::vector<uint8_t>(0x8000, 0));
 
   Force120HzPlanner planner(mem);
   ModuleSpaceLayout layout{};
@@ -112,17 +112,17 @@ static int test_module_space_and_got_scan(void) {
 
   const uintptr_t a1 = space.allocate(104);
   const uintptr_t a2 = space.allocate(64);
-  TEST_ASSERT_EQ_U64(0x400010u, a1);
-  TEST_ASSERT_EQ_U64(0x400080u, a2);
-  TEST_ASSERT_TRUE(space.overlaps_allocated_pages(0x400F00, 16));
-  TEST_ASSERT_TRUE(!space.overlaps_allocated_pages(0x401000, 16));
+  TEST_ASSERT_EQ_U64(0x400390u, a1);
+  TEST_ASSERT_EQ_U64(0x400350u, a2);
+  TEST_ASSERT_TRUE(space.overlaps_allocated_pages(0x403F00, 16));
+  TEST_ASSERT_TRUE(!space.overlaps_allocated_pages(0x404000, 16));
   TEST_ASSERT_TRUE(space.ensure_rwx_all());
   TEST_ASSERT_EQ_U64(2u, mem.rwx_calls.size());
 
   // GOT slot scan
   std::vector<uint8_t> got(0x100, 0);
   const uint64_t sym = 0x7FFF112233445566ULL;
-  const uint64_t hook = 0x400010ULL;
+  const uint64_t hook = a1;
   std::memcpy(got.data() + 0x20, &sym, sizeof(sym));
   std::memcpy(got.data() + 0x68, &sym, sizeof(sym));
   mem.add_region(0x500000, got);

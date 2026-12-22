@@ -405,8 +405,36 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       struct stat st {};
       if (::stat(p, &st) == 0 && S_ISREG(st.st_mode)) {
         const char *base = std::strrchr(p, '/');
-        (void)mz_zip_writer_add_file(&za, base ? (base + 1) : p, p, nullptr, 0,
-                                     MZ_BEST_SPEED);
+        const char *arc_name = base ? (base + 1) : p;
+        if (std::strcmp(arc_name, "config.ini") == 0) {
+          std::string raw;
+          if (read_file_text(p, raw, 256 * 1024)) {
+            std::string redacted;
+            redacted.reserve(raw.size());
+            size_t ls = 0;
+            while (ls < raw.size()) {
+              const size_t le = raw.find('\n', ls);
+              const std::string line =
+                  (le == std::string::npos) ? raw.substr(ls) : raw.substr(ls, le - ls);
+              ls = (le == std::string::npos) ? raw.size() : (le + 1);
+              const size_t eq = line.find('=');
+              if (eq != std::string::npos) {
+                std::string k = line.substr(0, eq);
+                for (char &ch : k) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (k.find("token") != std::string::npos || k.find("secret") != std::string::npos ||
+                    k.find("password") != std::string::npos || k.find("api_key") != std::string::npos ||
+                    k.find("cookie") != std::string::npos || k.find("auth") != std::string::npos) {
+                  redacted += line.substr(0, eq + 1) + "[REDACTED]\n";
+                  continue;
+                }
+              }
+              redacted += line + "\n";
+            }
+            (void)mz_zip_writer_add_mem(&za, arc_name, redacted.data(), redacted.size(), MZ_BEST_SPEED);
+          }
+        } else {
+          (void)mz_zip_writer_add_file(&za, arc_name, p, nullptr, 0, MZ_BEST_SPEED);
+        }
       }
     }
     uint64_t kseq = 0;
@@ -432,6 +460,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     (void)mz_zip_writer_finalize_archive(&za);
     (void)mz_zip_writer_end(&za);
     handle_fs_download(fd, zip_path, false);
+    (void)::unlink(zip_path.c_str());
     return;
   });
   (void)api.register_route("GET", "/api/cheats/list", [](const HttpRequest &rq) {
@@ -1223,6 +1252,22 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     std::string patches_json = "[";
     size_t patch_count = 0;
 
+    uint32_t console_fw = 0xFFFFFFFFu;
+#if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
+    console_fw = kernel_get_fw_version();
+#endif
+    auto parse_fw_bin = [](const std::string &s) -> uint32_t {
+      if (s.empty()) return 0;
+      if (s.rfind("0x", 0) == 0 || s.rfind("0X", 0) == 0) {
+        return static_cast<uint32_t>(std::strtoul(s.c_str() + 2, nullptr, 16));
+      }
+      unsigned a = 0, b = 0;
+      if (std::sscanf(s.c_str(), "%x.%x", &a, &b) == 2) {
+        return (a << 24) | (b << 16);
+      }
+      return 0xFFFFFFFFu;
+    };
+
     auto extract_xml_attr = [](const std::string &tag, const char *attr) -> std::string {
       const std::string needle = std::string(" ") + attr + "=\"";
       const size_t pos = tag.find(needle);
@@ -1278,10 +1323,14 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
               }
             }
             if (ver.empty() && pkg_url.empty()) continue;
+            uint32_t req_fw = parse_fw_bin(sver);
+            if (req_fw <= 0x13520000u) req_fw = 0; // PS4 FW <= 13.52 always runs on PS5
+            const bool compat = (req_fw <= console_fw);
             if (patch_count > 0) patches_json += ",";
             patches_json += "{\"version\":\"" + json_escape(ver) +
                             "\",\"system_ver\":\"" + json_escape(sver) +
-                            "\",\"size\":\"" + json_escape(size_str) +
+                            "\",\"compatible\":" + std::string(compat ? "true" : "false") +
+                            ",\"size\":\"" + json_escape(size_str) +
                             "\",\"url\":\"" + json_escape(pkg_url) +
                             "\",\"manifest_url\":\"" + json_escape(manifest_url) +
                             "\"}";
@@ -1326,10 +1375,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
               (void)extract_json_string(entry, "required_firmware", fw);
               (void)extract_json_string(entry, "filesize", sz);
               if (ver.empty()) continue;
+              const uint32_t req_fw = parse_fw_bin(fw);
+              const bool compat = (req_fw <= console_fw);
               if (patch_count > 0) patches_json += ",";
               patches_json += "{\"version\":\"" + json_escape(ver) +
                               "\",\"system_ver\":\"" + json_escape(fw) +
-                              "\",\"size\":\"" + json_escape(sz) +
+                              "\",\"compatible\":" + std::string(compat ? "true" : "false") +
+                              ",\"size\":\"" + json_escape(sz) +
                               "\",\"url\":\"\",\"manifest_url\":\"\"}";
               ++patch_count;
             }
@@ -1860,6 +1912,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     std::vector<FsTaskItem> items;
     const char *dbs[] = {"/system_data/priv/mms/app.db", "/system_data/priv/mms/addcont.db"};
     for (const char *dbp : dbs) {
+      const std::string wal = std::string(dbp) + "-wal";
+      const std::string jrn = std::string(dbp) + "-journal";
+      struct stat sst {};
+      if (::stat(wal.c_str(), &sst) == 0 || ::stat(jrn.c_str(), &sst) == 0) {
+        send_json(fd, 409, "{\"ok\":false,\"message\":\"DB has active -wal/-journal; close apps first\"}");
+        return;
+      }
       struct stat st {};
       if (::stat(dbp, &st) == 0 && S_ISREG(st.st_mode)) {
         const char *bn = std::strrchr(dbp, '/');
@@ -2117,9 +2176,28 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     const char *dbs[] = {"app.db", "addcont.db"};
     for (const char *name : dbs) {
       const std::string sp = src_dir + "/" + name;
+      const std::string dp = std::string("/system_data/priv/mms/") + name;
+      const std::string wal = dp + "-wal";
+      const std::string jrn = dp + "-journal";
+      struct stat sst {};
+      if (::stat(wal.c_str(), &sst) == 0 || ::stat(jrn.c_str(), &sst) == 0) {
+        send_json(fd, 409, "{\"ok\":false,\"message\":\"Live DB has active -wal/-journal; close apps first\"}");
+        return;
+      }
       struct stat st {};
-      if (::stat(sp.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
-        items.push_back({sp, std::string("/system_data/priv/mms/") + name});
+      if (::stat(sp.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 100) {
+        char magic[16]{};
+        const int sfd = ::open(sp.c_str(), O_RDONLY);
+        const ssize_t nr = (sfd >= 0) ? ::read(sfd, magic, sizeof(magic)) : -1;
+        if (sfd >= 0) ::close(sfd);
+        if (nr != 16 || std::memcmp(magic, "SQLite format 3\0", 16) != 0) {
+          send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid SQLite header in " + json_escape(name) + "\"}");
+          return;
+        }
+        if (::stat(dp.c_str(), &sst) == 0 && S_ISREG(sst.st_mode)) {
+          items.push_back({dp, dp + ".bak"});
+        }
+        items.push_back({sp, dp});
       }
     }
     if (items.empty()) {

@@ -1111,6 +1111,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         </div>
         <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">
           <button type="button" class="btn sec" style="padding:5px 9px;font-size:11px" id="kstuffToggleBtn">⚡ Toggle kstuff</button>
+          <button type="button" class="btn sec" style="padding:5px 9px;font-size:11px" id="kstuffAutoPauseBtn">⏸ Auto-Pause kstuff</button>
           <button type="button" class="btn sec" style="padding:5px 9px;font-size:11px" id="fwSpoofBtn">🛡️ Spoof FW 99.99</button>
           <button type="button" class="btn sec" style="padding:5px 9px;font-size:11px" id="hushToggleBtn">🤫 Hush Recording</button>
         </div>
@@ -1954,6 +1955,10 @@ $("bfsApplyBtn").onclick=()=>runBrowserFs("apply");
 $("bfsRestoreBtn").onclick=()=>runBrowserFs("restore");
 $("kstuffToggleBtn").onclick=async()=>{
   try{const d=await apiFetch("/api/system/kstuff_toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({option:"3"})});toast(d.message||"Toggled");refresh();}catch(e){toast(e.message||"Failed");}
+};
+$("kstuffAutoPauseBtn").onclick=async()=>{
+  const en=!$("kstuffAutoPauseBtn").dataset.active;
+  try{const d=await apiFetch("/api/system/kstuff_auto_pause",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:en})});$("kstuffAutoPauseBtn").dataset.active=en?"1":"";$("kstuffAutoPauseBtn").textContent=en?"⏸ Auto-Pause: ON":"⏸ Auto-Pause kstuff";toast("kstuff auto-pause "+(en?"enabled":"disabled"));}catch(e){toast(e.message||"Failed");}
 };
 $("fwSpoofBtn").onclick=async()=>{
   try{const d=await apiFetch("/api/system/fw_spoof",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});toast(d.message||"Spoofed");refresh();}catch(e){toast(e.message||"Failed");}
@@ -3027,12 +3032,12 @@ $("patchOfficialBtn").onclick=async()=>{
   if(!tid)return;
   try{
     const d=await apiFetch("/api/patches/official?tid="+encodeURIComponent(tid.trim().toUpperCase()));
-    const list=(d.patches||[]).filter(p=>p.url);
+    const list=(d.patches||[]).filter(p=>p.url&&p.compatible!==false);
     if(list.length){
       const latest=list[list.length-1];
       const sz=latest.size?(" ("+Math.round(Number(latest.size)/1048576)+" MiB)"):"";
-      if(confirm("Found official update v"+(latest.version||"?")+sz+" for "+d.tid+".\n\nQueue PKG download + install now?\n(Cancel to open portal)")){
-        const r=await fetch("/api/dlqueue/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls:latest.url,auto_install:true})});
+      if(confirm("Found compatible official update v"+(latest.version||"?")+sz+" for "+d.tid+".\n\nQueue PKG download + install now?\n(Cancel to open portal)")){
+        const r=await fetch("/api/dlqueue/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls:latest.url,auto_install:true,delete_after:true})});
         const q=await r.json();
         toast(q.ok?"Queued official update PKG":"Queue failed: "+(q.message||"error"));
         return;

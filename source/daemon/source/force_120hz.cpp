@@ -74,13 +74,24 @@ constexpr int kProtRw = PROT_READ | PROT_WRITE;
 bool stop_and_wait_stopped(pid_t pid, int timeout_ms = 100) {
   if (kill(pid, SIGSTOP) != 0)
     return false;
-  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
   for (int elapsed = 0; elapsed < timeout_ms; ++elapsed) {
-    struct kinfo_proc kp{};
-    size_t len = sizeof(kp);
-    if (sysctl(mib, 4, &kp, &len, nullptr, 0) == 0 && len >= sizeof(kp) &&
-        kp.ki_stat == SSTOP) {
-      return true;
+    size_t len = 0;
+    if (sysctl(mib, 4, nullptr, &len, nullptr, 0) == 0 && len > 0) {
+      len += len / 8 + sizeof(struct kinfo_proc);
+      std::vector<uint8_t> buf(len);
+      if (sysctl(mib, 4, buf.data(), &len, nullptr, 0) == 0) {
+        const uint8_t *p = buf.data();
+        const uint8_t *const end = p + len;
+        while (p + sizeof(struct kinfo_proc) <= end) {
+          const auto *kp = reinterpret_cast<const struct kinfo_proc *>(p);
+          if (kp->ki_structsize <= 0)
+            break;
+          if (kp->ki_pid == pid && kp->ki_stat == SSTOP)
+            return true;
+          p += kp->ki_structsize;
+        }
+      }
     }
     usleep(1000);
   }
@@ -185,6 +196,7 @@ bool read_proc_mem(pid_t pid, uintptr_t va, void *dst, size_t len) {
   return mdbg_copyout(pid, static_cast<intptr_t>(va), dst, len) == 0;
 }
 
+__attribute__((target("no-avx")))
 bool write_proc_mem(pid_t pid, uintptr_t va, const void *src, size_t len) {
   if (len == 0)
     return true;

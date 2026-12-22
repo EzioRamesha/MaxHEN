@@ -171,9 +171,11 @@ int ps5_mprotect_rwx(pid_t pid, uint64_t addr, size_t len, void *) {
     // lock 16 KiB pages so pageout cannot reload original signed instructions.
     constexpr uint64_t kPage = 0x4000ULL;
     const uint64_t base = addr & ~(kPage - 1ULL);
-    const uint64_t end = (addr + len + kPage - 1ULL) & ~(kPage - 1ULL);
-    if (end > base)
-      (void)pt_mlock(pid, static_cast<intptr_t>(base), static_cast<size_t>(end - base));
+    if (addr <= UINT64_MAX - len - (kPage - 1ULL)) {
+      const uint64_t end = (addr + len + kPage - 1ULL) & ~(kPage - 1ULL);
+      if (end > base)
+        (void)pt_mlock(pid, static_cast<intptr_t>(base), static_cast<size_t>(end - base));
+    }
   }
 #endif
   return kernel_mprotect(pid, addr, len, PROT_READ | PROT_WRITE | PROT_EXEC);
@@ -238,11 +240,14 @@ public:
     return mdbg_copyout(pid, static_cast<intptr_t>(addr), buf, len);
 #endif
   }
+  __attribute__((target("no-avx")))
   int write(pid_t pid, uint64_t addr, const void *buf, size_t len) override {
 #if defined(__ORBIS__) || defined(PS4)
     return pt_copyin(pid, buf, static_cast<intptr_t>(addr), len);
 #else
     if ((addr & 0xFFu) == 0xFFu && len > 0 && buf != nullptr) {
+      static std::mutex s_mdbg_prefix_mu;
+      std::lock_guard<std::mutex> lk(s_mdbg_prefix_mu);
       // Work around mdbg_copyin failure when target VA ends in 0xFF:
       // shift back 1 byte, preserve leading byte, write, and readback-verify.
       std::vector<uint8_t> prefixed(len + 1);

@@ -170,7 +170,20 @@ bool DceSource::sample(uint64_t *count, DceSampleStatus *status) {
              static_cast<unsigned>(sizeof(out)));
     logged_abi_ = true;
   }
-  std::memcpy(count, out + kCountOff, sizeof(*count));
+  uint64_t val = 0;
+  std::memcpy(&val, out + kCountOff, sizeof(val));
+  if (val == 0) {
+    // Adaptive 12-qword fallback scan across 0x60-byte DCE output if slot 1 is zero.
+    for (size_t off = 0; off + sizeof(uint64_t) <= kOutBytes; off += sizeof(uint64_t)) {
+      uint64_t cand = 0;
+      std::memcpy(&cand, out + off, sizeof(cand));
+      if (cand != 0) {
+        val = cand;
+        break;
+      }
+    }
+  }
+  *count = val;
   last_errno_ = 0;
   set_status(status, DceSampleStatus::Ok);
   return true;
