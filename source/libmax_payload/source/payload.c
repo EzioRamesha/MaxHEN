@@ -261,15 +261,17 @@ bool max_payload_load_with_key(const char *path, const char *filename,
   }
 
   const size_t base_len = strlen(base);
-  if (!max_elf_name_has_suffix(base, base_len) ||
-      max_elf_name_stem_n(base, base_len) == 0) {
-    LOG_WARN("Not a .elf payload: %s", base);
+  const bool is_self =
+      (base_len > 5 && strcasecmp(base + base_len - 5, ".self") == 0);
+  if (!is_self && (!max_elf_name_has_suffix(base, base_len) ||
+                   max_elf_name_stem_n(base, base_len) == 0)) {
+    LOG_WARN("Not a .elf/.self payload: %s", base);
     max_notify(1, "notify.payload.elf_only", base);
     free(buf);
     return false;
   }
 
-  if (!max_payload_is_elf(buf, size)) {
+  if (!is_self && !max_payload_is_elf(buf, size)) {
     LOG_ERROR("Invalid ELF file: %s", base);
     max_notify(1, "notify.payload.invalid_elf", base);
     free(buf);

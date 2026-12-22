@@ -379,6 +379,14 @@ LoadResult PtraceSprxRuntime::load(pid_t pid, std::string_view path,
                static_cast<int>(pid), static_cast<int>(module_name.size()),
                module_name.data(), result.module_handle,
                static_cast<unsigned int>(static_cast<uint32_t>(sce_rc)));
+      const intptr_t pl_addr =
+          kernel_dynlib_dlsym(pid, result.module_handle, "plugin_load");
+      if (pl_addr != 0 && max_proc_is_alive(pid) && session.attach()) {
+        LOG_INFO("sprx: invoking plugin_load() pid=%d addr=%p",
+                 static_cast<int>(pid), reinterpret_cast<void *>(pl_addr));
+        (void)pt_call2(pid, pl_addr, 0, 0);
+        (void)session.detach();
+      }
     } else {
       result.status = LoadStatus::RemoteError;
       result.underlying_status = LoadStatus::RemoteError;

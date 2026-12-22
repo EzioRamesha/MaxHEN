@@ -592,6 +592,10 @@ void handle_info(int fd) {
   json += "\"svc_shsrv\":" + std::string(cfg.svc_shsrv ? "true" : "false") + ",";
   json += "\"svc_gdbsrv\":" + std::string(cfg.svc_gdbsrv ? "true" : "false") + ",";
   json += "\"svc_rpcsrv\":" + std::string(cfg.svc_rpcsrv ? "true" : "false") + ",";
+  json += "\"power_skip_rest\":" +
+          std::string(cfg.power_skip_rest ? "true" : "false") + ",";
+  json += "\"debug_no_rest\":" +
+          std::string(cfg.debug_no_rest ? "true" : "false") + ",";
   json += "\"app_jailbreak_enabled\":" +
           std::string(cfg.app_jailbreak_enabled ? "true" : "false");
   json += "},\"pkgs\":[";

@@ -43,6 +43,7 @@ struct PkgInstallResult {
   std::string normalized_path;
   std::string title_id;
   std::string content_id;
+  int task_id = -1;
   bool is_patch_or_dlc = false;
   std::string message;
 };
@@ -92,5 +93,6 @@ PkgInstaller &default_pkg_installer();
 PkgInstallResult install_pkg(const PkgInstallRequest &req);
 void schedule_post_install_cleanup(const PkgInstallResult &res,
                                    bool delete_after);
+std::string pkg_install_status_json();
 
 } // namespace max::daemon

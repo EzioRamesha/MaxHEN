@@ -1024,6 +1024,10 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       kvs.push_back({"general.disc_eject", b ? "1" : "0"});
     if (extract_json_bool(body, "ntp_auto_sync", b))
       kvs.push_back({"general.ntp_auto_sync", b ? "1" : "0"});
+    if (extract_json_bool(body, "power_skip_rest", b))
+      kvs.push_back({"power.skip_rest", b ? "1" : "0"});
+    if (extract_json_bool(body, "debug_no_rest", b))
+      kvs.push_back({"debug.no_rest", b ? "1" : "0"});
     if (extract_json_bool(body, "svc_binsrv", b))
       kvs.push_back({"services.binsrv", b ? "1" : "0"});
     if (extract_json_bool(body, "svc_ftpsrv", b))
@@ -2689,8 +2693,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
             const uint32_t d_rel = u32le(e + 12);
             const size_t k_abs = key_off + k_rel;
             const size_t d_abs = val_off + d_rel;
-            if (k_abs < buf.size() &&
-                std::strcmp(reinterpret_cast<const char *>(&buf[k_abs]), "ACCOUNT_ID") == 0 &&
+            if (k_abs + 11 <= buf.size() &&
+                std::memcmp(&buf[k_abs], "ACCOUNT_ID\0", 11) == 0 &&
                 d_len >= 8 && d_abs + 8 <= buf.size()) {
               std::memcpy(&buf[d_abs], &acct_id, 8);
               (void)::lseek(sfd, static_cast<off_t>(d_abs), SEEK_SET);

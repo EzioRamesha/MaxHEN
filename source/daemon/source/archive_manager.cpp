@@ -628,8 +628,8 @@ bool gunzip_to_file(const std::string &gz_path, const std::string &out_path,
     return false;
   }
 
-  uint8_t inbuf[64 * 1024]{};
-  uint8_t outbuf[64 * 1024]{};
+  std::vector<uint8_t> inbuf(64 * 1024);
+  std::vector<uint8_t> outbuf(64 * 1024);
   bool ok = true;
   int rc = MZ_OK;
   while (rc != MZ_STREAM_END) {
@@ -639,17 +639,17 @@ bool gunzip_to_file(const std::string &gz_path, const std::string &out_path,
       break;
     }
     if (zs.avail_in == 0) {
-      const size_t n = std::fread(inbuf, 1, sizeof(inbuf), in);
+      const size_t n = std::fread(inbuf.data(), 1, inbuf.size(), in);
       if (n == 0)
         break;
-      zs.next_in = inbuf;
+      zs.next_in = inbuf.data();
       zs.avail_in = static_cast<unsigned int>(n);
     }
-    zs.next_out = outbuf;
-    zs.avail_out = sizeof(outbuf);
+    zs.next_out = outbuf.data();
+    zs.avail_out = static_cast<unsigned int>(outbuf.size());
     rc = mz_inflate(&zs, MZ_NO_FLUSH);
-    const size_t have = sizeof(outbuf) - zs.avail_out;
-    if (have > 0 && !FsTaskQueue::write_all_fd(out_fd, outbuf, have)) {
+    const size_t have = outbuf.size() - zs.avail_out;
+    if (have > 0 && !FsTaskQueue::write_all_fd(out_fd, outbuf.data(), have)) {
       err = "Write failed during gunzip";
       ok = false;
       break;
@@ -831,15 +831,15 @@ bool tar_add_recursive(int out_fd, const std::string &src,
   FILE *fp = std::fopen(src.c_str(), "rb");
   if (!fp)
     return false;
-  uint8_t buf[64 * 1024]{};
+  std::vector<uint8_t> buf(64 * 1024);
   size_t n = 0;
   bool ok = true;
-  while ((n = std::fread(buf, 1, sizeof(buf), fp)) > 0) {
+  while ((n = std::fread(buf.data(), 1, buf.size(), fp)) > 0) {
     if (tq && tq->is_cancelled()) {
       ok = false;
       break;
     }
-    if (!FsTaskQueue::write_all_fd(out_fd, buf, n)) {
+    if (!FsTaskQueue::write_all_fd(out_fd, buf.data(), n)) {
       ok = false;
       break;
     }
@@ -888,8 +888,8 @@ bool gzip_file(const std::string &in_path, const std::string &gz_path,
     err = "deflateInit failed";
     return false;
   }
-  uint8_t inbuf[64 * 1024]{};
-  uint8_t outbuf[64 * 1024]{};
+  std::vector<uint8_t> inbuf(64 * 1024);
+  std::vector<uint8_t> outbuf(64 * 1024);
   mz_ulong crc = MZ_CRC32_INIT;
   uint32_t isize = 0;
   bool ok = true;
@@ -900,25 +900,25 @@ bool gzip_file(const std::string &in_path, const std::string &gz_path,
       ok = false;
       break;
     }
-    const size_t n = std::fread(inbuf, 1, sizeof(inbuf), in);
+    const size_t n = std::fread(inbuf.data(), 1, inbuf.size(), in);
     flush = (n == 0) ? MZ_FINISH : MZ_NO_FLUSH;
     if (n > 0) {
-      crc = mz_crc32(crc, inbuf, n);
+      crc = mz_crc32(crc, inbuf.data(), n);
       isize += static_cast<uint32_t>(n);
     }
-    zs.next_in = inbuf;
+    zs.next_in = inbuf.data();
     zs.avail_in = static_cast<unsigned int>(n);
     do {
-      zs.next_out = outbuf;
-      zs.avail_out = sizeof(outbuf);
+      zs.next_out = outbuf.data();
+      zs.avail_out = static_cast<unsigned int>(outbuf.size());
       const int rc = mz_deflate(&zs, flush);
       if (rc == MZ_STREAM_ERROR) {
         err = "gzip deflate error";
         ok = false;
         break;
       }
-      const size_t have = sizeof(outbuf) - zs.avail_out;
-      if (have > 0 && !FsTaskQueue::write_all_fd(out_fd, outbuf, have)) {
+      const size_t have = outbuf.size() - zs.avail_out;
+      if (have > 0 && !FsTaskQueue::write_all_fd(out_fd, outbuf.data(), have)) {
         err = "Write failed";
         ok = false;
         break;

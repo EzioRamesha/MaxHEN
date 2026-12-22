@@ -28,6 +28,8 @@
 #include <max/net.h>
 #include <max/notify.h>
 #include <max/settings.hpp>
+#include <netdb.h>
+#include <sys/socket.h>
 #include <max/version.h>
 
 #include <algorithm>
@@ -245,6 +247,73 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_bool(body, "force", force_reinstall);
     if (do_install) {
       std::string install_url = url;
+      // Resolve up to 5 HTTP 30x redirects so AppInstUtil/BGFT gets the final URL.
+      for (int hop = 0; hop < 5; ++hop) {
+        if (install_url.rfind("http://", 0) != 0)
+          break;
+        const size_t hp = 7;
+        const size_t sp = install_url.find('/', hp);
+        const std::string hostport =
+            (sp == std::string::npos) ? install_url.substr(hp)
+                                      : install_url.substr(hp, sp - hp);
+        const std::string req_path =
+            (sp == std::string::npos) ? "/" : install_url.substr(sp);
+        std::string host = hostport;
+        uint16_t port = 80;
+        const size_t cp = hostport.rfind(':');
+        if (cp != std::string::npos) {
+          host = hostport.substr(0, cp);
+          port = static_cast<uint16_t>(std::atoi(hostport.substr(cp + 1).c_str()));
+          if (port == 0)
+            port = 80;
+        }
+        int resp_code = 0;
+        std::string resp_hdrs;
+        struct addrinfo hints{};
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        struct addrinfo *res = nullptr;
+        if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) == 0 && res) {
+          const int s = ::socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+          if (s >= 0) {
+            struct timeval tv{3, 0};
+            (void)::setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            (void)::setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+            if (::connect(s, res->ai_addr, res->ai_addrlen) == 0) {
+              const std::string req = "HEAD " + req_path + " HTTP/1.1\r\nHost: " +
+                                      hostport + "\r\nConnection: close\r\n\r\n";
+              (void)FsTaskQueue::write_all_fd(s, req.data(), req.size());
+              char hbuf[2048]{};
+              const ssize_t rn = ::recv(s, hbuf, sizeof(hbuf) - 1, 0);
+              if (rn > 0) {
+                resp_hdrs.assign(hbuf, static_cast<size_t>(rn));
+                const size_t sp1 = resp_hdrs.find(' ');
+                if (sp1 != std::string::npos)
+                  resp_code = std::atoi(resp_hdrs.c_str() + sp1 + 1);
+              }
+            }
+            ::close(s);
+          }
+          freeaddrinfo(res);
+        }
+        if (resp_code < 300 || resp_code >= 400)
+          break;
+        const size_t lp = resp_hdrs.find("\nLocation:");
+        const size_t lp2 = (lp != std::string::npos) ? lp : resp_hdrs.find("\nlocation:");
+        if (lp2 == std::string::npos)
+          break;
+        size_t vs = lp2 + 10;
+        while (vs < resp_hdrs.size() && (resp_hdrs[vs] == ' ' || resp_hdrs[vs] == '\t'))
+          ++vs;
+        size_t ve = resp_hdrs.find_first_of("\r\n", vs);
+        if (ve == std::string::npos)
+          ve = resp_hdrs.size();
+        const std::string loc = resp_hdrs.substr(vs, ve - vs);
+        if (loc.rfind("http://", 0) == 0)
+          install_url = loc;
+        else
+          break;
+      }
       const size_t qpos = install_url.find_first_of("?#");
       const std::string base_part =
           (qpos == std::string::npos) ? install_url : install_url.substr(0, qpos);
@@ -440,6 +509,10 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
               ok ? "{\"ok\":true,\"message\":\"Install started\"}"
                  : "{\"ok\":false,\"message\":\"" +
                        json_escape(inst_res.message) + "\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/pkgs/status", [](const HttpRequest &rq) {
+    send_json(rq.fd, 200, max::daemon::pkg_install_status_json());
     return;
   });
   (void)api.register_route("POST", "/api/pkgs/delete", [](const HttpRequest &rq) {

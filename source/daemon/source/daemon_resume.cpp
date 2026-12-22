@@ -17,6 +17,7 @@
 #include "sprx_plugin_manager_runtime.hpp"
 
 #include <max/platform.h>
+#include <max/proc_query.h>
 
 #include <atomic>
 #include <csignal>
@@ -24,6 +25,16 @@
 
 #if !defined(__ORBIS__) && !defined(PS4)
 extern "C" int sceSystemStateMgrTurnOff(void);
+#else
+void signal_ps4_payload_servers(int sig) {
+  static constexpr const char *kServers[] = {
+      "ftpsrv.elf", "klogsrv.elf", "shsrv.elf", "gdbsrv.elf", "rpcsrv.elf"};
+  for (const char *name : kServers) {
+    const pid_t pid = max_find_pid_ex(name, 0, nullptr);
+    if (pid > 1)
+      (void)::kill(pid, sig);
+  }
+}
 #endif
 
 namespace {
@@ -95,6 +106,8 @@ void on_resume_timer(uintptr_t, void *opaque) {
         LOG_INFO("rest: power.skip_rest enabled; turning off instead of rest mode");
         (void)sceSystemStateMgrTurnOff();
       }
+#else
+      signal_ps4_payload_servers(SIGSTOP);
 #endif
     }
     self->was_sleeping = sleeping;
@@ -104,6 +117,9 @@ void on_resume_timer(uintptr_t, void *opaque) {
         LOG_INFO("rest: debug.no_rest enabled; exiting cleanly on wake");
         ::_exit(0);
       }
+#if defined(__ORBIS__) || defined(PS4)
+      signal_ps4_payload_servers(SIGCONT);
+#endif
       LOG_INFO("rest: WORKING transition; starting recovery transaction");
       self->phase = ResumePhase::Settling;
       (void)self->reactor->set_oneshot_timer(

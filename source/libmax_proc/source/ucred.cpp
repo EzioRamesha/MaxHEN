@@ -20,6 +20,9 @@ uintptr_t g_saved_authid = 0;
 } // namespace
 
 extern "C" uintptr_t set_ucred_to_ptrace(void) {
+  std::lock_guard<std::mutex> lock(g_auth_mutex);
+  if (g_auth_depth > 0 && g_active_authid != PTRACE_AUTHID)
+    return 0;
   return set_proc_authid(getpid(), PTRACE_AUTHID);
 }
 

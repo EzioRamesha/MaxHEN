@@ -510,6 +510,25 @@ int main(void) {
   if (elfldr_remote_send_bytes_to(9021, ps4_daemon_elf_start,
                                   static_cast<size_t>(ps4_daemon_elf_size))) {
     LOG_INFO("[MaxHEN-PS4] Launched daemon.elf (WebUI :9080, FTP, PKG, Fan, Music)");
+    bool daemon_ready = false;
+    for (int i = 0; i < 30; ++i) {
+      const int s = ::socket(AF_INET, SOCK_STREAM, 0);
+      if (s >= 0) {
+        sockaddr_in sa{};
+        sa.sin_family = AF_INET;
+        sa.sin_port = htons(9080);
+        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (::connect(s, reinterpret_cast<const sockaddr *>(&sa), sizeof(sa)) == 0) {
+          daemon_ready = true;
+          ::close(s);
+          break;
+        }
+        ::close(s);
+      }
+      usleep(100000);
+    }
+    LOG_INFO("[MaxHEN-PS4] daemon.elf :9080 readiness=%s",
+             daemon_ready ? "online" : "pending");
   } else {
     LOG_INFO("[MaxHEN-PS4] :9021 elfldr unavailable; daemon.elf staged at %s",
              kStageDaemon);

@@ -31,6 +31,10 @@ extern "C" int sceKernelLoadStartModule(const char *name, size_t argc,
 extern "C" int sceUserServiceGetForegroundUser(int *userId);
 #elif !defined(MAX_HOST_TEST) && (defined(__ORBIS__) || defined(PS4))
 extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path);
+extern "C" bool max_ps4_bgft_install_pkg_ex(const char *pkg_path,
+                                              int *out_task_id);
+extern "C" bool max_ps4_bgft_poll_task(int task_id, bool *out_done,
+                                       bool *out_ok);
 #endif
 
 namespace max::daemon {
@@ -415,6 +419,18 @@ public:
                uint64_t) override {
     return max_ps4_bgft_install_pkg(uri.c_str());
   }
+  bool install_ex(const PkgInstallRequest &,
+                  const PkgInstallResult &meta) override {
+    int tid = -1;
+    const bool ok =
+        max_ps4_bgft_install_pkg_ex(meta.normalized_path.c_str(), &tid);
+    last_task_id_ = tid;
+    return ok;
+  }
+  int last_task_id() const { return last_task_id_; }
+
+private:
+  mutable int last_task_id_ = -1;
 };
 
 #else
@@ -652,6 +668,12 @@ PkgInstallResult PkgInstaller::install(const PkgInstallRequest &req) const {
   if (!ok && fallback_)
     ok = fallback_->install_ex(eff_req, res);
 
+#if !defined(MAX_HOST_TEST) && (defined(__ORBIS__) || defined(PS4))
+  if (ok && primary_) {
+    if (auto *ps4 = dynamic_cast<Ps4BgftAdapter *>(primary_))
+      res.task_id = ps4->last_task_id();
+  }
+#endif
   if (ok) {
     res.status = PkgInstallStatus::Started;
     res.message = "Install started";
@@ -688,10 +710,68 @@ bool PkgInstaller::is_staged_pkg_path(const std::string &path) {
          path.find("..") == std::string::npos;
 }
 
+namespace {
+struct PkgTrackedStatus {
+  std::string path;
+  std::string content_id;
+  std::string title_id;
+  std::string state;
+};
+std::mutex g_pkg_status_mu;
+std::vector<PkgTrackedStatus> g_pkg_statuses;
+
+void update_pkg_tracked_status(const std::string &path, const std::string &cid,
+                               const std::string &tid,
+                               const std::string &state) {
+  std::lock_guard<std::mutex> lk(g_pkg_status_mu);
+  for (auto &it : g_pkg_statuses) {
+    if (it.path == path || (!cid.empty() && it.content_id == cid)) {
+      it.state = state;
+      return;
+    }
+  }
+  if (g_pkg_statuses.size() >= 16)
+    g_pkg_statuses.erase(g_pkg_statuses.begin());
+  g_pkg_statuses.push_back({path, cid, tid, state});
+}
+
+std::string json_esc_local(const std::string &s) {
+  std::string out;
+  for (char c : s) {
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += c;
+    } else if (static_cast<unsigned char>(c) >= 0x20) {
+      out += c;
+    }
+  }
+  return out;
+}
+} // namespace
+
+std::string pkg_install_status_json() {
+  std::lock_guard<std::mutex> lk(g_pkg_status_mu);
+  std::string j = "{\"ok\":true,\"items\":[";
+  for (size_t i = 0; i < g_pkg_statuses.size(); ++i) {
+    if (i > 0)
+      j += ",";
+    const auto &it = g_pkg_statuses[i];
+    j += "{\"path\":\"" + json_esc_local(it.path) + "\",\"content_id\":\"" +
+         json_esc_local(it.content_id) + "\",\"title_id\":\"" +
+         json_esc_local(it.title_id) + "\",\"state\":\"" +
+         json_esc_local(it.state) + "\"}";
+  }
+  j += "]}";
+  return j;
+}
+
 void schedule_post_install_cleanup(const PkgInstallResult &res,
                                    bool delete_after) {
-  if (!delete_after || res.status != PkgInstallStatus::Started ||
-      !PkgInstaller::is_staged_pkg_path(res.normalized_path)) {
+  if (res.status != PkgInstallStatus::Started)
+    return;
+  update_pkg_tracked_status(res.normalized_path, res.content_id, res.title_id,
+                            "started");
+  if (!delete_after || !PkgInstaller::is_staged_pkg_path(res.normalized_path)) {
     return;
   }
 #if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
@@ -699,8 +779,9 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
     return;
   }
   const std::string cid = res.content_id;
+  const std::string tid = res.title_id;
   const std::string path = res.normalized_path;
-  std::thread([cid, path]() {
+  std::thread([cid, tid, path]() {
     struct alignas(16) StatusBuf {
       uint8_t bytes[4096];
     };
@@ -722,6 +803,7 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
       if (rc != 0)
         break;
       const char *st_str = reinterpret_cast<const char *>(buf.bytes);
+      update_pkg_tracked_status(path, cid, tid, st_str);
       if (std::strcmp(st_str, "playable") == 0 ||
           std::strcmp(st_str, "installed") == 0) {
         (void)::unlink(path.c_str());
@@ -736,6 +818,34 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
                  st_str, path.c_str());
         break;
       }
+    }
+  }).detach();
+#elif !defined(MAX_HOST_TEST) && (defined(__ORBIS__) || defined(PS4))
+  if (res.task_id < 0)
+    return;
+  const int task_id = res.task_id;
+  const std::string cid = res.content_id;
+  const std::string tid = res.title_id;
+  const std::string path = res.normalized_path;
+  std::thread([task_id, cid, tid, path]() {
+    for (int i = 0; i < 1800; ++i) {
+      ::sleep(2);
+      bool done = false;
+      bool ok = false;
+      if (!max_ps4_bgft_poll_task(task_id, &done, &ok))
+        break;
+      if (!done)
+        continue;
+      update_pkg_tracked_status(path, cid, tid, ok ? "installed" : "failed");
+      if (ok) {
+        (void)::unlink(path.c_str());
+        LOG_INFO("[daemon-pkg] Deleted staged PS4 PKG after install: %s",
+                 path.c_str());
+      } else {
+        LOG_WARN("[daemon-pkg] Keeping staged PS4 PKG after failed install: %s",
+                 path.c_str());
+      }
+      break;
     }
   }).detach();
 #endif

@@ -222,7 +222,7 @@ struct PinnedWidget {
     reset();
     obj = w;
     if (w && mono_gchandle_new)
-      handle = mono_gchandle_new(w, /*pinned=*/1);
+      handle = mono_gchandle_new(w, /*pinned=*/0);
   }
   void reset() {
     if (handle && mono_gchandle_free)

@@ -1050,6 +1050,8 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
         <div class="switch"><span>Auto-Close Disc Player</span><input type="checkbox" id="cfgDiscClose"></div>
         <div class="switch"><span>Auto-Eject Disc</span><input type="checkbox" id="cfgDiscEject"></div>
         <div class="switch"><span>Auto NTP Clock Sync</span><input type="checkbox" id="cfgNtpSync"></div>
+        <div class="switch"><span>Turn Off Instead of Rest Mode</span><input type="checkbox" id="cfgSkipRest"></div>
+        <div class="switch"><span>Disable Rest Mode Support (Exit on Wake)</span><input type="checkbox" id="cfgNoRest"></div>
         <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:6px;font-size:12px">
           <label><input type="checkbox" id="cfgSvcBin"> binsrv (:9090)</label>
           <label><input type="checkbox" id="cfgSvcFtp"> ftpsrv (:2121)</label>
@@ -1650,6 +1652,8 @@ $("saveCfgBtn").onclick=async()=>{
     disc_close_player:$("cfgDiscClose").checked,
     disc_eject:$("cfgDiscEject").checked,
     ntp_auto_sync:$("cfgNtpSync").checked,
+    power_skip_rest:$("cfgSkipRest").checked,
+    debug_no_rest:$("cfgNoRest").checked,
     svc_binsrv:$("cfgSvcBin").checked,
     svc_ftpsrv:$("cfgSvcFtp").checked,
     svc_shsrv:$("cfgSvcSh").checked,
@@ -1748,6 +1752,8 @@ async function refresh(){
     $("cfgDiscClose").checked=!!d.cfg.disc_close_player;
     $("cfgDiscEject").checked=!!d.cfg.disc_eject;
     $("cfgNtpSync").checked=!!d.cfg.ntp_auto_sync;
+    $("cfgSkipRest").checked=!!d.cfg.power_skip_rest;
+    $("cfgNoRest").checked=!!d.cfg.debug_no_rest;
     $("cfgSvcBin").checked=d.cfg.svc_binsrv!==false;
     $("cfgSvcFtp").checked=d.cfg.svc_ftpsrv!==false;
     $("cfgSvcSh").checked=!!d.cfg.svc_shsrv;

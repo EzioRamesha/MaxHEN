@@ -271,7 +271,10 @@ bool resolve_ps4_update_slot(const std::string &content_id, uint32_t &slot) {
 }
 } // namespace
 
-extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
+extern "C" bool max_ps4_bgft_install_pkg_ex(const char *pkg_path,
+                                              int *out_task_id) {
+  if (out_task_id)
+    *out_task_id = -1;
   if (!pkg_path || !pkg_path[0])
     return false;
   const bool remote_url = std::strncmp(pkg_path, "http://", 7) == 0 ||
@@ -381,8 +384,48 @@ extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
     return false;
   }
 
+  if (out_task_id)
+    *out_task_id = task_id;
   LOG_INFO("[PS4-PKG] BGFT install started: %s (%s, task=%d)", name.c_str(),
            content_id.c_str(), task_id);
+  return true;
+}
+
+extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
+  return max_ps4_bgft_install_pkg_ex(pkg_path, nullptr);
+}
+
+extern "C" bool max_ps4_bgft_poll_task(int task_id, bool *out_done,
+                                       bool *out_ok) {
+  if (out_done)
+    *out_done = false;
+  if (out_ok)
+    *out_ok = false;
+  if (task_id < 0)
+    return false;
+  std::lock_guard<std::mutex> lk(g_bgft.mu);
+  if (!g_bgft.ready || !g_bgft.progress)
+    return false;
+  Ps4BgftProgress prog{};
+  const int rc = g_bgft.progress(task_id, &prog);
+  if (rc != 0) {
+    if (out_done)
+      *out_done = true;
+    return true;
+  }
+  if (prog.error != 0) {
+    if (out_done)
+      *out_done = true;
+    if (out_ok)
+      *out_ok = false;
+    return true;
+  }
+  if (prog.length_total > 0 && prog.transferred_total >= prog.length_total) {
+    if (out_done)
+      *out_done = true;
+    if (out_ok)
+      *out_ok = true;
+  }
   return true;
 }
 

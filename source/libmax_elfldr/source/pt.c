@@ -88,6 +88,9 @@ pt_attach(pid_t pid) {
   int status = 0;
   pid_t wrc = -1;
 
+  g_cached_syscall_pid = -1;
+  g_cached_syscall_addr = 0;
+
   if (sys_ptrace(PT_ATTACH, pid, 0, 0) == -1) {
     return -1;
   }

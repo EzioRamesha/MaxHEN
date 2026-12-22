@@ -238,6 +238,15 @@ int test_rejects_truncated_pkg_and_addon_filename(void) {
       installer.is_filename_base_installed("CUSA12345_BASE.pkg", found_tid));
   TEST_ASSERT_STREQ("CUSA12345", found_tid.c_str());
 
+  TEST_ASSERT_TRUE(
+      PkgInstaller::is_staged_pkg_path("/data/MaxHEN/pkgs/game.pkg"));
+  TEST_ASSERT_TRUE(
+      !PkgInstaller::is_staged_pkg_path("/data/MaxHEN/pkgs/../evil.pkg"));
+  TEST_ASSERT_TRUE(!PkgInstaller::is_staged_pkg_path("/mnt/usb0/game.pkg"));
+
+  const std::string st_json = pkg_install_status_json();
+  TEST_ASSERT_TRUE(st_json.find("\"ok\":true,\"items\":[") != std::string::npos);
+
   (void)::unlink(pkg_path.c_str());
   (void)::rmdir(app_dir.c_str());
   (void)::rmdir(root.c_str());
