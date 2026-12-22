@@ -113,7 +113,7 @@ static int test_nested_group(void) {
           .build();
 
   TEST_ASSERT_TRUE(
-      xml.find("<setting_list id=\"id_sub\" title=\"Sub\" second_title=\"sub second\">") !=
+      xml.find("<setting_list id=\"id_sub\" title=\"Sub\" second_title=\"sub second\" initial_focus_to=\"id_a\">") !=
       std::string::npos);
   TEST_ASSERT_TRUE(xml.find("id=\"id_a\"") != std::string::npos);
   TEST_ASSERT_TRUE(xml.find("id=\"id_b\"") != std::string::npos);

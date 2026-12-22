@@ -3027,6 +3027,17 @@ $("patchOfficialBtn").onclick=async()=>{
   if(!tid)return;
   try{
     const d=await apiFetch("/api/patches/official?tid="+encodeURIComponent(tid.trim().toUpperCase()));
+    const list=(d.patches||[]).filter(p=>p.url);
+    if(list.length){
+      const latest=list[list.length-1];
+      const sz=latest.size?(" ("+Math.round(Number(latest.size)/1048576)+" MiB)"):"";
+      if(confirm("Found official update v"+(latest.version||"?")+sz+" for "+d.tid+".\n\nQueue PKG download + install now?\n(Cancel to open portal)")){
+        const r=await fetch("/api/dlqueue/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls:latest.url,auto_install:true})});
+        const q=await r.json();
+        toast(q.ok?"Queued official update PKG":"Queue failed: "+(q.message||"error"));
+        return;
+      }
+    }
     if(d.portal_url)window.open(d.portal_url,"_blank","noopener");
   }catch(e){toast(e.message||"Invalid Title ID");}
 };

@@ -22,6 +22,7 @@
 #include "pkg_meta_reader.hpp"
 #include "plugin_manager_runtime.hpp"
 #include "plugin_ui_bridge_server.hpp"
+#include "ps5_pkg_crypto.hpp"
 #include "remote_audio.hpp"
 #include "remote_pkg_http.hpp"
 #include "save_data_store.hpp"
@@ -1204,13 +1205,89 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid Title ID\"}");
       return;
     }
+    const bool is_ps4 = (tid.rfind("CUSA", 0) == 0);
     const std::string portal =
-        (tid.rfind("CUSA", 0) == 0)
+        is_ps4
             ? ("https://orbispatches.com/" + tid)
             : ("https://prosperopatches.com/" + tid);
+
+    std::string ver_xml_url;
+    std::string patches_json = "[";
+    size_t patch_count = 0;
+
+    auto extract_xml_attr = [](const std::string &tag, const char *attr) -> std::string {
+      const std::string needle = std::string(" ") + attr + "=\"";
+      const size_t pos = tag.find(needle);
+      if (pos == std::string::npos) return {};
+      const size_t val_start = pos + needle.size();
+      const size_t val_end = tag.find('"', val_start);
+      if (val_end == std::string::npos) return {};
+      return tag.substr(val_start, val_end - val_start);
+    };
+
+    if (is_ps4) {
+      static constexpr uint8_t kPs4UpdateKey[32] = {
+          0xAD, 0x62, 0xE3, 0x7F, 0x90, 0x5E, 0x06, 0xBC, 0x19, 0x59, 0x31, 0x42,
+          0x28, 0x1C, 0x11, 0x2C, 0xEC, 0x0E, 0x7E, 0xC3, 0xE9, 0x7E, 0xFD, 0xCA,
+          0xEF, 0xCD, 0xBA, 0xAF, 0xA6, 0x37, 0x8D, 0x84,
+      };
+      const std::string msg = "np_" + tid;
+      const auto mac = max::daemon::ps5_pkg::hmac_sha256(
+          kPs4UpdateKey, sizeof(kPs4UpdateKey),
+          reinterpret_cast<const uint8_t *>(msg.data()), msg.size());
+      char hex[65];
+      for (size_t i = 0; i < mac.size(); ++i) {
+        std::snprintf(hex + (i * 2), 3, "%02x", mac[i]);
+      }
+      ver_xml_url = "https://gs-sec.ww.np.dl.playstation.net/plo/np/" + tid +
+                    "/" + std::string(hex) + "/" + tid + "-ver.xml";
+      if (auto *hc = max::daemon::gdrive::default_curl_http_client()) {
+        max::daemon::gdrive::HttpResponse hresp;
+        if (hc->request("GET", ver_xml_url, "", "", "", hresp) &&
+            hresp.status >= 200 && hresp.status < 300 && !hresp.body.empty()) {
+          size_t pos = 0;
+          while (patch_count < 8 &&
+                 (pos = hresp.body.find("<package ", pos)) != std::string::npos) {
+            const size_t end = hresp.body.find('>', pos);
+            if (end == std::string::npos) break;
+            const std::string tag = hresp.body.substr(pos, end - pos + 1);
+            pos = end + 1;
+            const std::string ver = extract_xml_attr(tag, "version");
+            const std::string sver = extract_xml_attr(tag, "system_ver");
+            const std::string size_str = extract_xml_attr(tag, "size");
+            const std::string manifest_url = extract_xml_attr(tag, "manifest_url");
+            const std::string delta_url = extract_xml_attr(tag, "delta_url");
+            std::string pkg_url = delta_url;
+            if (!manifest_url.empty()) {
+              max::daemon::gdrive::HttpResponse mresp;
+              if (hc->request("GET", manifest_url, "", "", "", mresp) &&
+                  mresp.status >= 200 && mresp.status < 300) {
+                std::string piece_url;
+                if (extract_json_string(mresp.body, "url", piece_url) &&
+                    !piece_url.empty()) {
+                  pkg_url = piece_url;
+                }
+              }
+            }
+            if (ver.empty() && pkg_url.empty()) continue;
+            if (patch_count > 0) patches_json += ",";
+            patches_json += "{\"version\":\"" + json_escape(ver) +
+                            "\",\"system_ver\":\"" + json_escape(sver) +
+                            "\",\"size\":\"" + json_escape(size_str) +
+                            "\",\"url\":\"" + json_escape(pkg_url) +
+                            "\",\"manifest_url\":\"" + json_escape(manifest_url) +
+                            "\"}";
+            ++patch_count;
+          }
+        }
+      }
+    }
+    patches_json += "]";
     send_json(rq.fd, 200,
               "{\"ok\":true,\"tid\":\"" + json_escape(tid) +
-                  "\",\"portal_url\":\"" + json_escape(portal) + "\"}");
+                  "\",\"portal_url\":\"" + json_escape(portal) +
+                  "\",\"ver_xml_url\":\"" + json_escape(ver_xml_url) +
+                  "\",\"patches\":" + patches_json + "}");
     return;
   });
   (void)api.register_route("POST", "/api/tools/plugin", [](const HttpRequest &rq) {

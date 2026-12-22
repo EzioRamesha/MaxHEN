@@ -371,8 +371,32 @@ PkgStreamManager &pkg_stream_mgr() {
 
 bool download_http_pkg(const std::string &url, const std::string &dest_path,
                        std::string &err_out, bool track_task) {
+  if (url.rfind("https://", 0) == 0) {
+    auto *hc = max::daemon::gdrive::default_curl_http_client();
+    if (!hc) {
+      err_out = "HTTPS downloads require libcurl (unavailable in this build)";
+      return false;
+    }
+    (void)mkdir(kPkgStageDir, 0777);
+    max::daemon::gdrive::HttpResponse hresp;
+    const bool ok = hc->download_to_file(url, "", dest_path, hresp);
+    if (!ok || hresp.status < 200 || hresp.status >= 300) {
+      ::unlink(dest_path.c_str());
+      if (!hresp.error.empty()) {
+        err_out = hresp.error;
+      } else {
+        err_out = "HTTPS download failed (HTTP " + std::to_string(hresp.status) + ")";
+      }
+      return false;
+    }
+    struct stat st {};
+    if (track_task && ::stat(dest_path.c_str(), &st) == 0 && st.st_size > 0) {
+      fs_task_queue().set_totals(static_cast<uint64_t>(st.st_size), 1);
+    }
+    return true;
+  }
   if (url.rfind("http://", 0) != 0) {
-    err_out = "Only http:// local network URLs are supported";
+    err_out = "Only http:// and https:// URLs are supported";
     return false;
   }
   const std::string_view rest = std::string_view(url).substr(7);
