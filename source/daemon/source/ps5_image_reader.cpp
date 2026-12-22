@@ -591,7 +591,9 @@ private:
       const bool no_fat = (stm[1] & 0x02u) != 0;
       const uint32_t child_c = rd_le32(stm + 0x14);
       const uint64_t sz = rd_le64(stm + 0x18);
-      const uint64_t vsz = std::min(sz, rd_le64(stm + 0x08));
+      const uint64_t raw_vsz = rd_le64(stm + 0x08);
+      const uint64_t vsz =
+          (raw_vsz == 0 && sz > 0) ? sz : std::min(sz, raw_vsz);
       const std::string full = parent.empty() ? name : (parent + "/" + name);
       entries_.push_back({full, is_dir, sz, vsz, child_c, no_fat});
       if (entries_.size() > 500000) {
