@@ -65,10 +65,11 @@ bool bootstrap_filesystem_mount_system(void) {
 }
 
 void bootstrap_filesystem_disable_updates(void) {
-  LOG_DEBUG("Unmounting /update forcefully ...");
+  LOG_DEBUG("Unmounting /update ...");
   unlink("/update/PS5UPDATE.PUP");
   unlink("/update/PS5UPDATE.PUP.net.temp");
-  if (unmount("/update", 0x80000LL) < 0)
-    (void)unmount("/update", 0);
-  LOG_DEBUG("   Success!");
+  if (unmount("/update", 0) < 0)
+    LOG_DEBUG("   /update unmount skipped (not mounted or busy)");
+  else
+    LOG_DEBUG("   Success!");
 }

@@ -33,9 +33,7 @@ extern "C" int sceKernelGetSocSensorTemperature(int sensorId, int *soctime);
 namespace {
 
 constexpr unsigned long kFanSetIoctl = 0xC01C8F07UL;
-#if defined(__ORBIS__) || defined(PS4)
 constexpr unsigned long kFanGetIoctl = 0xC01C8F08UL;
-#endif
 constexpr uint32_t kFanRewriteIntervalMs = 2000;
 
 enum class FanWriteResult {
@@ -51,27 +49,40 @@ FanWriteResult write_icc_fan_threshold(int temp) {
   if (fd < 0)
     return FanWriteResult::OpenFailed;
 
-#if defined(__ORBIS__) || defined(PS4)
-  // PS4 Syscon requires a full 28-byte GET-modify-SET so internal PID/ramp
-  // bytes are preserved instead of turning the fan into an on/off switch.
+  // Syscon expects a 28-byte GET-modify-SET so internal PID/ramp bytes are
+  // preserved. On PS5, fall back to the 10-byte write if GET fails.
   uint8_t data[28] = {};
-  if (ioctl(fd, kFanGetIoctl, data) < 0) {
+  if (ioctl(fd, kFanGetIoctl, data) == 0) {
+    if (data[5] == static_cast<uint8_t>(temp)) {
+      close(fd);
+      return FanWriteResult::Ok;
+    }
+    data[5] = static_cast<uint8_t>(temp);
+    const int rc = ioctl(fd, kFanSetIoctl, data);
     const int ioctl_err = errno;
-    close(fd);
-    errno = ioctl_err;
-    return FanWriteResult::IoctlFailed;
-  }
-  if (data[5] == static_cast<uint8_t>(temp)) {
+    if (rc < 0) {
+      close(fd);
+      errno = ioctl_err;
+      return FanWriteResult::IoctlFailed;
+    }
+    uint8_t verify[28] = {};
+    if (ioctl(fd, kFanGetIoctl, verify) == 0 &&
+        verify[5] != static_cast<uint8_t>(temp)) {
+      LOG_WARN("fan: readback mismatch (wrote=%d got=%d)", temp,
+               static_cast<int>(verify[5]));
+    }
     close(fd);
     return FanWriteResult::Ok;
   }
-  data[5] = static_cast<uint8_t>(temp);
-  const int rc = ioctl(fd, kFanSetIoctl, data);
+#if defined(__ORBIS__) || defined(PS4)
+  const int ioctl_err = errno;
+  close(fd);
+  errno = ioctl_err;
+  return FanWriteResult::IoctlFailed;
 #else
-  char data[10] = {};
-  data[5] = static_cast<char>(temp);
-  const int rc = ioctl(fd, kFanSetIoctl, data);
-#endif
+  char data10[10] = {};
+  data10[5] = static_cast<char>(temp);
+  const int rc = ioctl(fd, kFanSetIoctl, data10);
   const int ioctl_err = errno;
   close(fd);
   if (rc < 0) {
@@ -79,6 +90,7 @@ FanWriteResult write_icc_fan_threshold(int temp) {
     return FanWriteResult::IoctlFailed;
   }
   return FanWriteResult::Ok;
+#endif
 }
 
 #if defined(__ORBIS__) || defined(PS4)

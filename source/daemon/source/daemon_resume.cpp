@@ -11,6 +11,7 @@
 #include "daemon_ops.hpp"
 #include "daemon_power_state.hpp"
 #include "game_profiles.hpp"
+#include "globalconf.hpp"
 #include "plugin_ipc_server.hpp"
 #include "plugin_manager_runtime.hpp"
 #include "sprx_plugin_manager_runtime.hpp"
@@ -20,6 +21,10 @@
 #include <atomic>
 #include <csignal>
 #include <unistd.h>
+
+#if !defined(__ORBIS__) && !defined(PS4)
+extern "C" int sceSystemStateMgrTurnOff(void);
+#endif
 
 namespace {
 
@@ -85,10 +90,20 @@ void on_resume_timer(uintptr_t, void *opaque) {
       max::daemon::game_profiles::on_game_exited("");
       max::daemon::ntfs_mgr::unmount_all();
       ::sync();
+#if !defined(__ORBIS__) && !defined(PS4)
+      if (g_settings.snapshot().power_skip_rest) {
+        LOG_INFO("rest: power.skip_rest enabled; turning off instead of rest mode");
+        (void)sceSystemStateMgrTurnOff();
+      }
+#endif
     }
     self->was_sleeping = sleeping;
     if (toolbox_poll_resume_recovery(
             sleeping, power_state == DaemonPowerState::Working)) {
+      if (g_settings.snapshot().debug_no_rest) {
+        LOG_INFO("rest: debug.no_rest enabled; exiting cleanly on wake");
+        ::_exit(0);
+      }
       LOG_INFO("rest: WORKING transition; starting recovery transaction");
       self->phase = ResumePhase::Settling;
       (void)self->reactor->set_oneshot_timer(

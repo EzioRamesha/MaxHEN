@@ -278,7 +278,11 @@ FsTaskQueue &fs_task_queue() {
     h.url_dl = [](const std::string &u, const std::string &d, std::string &e,
                   bool tr) { return download_http_pkg(u, d, e, tr); };
     h.install_pkg = [](const std::string &p) {
-      (void)max::daemon::install_pkg({p, {}, 0, false});
+      const auto res = max::daemon::install_pkg({p, {}, 0, false});
+      if (res.status == max::daemon::PkgInstallStatus::Started &&
+          g_settings.snapshot().pkg_delete_after) {
+        max::daemon::schedule_post_install_cleanup(res, true);
+      }
     };
     h.on_complete = []() { maybe_trigger_post_task_power(); };
     return h;
@@ -1474,9 +1478,13 @@ DlQueue &dl_queue() {
     h.stage_dir = kPkgStageDir;
     h.download = [](const std::string &u, const std::string &d,
                     std::string &e) { return download_http_pkg(u, d, e, false); };
-    h.install_pkg = [](const std::string &p) {
-      return max::daemon::install_pkg({p, {}, 0, false}).status ==
-             max::daemon::PkgInstallStatus::Started;
+    h.install_pkg_ex = [](const std::string &p, bool delete_after) {
+      const auto res = max::daemon::install_pkg({p, {}, 0, false});
+      if (res.status != max::daemon::PkgInstallStatus::Started)
+        return false;
+      if (delete_after)
+        max::daemon::schedule_post_install_cleanup(res, true);
+      return true;
     };
     h.on_idle = []() { maybe_trigger_post_task_power(); };
     return h;

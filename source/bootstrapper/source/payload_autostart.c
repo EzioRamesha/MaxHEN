@@ -267,6 +267,14 @@ void bootstrap_payload_autostart(void) {
     if (key && max_payload_running(key))
       continue;
 
+    char done_marker[160] = {0};
+    if (key) {
+      snprintf(done_marker, sizeof(done_marker),
+               "/system_tmp/maxhen/autoload_%s.done", key);
+      if (access(done_marker, F_OK) == 0)
+        continue;
+    }
+
     LOG_INFO("Auto-start payload: %s priority=%d delay=%ds", entry->path,
              entry->config.priority, entry->config.delay_seconds);
     unsigned int remaining = (unsigned int)entry->config.delay_seconds;
@@ -276,6 +284,11 @@ void bootstrap_payload_autostart(void) {
       bootstrap_notify("notify.payload.load_failed_path", entry->path);
       LOG_ERROR("FAILED!");
       continue;
+    }
+    if (done_marker[0]) {
+      FILE *mf = fopen(done_marker, "w");
+      if (mf)
+        fclose(mf);
     }
     LOG_DEBUG("Loaded!");
     ++loaded;

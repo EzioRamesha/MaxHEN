@@ -211,9 +211,13 @@ bool read_ps4_pkg_meta(const char *raw_path, std::string &canon_path,
   uint64_t declared = 0;
   for (unsigned i = 0x430; i < 0x438; ++i)
     declared = (declared << 8) | hdr[i];
-  pkg_size = (declared == static_cast<uint64_t>(st.st_size))
-                 ? declared
-                 : static_cast<uint64_t>(st.st_size);
+  if (declared > 0 && declared != static_cast<uint64_t>(st.st_size)) {
+    LOG_ERROR("[PS4-PKG] Truncated/incomplete PKG %s (declared=%llu actual=%llu)",
+              canon_path.c_str(), static_cast<unsigned long long>(declared),
+              static_cast<unsigned long long>(st.st_size));
+    return false;
+  }
+  pkg_size = static_cast<uint64_t>(st.st_size);
 
   content_id.assign(reinterpret_cast<const char *>(hdr + 0x40), 36);
   for (unsigned char c : content_id) {
@@ -370,6 +374,10 @@ extern "C" bool max_ps4_bgft_install_pkg(const char *pkg_path) {
   if (rc != 0) {
     LOG_ERROR("[PS4-PKG] Start failed for %s (task=%d): 0x%08x", path.c_str(),
               task_id, static_cast<unsigned>(rc));
+    if (g_bgft.stop)
+      (void)g_bgft.stop(task_id);
+    if (g_bgft.unregister)
+      (void)g_bgft.unregister(task_id);
     return false;
   }
 

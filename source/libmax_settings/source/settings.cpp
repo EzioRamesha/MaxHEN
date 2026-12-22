@@ -976,6 +976,10 @@ void apply_doc_fields(const IniDoc *parser, Settings *out) {
       parse_bool(ini_get(parser, "general.disc_eject"), out->disc_eject);
   out->ntp_auto_sync =
       parse_bool(ini_get(parser, "general.ntp_auto_sync"), out->ntp_auto_sync);
+  out->power_skip_rest = parse_bool(
+      ini_get(parser, "power.skip_rest"), out->power_skip_rest);
+  out->debug_no_rest = parse_bool(
+      ini_get(parser, "debug.no_rest"), out->debug_no_rest);
   out->auto_update_on_boot = parse_bool(
       ini_get(parser, "general.auto_update_on_boot"), out->auto_update_on_boot);
   out->auto_update_apply_on_boot =
@@ -1063,6 +1067,8 @@ bool is_known_settings_key(std::string_view k) {
       "general.disc_close_player",
       "general.disc_eject",
       "general.ntp_auto_sync",
+      "power.skip_rest",
+      "debug.no_rest",
       "services.binsrv",
       "services.ftpsrv",
       "services.shsrv",
@@ -1341,6 +1347,8 @@ std::string settings_serialize(const Settings &in) {
   b += "disc_close_player=" + bool_text(in.disc_close_player) + "\n";
   b += "disc_eject=" + bool_text(in.disc_eject) + "\n";
   b += "ntp_auto_sync=" + bool_text(in.ntp_auto_sync) + "\n";
+  b += "power_skip_rest=" + bool_text(in.power_skip_rest) + "\n";
+  b += "debug_no_rest=" + bool_text(in.debug_no_rest) + "\n";
   b += "auto_update_on_boot=" + bool_text(in.auto_update_on_boot) + "\n";
   b += "auto_update_apply_on_boot=" + bool_text(in.auto_update_apply_on_boot) + "\n";
   b += "\n";
@@ -1606,6 +1614,10 @@ std::vector<SettingsKeyValue> settings_diff_kv(const Settings &before,
     push("general.disc_eject", bool_text(after.disc_eject));
   if (before.ntp_auto_sync != after.ntp_auto_sync)
     push("general.ntp_auto_sync", bool_text(after.ntp_auto_sync));
+  if (before.power_skip_rest != after.power_skip_rest)
+    push("power.skip_rest", bool_text(after.power_skip_rest));
+  if (before.debug_no_rest != after.debug_no_rest)
+    push("debug.no_rest", bool_text(after.debug_no_rest));
   if (before.auto_update_on_boot != after.auto_update_on_boot)
     push("general.auto_update_on_boot", bool_text(after.auto_update_on_boot));
   if (before.auto_update_apply_on_boot != after.auto_update_apply_on_boot)

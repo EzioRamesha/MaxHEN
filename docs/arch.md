@@ -240,6 +240,9 @@ RAM 与 IP。采样实现参考 [PHU Games Tools](https://github.com/ArkSama)（
 | **daemon_fps.cpp** | render/skip-hook FPS 线程 + 独立 V-sync 采样线程；原始值无效时由 V-sync 线程兜底；仅 render 线程发布 `/system_tmp/maxhen/fps_sample` |
 | **archive_manager.cpp** | 多格式归档解压与压缩（`miniz` ZIP、`third_party/7zip_sdk` 7Z、`third_party/unrar` RAR4/RAR5 加密与分卷、TAR/TAR.GZ），供 `FsTaskQueue` 与 WebUI Mod 导入共用 |
 | **game_profiles.cpp** | 按 Title ID 管理 `/data/MaxHEN/profiles/<TID>.cfg`（风扇目标温度、120Hz、Overlay 等游戏启动自动应用与退出恢复） |
+| **pkg_installer.cpp** | 守护侧 PKG 安装（CNT 截断校验、PS5 `AppInstUtil`/`BGFT` + `SHELLCORE_AUTHID` 兜底、安装完成后异步清理暂存 PKG） |
+| **daemon_resume.cpp** | 电源状态与休眠恢复协调器（支持 `power.skip_rest` 关机替代休眠与 `debug.no_rest` 唤醒退出） |
+| **payload_autostart.c** | 自启动 payload 管理；同次启动通过 `/system_tmp/maxhen/autoload_<key>.done` 避免一次性 payload 重复触发 |
 
 #### ShellUI 模块
 

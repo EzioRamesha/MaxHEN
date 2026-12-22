@@ -110,7 +110,17 @@ std::vector<std::pair<std::string, std::string>> node_attributes(const Node &nod
   optional("value", a.value);
   optional("confirm", a.confirm);
   optional("confirm_phrase", a.confirm_phrase);
-  optional("initial_focus_to", a.initial_focus_to);
+  if (a.initial_focus_to) {
+    result.emplace_back("initial_focus_to", *a.initial_focus_to);
+  } else if (node.kind == Node::Kind::SettingList ||
+             node.kind == Node::Kind::Link) {
+    for (const auto &c : node.children) {
+      if (c.kind != Node::Kind::Label && !c.attrs.id.empty()) {
+        result.emplace_back("initial_focus_to", c.attrs.id);
+        break;
+      }
+    }
+  }
   optional("list_size", a.list_size);
   optional("list_highlight", a.list_highlight);
   optional("raw_title", a.raw_title);

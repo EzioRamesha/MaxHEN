@@ -513,12 +513,8 @@ bool parse_address_number(std::string_view value, uint64_t &out) {
   if (value.size() >= 2 && value[0] == '0' &&
       (value[1] == 'x' || value[1] == 'X')) {
     value.remove_prefix(2);
-    return parse_unsigned_digits(value, 16, out);
   }
-  if (value.size() > 1 && value.front() == '0') {
-    return parse_unsigned_digits(value.substr(1), 8, out);
-  }
-  return parse_unsigned_digits(value, 10, out);
+  return parse_unsigned_digits(value, 16, out);
 }
 
 bool parse_signed_offset(std::string_view value, int64_t &out) {

@@ -528,10 +528,42 @@ static int test_patch_routes_and_domains(void) {
   return 0;
 }
 
+int test_hex_address_without_0x_prefix(void) {
+  static constexpr const char kXml[] =
+      "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+      "<Patch>\n"
+      "  <TitleID><ID>CUSA00001</ID></TitleID>\n"
+      "  <Metadata Title=\"Test\" Name=\"Unprefixed Hex\" AppVer=\"01.00\" "
+      "AppElf=\"eboot.bin\">\n"
+      "    <PatchList>\n"
+      "      <Line Type=\"bytes\" Address=\"0040a1b0\" Value=\"9090\"/>\n"
+      "      <Line Type=\"bytes\" Address=\"40a1c0\" Value=\"c3\"/>\n"
+      "    </PatchList>\n"
+      "  </Metadata>\n"
+      "</Patch>\n";
+  auto parser = CheatParserFactory::create_by_format("xml");
+  TEST_ASSERT_TRUE(parser != nullptr);
+  parser->set_target_game("CUSA00001", "01.00");
+  max_cheat_file_t parsed{};
+  const int rc = parser->parse(reinterpret_cast<const uint8_t *>(kXml),
+                               sizeof(kXml) - 1, parsed);
+  TEST_ASSERT_EQ_INT(0, rc);
+  TEST_ASSERT_EQ_INT(1, static_cast<int>(parsed.cheat_count));
+  TEST_ASSERT_EQ_INT(2, static_cast<int>(parsed.cheats[0].patch_count));
+  TEST_ASSERT_EQ_U64(0xa1b0ULL, parsed.cheats[0].patches[0].offset);
+  TEST_ASSERT_EQ_U64(0xa1c0ULL, parsed.cheats[0].patches[1].offset);
+  max_cheat_file_clear(&parsed);
+  return 0;
+}
+
+} // namespace
+
 extern "C" int test_xml_patch_service_suite(void) {
   int failures = 0;
   failures += max_test_run("xml_patch.parser_real_world",
                              test_parser_real_world_compatibility);
+  failures += max_test_run("xml_patch.hex_address_without_0x",
+                             test_hex_address_without_0x_prefix);
   failures += max_test_run("xml_patch.lifecycle_auto_apply",
                              test_xml_patch_lifecycle_and_auto_apply);
   failures += max_test_run("xml_patch.routes_and_domains",

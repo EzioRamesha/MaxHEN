@@ -1776,18 +1776,58 @@ along with this program; see the file COPYING. If not, see
                ? id + "  v" + versions[id] : id;
   }
 
+  function isJotaiLabelSwitch(exports) {
+    var atom = exports.default;
+
+    return atom && typeof atom.read === "function" &&
+           String(atom.read).indexOf("isHomeTitleIdDisplayEnabled") !== -1;
+  }
+
+  function hasAtomValue(exports) {
+    return typeof exports.useAtomValue === "function";
+  }
+
+  function labelSwitchReader() {
+    var recoil = access.require(4);
+    var found = NX.modules(isLabelSwitch);
+
+    if (recoil && typeof recoil.useRecoilValueLoadable === "function" &&
+        found.length) {
+      var recoilShown = found[0].exports.default;
+
+      return function () {
+        var state = recoil.useRecoilValueLoadable(recoilShown);
+
+        return state.state === "hasValue" && !!state.contents;
+      };
+    }
+
+    var jotai = NX.modules(hasAtomValue);
+    var switches = NX.modules(isJotaiLabelSwitch);
+
+    if (!jotai.length || !switches.length)
+      return null;
+
+    var useAtomValue = jotai[0].exports.useAtomValue;
+    var jotaiShown = switches[0].exports.default;
+    var reader = function () {
+      return !!useAtomValue(jotaiShown);
+    };
+
+    reader.suspends = true;
+
+    return reader;
+  }
+
   function labelGateFor(React, native) {
     if (labelGate)
       return labelGate;
 
-    var recoil = access.require(4);
-    var found = NX.modules(isLabelSwitch);
+    var shown = labelSwitchReader();
 
-    if (!recoil || typeof recoil.useRecoilValueLoadable !== "function" ||
-        !found.length)
+    if (!shown)
       return null;
 
-    var shown = found[0].exports.default;
     var sizes = (access.require(5) || {}).FontSizePS;
     var text = {
       color: "#ffffff",
@@ -1799,10 +1839,8 @@ along with this program; see the file COPYING. If not, see
 
     log("title ID label font size " + text.fontSize);
 
-    labelGate = function (props) {
-      var state = recoil.useRecoilValueLoadable(shown);
-
-      if (state.state !== "hasValue" || !state.contents)
+    var label = function (props) {
+      if (!shown())
         return null;
 
       if (!labelDrawn) {
@@ -1816,6 +1854,14 @@ along with this program; see the file COPYING. If not, see
                               {numberOfLines: 1, style: text},
                               labelText(props.id)));
     };
+
+    labelGate = shown.suspends
+                    ? function (props) {
+                        return React.createElement(
+                            React.Suspense, {fallback: null},
+                            React.createElement(label, props));
+                      }
+                    : label;
 
     return labelGate;
   }

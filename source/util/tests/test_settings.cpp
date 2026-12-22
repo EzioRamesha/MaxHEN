@@ -960,6 +960,13 @@ static int test_overlay_time_and_ntp_sync(void) {
   TEST_ASSERT_TRUE(patched.overlay_time);
   TEST_ASSERT_TRUE(patched.ntp_auto_sync);
 
+  TEST_ASSERT_TRUE(!d.power_skip_rest);
+  TEST_ASSERT_TRUE(!d.debug_no_rest);
+  TEST_ASSERT_TRUE(max::settings_apply_kv_pairs(
+      &patched, {{"power.skip_rest", "1"}, {"debug.no_rest", "1"}}));
+  TEST_ASSERT_TRUE(patched.power_skip_rest);
+  TEST_ASSERT_TRUE(patched.debug_no_rest);
+
   unlink(path.c_str());
   return 0;
 }

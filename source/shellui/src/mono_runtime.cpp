@@ -7,6 +7,7 @@
 #include "external_symbols.hpp"
 #include "defs.h"
 #include "ipc.hpp" // shellui_log
+#include <max/proc_query.h>
 #include <atomic>
 #include <string>
 #include <cstring>
@@ -462,6 +463,25 @@ bool shellui_has_pending_home_reload(void) {
 }
 
 bool shellui_poll_home_reload(void) {
+  if (!g_home_reload_pending.load(std::memory_order_acquire)) {
+    return false;
+  }
+  static int s_wait = 0;
+  static bool s_held = false;
+  if (++s_wait < 60) {
+    return false;
+  }
+  s_wait = 0;
+
+  max_bigapp_process_t proc{};
+  if (max_resolve_running_bigapp(&proc) == 0 && proc.pid > 1) {
+    if (!s_held) {
+      LOG_INFO("[RNPS] A game is running; home screen reload waits until it closes");
+      s_held = true;
+    }
+    return false;
+  }
+  s_held = false;
   if (!g_home_reload_pending.exchange(false, std::memory_order_acq_rel)) {
     return false;
   }

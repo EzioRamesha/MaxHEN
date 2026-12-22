@@ -431,6 +431,8 @@ struct Settings {
   bool disc_close_player = false;
   bool disc_eject = false;
   bool ntp_auto_sync = true;
+  bool power_skip_rest = false;
+  bool debug_no_rest = false;
   bool auto_update_on_boot = false;
   bool auto_update_apply_on_boot = false;
 

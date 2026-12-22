@@ -211,6 +211,39 @@ int test_local_symlink_canonicalization_and_fallback(void) {
   return 0;
 }
 
+int test_rejects_truncated_pkg_and_addon_filename(void) {
+  const std::string root = "/tmp/maxhen_pkg_trunc_test";
+  const std::string app_dir = root + "/CUSA12345";
+  const std::string pkg_path = root + "/trunc.pkg";
+  (void)::mkdir(root.c_str(), 0755);
+  (void)::mkdir(app_dir.c_str(), 0755);
+
+  const std::string cid = "UP0001-CUSA12345_00-GAMETITLE0000001";
+  TEST_ASSERT_TRUE(write_fake_pkg(pkg_path, cid, 0x1a, 0));
+  TEST_ASSERT_EQ_INT(0, ::truncate(pkg_path.c_str(), 0x450));
+
+  FakeBackend primary;
+  PkgInstaller installer(&primary, nullptr, {root});
+  const PkgInstallResult res = installer.install({pkg_path, {}, 0, false});
+  TEST_ASSERT_EQ_INT(static_cast<int>(PkgInstallStatus::InvalidPath),
+                     static_cast<int>(res.status));
+  TEST_ASSERT_EQ_INT(0, primary.calls);
+
+  std::string found_tid;
+  TEST_ASSERT_TRUE(!installer.is_filename_base_installed(
+      "CUSA12345_ADDON_01.pkg", found_tid));
+  TEST_ASSERT_TRUE(!installer.is_filename_base_installed(
+      "CUSA12345_BACKPORT_505.pkg", found_tid));
+  TEST_ASSERT_TRUE(
+      installer.is_filename_base_installed("CUSA12345_BASE.pkg", found_tid));
+  TEST_ASSERT_STREQ("CUSA12345", found_tid.c_str());
+
+  (void)::unlink(pkg_path.c_str());
+  (void)::rmdir(app_dir.c_str());
+  (void)::rmdir(root.c_str());
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_pkg_installer_suite(void) {
@@ -225,5 +258,7 @@ extern "C" int test_pkg_installer_suite(void) {
                         test_http_uri_and_fallback_order);
   fails += max_test_run("pkg_installer.local_symlink_canonicalization_and_fallback",
                         test_local_symlink_canonicalization_and_fallback);
+  fails += max_test_run("pkg_installer.rejects_truncated_pkg_and_addon_filename",
+                        test_rejects_truncated_pkg_and_addon_filename);
   return fails;
 }

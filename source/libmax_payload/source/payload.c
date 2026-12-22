@@ -193,7 +193,12 @@ static bool valid_payload_key(const char *title_id) {
 }
 
 static pid_t launch_user_payload(const char *title_id, const char *abs_path) {
-  if (!elfldr_remote_max_available()) {
+  bool ldr_ready = elfldr_remote_max_available();
+  for (int i = 0; !ldr_ready && i < 30; ++i) {
+    usleep(100000);
+    ldr_ready = elfldr_remote_max_available();
+  }
+  if (!ldr_ready) {
     LOG_ERROR("Private elfldr :%u unavailable; launch failed for %s",
               MAX_ELFLDR_PORT, title_id);
     return -1;

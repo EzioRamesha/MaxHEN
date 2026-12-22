@@ -123,6 +123,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
   [[maybe_unused]] const uint64_t content_len = rq.content_len;
     const std::string name = sanitize_pkg_name(query_param(query, "name"));
     const bool do_install = query_param(query, "install") != "0";
+    const std::string force_q = query_param(query, "force");
+    const bool force_upload = (force_q == "1" || force_q == "true");
     std::string target_dir = query_param(query, "dir");
     while (target_dir.size() > 1 && target_dir.back() == '/')
       target_dir.pop_back();
@@ -147,8 +149,12 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     }
     bool installed = false;
     if (do_install) {
-      installed = max::daemon::install_pkg({dest, {}, 0, false}).status ==
-                  max::daemon::PkgInstallStatus::Started;
+      const auto inst_res =
+          max::daemon::install_pkg({dest, {}, 0, force_upload});
+      installed = (inst_res.status == max::daemon::PkgInstallStatus::Started);
+      if (installed && g_settings.snapshot().pkg_delete_after) {
+        max::daemon::schedule_post_install_cleanup(inst_res, true);
+      }
     }
     send_json(fd, 200,
               installed ? "{\"ok\":true,\"message\":\"Uploaded & install started!\"}"
@@ -234,13 +240,29 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
     bool do_install = true;
+    bool force_reinstall = false;
     (void)extract_json_bool(body, "install", do_install);
+    (void)extract_json_bool(body, "force", force_reinstall);
     if (do_install) {
-      const bool ok = max::daemon::install_pkg({url, {}, 0, false}).status ==
-                      max::daemon::PkgInstallStatus::Started;
+      std::string install_url = url;
+      const size_t qpos = install_url.find_first_of("?#");
+      const std::string base_part =
+          (qpos == std::string::npos) ? install_url : install_url.substr(0, qpos);
+      if (base_part.size() < 4 ||
+          strcasecmp(base_part.c_str() + base_part.size() - 4, ".pkg") != 0) {
+        install_url += (install_url.find('?') == std::string::npos) ? "?.pkg"
+                                                                     : "&.pkg";
+      }
+      const auto inst_res =
+          max::daemon::install_pkg({install_url, {}, 0, force_reinstall});
+      const bool ok = (inst_res.status == max::daemon::PkgInstallStatus::Started);
       send_json(fd, ok ? 200 : 500,
                 ok ? "{\"ok\":true,\"async\":false,\"message\":\"Background install started (check Notifications)\"}"
-                   : "{\"ok\":false,\"message\":\"Install failed or ShellUI bridge offline\"}");
+                   : "{\"ok\":false,\"message\":\"" +
+                         json_escape(inst_res.message.empty()
+                                         ? std::string("Package install failed")
+                                         : inst_res.message) +
+                         "\"}");
       return;
     }
     const size_t sl = url.find_last_of('/');
@@ -267,14 +289,17 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing PKG name or size\"}");
       return;
     }
+    bool force_reinstall = false;
     (void)extract_json_string(body, "content_id", content_id);
+    (void)extract_json_bool(body, "force", force_reinstall);
     const std::string clean_name = sanitize_pkg_name(name);
     if (clean_name.size() < 5) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid PKG filename\"}");
       return;
     }
     std::string installed_tid;
-    if (pkg_stream_mgr().is_base_game_installed(clean_name, installed_tid)) {
+    if (!force_reinstall &&
+        pkg_stream_mgr().is_base_game_installed(clean_name, installed_tid)) {
       send_json(fd, 409,
                 "{\"ok\":false,\"already_installed\":true,\"tid\":\"" +
                     json_escape(installed_tid) +
@@ -288,10 +313,10 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     // Return stream session ID immediately so the browser starts polling
     // /api/pkg/stream_next before AppInstUtil issues its synchronous HEAD/GET.
     send_json(fd, 200, "{\"ok\":true,\"id\":\"" + json_escape(sess->id) + "\"}");
-    std::thread([url, content_id, sz, sess]() {
+    std::thread([url, content_id, sz, force_reinstall, sess]() {
       usleep(120000);
       const bool ok =
-          max::daemon::install_pkg({url, content_id, sz, false}).status ==
+          max::daemon::install_pkg({url, content_id, sz, force_reinstall}).status ==
           max::daemon::PkgInstallStatus::Started;
       if (!ok) {
         pkg_stream_mgr().stop_session(sess->id);
@@ -408,10 +433,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
     const bool ok = (inst_res.status == max::daemon::PkgInstallStatus::Started);
-    if (ok && g_settings.snapshot().pkg_delete_after &&
-        pkg_path.rfind(std::string(kPkgStageDir) + "/", 0) == 0 &&
-        pkg_path.find("..") == std::string::npos) {
-      (void)::unlink(pkg_path.c_str());
+    if (ok && g_settings.snapshot().pkg_delete_after) {
+      max::daemon::schedule_post_install_cleanup(inst_res, true);
     }
     send_json(fd, ok ? 200 : 500,
               ok ? "{\"ok\":true,\"message\":\"Install started\"}"

@@ -37,6 +37,7 @@ struct DlQueueHooks {
                      std::string &err_out)>
       download;
   std::function<bool(const std::string &dest)> install_pkg;
+  std::function<bool(const std::string &dest, bool delete_after)> install_pkg_ex;
   std::function<void()> on_idle;
 };
 

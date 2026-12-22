@@ -35,6 +35,7 @@ struct PkgHeaderInfo {
   uint64_t pkg_size = 0;
   bool is_patch_or_dlc = false;
   bool valid = false;
+  bool truncated = false;
 };
 
 struct PkgInstallResult {
@@ -56,6 +57,10 @@ public:
   virtual ~PkgInstallBackend() = default;
   virtual bool install(const std::string &uri, const std::string &content_id,
                        uint64_t pkg_size) = 0;
+  virtual bool install_ex(const PkgInstallRequest &req,
+                          const PkgInstallResult &meta) {
+    return install(meta.normalized_path, meta.content_id, req.pkg_size);
+  }
 };
 
 class PkgInstaller {
@@ -70,6 +75,7 @@ public:
 
   static bool is_http_uri(const std::string &uri);
   static bool is_safe_local_path(const std::string &path);
+  static bool is_staged_pkg_path(const std::string &path);
   static std::string normalize_local_path(const std::string &path);
   static PkgHeaderInfo inspect_pkg_header(const std::string &path);
   bool is_title_installed(const std::string &title_id) const;
@@ -84,5 +90,7 @@ private:
 
 PkgInstaller &default_pkg_installer();
 PkgInstallResult install_pkg(const PkgInstallRequest &req);
+void schedule_post_install_cleanup(const PkgInstallResult &res,
+                                   bool delete_after);
 
 } // namespace max::daemon

@@ -140,15 +140,19 @@ bool DlQueue::process_next_sync() {
     (void)update_item(cur.id, [](DlQueueItem &it) {
       it.status = DlStatus::Installing;
     });
-    installed_ok = hooks_.install_pkg ? hooks_.install_pkg(cur.dest) : false;
-    if (installed_ok && cur.delete_after)
-      (void)::unlink(cur.dest.c_str());
+    if (hooks_.install_pkg_ex) {
+      installed_ok = hooks_.install_pkg_ex(cur.dest, cur.delete_after);
+    } else {
+      installed_ok = hooks_.install_pkg ? hooks_.install_pkg(cur.dest) : false;
+      if (installed_ok && cur.delete_after)
+        (void)::unlink(cur.dest.c_str());
+    }
   }
 
   (void)update_item(cur.id, [&](DlQueueItem &it) {
     it.status = installed_ok ? DlStatus::Done : DlStatus::Error;
     if (!installed_ok)
-      it.error = "ShellUI install failed";
+      it.error = "Package install failed";
   });
   return true;
 }

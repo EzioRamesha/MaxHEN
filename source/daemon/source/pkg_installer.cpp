@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 
 #if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
@@ -62,9 +63,19 @@ bool dir_exists(const std::string &path) {
 
 #if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
 
-bool daemon_ps5_bgft_install(const std::string &uri, const std::string &disp,
-                             const std::string &content_id, uint64_t pkg_size,
-                             bool is_http) {
+extern "C" int sceUserServiceInitialize(const void *init_param);
+
+struct Ps5BgftInstallReq {
+  std::string uri;
+  std::string disp;
+  std::string content_id;
+  std::string title_id;
+  bool is_patch = false;
+  uint64_t pkg_size = 0;
+  bool is_http = false;
+};
+
+bool daemon_ps5_bgft_install(const Ps5BgftInstallReq &req) {
   struct BgftParam {
     int user_id;
     int entitlement_type;
@@ -83,7 +94,21 @@ bool daemon_ps5_bgft_install(const std::string &uri, const std::string &disp,
   };
   struct BgftParamEx {
     BgftParam param;
-    uint64_t slot;
+    uint32_t slot;
+  };
+  struct BgftProgress {
+    unsigned int bits;
+    int error;
+    uint64_t length;
+    uint64_t transferred;
+    uint64_t length_total;
+    uint64_t transferred_total;
+    unsigned int num_index;
+    unsigned int num_total;
+    unsigned int rest_sec;
+    unsigned int rest_sec_total;
+    int preparing_percent;
+    int local_copy_percent;
   };
   static_assert(sizeof(BgftParam) == 104, "BGFT param ABI mismatch");
   static_assert(sizeof(BgftParamEx) == 112, "BGFT param_ex ABI mismatch");
@@ -98,6 +123,11 @@ bool daemon_ps5_bgft_install(const std::string &uri, const std::string &disp,
   static int (*s_reg_local)(BgftParamEx *, int *) = nullptr;
   static int (*s_reg_remote)(BgftParam *, int *) = nullptr;
   static int (*s_start)(int) = nullptr;
+  static int (*s_stop)(int) = nullptr;
+  static int (*s_unreg)(int) = nullptr;
+  static int (*s_find)(const char *, int, int *) = nullptr;
+  static int (*s_progress)(int, BgftProgress *) = nullptr;
+  static int (*s_primary_slot)(const char *, uint32_t *) = nullptr;
 
   std::lock_guard<std::mutex> lk(s_bgft_mu);
   if (!s_bgft_ready) {
@@ -122,6 +152,19 @@ bool daemon_ps5_bgft_install(const std::string &uri, const std::string &disp,
                             "sceBgftServiceIntDebugDownloadRegisterPkg"));
     s_start = reinterpret_cast<int (*)(int)>(
         kernel_dynlib_dlsym(-1, bh, "sceBgftServiceDownloadStartTask"));
+    s_stop = reinterpret_cast<int (*)(int)>(
+        kernel_dynlib_dlsym(-1, bh, "sceBgftServiceDownloadStopTask"));
+    s_unreg = reinterpret_cast<int (*)(int)>(
+        kernel_dynlib_dlsym(-1, bh, "sceBgftServiceIntDownloadUnregisterTask"));
+    s_find = reinterpret_cast<int (*)(const char *, int, int *)>(
+        kernel_dynlib_dlsym(-1, bh, "sceBgftServiceDownloadFindTaskByContentId"));
+    s_progress = reinterpret_cast<int (*)(int, BgftProgress *)>(
+        kernel_dynlib_dlsym(-1, bh, "sceBgftServiceDownloadGetProgress"));
+    uint32_t ah = 0;
+    if (kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &ah) == 0 && ah != 0) {
+      s_primary_slot = reinterpret_cast<int (*)(const char *, uint32_t *)>(
+          kernel_dynlib_dlsym(-1, ah, "sceAppInstUtilGetPrimaryAppSlot"));
+    }
     if (!s_init || !s_start || (!s_reg_remote && !s_reg_local)) {
       LOG_WARN("[daemon-pkg] missing BGFT exports");
       return false;
@@ -133,7 +176,8 @@ bool daemon_ps5_bgft_install(const std::string &uri, const std::string &disp,
         return false;
     }
     const int irc = s_init(&s_heap);
-    if (irc != 0 && static_cast<uint32_t>(irc) != 0x80990001u) {
+    if (irc != 0 && static_cast<uint32_t>(irc) != 0x80990001u &&
+        static_cast<uint32_t>(irc) != 0x80990002u) {
       LOG_WARN("[daemon-pkg] sceBgftServiceInit failed rc=0x%x",
                static_cast<unsigned>(irc));
       return false;
@@ -141,24 +185,21 @@ bool daemon_ps5_bgft_install(const std::string &uri, const std::string &disp,
     s_bgft_ready = true;
   }
 
-  if (is_http && !s_reg_remote) {
-    LOG_WARN("[daemon-pkg] missing BGFT remote register export");
-    return false;
+  int uid = -1;
+  if (sceUserServiceGetForegroundUser(&uid) != 0 || uid < 0) {
+    (void)sceUserServiceInitialize(nullptr);
+    if (sceUserServiceGetForegroundUser(&uid) != 0 || uid < 0) {
+      LOG_WARN("[daemon-pkg] no foreground user for BGFT install");
+      return false;
+    }
   }
-  if (!is_http && !s_reg_local) {
-    LOG_WARN("[daemon-pkg] missing BGFT local register export");
-    return false;
-  }
-
-  int uid = 0x10000000;
-  (void)sceUserServiceGetForegroundUser(&uid);
   BgftParamEx pex{};
   pex.param = {uid,
                5,
-               content_id.c_str(),
-               uri.c_str(),
+               req.content_id.c_str(),
+               req.uri.c_str(),
                "",
-               disp.c_str(),
+               req.disp.c_str(),
                "",
                "",
                0x10000u,
@@ -166,25 +207,64 @@ bool daemon_ps5_bgft_install(const std::string &uri, const std::string &disp,
                "",
                "",
                "",
-               pkg_size};
+               req.pkg_size};
   pex.slot = 0;
+  if (!req.is_http && req.is_patch && s_primary_slot && !req.title_id.empty()) {
+    (void)s_primary_slot(req.title_id.c_str(), &pex.slot);
+  }
+  const bool auth_ok = max_auth_acquire(SHELLCORE_AUTHID);
   int task_id = -1;
-  int rc = is_http ? s_reg_remote(&pex.param, &task_id)
-                   : s_reg_local(&pex, &task_id);
+  int rc = req.is_http ? s_reg_remote(&pex.param, &task_id)
+                       : s_reg_local(&pex, &task_id);
+  const uint32_t urc = static_cast<uint32_t>(rc);
+  if ((urc == 0x80990086u || urc == 0x80990015u) && !req.content_id.empty() &&
+      s_find && s_unreg) {
+    bool cleared = false;
+    for (int sub_type = 0; sub_type < 5; ++sub_type) {
+      int stale_task = -1;
+      if (s_find(req.content_id.c_str(), sub_type, &stale_task) == 0 &&
+          stale_task >= 0) {
+        if (s_progress) {
+          BgftProgress prog{};
+          if (s_progress(stale_task, &prog) == 0 && prog.error == 0)
+            continue;
+        }
+        if (s_stop)
+          (void)s_stop(stale_task);
+        if (s_unreg(stale_task) == 0)
+          cleared = true;
+      }
+    }
+    if (cleared) {
+      task_id = -1;
+      rc = req.is_http ? s_reg_remote(&pex.param, &task_id)
+                       : s_reg_local(&pex, &task_id);
+    }
+  }
   if (rc != 0 || task_id < 0) {
+    if (auth_ok)
+      max_auth_release();
     LOG_WARN("[daemon-pkg] BGFT %s register failed (%s) rc=0x%x",
-             is_http ? "remote" : "local", uri.c_str(),
+             req.is_http ? "remote" : "local", req.uri.c_str(),
              static_cast<unsigned>(rc));
     return false;
   }
   rc = s_start(task_id);
   if (rc != 0) {
+    if (s_stop)
+      (void)s_stop(task_id);
+    if (s_unreg)
+      (void)s_unreg(task_id);
+    if (auth_ok)
+      max_auth_release();
     LOG_WARN("[daemon-pkg] BGFT start task=%d failed rc=0x%x", task_id,
              static_cast<unsigned>(rc));
     return false;
   }
+  if (auth_ok)
+    max_auth_release();
   LOG_INFO("[daemon-pkg] BGFT %s install started: %s (task=%d)",
-           is_http ? "HTTP" : "local", disp.c_str(), task_id);
+           req.is_http ? "HTTP" : "local", req.disp.c_str(), task_id);
   return true;
 }
 
@@ -192,6 +272,19 @@ class Ps5AppInstBgftAdapter final : public PkgInstallBackend {
 public:
   bool install(const std::string &uri, const std::string &content_id,
                uint64_t pkg_size) override {
+    return install_impl(uri, content_id, {}, false, pkg_size);
+  }
+
+  bool install_ex(const PkgInstallRequest &req,
+                  const PkgInstallResult &meta) override {
+    return install_impl(meta.normalized_path, meta.content_id, meta.title_id,
+                        meta.is_patch_or_dlc, req.pkg_size);
+  }
+
+private:
+  bool install_impl(const std::string &uri, const std::string &content_id,
+                    const std::string &title_id, bool is_patch,
+                    uint64_t pkg_size) {
     struct MetaInfo {
       const char *uri;
       const char *ex_uri;
@@ -289,11 +382,18 @@ public:
     }
     if (appinst_ok)
       return true;
+    const std::string tid = !title_id.empty()
+                                ? title_id
+                                : ((content_id.size() >= 16)
+                                       ? content_id.substr(7, 9)
+                                       : std::string());
     if (PkgInstaller::is_http_uri(uri)) {
-      return daemon_ps5_bgft_install(uri, disp, content_id, pkg_size, true);
+      return daemon_ps5_bgft_install(
+          {uri, disp, content_id, tid, is_patch, pkg_size, true});
     }
     if (!content_id.empty() && pkg_size > 0) {
-      return daemon_ps5_bgft_install(uri, disp, content_id, pkg_size, false);
+      return daemon_ps5_bgft_install(
+          {uri, disp, content_id, tid, is_patch, pkg_size, false});
     }
     return false;
   }
@@ -415,9 +515,11 @@ PkgHeaderInfo PkgInstaller::inspect_pkg_header(const std::string &path) {
   uint64_t declared = 0;
   for (unsigned i = 0x430; i < 0x438; ++i)
     declared = (declared << 8) | hdr[i];
-  info.pkg_size = (declared == static_cast<uint64_t>(st.st_size))
-                      ? declared
-                      : static_cast<uint64_t>(st.st_size);
+  if (declared > 0 && declared != static_cast<uint64_t>(st.st_size)) {
+    info.truncated = true;
+    return info;
+  }
+  info.pkg_size = static_cast<uint64_t>(st.st_size);
 
   std::string cid(reinterpret_cast<const char *>(hdr + 0x40), 36);
   bool cid_ok = true;
@@ -467,7 +569,9 @@ bool PkgInstaller::is_filename_base_installed(
     c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
   if (upper.find("PATCH") != std::string::npos ||
       upper.find("UPDATE") != std::string::npos ||
-      upper.find("DLC") != std::string::npos) {
+      upper.find("DLC") != std::string::npos ||
+      upper.find("ADDON") != std::string::npos ||
+      upper.find("BACKPORT") != std::string::npos) {
     return false;
   }
   for (const char *pfx : {"PPSA", "CUSA"}) {
@@ -510,6 +614,12 @@ PkgInstallResult PkgInstaller::install(const PkgInstallRequest &req) const {
     }
 
     const PkgHeaderInfo hdr = inspect_pkg_header(target);
+    if (hdr.truncated) {
+      res.status = PkgInstallStatus::InvalidPath;
+      res.normalized_path = target;
+      res.message = "Truncated or incomplete PKG";
+      return res;
+    }
     if (hdr.valid) {
       if (cid.empty())
         cid = hdr.content_id;
@@ -535,10 +645,12 @@ PkgInstallResult PkgInstaller::install(const PkgInstallRequest &req) const {
   }
 
   bool ok = false;
+  PkgInstallRequest eff_req = req;
+  eff_req.pkg_size = size;
   if (primary_)
-    ok = primary_->install(target, cid, size);
+    ok = primary_->install_ex(eff_req, res);
   if (!ok && fallback_)
-    ok = fallback_->install(target, cid, size);
+    ok = fallback_->install_ex(eff_req, res);
 
   if (ok) {
     res.status = PkgInstallStatus::Started;
@@ -569,6 +681,64 @@ PkgInstaller &default_pkg_installer() {
 
 PkgInstallResult install_pkg(const PkgInstallRequest &req) {
   return default_pkg_installer().install(req);
+}
+
+bool PkgInstaller::is_staged_pkg_path(const std::string &path) {
+  return path.rfind("/data/MaxHEN/pkgs/", 0) == 0 &&
+         path.find("..") == std::string::npos;
+}
+
+void schedule_post_install_cleanup(const PkgInstallResult &res,
+                                   bool delete_after) {
+  if (!delete_after || res.status != PkgInstallStatus::Started ||
+      !PkgInstaller::is_staged_pkg_path(res.normalized_path)) {
+    return;
+  }
+#if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
+  if (res.content_id.empty()) {
+    return;
+  }
+  const std::string cid = res.content_id;
+  const std::string path = res.normalized_path;
+  std::thread([cid, path]() {
+    struct alignas(16) StatusBuf {
+      uint8_t bytes[4096];
+    };
+    uint32_t ah = 0;
+    if (kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &ah) != 0 || ah == 0)
+      return;
+    using StatusFn = int (*)(const char *, void *);
+    auto fn = reinterpret_cast<StatusFn>(
+        kernel_dynlib_dlsym(-1, ah, "sceAppInstUtilGetInstallStatus"));
+    if (!fn)
+      return;
+    for (int i = 0; i < 1800; ++i) {
+      ::sleep(2);
+      StatusBuf buf{};
+      const bool auth_ok = max_auth_acquire(SHELLCORE_AUTHID);
+      const int rc = fn(cid.c_str(), buf.bytes);
+      if (auth_ok)
+        max_auth_release();
+      if (rc != 0)
+        break;
+      const char *st_str = reinterpret_cast<const char *>(buf.bytes);
+      if (std::strcmp(st_str, "playable") == 0 ||
+          std::strcmp(st_str, "installed") == 0) {
+        (void)::unlink(path.c_str());
+        LOG_INFO("[daemon-pkg] Deleted staged PKG after install: %s",
+                 path.c_str());
+        break;
+      }
+      if (std::strcmp(st_str, "failed") == 0 ||
+          std::strcmp(st_str, "error") == 0 ||
+          std::strcmp(st_str, "cancelled") == 0) {
+        LOG_WARN("[daemon-pkg] Keeping staged PKG after install status=%s: %s",
+                 st_str, path.c_str());
+        break;
+      }
+    }
+  }).detach();
+#endif
 }
 
 } // namespace max::daemon
