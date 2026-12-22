@@ -184,6 +184,14 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
 }
 .crumb:hover{border-color:var(--accent)}
 .crumb-sep{color:var(--muted);font-size:11px}
+.crumbs-edit{width:100%;padding:4px 8px;font-size:12px;border-radius:6px;background:var(--panel2);border:1px solid var(--accent);color:var(--text)}
+.fm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px;overflow-y:auto;padding-right:2px}
+.fm-card{position:relative;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:border-color .14s}
+.fm-card:hover,.fm-card.sel{border-color:var(--accent)}
+.fm-card.sel{background:var(--glow1)}
+.fm-thumb{width:100%;height:78px;border-radius:7px;background:rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:30px}
+.fm-thumb img{width:100%;height:100%;object-fit:cover}
+.fm-row-icon{width:28px;height:28px;border-radius:6px;object-fit:cover;flex-shrink:0;vertical-align:middle;margin-right:8px}
 .hidden{display:none!important}
 .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
 .gcard{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;transition:border-color .14s}
@@ -370,6 +378,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmCopySelBtn" disabled title="Copy selected items to clipboard">📋 Copy</button>
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmCutSelBtn" disabled title="Cut (move) selected items to clipboard">✂️ Move</button>
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmPasteBtn" disabled title="Paste clipboard items into active folder">📌 Paste Here</button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmUndoBtn" title="Undo last rename or move (Ctrl+Z)">↩️ Undo</button>
         <button class="btn danger" style="padding:6px 10px;font-size:12px" id="fmDelSelBtn" disabled title="Delete selected items">🗑️ Delete</button>
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmTarSelBtn" disabled title="Download selected items as streaming .tar">🗜️ .tar</button>
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmFavAddBtn" title="Bookmark current folder">⭐</button>
@@ -387,6 +396,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
           <option value="szd">📊 Size ↓</option>
           <option value="sza">📊 Size ↑</option>
         </select>
+        <button class="btn sec" style="padding:5px 9px;font-size:12px" id="fmViewBtn" title="Toggle List / Grid view">▦ Grid</button>
       </div>
       <div id="fmFavBar" class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
       <div class="fm-panes" id="fmPanes">
@@ -1339,6 +1349,43 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
     </div>
   </div>
 </div>
+<div id="permModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)closePermModal()">
+  <div class="card" style="max-width:440px;width:100%;display:flex;flex-direction:column;gap:12px">
+    <h2 style="margin:0"><span>🔒 Permissions (chmod)</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="closePermModal()">✕</button></h2>
+    <div id="permPathLabel" class="sub" style="word-break:break-all;font-weight:600">--</div>
+    <div style="display:grid;grid-template-columns:80px repeat(3,1fr);gap:8px;align-items:center;font-size:12px;text-align:center">
+      <div></div><div class="sub">Read</div><div class="sub">Write</div><div class="sub">Exec</div>
+      <div style="text-align:left;font-weight:600">Owner</div>
+      <label><input type="checkbox" class="perm-bit" data-bit="256"></label>
+      <label><input type="checkbox" class="perm-bit" data-bit="128"></label>
+      <label><input type="checkbox" class="perm-bit" data-bit="64"></label>
+      <div style="text-align:left;font-weight:600">Group</div>
+      <label><input type="checkbox" class="perm-bit" data-bit="32"></label>
+      <label><input type="checkbox" class="perm-bit" data-bit="16"></label>
+      <label><input type="checkbox" class="perm-bit" data-bit="8"></label>
+      <div style="text-align:left;font-weight:600">Other</div>
+      <label><input type="checkbox" class="perm-bit" data-bit="4"></label>
+      <label><input type="checkbox" class="perm-bit" data-bit="2"></label>
+      <label><input type="checkbox" class="perm-bit" data-bit="1"></label>
+    </div>
+    <div class="row" style="gap:14px;font-size:12px;flex-wrap:wrap">
+      <label><input type="checkbox" class="perm-bit" data-bit="2048"> SetUID (4)</label>
+      <label><input type="checkbox" class="perm-bit" data-bit="1024"> SetGID (2)</label>
+      <label><input type="checkbox" class="perm-bit" data-bit="512"> Sticky (1)</label>
+    </div>
+    <div class="row" style="gap:8px;align-items:center">
+      <label class="sub">Octal</label>
+      <input id="permOctalInput" type="text" value="0755" style="width:100px;font-family:monospace">
+      <label id="permRecWrap" class="row" style="gap:6px;margin-left:auto;font-size:12px;cursor:pointer">
+        <input type="checkbox" id="permRecChk"> Recursive
+      </label>
+    </div>
+    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:4px">
+      <button type="button" class="btn sec" onclick="closePermModal()">Cancel</button>
+      <button type="button" class="btn" id="permSaveBtn">🔒 Apply</button>
+    </div>
+  </div>
+</div>
 <div id="hexModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="card" style="max-width:780px;width:100%">
     <h2>
@@ -1880,6 +1927,26 @@ function fmRenderCrumbs(p){
       addC(seg,acc);
     }
   }
+  box.title="Click empty area to type path";
+  box.onclick=ev=>{
+    if(ev.target!==box)return;
+    const inp=document.createElement("input");
+    inp.type="text";inp.className="crumbs-edit";inp.value=cur;
+    box.innerHTML="";box.appendChild(inp);
+    inp.focus();inp.select();
+    let done=false;
+    const finish=(apply)=>{
+      if(done)return;done=true;
+      const v=inp.value.trim();
+      if(apply&&v&&v!==cur){fmSetActive(p);fmLoad(p,v);}
+      else fmRenderCrumbs(p);
+    };
+    inp.onkeydown=ke=>{
+      if(ke.key==="Enter"){ke.preventDefault();finish(true);}
+      else if(ke.key==="Escape"){ke.preventDefault();finish(false);}
+    };
+    inp.onblur=()=>finish(false);
+  };
 }
 function fmRenderRoots(){
   const rb=$("fmRoots");rb.innerHTML="";
@@ -1957,18 +2024,69 @@ async function fmPreviewList(items,idx,p){
   }
   $("imgModal").classList.remove("hidden");
 }
+let fmViewMode=localStorage.getItem("maxhen_fm_view")||"list";
+function fmSyncViewBtn(){$("fmViewBtn").textContent=fmViewMode==="grid"?"☰ List":"▦ Grid";}
+fmSyncViewBtn();
+$("fmViewBtn").onclick=()=>{
+  fmViewMode=fmViewMode==="grid"?"list":"grid";
+  localStorage.setItem("maxhen_fm_view",fmViewMode);
+  fmSyncViewBtn();fmRender(0);if(fmDual)fmRender(1);
+};
+function fmThumbUrl(e,full,kind){
+  if(kind==="image"&&!isNtfsPath(full))return"/api/fs/download?inline=1&path="+encodeURIComponent(full);
+  if(e.has_icon&&!isNtfsPath(full))return"/api/pkgs/icon?path="+encodeURIComponent(full);
+  return"";
+}
 function fmRender(p){
   fmRenderCrumbs(p);
   const pn=fmPanes[p];
   const q=($("fmSearch"+p).value||"").toLowerCase();
   const list=$("fmList"+p);list.innerHTML="";
-  const filtered=fmSorted(pn.entries).filter(e=>!q||e.name.toLowerCase().includes(q));
+  const isGrid=fmViewMode==="grid"&&!(bridgePeerIp&&p===1);
+  list.classList.toggle("fm-grid",isGrid);
+  list.classList.toggle("list",!isGrid);
+  const filtered=fmSorted(pn.entries).filter(e=>!q||e.name.toLowerCase().includes(q)||(e.title&&e.title.toLowerCase().includes(q)));
   if(!filtered.length){list.innerHTML='<div class="sub" style="padding:14px;text-align:center">Empty folder — drop files here to upload</div>';fmUpdateToolbar();return;}
   const previewables=filtered.filter(e=>!e.dir&&fmMediaKind(e.name)!=="").map(e=>({name:e.name,size:e.size,full:fmJoin(pn.cur,e.name)}));
   for(const e of filtered){
     const full=fmJoin(pn.cur,e.name);
     const kind=!e.dir?fmMediaKind(e.name):"";
     const pIdx=kind?previewables.findIndex(x=>x.full===full):-1;
+    const tUrl=fmThumbUrl(e,full,kind);
+    if(isGrid){
+      const card=document.createElement("div");
+      card.className="fm-card"+(pn.sel.has(e.name)?" sel":"");
+      const chk=document.createElement("input");
+      chk.type="checkbox";chk.checked=pn.sel.has(e.name);
+      chk.style.cssText="position:absolute;top:8px;left:8px;z-index:2";
+      chk.onclick=ev=>{
+        ev.stopPropagation();fmSetActive(p);
+        if(chk.checked)pn.sel.add(e.name);else pn.sel.delete(e.name);
+        card.classList.toggle("sel",chk.checked);fmUpdateToolbar();
+      };
+      const thumb=document.createElement("div");thumb.className="fm-thumb";
+      if(tUrl){
+        const im=document.createElement("img");im.loading="lazy";im.src=tUrl;im.alt=e.name;
+        im.onerror=()=>{thumb.textContent=fmIcon(e);};
+        thumb.appendChild(im);
+      }else{thumb.textContent=fmIcon(e);}
+      const nm=document.createElement("div");nm.className="name";nm.style.cssText="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+      nm.textContent=e.name;nm.title=e.name;
+      const mt=document.createElement("div");mt.className="meta";mt.style.cssText="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis";
+      mt.textContent=(e.title?e.title+" • ":"")+(e.dir?"Folder":fmtBytes(e.size));
+      const gact=document.createElement("div");gact.className="row";gact.style.cssText="gap:4px;margin-top:auto;flex-wrap:wrap";
+      const mkG=(txt,cls,title,fn)=>{const b=document.createElement("button");b.className=cls;b.style.cssText="padding:3px 6px;font-size:10px";b.textContent=txt;b.title=title;b.onclick=ev=>{ev.stopPropagation();fmSetActive(p);fn();};return b;};
+      if(!e.dir&&e.name.toLowerCase().endsWith(".pkg")&&!isNtfsPath(full))gact.appendChild(mkG("📦","btn","Install PKG",()=>installPkg(full)));
+      if(!e.dir&&(/\.(zip|7z|rar|tar|tgz|001)$/i.test(e.name)||/\.tar\.gz$/i.test(e.name)))gact.appendChild(mkG("📦 Ext","btn","Extract Archive",()=>openExtractModal(full,pn.cur,e.name)));
+      if(!isNtfsPath(full))gact.appendChild(mkG("🔒","btn sec","Permissions",()=>openPermModal(full,e.dir,e.name)));
+      if(!e.dir&&e.size<=524288)gact.appendChild(mkG("📝","btn sec","Edit",()=>fmOpenEdit(full)));
+      card.onclick=()=>{
+        fmSetActive(p);
+        if(e.dir)fmLoad(p,full);
+        else if(kind)fmPreviewList(previewables,pIdx,p);
+      };
+      card.append(chk,thumb,nm,mt,gact);list.appendChild(card);continue;
+    }
     const el=document.createElement("div");
     el.className="item"+(pn.sel.has(e.name)?" sel":"");
     const chk=document.createElement("input");
@@ -1978,10 +2096,17 @@ function fmRender(p){
       if(chk.checked)pn.sel.add(e.name);else pn.sel.delete(e.name);
       el.classList.toggle("sel",chk.checked);fmUpdateToolbar();
     };
-    const left=document.createElement("div");left.style.cssText="flex:1;min-width:0;cursor:"+((e.dir||kind)?"pointer":"default");
-    const nm=document.createElement("div");nm.className="name";nm.textContent=fmIcon(e)+e.name;
-    const mt=document.createElement("div");mt.className="meta";mt.textContent=e.dir?"Folder":fmtBytes(e.size);
-    left.append(nm,mt);
+    const left=document.createElement("div");left.style.cssText="flex:1;min-width:0;display:flex;align-items:center;cursor:"+((e.dir||kind)?"pointer":"default");
+    if(tUrl){
+      const im=document.createElement("img");im.className="fm-row-icon";im.loading="lazy";im.src=tUrl;im.alt="";
+      im.onerror=()=>im.remove();
+      left.appendChild(im);
+    }
+    const txtBox=document.createElement("div");txtBox.style.cssText="min-width:0;flex:1";
+    const nm=document.createElement("div");nm.className="name";nm.textContent=(tUrl?"":fmIcon(e))+e.name;
+    const mt=document.createElement("div");mt.className="meta";mt.textContent=(e.title?e.title+" • ":"")+(e.dir?"Folder":fmtBytes(e.size));
+    txtBox.append(nm,mt);
+    left.appendChild(txtBox);
     if(e.dir)left.onclick=()=>{fmSetActive(p);fmLoad(p,full);};
     else if(kind)left.onclick=()=>{fmSetActive(p);fmPreviewList(previewables,pIdx,p);};
     else left.onclick=()=>fmSetActive(p);
@@ -2051,15 +2176,7 @@ function fmRender(p){
       }));
     }
     if(!isNtfsPath(full)){
-      act.appendChild(mkBtn("🔒","btn sec","Permissions (chmod)",async()=>{
-        const m=prompt("Enter octal mode (e.g. 0755 or 0644):",e.dir?"0755":"0644");
-        if(!m)return;
-        const rec=e.dir?confirm("Apply recursively to all contents inside "+e.name+"?"):false;
-        const r=await fetch("/api/fs/chmod",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full,mode:m.trim(),recursive:rec})});
-        const d=await r.json();
-        if(!d.ok)return toast(d.message||"chmod failed");
-        if(d.async)fmStartTaskPoll();else toast("Permissions updated");
-      }));
+      act.appendChild(mkBtn("🔒","btn sec","Permissions (chmod)",()=>openPermModal(full,e.dir,e.name)));
     }
     act.appendChild(mkBtn("🗜️","btn sec","Compress to .zip / .tar.gz / .tar",()=>openCompressModal(full,pn.cur,e.name)));
     act.appendChild(mkBtn("ℹ️","btn sec","Properties & SHA-256",async()=>{
@@ -2174,6 +2291,13 @@ function fmStartTaskPoll(){
         if(!t.completion_id||t.completion_id!==fmLastCompId){
           fmLastCompId=t.completion_id||fmLastCompId;
           toast(t.ok?"Transfer complete!":(t.error||"Transfer stopped"));
+          if(!t.ok&&t.op==="extract"&&lastExtractReq&&/pass/i.test(t.error||"")){
+            openExtractModal(lastExtractReq.path,lastExtractReq.curDir,lastExtractReq.name);
+            $("extDestInput").value=lastExtractReq.dest;
+            $("extDelAfter").checked=!!lastExtractReq.delete_after;
+            $("extPassInput").focus();
+            toast("Password required or incorrect — enter password and retry");
+          }
         }
         setTimeout(()=>$("fmTaskCard").classList.add("hidden"),2000);
         fmLoad(0,fmPanes[0].cur);
@@ -2793,6 +2917,7 @@ let extCtx={path:"",curDir:"",name:"",subName:""};
 function archiveBaseName(n){
   return n.replace(/\.part\d+\.rar$/i,"").replace(/\.(tar\.gz|tgz|zip\.001|7z\.001|zip|7z|rar|tar|001)$/i,"")||"extracted";
 }
+let lastExtractReq=null;
 function closeExtractModal(){$("extractModal").classList.add("hidden");}
 function setExtDrive(root){
   $("extDestInput").value=fmJoin(root,extCtx.subName);
@@ -2811,10 +2936,58 @@ $("extStartBtn").onclick=async()=>{
   const dest=$("extDestInput").value.trim();if(!dest)return toast("Enter destination folder");
   const password=$("extPassInput").value;
   const delete_after=$("extDelAfter").checked;
+  lastExtractReq={path:extCtx.path,curDir:extCtx.curDir,name:extCtx.name,dest,delete_after};
   const r=await fetch("/api/fs/extract",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:extCtx.path,dest,password,delete_after})});
   const d=await r.json();if(!d.ok)return toast(d.message||"Extract failed");
   closeExtractModal();fmStartTaskPoll();
 };
+
+let permCtx={path:"",isDir:false};
+function closePermModal(){$("permModal").classList.add("hidden");}
+function permSyncFromBits(){
+  let val=0;
+  document.querySelectorAll(".perm-bit").forEach(cb=>{if(cb.checked)val|=Number(cb.dataset.bit)||0;});
+  $("permOctalInput").value="0"+val.toString(8).padStart(3,"0");
+}
+function permSyncFromOctal(){
+  const raw=$("permOctalInput").value.trim();
+  const val=parseInt(raw,8);
+  if(isNaN(val)||val<0||val>0o7777)return;
+  document.querySelectorAll(".perm-bit").forEach(cb=>{
+    const bit=Number(cb.dataset.bit)||0;
+    cb.checked=(val&bit)!==0;
+  });
+}
+document.querySelectorAll(".perm-bit").forEach(cb=>{cb.onchange=permSyncFromBits;});
+$("permOctalInput").oninput=permSyncFromOctal;
+function openPermModal(full,isDir){
+  permCtx={path:full,isDir:!!isDir};
+  $("permPathLabel").textContent=full;
+  $("permOctalInput").value=isDir?"0755":"0644";
+  permSyncFromOctal();
+  $("permRecChk").checked=false;
+  $("permRecWrap").classList.toggle("hidden",!isDir);
+  $("permModal").classList.remove("hidden");
+}
+$("permSaveBtn").onclick=async()=>{
+  const mode=$("permOctalInput").value.trim();
+  if(!/^0?[0-7]{3,4}$/.test(mode))return toast("Enter valid octal mode (e.g. 0755)");
+  const rec=permCtx.isDir&&$("permRecChk").checked;
+  const r=await fetch("/api/fs/chmod",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:permCtx.path,mode,recursive:rec})});
+  const d=await r.json();
+  if(!d.ok)return toast(d.message||"chmod failed");
+  closePermModal();
+  if(d.async)fmStartTaskPoll();else toast("Permissions updated");
+};
+async function fmDoUndo(){
+  const r=await fetch("/api/fs/undo",{method:"POST"});
+  const d=await r.json();
+  if(!d.ok)return toast(d.message||"Nothing to undo");
+  toast("Undone: "+(d.label||"move"));
+  fmLoad(0,fmPanes[0].cur);
+  if(fmDual)fmLoad(1,fmPanes[1].cur);
+}
+$("fmUndoBtn").onclick=fmDoUndo;
 
 let cmpCtx={path:""};
 function closeCompressModal(){$("compressModal").classList.add("hidden");}
@@ -2914,6 +3087,9 @@ $("rawCfgSaveBtn").onclick=async()=>{
 };
 
 document.addEventListener("keydown",e=>{
+  if(!$("fmEditorCard").classList.contains("hidden")&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){
+    e.preventDefault();$("fmEditSave").click();return;
+  }
   if($("tab-fm").classList.contains("hidden"))return;
   const tag=(e.target&&e.target.tagName)||"";
   if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT")return;
@@ -2929,6 +3105,7 @@ document.addEventListener("keydown",e=>{
   else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="c"){$("fmCopySelBtn").click();}
   else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="x"){$("fmCutSelBtn").click();}
   else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="v"){$("fmPasteBtn").click();}
+  else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();fmDoUndo();}
 });
 
 async function pkgPreview(p){

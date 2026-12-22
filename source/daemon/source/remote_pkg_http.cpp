@@ -240,6 +240,43 @@ bool is_protected_root(const std::string &p) {
          p == "/system" || p == "/system_ex" || p == "/dev";
 }
 
+bool is_protected_resolved_path(const std::string &p) {
+  if (is_protected_root(p))
+    return true;
+  if (p.empty() || p[0] != '/')
+    return true;
+  auto check_resolved = [&](const char *resolved, const std::string &suffix) {
+    std::string full = std::string(resolved) + suffix;
+    while (full.size() > 1 && full[0] == '/' && full[1] == '/')
+      full.erase(0, 1);
+    auto under = [&](const std::string &root) {
+      return full == root || full.rfind(root + "/", 0) == 0;
+    };
+    return is_protected_root(full) || under("/system") ||
+           under("/system_ex") || under("/dev");
+  };
+  std::string cur = p;
+  while (cur.size() > 1 && cur.back() == '/')
+    cur.pop_back();
+  std::string suffix;
+  char resolved[4096]{};
+  while (!cur.empty()) {
+    if (::realpath(cur.c_str(), resolved) != nullptr)
+      return check_resolved(resolved, suffix);
+    const size_t sl = cur.find_last_of('/');
+    if (sl == std::string::npos)
+      break;
+    suffix = cur.substr(sl) + suffix;
+    if (sl == 0) {
+      if (::realpath("/", resolved) != nullptr)
+        return check_resolved(resolved, suffix);
+      break;
+    }
+    cur.resize(sl);
+  }
+  return false;
+}
+
 using max::daemon::http::DlQueue;
 using max::daemon::http::DlQueueHooks;
 using max::daemon::http::DlQueueItem;
@@ -942,9 +979,18 @@ void handle_fs_list(int fd, std::string dir_path) {
   for (size_t i = 0; i < items.size(); ++i) {
     if (i > 0)
       json += ",";
+    const std::string full =
+        (dir_path == "/" ? "/" : dir_path + "/") + items[i].name;
+    const max::daemon::EntryTitleInfo tinfo =
+        max::daemon::resolve_entry_title_info(full, items[i].is_dir);
     json += "{\"name\":\"" + json_escape(items[i].name) + "\",\"dir\":" +
             (items[i].is_dir ? "true" : "false") +
-            ",\"size\":" + std::to_string(items[i].size) + "}";
+            ",\"size\":" + std::to_string(items[i].size);
+    if (!tinfo.title.empty())
+      json += ",\"title\":\"" + json_escape(tinfo.title) + "\"";
+    if (tinfo.has_icon)
+      json += ",\"has_icon\":true";
+    json += "}";
   }
   json += "]}";
   send_json(fd, 200, json);

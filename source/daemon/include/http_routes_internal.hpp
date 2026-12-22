@@ -36,6 +36,7 @@ void send_json(int fd, int status, const std::string &json);
 std::string sanitize_file_name(std::string raw);
 bool is_safe_segment(std::string_view s);
 bool is_protected_root(const std::string &p);
+bool is_protected_resolved_path(const std::string &p);
 void get_fs_space(const std::string &p, uint64_t &free_b, uint64_t &total_b);
 
 http::FsTaskQueue &fs_task_queue();

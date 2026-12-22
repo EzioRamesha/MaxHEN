@@ -93,6 +93,45 @@ using max::daemon::http::sanitize_pkg_name;
 using max::daemon::http::url_decode;
 using max::daemon::http::url_encode;
 
+namespace {
+
+struct UndoMoveEntry {
+  std::vector<std::pair<std::string, std::string>> pairs;
+  std::string label;
+};
+
+std::mutex g_fs_undo_mu;
+std::vector<UndoMoveEntry> g_fs_undo_stack;
+
+void record_fs_undo_moves(std::vector<std::pair<std::string, std::string>> pairs,
+                          const std::string &label) {
+  if (pairs.empty())
+    return;
+  std::lock_guard<std::mutex> lk(g_fs_undo_mu);
+  if (g_fs_undo_stack.size() >= 16)
+    g_fs_undo_stack.erase(g_fs_undo_stack.begin());
+  g_fs_undo_stack.push_back(UndoMoveEntry{std::move(pairs), label});
+}
+
+bool peek_fs_undo_move(UndoMoveEntry &out) {
+  std::lock_guard<std::mutex> lk(g_fs_undo_mu);
+  if (g_fs_undo_stack.empty())
+    return false;
+  out = g_fs_undo_stack.back();
+  return true;
+}
+
+bool pop_fs_undo_move(UndoMoveEntry &out) {
+  std::lock_guard<std::mutex> lk(g_fs_undo_mu);
+  if (g_fs_undo_stack.empty())
+    return false;
+  out = std::move(g_fs_undo_stack.back());
+  g_fs_undo_stack.pop_back();
+  return true;
+}
+
+} // namespace
+
 void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
   (void)api.register_route("GET", "/api/fs/stat_size", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
@@ -302,7 +341,7 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     bool bom = false;
     if (!extract_json_string(body, "path", fpath) ||
         !extract_json_string(body, "content", content) ||
-        !is_safe_abs_path(fpath) || is_protected_root(fpath)) {
+        !is_safe_abs_path(fpath) || is_protected_resolved_path(fpath)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path or payload\"}");
       return;
     }
@@ -367,7 +406,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
   [[maybe_unused]] const std::string_view path = rq.path;
   [[maybe_unused]] const std::string &body = rq.body;
     std::string dpath;
-    if (!extract_json_string(body, "path", dpath) || !is_safe_abs_path(dpath)) {
+    if (!extract_json_string(body, "path", dpath) || !is_safe_abs_path(dpath) ||
+        is_protected_resolved_path(dpath)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
       return;
     }
@@ -404,13 +444,14 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
       const std::string from = fc ? fc : "";
       const std::string to = tc ? tc : "";
       if (!is_safe_abs_path(from) ||
-          ((op == "delete" || op == "move") && is_protected_root(from))) {
+          ((op == "delete" || op == "move") && is_protected_resolved_path(from))) {
         cJSON_Delete(root);
         send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid source path\"}");
         return;
       }
       if (op != "delete") {
-        if (!is_safe_abs_path(to) || FsTaskQueue::is_same_or_subpath(from, to)) {
+        if (!is_safe_abs_path(to) || is_protected_resolved_path(to) ||
+            FsTaskQueue::is_same_or_subpath(from, to)) {
           cJSON_Delete(root);
           send_json(fd, 400,
                     "{\"ok\":false,\"message\":\"Invalid destination path\"}");
@@ -437,6 +478,12 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
 
+    std::vector<std::pair<std::string, std::string>> undo_pairs;
+    if (op == "move" && conflict != "overwrite") {
+      undo_pairs.reserve(items.size());
+      for (const auto &it : items)
+        undo_pairs.emplace_back(it.from, it.to);
+    }
     int http_st = 500;
     std::string start_err;
     FsTaskOp task_op = FsTaskOp::None;
@@ -447,6 +494,9 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
                 "{\"ok\":false,\"message\":\"" + json_escape(start_err) + "\"}");
       return;
     }
+    if (!undo_pairs.empty())
+      record_fs_undo_moves(std::move(undo_pairs),
+                           "Move " + std::to_string(undo_pairs.size()) + " item(s)");
     send_json(fd, 200, "{\"ok\":true}");
     return;
   });
@@ -457,7 +507,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     std::string from, to;
     if (!extract_json_string(body, "from", from) ||
         !extract_json_string(body, "to", to) || !is_safe_abs_path(from) ||
-        !is_safe_abs_path(to) || is_protected_root(from) ||
+        !is_safe_abs_path(to) || is_protected_resolved_path(from) ||
+        is_protected_resolved_path(to) ||
         FsTaskQueue::is_same_or_subpath(from, to)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
       return;
@@ -483,13 +534,82 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
       ok = fs_task_queue().copy_recursive(from, to, overwrite) && fs_task_queue().remove_recursive(from);
     }
     if (ok) {
-      if (!bak.empty())
+      if (!bak.empty()) {
         (void)fs_task_queue().remove_recursive(bak);
+      } else if (from != to) {
+        const size_t sl = to.find_last_of('/');
+        const std::string lbl =
+            "Rename to " + (sl == std::string::npos ? to : to.substr(sl + 1));
+        record_fs_undo_moves({{from, to}}, lbl);
+      }
     } else if (!bak.empty()) {
       (void)fs_task_queue().remove_recursive(to);
       (void)::rename(bak.c_str(), to.c_str());
     }
     send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/fs/undo", [](const HttpRequest &rq) {
+    if (fs_task_queue().snapshot().active) {
+      send_json(rq.fd, 409,
+                "{\"ok\":false,\"message\":\"Transfer in progress — wait before undoing\"}");
+      return;
+    }
+    UndoMoveEntry entry;
+    if (!peek_fs_undo_move(entry)) {
+      send_json(rq.fd, 404, "{\"ok\":false,\"message\":\"Nothing to undo\"}");
+      return;
+    }
+    for (auto it = entry.pairs.rbegin(); it != entry.pairs.rend(); ++it) {
+      const std::string &orig_from = it->first;
+      const std::string &orig_to = it->second;
+      if (!is_safe_abs_path(orig_from) || !is_safe_abs_path(orig_to) ||
+          is_protected_resolved_path(orig_from) ||
+          is_protected_resolved_path(orig_to)) {
+        send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid undo path\"}");
+        return;
+      }
+      if (!FsTaskQueue::path_exists(orig_to)) {
+        send_json(rq.fd, 404,
+                  "{\"ok\":false,\"message\":\"Cannot undo: moved item no longer exists\"}");
+        return;
+      }
+      if (FsTaskQueue::path_exists(orig_from)) {
+        send_json(rq.fd, 409,
+                  "{\"ok\":false,\"message\":\"Cannot undo: original path already exists\"}");
+        return;
+      }
+    }
+    if (!pop_fs_undo_move(entry)) {
+      send_json(rq.fd, 404, "{\"ok\":false,\"message\":\"Nothing to undo\"}");
+      return;
+    }
+    size_t undone = 0;
+    for (auto it = entry.pairs.rbegin(); it != entry.pairs.rend(); ++it) {
+      const std::string &orig_from = it->first;
+      const std::string &orig_to = it->second;
+      bool ok = (::rename(orig_to.c_str(), orig_from.c_str()) == 0);
+      if (!ok && errno == EXDEV) {
+        if (fs_task_queue().copy_recursive(orig_to, orig_from, false)) {
+          ok = fs_task_queue().remove_recursive(orig_to);
+        } else {
+          (void)fs_task_queue().remove_recursive(orig_from);
+        }
+      }
+      if (!ok) {
+        std::vector<std::pair<std::string, std::string>> remaining(
+            entry.pairs.begin(), it.base());
+        if (!remaining.empty())
+          record_fs_undo_moves(std::move(remaining), entry.label);
+        send_json(rq.fd, 500,
+                  "{\"ok\":false,\"message\":\"Undo move failed\"}");
+        return;
+      }
+      ++undone;
+    }
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"count\":" + std::to_string(undone) +
+                  ",\"label\":\"" + json_escape(entry.label) + "\"}");
     return;
   });
   (void)api.register_route("POST", "/api/fs/copy", [](const HttpRequest &rq) {
@@ -499,7 +619,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     std::string from, to;
     if (!extract_json_string(body, "from", from) ||
         !extract_json_string(body, "to", to) || !is_safe_abs_path(from) ||
-        !is_safe_abs_path(to) || FsTaskQueue::is_same_or_subpath(from, to)) {
+        !is_safe_abs_path(to) || is_protected_resolved_path(to) ||
+        FsTaskQueue::is_same_or_subpath(from, to)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
       return;
     }
@@ -520,7 +641,7 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
   [[maybe_unused]] const std::string &body = rq.body;
     std::string fpath;
     if (!extract_json_string(body, "path", fpath) ||
-        !is_safe_abs_path(fpath) || is_protected_root(fpath)) {
+        !is_safe_abs_path(fpath) || is_protected_resolved_path(fpath)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Refused protected path\"}");
       return;
     }
@@ -1077,7 +1198,7 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     bool recursive = false;
     if (!extract_json_string(rq.body, "path", fpath) ||
         !extract_json_string(rq.body, "mode", mode_str) ||
-        !is_safe_abs_path(fpath) || is_protected_root(fpath)) {
+        !is_safe_abs_path(fpath) || is_protected_resolved_path(fpath)) {
       send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid path or mode\"}");
       return;
     }

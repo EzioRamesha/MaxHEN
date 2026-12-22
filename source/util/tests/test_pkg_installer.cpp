@@ -259,6 +259,33 @@ int test_rejects_truncated_pkg_and_addon_filename(void) {
   TEST_ASSERT_STREQ("Test Game", pmeta.title.c_str());
   TEST_ASSERT_STREQ("01.000.000", pmeta.version.c_str());
 
+  const std::string game_dir = root + "/PPSA01234";
+  const std::string sce_dir = game_dir + "/sce_sys";
+  (void)::mkdir(game_dir.c_str(), 0755);
+  (void)::mkdir(sce_dir.c_str(), 0755);
+  {
+    FILE *fp = std::fopen((sce_dir + "/param.json").c_str(), "wb");
+    TEST_ASSERT_TRUE(fp != nullptr);
+    (void)std::fwrite(kParamJson, 1, sizeof(kParamJson) - 1, fp);
+    std::fclose(fp);
+    static constexpr uint8_t kTinyPng[12] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a,
+                                             0x1a, 0x0a, 0,   0,   0,    0};
+    FILE *ip = std::fopen((sce_dir + "/icon0.png").c_str(), "wb");
+    TEST_ASSERT_TRUE(ip != nullptr);
+    (void)std::fwrite(kTinyPng, 1, sizeof(kTinyPng), ip);
+    std::fclose(ip);
+  }
+  const auto info1 = max::daemon::resolve_entry_title_info(game_dir, true);
+  TEST_ASSERT_STREQ("Test Game", info1.title.c_str());
+  TEST_ASSERT_TRUE(info1.has_icon);
+  const auto info2 = max::daemon::resolve_entry_title_info(game_dir, true);
+  TEST_ASSERT_STREQ("Test Game", info2.title.c_str());
+  TEST_ASSERT_TRUE(info2.has_icon);
+
+  (void)::unlink((sce_dir + "/icon0.png").c_str());
+  (void)::unlink((sce_dir + "/param.json").c_str());
+  (void)::rmdir(sce_dir.c_str());
+  (void)::rmdir(game_dir.c_str());
   (void)::unlink(pkg_path.c_str());
   (void)::rmdir(app_dir.c_str());
   (void)::rmdir(root.c_str());

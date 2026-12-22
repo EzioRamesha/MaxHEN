@@ -7,9 +7,11 @@
 
 #include <cstring>
 #include <fcntl.h>
+#include <mutex>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <unordered_map>
 
 namespace max::daemon {
 namespace {
@@ -246,6 +248,121 @@ bool extract_pkg_icon_png(const std::string &pkg_path,
   }
   ::close(fd);
   return ok;
+}
+
+namespace {
+
+bool has_pkg_extension(const std::string &path) {
+  if (path.size() < 4)
+    return false;
+  const char *ext = path.c_str() + path.size() - 4;
+  return (ext[0] == '.' && (ext[1] == 'p' || ext[1] == 'P') &&
+          (ext[2] == 'k' || ext[2] == 'K') && (ext[3] == 'g' || ext[3] == 'G'));
+}
+
+bool read_small_file(const std::string &path, size_t max_bytes,
+                     std::vector<uint8_t> &out) {
+  out.clear();
+  const int fd = ::open(path.c_str(), O_RDONLY);
+  if (fd < 0)
+    return false;
+  struct stat st {};
+  bool ok = false;
+  if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 &&
+      static_cast<size_t>(st.st_size) <= max_bytes) {
+    out.resize(static_cast<size_t>(st.st_size));
+    ok = read_at_exact(fd, 0, out.data(), out.size());
+    if (!ok)
+      out.clear();
+  }
+  ::close(fd);
+  return ok;
+}
+
+EntryTitleInfo probe_entry_title_info(const std::string &abs_path, bool is_dir) {
+  EntryTitleInfo info{};
+  if (is_dir) {
+    std::vector<uint8_t> buf;
+    SfoMetadata meta{};
+    if (read_small_file(abs_path + "/sce_sys/param.json", 256u * 1024u, buf)) {
+      meta = parse_param_json_bytes(buf.data(), buf.size());
+    } else if (read_small_file(abs_path + "/sce_sys/param.sfo", 256u * 1024u,
+                               buf)) {
+      meta = parse_sfo_bytes(buf.data(), buf.size());
+    }
+    if (meta.valid)
+      info.title = meta.title;
+    struct stat ist {};
+    info.has_icon =
+        (::stat((abs_path + "/sce_sys/icon0.png").c_str(), &ist) == 0 &&
+         S_ISREG(ist.st_mode) && ist.st_size > 8) ||
+        (::stat((abs_path + "/icon0.png").c_str(), &ist) == 0 &&
+         S_ISREG(ist.st_mode) && ist.st_size > 8);
+    return info;
+  }
+  if (!has_pkg_extension(abs_path))
+    return info;
+  const int fd = ::open(abs_path.c_str(), O_RDONLY);
+  if (fd < 0)
+    return info;
+  struct stat st {};
+  PkgLocatedEntries loc{};
+  if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
+      locate_pkg_entries(fd, static_cast<uint64_t>(st.st_size), loc)) {
+    info.has_icon = (loc.icon_size >= 8);
+    if (loc.param_size > 0) {
+      std::vector<uint8_t> buf(loc.param_size);
+      if (read_at_exact(fd, loc.param_off, buf.data(), buf.size())) {
+        const SfoMetadata meta = loc.param_is_json
+                                     ? parse_param_json_bytes(buf.data(), buf.size())
+                                     : parse_sfo_bytes(buf.data(), buf.size());
+        if (meta.valid)
+          info.title = meta.title;
+      }
+    }
+  }
+  ::close(fd);
+  return info;
+}
+
+} // namespace
+
+EntryTitleInfo resolve_entry_title_info(const std::string &abs_path,
+                                        bool is_dir) {
+  if (abs_path.empty() || (!is_dir && !has_pkg_extension(abs_path)))
+    return {};
+
+  struct CachedEntry {
+    int64_t mtime_sec = 0;
+    uint64_t size = 0;
+    EntryTitleInfo info;
+  };
+  static std::mutex cache_mu;
+  static std::unordered_map<std::string, CachedEntry> cache;
+
+  struct stat st {};
+  if (::stat(abs_path.c_str(), &st) != 0)
+    return {};
+  const int64_t mtime_sec = static_cast<int64_t>(st.st_mtime);
+  const uint64_t sz = is_dir ? 0 : static_cast<uint64_t>(st.st_size);
+
+  {
+    std::lock_guard<std::mutex> lk(cache_mu);
+    auto it = cache.find(abs_path);
+    if (it != cache.end() && it->second.mtime_sec == mtime_sec &&
+        it->second.size == sz) {
+      return it->second.info;
+    }
+  }
+
+  EntryTitleInfo info = probe_entry_title_info(abs_path, is_dir);
+  {
+    std::lock_guard<std::mutex> lk(cache_mu);
+    if (cache.size() >= 512)
+      cache.clear();
+    cache[abs_path] = CachedEntry{mtime_sec, sz, info};
+  }
+  return info;
 }
 
 } // namespace max::daemon

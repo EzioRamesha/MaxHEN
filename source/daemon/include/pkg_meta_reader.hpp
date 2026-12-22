@@ -20,10 +20,17 @@ struct SfoMetadata {
   bool valid = false;
 };
 
+struct EntryTitleInfo {
+  std::string title;
+  bool has_icon = false;
+};
+
 SfoMetadata parse_sfo_bytes(const uint8_t *data, size_t len);
 SfoMetadata parse_param_json_bytes(const uint8_t *data, size_t len);
 SfoMetadata read_pkg_metadata_any(const std::string &pkg_path);
 bool extract_pkg_icon_png(const std::string &pkg_path,
                           std::vector<uint8_t> &out_png);
+EntryTitleInfo resolve_entry_title_info(const std::string &abs_path,
+                                        bool is_dir);
 
 } // namespace max::daemon
