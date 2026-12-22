@@ -11,6 +11,7 @@
 #include "toolbox_hero_ui.hpp"
 #include "shellui_audio.hpp"
 #include "overlay_runtime.hpp"
+#include "pkg_installer.hpp"
 #include "plugin_progress.hpp"
 #include "plugin_ui_bridge_client.hpp"
 #include "progress_dialog.hpp"

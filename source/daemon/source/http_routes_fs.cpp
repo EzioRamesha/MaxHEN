@@ -1302,7 +1302,7 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
         "Connection: close\r\n\r\n";
     if (!FsTaskQueue::write_all_fd(rq.fd, hdr, std::strlen(hdr)))
       return;
-    (void)stream_tar_to_fd(roots, rq.fd);
+    (void)http::stream_tar_to_fd(roots, rq.fd);
   });
 }
 

@@ -641,7 +641,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       auto extract_adapter = [](const std::string &arch, const std::string &dst,
                                 const std::string &pw, std::string &ex_err) {
         int ex_files = 0;
-        ArchiveProgress prog{
+        http::ArchiveProgress prog{
             [](uint64_t tb, uint64_t ti) { fs_task_queue().set_totals(tb, ti); },
             [](uint64_t db, uint64_t di) { fs_task_queue().add_progress(db, di); },
             [](const std::string &f) { fs_task_queue().set_current_file(f); },
@@ -674,6 +674,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       }
       fs_task_queue().add_progress(0, 1);
       if (auto_install) {
+#if !defined(__ORBIS__) && !defined(PS4)
         fs_task_queue().set_current_file("Installing PKG on PS5...");
         std::string ierr;
         if (!max::daemon::install_pkg_to_ps5(opts.output_path,
@@ -681,6 +682,10 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
           err = ierr.empty() ? "PKG built, but PS5 install failed" : ierr;
           return false;
         }
+#else
+        err = "Auto-install after PS5 FPKG build is PS5-only";
+        return false;
+#endif
       }
       return true;
     };

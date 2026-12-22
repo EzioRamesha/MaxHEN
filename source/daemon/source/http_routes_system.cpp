@@ -408,7 +408,16 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
         const char *arc_name = base ? (base + 1) : p;
         if (std::strcmp(arc_name, "config.ini") == 0) {
           std::string raw;
-          if (read_file_text(p, raw, 256 * 1024)) {
+          const int cfd = ::open(p, O_RDONLY);
+          if (cfd >= 0) {
+            char cbuf[4096];
+            ssize_t nr = 0;
+            while (raw.size() < 256 * 1024 && (nr = ::read(cfd, cbuf, sizeof(cbuf))) > 0) {
+              raw.append(cbuf, static_cast<size_t>(nr));
+            }
+            ::close(cfd);
+          }
+          if (!raw.empty()) {
             std::string redacted;
             redacted.reserve(raw.size());
             size_t ls = 0;
