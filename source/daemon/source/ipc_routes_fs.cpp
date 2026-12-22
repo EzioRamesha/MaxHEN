@@ -49,25 +49,26 @@ Reply handle_remount_folder(const RequestContext &ctx) {
   if (if_exists(json_path.c_str())) {
     LOG_DEBUG("param.json exists, trying to unmount");
     int retries = 0;
-    do {
+    while (unmount(dest.c_str(), 0) < 0) {
       if (retries == 0) {
         LOG_DEBUG("unmounting before remount");
       } else {
         LOG_ERROR("retrying attempt unmounting %d | prev. error %s", retries,
                   strerror(errno));
       }
-      if (retries >= 20) {
+      if (errno != EBUSY || retries >= 15) {
         max_notify(true, "notify.fs.unmount", strerror(errno));
         return Reply::failed("unmount retry limit exceeded");
       }
       ++retries;
-    } while (unmount(dest.c_str(), MNT_FORCE) < 0);
+      usleep(100000);
+    }
   }
 
-  if (!remount(src.c_str(), dest.c_str(), MNT_FORCE)) {
+  if (!remount(src.c_str(), dest.c_str(), 0)) {
     if (errno == EBADF || errno == EPERM || errno == EIO) {
       LOG_DEBUG("remount failed, trying to unmount first");
-      unmount(dest.c_str(), MNT_FORCE);
+      unmount(dest.c_str(), 0);
     }
     if (!remount(src.c_str(), dest.c_str(), MNT_UPDATE)) {
       max_notify(true, "notify.fs.remount", strerror(errno), src.c_str());

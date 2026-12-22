@@ -52,24 +52,40 @@ FanWriteResult write_icc_fan_threshold(int temp) {
   // Syscon expects a 28-byte GET-modify-SET so internal PID/ramp bytes are
   // preserved. On PS5, fall back to the 10-byte write if GET fails.
   uint8_t data[28] = {};
-  if (ioctl(fd, kFanGetIoctl, data) == 0) {
-    if (data[5] == static_cast<uint8_t>(temp)) {
+  if (ioctl(fd, kFanGetIoctl, data) == 0 && data[0] == 0 && data[1] == 0) {
+    const uint32_t cur_c256 =
+        static_cast<uint32_t>(data[4]) |
+        (static_cast<uint32_t>(data[5]) << 8) |
+        (static_cast<uint32_t>(data[6]) << 16) |
+        (static_cast<uint32_t>(data[7]) << 24);
+    const uint32_t target_c256 = static_cast<uint32_t>(temp) * 256u;
+    if (cur_c256 == target_c256) {
       close(fd);
       return FanWriteResult::Ok;
     }
+    data[4] = 0;
     data[5] = static_cast<uint8_t>(temp);
+    data[6] = 0;
+    data[7] = 0;
     const int rc = ioctl(fd, kFanSetIoctl, data);
     const int ioctl_err = errno;
-    if (rc < 0) {
+    if (rc < 0 || data[0] != 0 || data[1] != 0) {
       close(fd);
-      errno = ioctl_err;
+      errno = (rc < 0) ? ioctl_err : EIO;
       return FanWriteResult::IoctlFailed;
     }
     uint8_t verify[28] = {};
-    if (ioctl(fd, kFanGetIoctl, verify) == 0 &&
-        verify[5] != static_cast<uint8_t>(temp)) {
-      LOG_WARN("fan: readback mismatch (wrote=%d got=%d)", temp,
-               static_cast<int>(verify[5]));
+    if (ioctl(fd, kFanGetIoctl, verify) == 0 && verify[0] == 0 &&
+        verify[1] == 0) {
+      const uint32_t ver_c256 =
+          static_cast<uint32_t>(verify[4]) |
+          (static_cast<uint32_t>(verify[5]) << 8) |
+          (static_cast<uint32_t>(verify[6]) << 16) |
+          (static_cast<uint32_t>(verify[7]) << 24);
+      if (ver_c256 != target_c256) {
+        LOG_WARN("fan: readback mismatch (wrote=%d got=%.2f)", temp,
+                 static_cast<double>(ver_c256) / 256.0);
+      }
     }
     close(fd);
     return FanWriteResult::Ok;
@@ -249,6 +265,11 @@ int compute_ps4_adaptive_threshold(const max::Settings &cfg,
 #endif
 
 int compute_target_threshold(const max::Settings &cfg, FanMaintainer *self) {
+  const int live_temp = read_console_temp_c();
+  if (live_temp >= 88) {
+    // Hard thermal safety ceiling (>88 C): force maximum cooling regardless of curve.
+    return max::clamp_fan_threshold(60);
+  }
   const int prev_threshold = self ? self->held_threshold : -1;
   if (!cfg.fan_curve_enabled) {
 #if defined(__ORBIS__) || defined(PS4)

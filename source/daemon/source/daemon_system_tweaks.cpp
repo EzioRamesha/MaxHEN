@@ -121,8 +121,22 @@ bool resolve_sysentvec(intptr_t &out_ps5, intptr_t &out_ps4) noexcept {
     return true;
   case 0x13000000u:
   case 0x13200000u:
-    out_ps5 = KERNEL_ADDRESS_DATA_BASE + 0xddd8a8;
-    out_ps4 = KERNEL_ADDRESS_DATA_BASE + 0xddda20;
+    out_ps5 = KERNEL_ADDRESS_DATA_BASE + 0xddd8b8;
+    out_ps4 = KERNEL_ADDRESS_DATA_BASE + 0xddda30;
+    return true;
+  case 0x13400000u:
+  case 0x13420000u:
+  case 0x13600000u:
+    out_ps5 = KERNEL_ADDRESS_DATA_BASE + 0xddd8f8;
+    out_ps4 = KERNEL_ADDRESS_DATA_BASE + 0xddda70;
+    return true;
+  case 0x14000000u:
+  case 0x14100000u:
+  case 0x14200000u:
+  case 0x14220000u:
+  case 0x14230000u:
+    out_ps5 = KERNEL_ADDRESS_DATA_BASE + 0xdeddb8;
+    out_ps4 = KERNEL_ADDRESS_DATA_BASE + 0xdedf48;
     return true;
   default:
     return false;
@@ -172,28 +186,86 @@ bool toggle_kstuff(int option, std::string &msg_out) noexcept {
     msg_out = "Unsupported firmware for kstuff toggle";
     return false;
   }
-  auto flip = [](intptr_t addr) -> bool {
+  auto flip = [](intptr_t addr, int desired_paused, bool &en_out) -> bool {
     const uint16_t cur = static_cast<uint16_t>(kernel_getshort(addr + 14));
-    const uint16_t next = (cur == 0xffffu) ? 0xdeb7u : 0xffffu;
-    kernel_setshort(addr + 14, next);
-    return next == 0xffffu;
+    if (cur != 0xffffu && cur != 0xdeb7u)
+      return false;
+    uint16_t next = cur;
+    if (desired_paused < 0) {
+      next = (cur == 0xffffu) ? 0xdeb7u : 0xffffu;
+    } else {
+      next = desired_paused ? 0xffffu : 0xdeb7u;
+    }
+    if (next != cur)
+      kernel_setshort(addr + 14, next);
+    en_out = (next == 0xdeb7u);
+    return true;
   };
+  bool en5 = false, en4 = false;
   if (option == 1) {
-    const bool en = flip(sv5);
-    g_kstuff_ps5_paused.store(!en, std::memory_order_release);
-    msg_out = en ? "kstuff PS5 enabled" : "kstuff PS5 paused";
+    if (!flip(sv5, -1, en5)) {
+      msg_out = "Unexpected sysentvec sentinel (kstuff not active?)";
+      return false;
+    }
+    g_kstuff_ps5_paused.store(!en5, std::memory_order_release);
+    msg_out = en5 ? "kstuff PS5 enabled" : "kstuff PS5 paused";
   } else if (option == 2) {
-    const bool en = flip(sv4);
-    g_kstuff_ps4_paused.store(!en, std::memory_order_release);
-    msg_out = en ? "kstuff PS4 enabled" : "kstuff PS4 paused";
+    if (!flip(sv4, -1, en4)) {
+      msg_out = "Unexpected sysentvec sentinel (kstuff not active?)";
+      return false;
+    }
+    g_kstuff_ps4_paused.store(!en4, std::memory_order_release);
+    msg_out = en4 ? "kstuff PS4 enabled" : "kstuff PS4 paused";
   } else {
-    const bool en5 = flip(sv5);
-    const bool en4 = flip(sv4);
+    if (!flip(sv5, -1, en5) || !flip(sv4, -1, en4)) {
+      msg_out = "Unexpected sysentvec sentinel (kstuff not active?)";
+      return false;
+    }
     g_kstuff_ps5_paused.store(!en5, std::memory_order_release);
     g_kstuff_ps4_paused.store(!en4, std::memory_order_release);
     msg_out = (en5 && en4) ? "kstuff PS5+PS4 enabled" : "kstuff PS5+PS4 paused";
   }
   LOG_INFO("[tweaks] %s", msg_out.c_str());
+  return true;
+#endif
+}
+
+bool set_kstuff_paused(bool paused, int option, std::string &msg_out) noexcept {
+  std::lock_guard<std::mutex> lk(g_mu);
+#if defined(MAX_HOST_TEST) || defined(__ORBIS__) || defined(PS4)
+  (void)paused;
+  (void)option;
+  msg_out = "Kstuff toggle is PS5-only";
+  return false;
+#else
+  intptr_t sv5 = 0, sv4 = 0;
+  if (!resolve_sysentvec(sv5, sv4)) {
+    msg_out = "Unsupported firmware for kstuff toggle";
+    return false;
+  }
+  auto set_one = [paused](intptr_t addr) -> bool {
+    const uint16_t cur = static_cast<uint16_t>(kernel_getshort(addr + 14));
+    if (cur != 0xffffu && cur != 0xdeb7u)
+      return false;
+    const uint16_t next = paused ? 0xffffu : 0xdeb7u;
+    if (next != cur)
+      kernel_setshort(addr + 14, next);
+    return true;
+  };
+  if ((option == 1 || option == 3) && !set_one(sv5)) {
+    msg_out = "Unexpected PS5 sysentvec sentinel";
+    return false;
+  }
+  if ((option == 2 || option == 3) && !set_one(sv4)) {
+    msg_out = "Unexpected PS4 sysentvec sentinel";
+    return false;
+  }
+  if (option == 1 || option == 3)
+    g_kstuff_ps5_paused.store(paused, std::memory_order_release);
+  if (option == 2 || option == 3)
+    g_kstuff_ps4_paused.store(paused, std::memory_order_release);
+  msg_out = paused ? "kstuff paused" : "kstuff enabled";
+  LOG_INFO("[tweaks] %s (opt=%d)", msg_out.c_str(), option);
   return true;
 #endif
 }

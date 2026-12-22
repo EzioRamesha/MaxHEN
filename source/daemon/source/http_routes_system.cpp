@@ -1281,6 +1281,53 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
           }
         }
       }
+    } else if (auto *hc = max::daemon::gdrive::default_curl_http_client()) {
+      max::daemon::gdrive::HttpResponse presp;
+      if (hc->request("GET", portal, "", "", "", presp) &&
+          presp.status >= 200 && presp.status < 300 && !presp.body.empty()) {
+        std::string api_key;
+        auto find_key = [&](const char *prefix, char quote) {
+          const size_t p = presp.body.find(prefix);
+          if (p == std::string::npos) return;
+          const size_t s = p + std::strlen(prefix);
+          const size_t e = presp.body.find(quote, s);
+          if (e != std::string::npos && e > s && e - s < 128)
+            api_key = presp.body.substr(s, e - s);
+        };
+        find_key("data-key=\"", '"');
+        if (api_key.empty()) find_key("'key': '", '\'');
+        if (!api_key.empty()) {
+          max::daemon::gdrive::HttpResponse lresp;
+          const std::string body =
+              "{\"titleid\":\"" + tid + "\",\"key\":\"" + api_key + "\"}";
+          if (hc->request("POST", "https://prosperopatches.com/api/internal/loadpatches",
+                          "", "application/x-www-form-urlencoded; charset=UTF-8",
+                          body, lresp) &&
+              lresp.status >= 200 && lresp.status < 300 &&
+              lresp.body.find("\"success\"") != std::string::npos) {
+            size_t cur = 0;
+            while (patch_count < 8 &&
+                   (cur = lresp.body.find("\"is_latest\"", cur)) != std::string::npos) {
+              const size_t nxt = lresp.body.find("\"is_latest\"", cur + 1);
+              const std::string entry = lresp.body.substr(
+                  cur, (nxt == std::string::npos) ? std::string::npos : (nxt - cur));
+              cur = (nxt == std::string::npos) ? lresp.body.size() : nxt;
+              std::string ver, fw, sz;
+              if (!extract_json_string(entry, "content_ver", ver) || ver.empty())
+                (void)extract_json_string(entry, "version", ver);
+              (void)extract_json_string(entry, "required_firmware", fw);
+              (void)extract_json_string(entry, "filesize", sz);
+              if (ver.empty()) continue;
+              if (patch_count > 0) patches_json += ",";
+              patches_json += "{\"version\":\"" + json_escape(ver) +
+                              "\",\"system_ver\":\"" + json_escape(fw) +
+                              "\",\"size\":\"" + json_escape(sz) +
+                              "\",\"url\":\"\",\"manifest_url\":\"\"}";
+              ++patch_count;
+            }
+          }
+        }
+      }
     }
     patches_json += "]";
     send_json(rq.fd, 200,

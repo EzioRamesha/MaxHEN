@@ -231,6 +231,20 @@ public:
 #if defined(__ORBIS__) || defined(PS4)
     return pt_copyin(pid, buf, static_cast<intptr_t>(addr), len);
 #else
+    if ((addr & 0xFFu) == 0xFFu && len > 0 && buf != nullptr) {
+      // Work around mdbg_copyin failure when target VA ends in 0xFF:
+      // shift back 1 byte, preserve leading byte, write, and readback-verify.
+      std::vector<uint8_t> prefixed(len + 1);
+      if (mdbg_copyout(pid, static_cast<intptr_t>(addr - 1), prefixed.data(), 1) != 0)
+        return -1;
+      std::memcpy(prefixed.data() + 1, buf, len);
+      if (mdbg_copyin(pid, prefixed.data(), static_cast<intptr_t>(addr - 1), len + 1) != 0)
+        return -1;
+      std::vector<uint8_t> verify(len + 1);
+      if (mdbg_copyout(pid, static_cast<intptr_t>(addr - 1), verify.data(), len + 1) != 0)
+        return -1;
+      return (std::memcmp(prefixed.data(), verify.data(), len + 1) == 0) ? 0 : -1;
+    }
     return mdbg_copyin(pid, buf, static_cast<intptr_t>(addr), len);
 #endif
   }

@@ -749,7 +749,7 @@ elfldr_spawn(int stdio, char* const argv[], uint8_t* elf, size_t payload_size) {
     pt_detach(pid, SIGKILL);
     return -1;
   }
-  brkpoint += 58;
+  brkpoint += (kernel_get_fw_version() < 0x14000000) ? 58 : 63;
 
   if(kernel_mprotect(pid, brkpoint, PAGE_SIZE,
                      PROT_READ | PROT_WRITE | PROT_EXEC)) {

@@ -190,6 +190,18 @@ bool write_proc_mem(pid_t pid, uintptr_t va, const void *src, size_t len) {
     return true;
   if (max_proc_copyin(pid, va, src, len) == 0)
     return true;
+  if ((va & 0xFFu) == 0xFFu && src != nullptr) {
+    std::vector<uint8_t> prefixed(len + 1);
+    if (mdbg_copyout(pid, static_cast<intptr_t>(va - 1), prefixed.data(), 1) != 0)
+      return false;
+    std::memcpy(prefixed.data() + 1, src, len);
+    if (mdbg_copyin(pid, prefixed.data(), static_cast<intptr_t>(va - 1), len + 1) != 0)
+      return false;
+    std::vector<uint8_t> verify(len + 1);
+    if (mdbg_copyout(pid, static_cast<intptr_t>(va - 1), verify.data(), len + 1) != 0)
+      return false;
+    return std::memcmp(prefixed.data(), verify.data(), len + 1) == 0;
+  }
   return mdbg_copyin(pid, src, static_cast<intptr_t>(va), len) == 0;
 }
 
