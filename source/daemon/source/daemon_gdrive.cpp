@@ -323,6 +323,17 @@ bool ensure_access_token(std::string &out_token, std::string &out_err) {
   const std::string err_field = max_cjson::string_item(root, "error", "");
   cJSON_Delete(root);
   if (code != 200 || new_tok.empty()) {
+    if (err_field == "invalid_grant") {
+      std::lock_guard<std::mutex> lk(g_drive.mu);
+      g_drive.access_token.clear();
+      g_drive.refresh_token.clear();
+      g_drive.expires_at = 0;
+      g_drive.last_error =
+          "Google session expired (invalid_grant) — please sign in again";
+      (void)save_tokens_locked();
+      out_err = g_drive.last_error;
+      return false;
+    }
     out_err = err_field.empty() ? ("Token refresh HTTP " + std::to_string(code))
                                 : ("Token refresh: " + err_field);
     return false;
