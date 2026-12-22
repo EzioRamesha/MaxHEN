@@ -55,6 +55,7 @@ intptr_t pt_mmap(pid_t pid, intptr_t addr, size_t len, int prot, int flags,
 int pt_msync(pid_t, intptr_t addr, size_t len, int flags);
 int pt_munmap(pid_t pid, intptr_t addr, size_t len);
 int pt_mprotect(pid_t pid, intptr_t addr, size_t len, int prot);
+int pt_mlock(pid_t pid, intptr_t addr, size_t len);
 
 int pt_socket(pid_t pid, int domain, int type, int protocol);
 int pt_setsockopt(pid_t pid, int fd, int level, int optname, intptr_t optval,

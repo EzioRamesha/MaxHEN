@@ -4,6 +4,7 @@
  */
 #include "game_profiles.hpp"
 #include "daemon_mem_scan.hpp"
+#include "daemon_system_tweaks.hpp"
 #include "globalconf.hpp"
 #include "save_data_store.hpp"
 
@@ -255,6 +256,7 @@ void on_game_started(const std::string &title_id) {
   g_active_tid = title_id;
   g_active_start = std::time(nullptr);
   sync_save_vault_tid_impl(title_id, true);
+  max::daemon::tweaks::on_game_started_kstuff(title_id);
 
   if (g_saved.active && g_saved.title_id != title_id)
     restore_locked();
@@ -277,6 +279,7 @@ void on_game_exited(const std::string &title_id) {
     tid = title_id.empty() ? g_active_tid : title_id;
     flush_active_playtime_locked();
     max::daemon::mem_scan::clear_freezes();
+    max::daemon::tweaks::on_game_exited_kstuff();
     if (g_saved.active &&
         (title_id.empty() || g_saved.title_id == title_id)) {
       restore_locked();

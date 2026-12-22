@@ -559,6 +559,12 @@ pt_mprotect(pid_t pid, intptr_t addr, size_t len, int prot) {
 
 
 int
+pt_mlock(pid_t pid, intptr_t addr, size_t len) {
+  return pt_syscall(pid, SYS_mlock, addr, len);
+}
+
+
+int
 pt_socket(pid_t pid, int domain, int type, int protocol) {
   return (int)pt_syscall(pid, SYS_socket, domain, type, protocol);
 }

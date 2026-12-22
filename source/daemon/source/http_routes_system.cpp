@@ -1181,6 +1181,14 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                   ",\"message\":\"" + json_escape(msg) + "\"}");
     return;
   });
+  (void)api.register_route("POST", "/api/system/kstuff_auto_pause", [](const HttpRequest &rq) {
+    bool en = true;
+    (void)extract_json_bool(rq.body, "enabled", en);
+    max::daemon::tweaks::set_kstuff_auto_pause(en);
+    send_json(rq.fd, 200,
+              std::string("{\"ok\":true,\"enabled\":") + (en ? "true" : "false") + "}");
+    return;
+  });
   (void)api.register_route("POST", "/api/system/fw_spoof", [](const HttpRequest &rq) {
     std::string msg;
     const bool ok = max::daemon::tweaks::apply_fw_spoof_9999(msg);

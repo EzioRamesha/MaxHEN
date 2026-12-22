@@ -13,6 +13,8 @@
 #include <cstring>
 #include <mutex>
 #include <sys/sysctl.h>
+#include <thread>
+#include <unistd.h>
 #include <vector>
 
 #if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
@@ -25,6 +27,9 @@ namespace {
 std::mutex g_mu;
 std::atomic<bool> g_kstuff_ps5_paused{false};
 std::atomic<bool> g_kstuff_ps4_paused{false};
+std::atomic<bool> g_kstuff_auto_pause{false};
+std::atomic<int> g_kstuff_auto_paused_opt{0};
+std::atomic<uint64_t> g_kstuff_launch_gen{0};
 std::atomic<bool> g_fw_spoofed{false};
 std::atomic<bool> g_hush_active{false};
 
@@ -393,6 +398,11 @@ bool set_hush_recording(bool disable_recording, std::string &msg_out) noexcept {
   }
   for (intptr_t slot : slots) {
     (void)kernel_proc_copyin(pid, &gadget, slot, sizeof(gadget));
+    intptr_t verify = 0;
+    if (kernel_proc_copyout(pid, slot, &verify, sizeof(verify)) == 0 &&
+        verify != gadget) {
+      LOG_WARN("[tweaks] hush readback mismatch at 0x%lx", static_cast<unsigned long>(slot));
+    }
   }
   g_hush.pid = pid;
   g_hush.real_fn = real_fn;
@@ -409,9 +419,42 @@ TweaksStatus status() noexcept {
   TweaksStatus st{};
   st.kstuff_ps5_paused = g_kstuff_ps5_paused.load(std::memory_order_acquire);
   st.kstuff_ps4_paused = g_kstuff_ps4_paused.load(std::memory_order_acquire);
+  st.kstuff_auto_pause = g_kstuff_auto_pause.load(std::memory_order_acquire);
   st.fw_spoofed = g_fw_spoofed.load(std::memory_order_acquire);
   st.hush_active = g_hush_active.load(std::memory_order_acquire);
   return st;
+}
+
+void set_kstuff_auto_pause(bool enabled) noexcept {
+  g_kstuff_auto_pause.store(enabled, std::memory_order_release);
+  LOG_INFO("[tweaks] kstuff auto-pause on game launch: %s", enabled ? "ON" : "OFF");
+}
+
+void on_game_started_kstuff(const std::string &title_id) noexcept {
+  const uint64_t gen = g_kstuff_launch_gen.fetch_add(1, std::memory_order_acq_rel) + 1;
+  if (!g_kstuff_auto_pause.load(std::memory_order_acquire))
+    return;
+  const int opt = (title_id.rfind("CUSA", 0) == 0) ? 2 : 1;
+  std::thread([gen, opt]() {
+    ::sleep(2);
+    if (g_kstuff_launch_gen.load(std::memory_order_acquire) != gen)
+      return;
+    if (!g_kstuff_auto_pause.load(std::memory_order_acquire))
+      return;
+    std::string msg;
+    if (set_kstuff_paused(true, opt, msg)) {
+      g_kstuff_auto_paused_opt.store(opt, std::memory_order_release);
+    }
+  }).detach();
+}
+
+void on_game_exited_kstuff() noexcept {
+  g_kstuff_launch_gen.fetch_add(1, std::memory_order_acq_rel);
+  const int opt = g_kstuff_auto_paused_opt.exchange(0, std::memory_order_acq_rel);
+  if (opt != 0) {
+    std::string msg;
+    (void)set_kstuff_paused(false, opt, msg);
+  }
 }
 
 } // namespace max::daemon::tweaks

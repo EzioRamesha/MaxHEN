@@ -165,6 +165,17 @@ int ps5_copyin(pid_t pid, const void *buf, intptr_t addr, size_t len, void *) {
 }
 
 int ps5_mprotect_rwx(pid_t pid, uint64_t addr, size_t len, void *) {
+#if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
+  if (kernel_get_fw_version() >= 0x8400000u && len > 0) {
+    // FW 8.40+ physical-mapping hook writes do not dirty file-backed VM pages;
+    // lock 16 KiB pages so pageout cannot reload original signed instructions.
+    constexpr uint64_t kPage = 0x4000ULL;
+    const uint64_t base = addr & ~(kPage - 1ULL);
+    const uint64_t end = (addr + len + kPage - 1ULL) & ~(kPage - 1ULL);
+    if (end > base)
+      (void)pt_mlock(pid, static_cast<intptr_t>(base), static_cast<size_t>(end - base));
+  }
+#endif
   return kernel_mprotect(pid, addr, len, PROT_READ | PROT_WRITE | PROT_EXEC);
 }
 
