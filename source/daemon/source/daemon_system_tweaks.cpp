@@ -12,13 +12,13 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
-#include <sys/sysctl.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
 
 #if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
 #include <ps5/kernel.h>
+#include <sys/sysctl.h>
 #endif
 
 namespace max::daemon::tweaks {
