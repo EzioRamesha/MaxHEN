@@ -680,8 +680,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
         ireq.path = opts.output_path;
         ireq.force = true;
         const auto ires = max::daemon::install_pkg(ireq);
-        if (!ires.ok()) {
-          err = ires.error.empty() ? "PKG built, but PS5 install failed" : ires.error;
+        if (ires.status != max::daemon::PkgInstallStatus::Started) {
+          err = ires.message.empty() ? "PKG built, but PS5 install failed" : ires.message;
           return false;
         }
         max::daemon::schedule_post_install_cleanup(ires, delete_after_install);

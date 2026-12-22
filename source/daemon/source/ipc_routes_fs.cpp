@@ -18,6 +18,7 @@
 #include <string>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 bool copy_recursive(const char *source, const char *destination);
 bool copy_file(const char *source, const char *destination);
@@ -199,15 +200,10 @@ Reply handle_install_pkg(const RequestContext &ctx) {
   return Reply::failed("install failed");
 }
 
-Reply handle_browser_fullscreen(const std::string &payload) {
-  cJSON *root = cJSON_Parse(payload.c_str());
+Reply handle_browser_fullscreen(const RequestContext &ctx) {
   std::string action = "apply";
-  if (root) {
-    if (const cJSON *a = cJSON_GetObjectItemCaseSensitive(root, "action");
-        cJSON_IsString(a) && a->valuestring) {
-      action = a->valuestring;
-    }
-    cJSON_Delete(root);
+  if (const char *a = max_cjson::string_item(ctx.json, "action"); a && *a) {
+    action = a;
   }
   if (action != "apply" && action != "restore" && action != "status") {
     return Reply::failed("action must be apply, restore, or status");
