@@ -445,6 +445,7 @@ extern int (*sceKernelGetSocClock)(uint32_t* out_raw_domains);
 extern int (*sceKernelGetSocPowerConsumption)(void* out_raw);
 extern int (*sceKernelGetCpuCoreClock)(int* out_mhz_per_core);
 extern long (*sceKernelGetCpuFrequency)(void);
+extern int (*sceKernelConvertUtcToLocaltime)(time_t utc, time_t* local, void* tz, int* dst);
 extern  int (*sceKernelJitCreateSharedMemory)(int flags, size_t size, int protection, int *destinationHandle);
 extern  int (*sceKernelJitCreateAliasOfSharedMemory)(int handle, int protection, int *destinationHandle);
 extern  int (*sceKernelJitMapSharedMemory)(int handle, int protection, void **destination);

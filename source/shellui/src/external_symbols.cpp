@@ -33,6 +33,7 @@ int (*sceKernelGetSocClock)(uint32_t* out_raw_domains) = nullptr;
 int (*sceKernelGetSocPowerConsumption)(void* out_raw) = nullptr;
 int (*sceKernelGetCpuCoreClock)(int* out_mhz_per_core) = nullptr;
 long (*sceKernelGetCpuFrequency)(void) = nullptr;
+int (*sceKernelConvertUtcToLocaltime)(time_t utc, time_t* local, void* tz, int* dst) = nullptr;
 int (*sceKernelMprotect)(void* addr, size_t len, int prot) = nullptr;
 int (*sceKernelDebugOutText)(int DBG_CHANNEL, const char* text) = nullptr;
 int (*sceKernelMkdir)( const char* path,int mode) = nullptr;

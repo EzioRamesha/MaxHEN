@@ -212,6 +212,7 @@ bool resolve_native_symbols(pid_t pid) {
   KERNEL_DLSYM(libkernelsys, sceKernelGetSocPowerConsumption);
   KERNEL_DLSYM(libkernelsys, sceKernelGetCpuCoreClock);
   KERNEL_DLSYM(libkernelsys, sceKernelGetCpuFrequency);
+  KERNEL_DLSYM(libkernelsys, sceKernelConvertUtcToLocaltime);
 
   /* libmax_platform must not CALL sceKernelSendNotificationRequest by name —
    * here that symbol is a dlsym'd *function pointer*. Register a trampoline. */

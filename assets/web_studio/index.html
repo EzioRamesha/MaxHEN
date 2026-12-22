@@ -1252,7 +1252,8 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         </span>
       </h2>
       <div style="text-align:center;background:#050811;border-radius:12px;padding:10px;border:1px solid var(--border)">
-        <img id="screenImg" src="" alt="Latest PS5 capture will appear here" style="max-width:100%;max-height:70vh;border-radius:8px">
+        <div id="screenEmpty" class="sub" style="padding:24px 12px">No PS5 capture yet — click <b>Refresh</b> or start <b>Live Broadcast Stream</b> above.</div>
+        <img id="screenImg" src="" alt="Latest PS5 capture" class="hidden" style="max-width:100%;max-height:70vh;border-radius:8px">
       </div>
       <div class="row" style="margin-top:12px;justify-content:space-between">
         <span class="sub">📱 Scan QR on phone to open MaxHEN Studio:</span>
@@ -1635,8 +1636,13 @@ function applyPrefs(){
   document.querySelectorAll(".theme-card").forEach(s=>s.classList.toggle("active",s.dataset.t===th));
 }
 $("quickTheme").onchange=()=>{const t=$("quickTheme").value;localStorage.setItem("oh_theme",t);applyPrefs();};
-let screenTm=null;
-function screenLoad(){$("screenImg").src="/api/screen/latest?t="+Date.now();}
+let screenTm=null,pbsPollTm=null;
+function screenLoad(){
+  const img=$("screenImg"),emp=$("screenEmpty");
+  img.onload=()=>{img.classList.remove("hidden");if(emp)emp.classList.add("hidden");};
+  img.onerror=()=>{img.classList.add("hidden");if(emp)emp.classList.remove("hidden");};
+  img.src="/api/screen/latest?t="+Date.now();
+}
 function updatePbsUi(d){
   if(!$("pbsStat"))return;
   const active=!!(d&&d.pbsActive), running=!!(d&&d.pbsRunning);
@@ -1659,6 +1665,11 @@ function updatePbsUi(d){
   }else{
     wrap.classList.add("hidden");
     if(fr.src!=="about:blank")fr.src="about:blank";
+  }
+  if(running&&!active){
+    if(!pbsPollTm)pbsPollTm=setTimeout(()=>{pbsPollTm=null;refresh();},1200);
+  }else if(pbsPollTm){
+    clearTimeout(pbsPollTm);pbsPollTm=null;
   }
 }
 $("pbsToggleBtn").onclick=async()=>{

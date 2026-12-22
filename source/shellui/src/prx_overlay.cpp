@@ -704,11 +704,27 @@ void OnRender_Hook(MonoObject *instance) {
           now = std::time(nullptr);
         }
         struct tm tm_now {};
-        bool have_tm = (::localtime_r(&now, &tm_now) != nullptr);
-        if (have_tm && tm_now.tm_gmtoff == 0 && tz.tz_minuteswest != 0) {
-          const std::time_t local_sec =
-              now - static_cast<std::time_t>(tz.tz_minuteswest) * 60;
-          have_tm = (::gmtime_r(&local_sec, &tm_now) != nullptr);
+        bool have_tm = false;
+        if (sceKernelConvertUtcToLocaltime) {
+          std::time_t local_sec = 0;
+          struct {
+            int tz_minuteswest;
+            int tz_dsttime;
+            int pad[2];
+          } k_tz{};
+          int k_dst = 0;
+          if (sceKernelConvertUtcToLocaltime(now, &local_sec, &k_tz, &k_dst) ==
+              0) {
+            have_tm = (::gmtime_r(&local_sec, &tm_now) != nullptr);
+          }
+        }
+        if (!have_tm) {
+          have_tm = (::localtime_r(&now, &tm_now) != nullptr);
+          if (have_tm && tm_now.tm_gmtoff == 0 && tz.tz_minuteswest != 0) {
+            const std::time_t local_sec =
+                now - static_cast<std::time_t>(tz.tz_minuteswest) * 60;
+            have_tm = (::gmtime_r(&local_sec, &tm_now) != nullptr);
+          }
         }
         if (have_tm) {
           std::snprintf(g_overlay.time_str, sizeof(g_overlay.time_str),
