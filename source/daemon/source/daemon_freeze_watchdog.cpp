@@ -145,11 +145,19 @@ void run_vfs_probe_once() noexcept {
 void *watchdog_worker(void *) {
   FreezePolicy policy;
   uint64_t last_probe_ms = 0;
+  uint32_t suppressed_seq = 0;
+  bool suppress_until_new_seq = false;
   while (g_running.load(std::memory_order_acquire)) {
     if (g_shellui_reset_req.exchange(false, std::memory_order_acq_rel)) {
       policy.reset();
       g_armed.store(false, std::memory_order_release);
       g_last_shellui_stall_ms.store(0, std::memory_order_release);
+      uint64_t dummy_ns = 0;
+      uint32_t cur_seq = 0;
+      if (max_freeze_hb_read(&dummy_ns, &cur_seq) == 0) {
+        suppressed_seq = cur_seq;
+        suppress_until_new_seq = true;
+      }
     }
     const uint64_t now = mono_ms();
     if (now - last_probe_ms >= 5000) {
@@ -159,7 +167,14 @@ void *watchdog_worker(void *) {
 
     uint64_t hb_ns = 0;
     uint32_t hb_seq = 0;
-    const bool have_hb = (max_freeze_hb_read(&hb_ns, &hb_seq) == 0 && hb_ns > 0);
+    bool have_hb = (max_freeze_hb_read(&hb_ns, &hb_seq) == 0 && hb_ns > 0);
+    if (suppress_until_new_seq) {
+      if (have_hb && hb_seq != suppressed_seq) {
+        suppress_until_new_seq = false;
+      } else {
+        have_hb = false;
+      }
+    }
     if (have_hb)
       g_armed.store(true, std::memory_order_release);
 

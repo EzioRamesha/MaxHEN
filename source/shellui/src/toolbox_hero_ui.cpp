@@ -1039,6 +1039,15 @@ void attach_panel(const std::string &element_id, MonoObject *item) {
 }
 
 void poll_live_update() {
+  /*
+   * Do not mutate pinned UI3.Widget children asynchronously from OnRender_Hook:
+   * Sony's SettingList can dispose the native PUI::Widget backing pointer on
+   * scroll/recycle/teardown while the managed Mono handle is still alive,
+   * causing ProgressBar:set_Progress -> Widget:CheckDisposed to SIGSEGV
+   * SceShellUIMain. Fresh telemetry & theme are rendered on each attach_panel().
+   */
+  if (true)
+    return;
   if (!g_live.attached)
     return;
   if (g_ui.active_page != toolbox::Page::DebugSettings)
