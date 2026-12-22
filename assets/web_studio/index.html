@@ -216,20 +216,19 @@ body::after{
 @media(min-width:980px){
   .studio-shell{display:block}
   .tabs{
-    position:relative;display:flex;flex-direction:row;flex-wrap:nowrap;overflow-x:auto;gap:4px;
+    position:relative;display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;gap:5px;
     margin-bottom:18px;padding:7px;border-radius:18px;
     background:rgba(9,15,28,.62);
     backdrop-filter:blur(28px) saturate(165%);-webkit-backdrop-filter:blur(28px) saturate(165%);
     border:1px solid rgba(148,197,255,.15);
     box-shadow:0 14px 36px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.12);
-    scrollbar-width:none;
   }
   .tab-slider{
-    position:absolute;top:7px;bottom:7px;left:0;width:110px;border-radius:12px;pointer-events:none;
+    position:absolute;top:0;left:0;width:110px;height:36px;border-radius:12px;pointer-events:none;
     background:linear-gradient(135deg,var(--glow1),rgba(255,255,255,.06));
     border:1px solid rgba(255,255,255,.20);
     box-shadow:0 4px 18px var(--glow1);
-    transition:transform .34s cubic-bezier(.175,.885,.32,1.275),width .24s ease;
+    transition:transform .34s cubic-bezier(.175,.885,.32,1.275),width .24s ease,height .24s ease;
     z-index:0;
   }
   .tab{
@@ -242,7 +241,8 @@ body::after{
 }
 @media(max-width:979px){.tab-slider{display:none}}
 .grid{display:grid;grid-template-columns:1fr;gap:var(--gap)}
-@media(min-width:760px){.grid.two{grid-template-columns:1.15fr .85fr}}
+.grid>*{min-width:0}
+@media(min-width:980px){.grid.two{grid-template-columns:1.15fr .85fr}}
 .card{
   position:relative;overflow:hidden;
   background:linear-gradient(160deg,rgba(14,21,38,.56),rgba(8,13,24,.64));
@@ -692,7 +692,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       </h2>
       <div class="row" style="margin-bottom:8px;padding:7px 10px;border-radius:10px;background:rgba(56,189,248,.07);border:1px solid var(--border);flex-wrap:wrap">
         <span style="font-size:12px;font-weight:600">🌉 Console Bridge (PS4 ↔ PS5):</span>
-        <input id="bridgeIpIn" type="text" placeholder="Peer PS4/PS5 IP (e.g. 192.168.1.55)" style="max-width:210px;padding:5px 9px;font-size:12px">
+        <input id="bridgeIpIn" type="text" placeholder="Peer PS4/PS5 IP (e.g. 192.168.1.55)" style="flex:1 1 215px;min-width:180px;max-width:290px;padding:5px 9px;font-size:12px">
         <button class="btn" style="padding:5px 10px;font-size:12px" id="bridgeConnBtn">🔗 Connect</button>
         <button class="btn sec hidden" style="padding:5px 10px;font-size:12px" id="bridgeDiscBtn">Disconnect</button>
         <span class="sub" id="bridgeStat">Access internal &amp; external drives on another PS4/PS5 directly</span>
@@ -771,7 +771,6 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <div class="list" id="fmList1" style="max-height:430px"></div>
         </div>
       </div>
-      <div id="fmCtxMenu" class="fm-ctx hidden"></div>
     </div>
     <div class="card hidden" id="fmEditorCard">
       <h2>Text Editor <span class="sub" id="fmEditPath"></span></h2>
@@ -788,7 +787,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="savRefreshBtn">Refresh</button>
         </h2>
         <div class="row" style="margin-bottom:8px">
-          <input id="savTid" type="text" placeholder="Title ID (e.g. CUSA00001)" style="max-width:160px">
+          <input id="savTid" type="text" placeholder="Title ID (e.g. CUSA00001)" style="flex:1 1 175px;min-width:155px;max-width:220px">
           <select id="savSrcUid" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px;border-radius:8px;font-size:12px"></select>
           <span>→</span>
           <select id="savDstUid" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px;border-radius:8px;font-size:12px"></select>
@@ -1148,7 +1147,6 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <div id="rmEqSliders" style="display:grid;grid-template-columns:repeat(10,1fr);gap:4px;text-align:center;font-size:10px"></div>
         </div>
       </div>
-      <div id="fmCtxMenu" class="fm-ctx hidden"></div>
     </div>
     <div class="card">
       <h2>
@@ -6314,11 +6312,12 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
     const sl=$("tabSlider"),act=document.querySelector(".tabs .tab.active");
     if(!sl||!act)return;
     sl.style.width=act.offsetWidth+"px";
-    sl.style.transform=`translate3d(${act.offsetLeft}px,0,0)`;
+    sl.style.height=act.offsetHeight+"px";
+    sl.style.transform=`translate3d(${act.offsetLeft}px,${act.offsetTop}px,0)`;
   };
   setTimeout(syncTabSlider,40);
   window.addEventListener("resize",syncTabSlider,{passive:true});
-  document.querySelectorAll(".tabs .tab").forEach(b=>b.addEventListener("click",syncTabSlider));
+  document.querySelectorAll(".tabs .tab").forEach(b=>b.addEventListener("click",()=>setTimeout(syncTabSlider,0)));
   // Sync orbital telemetry rings on refresh
   const _origRef=typeof refresh==="function"?refresh:null;
   if(_origRef){
@@ -6406,6 +6405,7 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
   });
 })();
 </script>
+<div id="fmCtxMenu" class="fm-ctx hidden"></div>
 <div id="deskTip" class="desk-tip hidden" role="tooltip"></div>
 </body>
 </html>
