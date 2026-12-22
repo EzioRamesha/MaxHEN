@@ -504,14 +504,23 @@ pt_syscall(pid_t pid, int sysno, ...) {
   }
 
   /* Single-step until the syscall stub's final `ret` raises rsp past entry. */
-  enum { kMaxSyscallSteps = 1024 };
+  enum { kMaxSyscallSteps = 64 };
   int steps = 0;
   while((uintptr_t)jmp_reg.r_rsp <= entry_rsp) {
-    if(++steps > kMaxSyscallSteps || pt_step(pid) || pt_getregs(pid, &jmp_reg)) {
+    if(++steps > kMaxSyscallSteps || pt_step(pid) || pt_getregs(pid, &jmp_reg) ||
+       ((uintptr_t)jmp_reg.r_rsp <= entry_rsp &&
+        ((uintptr_t)jmp_reg.r_rip < (uintptr_t)addr ||
+         (uintptr_t)jmp_reg.r_rip > (uintptr_t)addr + 0x20u))) {
       if(steps > kMaxSyscallSteps) {
         LOG_ERROR("[DEBUG-PT] pt_syscall step cap exceeded pid=%d sysno=%d",
                   pid, sysno);
         errno = ETIMEDOUT;
+      } else if((uintptr_t)jmp_reg.r_rsp <= entry_rsp &&
+                ((uintptr_t)jmp_reg.r_rip < (uintptr_t)addr ||
+                 (uintptr_t)jmp_reg.r_rip > (uintptr_t)addr + 0x20u)) {
+        LOG_ERROR("[DEBUG-PT] pt_syscall left stub pid=%d sysno=%d rip=%#lx",
+                  pid, sysno, (unsigned long)jmp_reg.r_rip);
+        errno = EFAULT;
       }
       if(have_fpreg) {
         (void)pt_setfpregs(pid, &bak_fpreg);
