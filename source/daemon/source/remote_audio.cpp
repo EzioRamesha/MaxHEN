@@ -6,6 +6,7 @@
  */
 #include "remote_audio.hpp"
 #include "daemon_ops.hpp"
+#include "max_thread.hpp"
 
 #include <max/audio_relay.h>
 #include <max/log.h>
@@ -426,7 +427,7 @@ void audio_worker() {
 void ensure_thread_locked() {
   if (!g_thread_started) {
     g_thread_started = true;
-    std::thread(audio_worker).detach();
+    (void)max::daemon::spawn_detached_with_stack(audio_worker);
   }
 }
 

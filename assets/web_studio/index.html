@@ -39,6 +39,7 @@ html{overflow-x:hidden}
 }
 .skip-link:focus{left:12px}
 button,a,select,input,.drop,.chip,.crumb,.theme-card,.mcard{touch-action:manipulation}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.drop:focus-visible,.chip:focus-visible,.crumb:focus-visible,.theme-card:focus-visible,.mcard:focus-visible,
 :is(button,a,input,select,textarea,.drop,.chip,.crumb,.theme-card,.mcard):focus-visible{
   outline:2px solid var(--accent);outline-offset:2px;
 }
@@ -1565,7 +1566,30 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
 </nav>
 <script>
 const $=id=>document.getElementById(id);
-const escHtml=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const escHtml=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+async function apiFetch(url,opts={},timeoutMs=8000){
+  const ctrl=typeof AbortController!=="undefined"?new AbortController():null;
+  const tm=ctrl?setTimeout(()=>ctrl.abort(),timeoutMs):null;
+  try{
+    const res=await fetch(url,ctrl?Object.assign({},opts,{signal:ctrl.signal}):opts);
+    const text=await res.text();
+    let data=null;
+    try{data=text?JSON.parse(text):{};}catch{data=null;}
+    if(!res.ok){
+      const msg=(data&&(data.message||data.error))||("HTTP "+res.status);
+      const err=new Error(msg);err.status=res.status;err.data=data;throw err;
+    }
+    if(data===null)throw new Error("Invalid JSON response");
+    return data;
+  }finally{
+    if(tm)clearTimeout(tm);
+  }
+}
+window.addEventListener("unhandledrejection",ev=>{
+  const msg=ev&&ev.reason?(ev.reason.message||String(ev.reason)):"Unexpected error";
+  console.warn("Unhandled rejection:",ev.reason);
+  if(typeof toast==="function")toast(msg);
+});
 function toast(msg){const t=$("toast");t.textContent=msg;t.style.display="block";clearTimeout(t._tm);t._tm=setTimeout(()=>t.style.display="none",3500);}
 function fmtBytes(b){if(!b)return"0 B";const u=["B","KB","MB","GB","TB"];const i=Math.min(u.length-1,Math.floor(Math.log(b)/Math.log(1024)));return(b/Math.pow(1024,i)).toFixed(i>1?2:0)+" "+u[i];}
 function applyPrefs(){
@@ -1763,17 +1787,23 @@ $("urlBtn").onclick=async()=>{
   if(!url)return toast("Enter an http:// PKG URL");
   $("urlBtn").disabled=true;
   try{
-    const res=await fetch("/api/install-url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,install:true})});
-    const d=await res.json();toast(d.message||(d.ok?"Started":"Failed"));
+    const d=await apiFetch("/api/install-url",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,install:true})});
+    toast(d.message||(d.ok?"Started":"Failed"));
     if(d.async){
-      const tm=setInterval(async()=>{
-        const tr=await fetch("/api/fs/task");const t=await tr.json();
-        const pct=t.total_bytes>0?Math.min(100,(t.done_bytes*100/t.total_bytes)):(t.active?0:100);
-        $("upBar").style.width=pct.toFixed(1)+"%";
-        const spd=t.speed_bps>0?(" ("+fmtBytes(t.speed_bps)+"/s)"):"";
-        $("upStat").textContent=t.active?(`URL Download ${pct.toFixed(1)}% • ${fmtBytes(t.done_bytes)}${t.total_bytes?" / "+fmtBytes(t.total_bytes):""}${spd}`):(t.ok?"Downloaded & install started!":(t.error||"Failed"));
-        if(!t.active){clearInterval(tm);refresh();}
-      },400);
+      let urlPollActive=true;
+      const stepUrlPoll=async()=>{
+        if(!urlPollActive)return;
+        try{
+          const t=await apiFetch("/api/fs/task");
+          const pct=t.total_bytes>0?Math.min(100,(t.done_bytes*100/t.total_bytes)):(t.active?0:100);
+          $("upBar").style.width=pct.toFixed(1)+"%";
+          const spd=t.speed_bps>0?(" ("+fmtBytes(t.speed_bps)+"/s)"):"";
+          $("upStat").textContent=t.active?(`URL Download ${pct.toFixed(1)}% • ${fmtBytes(t.done_bytes)}${t.total_bytes?" / "+fmtBytes(t.total_bytes):""}${spd}`):(t.ok?"Downloaded & install started!":(t.error||"Failed"));
+          if(!t.active){urlPollActive=false;refresh();return;}
+        }catch{}
+        if(urlPollActive)setTimeout(stepUrlPoll,400);
+      };
+      setTimeout(stepUrlPoll,400);
     }else{refresh();}
   }catch{toast("Request failed");}
   $("urlBtn").disabled=false;
@@ -1827,29 +1857,36 @@ $("saveCfgBtn").onclick=async()=>{
     fan_curve:$("cfgFanCurve").value.trim(),
     quick_menu_shortcut_opt:$("cfgQuickMenu").checked?1:0
   };
-  const res=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-  const d=await res.json();toast(d.ok?"Settings saved":"Failed to save");refresh();
+  try{
+    const d=await apiFetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    toast(d.ok?"Settings saved":"Failed to save");refresh();
+  }catch(e){toast("Failed to save: "+(e.message||"error"));}
 };
 async function runBrowserFs(action){
   $("bfsStat").textContent=(action==="restore"?"Restoring...":"Applying...");
-  const r=await fetch("/api/system/browser_fullscreen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action})});
-  const d=await r.json();
-  toast(d.message||(d.ok?"Done":"Failed"));
-  $("bfsStat").textContent=d.message||"--";
+  try{
+    const d=await apiFetch("/api/system/browser_fullscreen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action})});
+    toast(d.message||(d.ok?"Done":"Failed"));
+    $("bfsStat").textContent=d.message||"--";
+  }catch(e){toast(e.message||"Failed");$("bfsStat").textContent="Failed";}
 }
 $("bfsApplyBtn").onclick=()=>runBrowserFs("apply");
 $("bfsRestoreBtn").onclick=()=>runBrowserFs("restore");
 
 async function installPkg(path){
-  const res=await fetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
-  const d=await res.json();toast(d.message||(d.ok?"Install started":"Install failed"));
-  if(d.ok && $("pkgAutoDel") && $("pkgAutoDel").checked && path.startsWith("/data/MaxHEN/pkgs/")){
-    setTimeout(async()=>{await fetch("/api/pkgs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});refresh();},1500);
-  }
+  try{
+    const d=await apiFetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
+    toast(d.message||(d.ok?"Install started":"Install failed"));
+    if(d.ok && $("pkgAutoDel") && $("pkgAutoDel").checked && path.startsWith("/data/MaxHEN/pkgs/")){
+      setTimeout(async()=>{try{await apiFetch("/api/pkgs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});}catch{}refresh();},1500);
+    }
+  }catch(e){toast("Install failed: "+(e.message||"error"));}
 }
 async function deletePkg(path){
-  const res=await fetch("/api/pkgs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
-  const d=await res.json();toast(d.ok?"Deleted":"Delete failed");refresh();
+  try{
+    const d=await apiFetch("/api/pkgs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
+    toast(d.ok?"Deleted":"Delete failed");refresh();
+  }catch(e){toast("Delete failed: "+(e.message||"error"));}
 }
 
 const tempHist=[];
@@ -2173,7 +2210,9 @@ function fmRender(p){
   const filtered=fmSorted(pn.entries).filter(e=>!q||e.name.toLowerCase().includes(q)||(e.title&&e.title.toLowerCase().includes(q)));
   if(!filtered.length){list.innerHTML='<div class="sub" style="padding:14px;text-align:center">Empty folder — drop files here to upload</div>';fmUpdateToolbar();return;}
   const previewables=filtered.filter(e=>!e.dir&&fmMediaKind(e.name)!=="").map(e=>({name:e.name,size:e.size,full:fmJoin(pn.cur,e.name)}));
-  for(const e of filtered){
+  const fmLimit=pn._limit||200;
+  const frag=document.createDocumentFragment();
+  for(const e of filtered.slice(0,fmLimit)){
     const full=fmJoin(pn.cur,e.name);
     const kind=!e.dir?fmMediaKind(e.name):"";
     const pIdx=kind?previewables.findIndex(x=>x.full===full):-1;
@@ -2212,7 +2251,7 @@ function fmRender(p){
         else if(isPkg)pkgPreview(full);
         else if(kind)fmPreviewList(previewables,pIdx,p);
       };
-      card.append(chk,thumb,nm,mt,gact);list.appendChild(card);continue;
+      card.append(chk,thumb,nm,mt,gact);frag.appendChild(card);continue;
     }
     const el=document.createElement("div");
     el.className="item"+(pn.sel.has(e.name)?" sel":"");
@@ -2350,7 +2389,14 @@ function fmRender(p){
       const r=await fetch("/api/fs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full})});
       const d=await r.json();toast(d.ok?"Deleted":(d.message||"Delete failed"));fmLoad(p,pn.cur);
     }));
-    el.append(chk,left,act);list.appendChild(el);
+    el.append(chk,left,act);frag.appendChild(el);
+  }
+  list.appendChild(frag);
+  if(filtered.length>fmLimit){
+    const more=document.createElement("button");more.className="btn sec";more.style.cssText="width:100%;margin-top:8px";
+    more.textContent=`Load more (${filtered.length-fmLimit} remaining)`;
+    more.onclick=()=>{pn._limit=fmLimit+200;fmRender(p);};
+    list.appendChild(more);
   }
   fmUpdateToolbar();
 }
@@ -2358,8 +2404,8 @@ async function fmLoad(p,path){
   const url=(p===1&&bridgePeerIp)
     ?("/api/bridge/list?ip="+encodeURIComponent(bridgePeerIp)+"&path="+encodeURIComponent(path))
     :("/api/fs/list?path="+encodeURIComponent(path));
-  const res=await fetch(url);
-  const d=await res.json();
+  let d;
+  try{d=await apiFetch(url);}catch(e){toast("Cannot open "+path+": "+(e.message||"error"));return;}
   if(!d.ok){
     if(p===1&&path==="/mnt/usb0"){
       const fallback=(d.roots&&d.roots.find(x=>x.startsWith("/mnt/usb")))||"/data";
@@ -2407,12 +2453,13 @@ async function fmRunBatch(op,items,conflict){
 }
 let fmLastCompId=0;
 function fmStartTaskPoll(){
-  if(fmPollTm)clearInterval(fmPollTm);
+  if(fmPollTm){clearTimeout(fmPollTm);fmPollTm=null;}
   $("fmTaskCard").classList.remove("hidden");
   $("fmTaskInstallBtn").classList.add("hidden");
   const poll=async()=>{
+    let keepGoing=true;
     try{
-      const r=await fetch("/api/fs/task");const t=await r.json();
+      const t=await apiFetch("/api/fs/task");
       const pct=t.total_bytes>0?Math.min(100,(t.done_bytes*100/t.total_bytes)):(t.active?0:100);
       $("fmTaskTitle").textContent=(t.op||"task").toUpperCase()+" ("+(t.done_files||0)+"/"+(t.total_files||0)+" files)";
       $("fmTaskBar").style.width=pct.toFixed(1)+"%";
@@ -2421,7 +2468,7 @@ function fmStartTaskPoll(){
       const elp=t.elapsed_sec>0?(" • "+t.elapsed_sec+"s"):"";
       $("fmTaskStat").textContent=(t.active?(pct.toFixed(1)+"% • "+fmtBytes(t.done_bytes)+" / "+fmtBytes(t.total_bytes)+spd+eta+elp+(t.current_file?" • "+t.current_file:"")):(t.ok?"Completed"+elp:"Failed: "+(t.error||"cancelled")));
       if(!t.active){
-        clearInterval(fmPollTm);fmPollTm=null;
+        keepGoing=false;fmPollTm=null;
         if(!t.completion_id||t.completion_id!==fmLastCompId){
           fmLastCompId=t.completion_id||fmLastCompId;
           toast(t.ok?"Transfer complete!":(t.error||"Transfer stopped"));
@@ -2443,10 +2490,11 @@ function fmStartTaskPoll(){
         fmLoad(0,fmPanes[0].cur);
         if(fmDual)fmLoad(1,fmPanes[1].cur);
       }
-    }catch{}
+    }catch{}finally{
+      if(keepGoing)fmPollTm=setTimeout(poll,document.hidden?1500:350);
+    }
   };
   poll();
-  fmPollTm=setInterval(poll,350);
 }
 let fmEditVer="",fmEditEol="LF",fmEditBom=false,fmEditDirty=false;
 async function fmOpenEdit(p){
@@ -2706,12 +2754,14 @@ for(const p of [0,1]){
 }
 
 async function toolsLoad(){
-  const r=await fetch("/api/tools/status");const d=await r.json();if(!d.ok)return;
+  let d;
+  try{d=await apiFetch("/api/tools/status");}catch{return;}
+  if(!d.ok)return;
   const pl=$("pluginList");pl.innerHTML="";
   if(!d.plugins.length)pl.innerHTML='<div class="sub">No plugins found</div>';
   for(const x of d.plugins){
     const el=document.createElement("div");el.className="item";
-    el.innerHTML=`<div><div class="name">🔌 ${x.name||x.id}</div><div class="meta">${x.id} • ${x.running?"Running":"Stopped"}</div></div>`;
+    el.innerHTML=`<div><div class="name">🔌 ${escHtml(x.name||x.id)}</div><div class="meta">${escHtml(x.id)} • ${x.running?"Running":"Stopped"}</div></div>`;
     const b=document.createElement("button");b.className=x.running?"btn danger":"btn";b.style.cssText="padding:6px 11px;font-size:12px";
     b.textContent=x.running?"Stop":"Start";
     b.onclick=async()=>{
@@ -2724,7 +2774,7 @@ async function toolsLoad(){
   if(!d.payloads.length)py.innerHTML='<div class="sub">No .elf payloads in /data/MaxHEN/payloads or /data/payloads</div>';
   for(const p of d.payloads){
     const el=document.createElement("div");el.className="item";
-    el.innerHTML=`<div><div class="name">🚀 ${p.name}</div><div class="meta">${p.path}</div></div>`;
+    el.innerHTML=`<div><div class="name">🚀 ${escHtml(p.name)}</div><div class="meta">${escHtml(p.path)}</div></div>`;
     const b=document.createElement("button");b.className="btn";b.style.cssText="padding:6px 11px;font-size:12px";b.textContent="Launch";
     b.onclick=async()=>{
       const rr=await fetch("/api/tools/payload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:p.path})});
@@ -2736,7 +2786,7 @@ async function toolsLoad(){
   if(!(d.sprx||[]).length)sp.innerHTML='<div class="sub">No SPRX plugins found</div>';
   for(const s of (d.sprx||[])){
     const el=document.createElement("div");el.className="item";
-    el.innerHTML=`<div><div class="name">🧩 ${s.id}</div><div class="meta">${s.target||"global"} • ${s.loaded?"Loaded":"Idle"}</div></div>`;
+    el.innerHTML=`<div><div class="name">🧩 ${escHtml(s.id)}</div><div class="meta">${escHtml(s.target||"global")} • ${s.loaded?"Loaded":"Idle"}</div></div>`;
     const row=document.createElement("div");row.className="row";
     const eb=document.createElement("button");eb.className=s.enabled?"btn sec":"btn";eb.style.cssText="padding:5px 9px;font-size:11px";
     eb.textContent=s.enabled?"Disable":"Enable";
@@ -2763,11 +2813,15 @@ function logRender(){
 }
 async function logsLoadTail(){
   const p=$("logSel").value;if(!p)return;
-  const r=await fetch("/api/logs/tail?path="+encodeURIComponent(p));const d=await r.json();
-  if(d.ok){logRaw=d.content||"";logRender();}
+  try{
+    const d=await apiFetch("/api/logs/tail?path="+encodeURIComponent(p));
+    if(d.ok){logRaw=d.content||"";logRender();}
+  }catch{}
 }
 async function logsLoadList(){
-  const r=await fetch("/api/logs/list");const d=await r.json();if(!d.ok)return;
+  let d;
+  try{d=await apiFetch("/api/logs/list");}catch{return;}
+  if(!d.ok)return;
   const sel=$("logSel"),prev=sel.value;sel.innerHTML="";
   for(const l of d.logs){const o=document.createElement("option");o.value=l.path;o.textContent=l.path+" ("+fmtBytes(l.size)+")";sel.appendChild(o);}
   if(prev&&[...sel.options].some(o=>o.value===prev))sel.value=prev;
@@ -2778,39 +2832,52 @@ $("logRefreshBtn").onclick=logsLoadTail;
 $("logFilter").oninput=logRender;
 $("logDlBtn").onclick=()=>{const p=$("logSel").value;if(p)location.href="/api/fs/download?path="+encodeURIComponent(p);};
 $("logAuto").onchange=()=>{
-  if(logTm){clearInterval(logTm);logTm=null;}
-  if($("logAuto").checked)logTm=setInterval(logsLoadTail,2000);
+  if(logTm){clearTimeout(logTm);logTm=null;}
+  const stepLog=async()=>{
+    if(!$("logAuto").checked){logTm=null;return;}
+    try{
+      if(!document.hidden&&!$("tab-logs").classList.contains("hidden"))await logsLoadTail();
+    }finally{
+      if($("logAuto").checked)logTm=setTimeout(stepLog,2000);
+    }
+  };
+  if($("logAuto").checked)logTm=setTimeout(stepLog,2000);
 };
 
 async function cheatsLoad(){
-  const r=await fetch("/api/cheats/list");const d=await r.json();
+  let d;
+  try{d=await apiFetch("/api/cheats/list");}catch{return;}
   const cl=$("cheatList"),pl=$("patchList");cl.innerHTML="";pl.innerHTML="";
   if(!d.running){$("cheatTidSub").textContent="No game running";cl.innerHTML='<div class="sub">Launch a game first</div>';pl.innerHTML='<div class="sub">Launch a game first</div>';return;}
   $("cheatTidSub").textContent=d.tid+" (PID "+d.pid+")";
   const cObj=d.cheats||{};const sid=cObj.sessionId||cObj.session_id||"";
   const cheats=cObj.cheats||cObj.entries||[];
-  if(!cheats.length)cl.innerHTML='<div class="sub">No cheats found for '+d.tid+'</div>';
+  if(!cheats.length)cl.innerHTML='<div class="sub">No cheats found for '+escHtml(d.tid)+'</div>';
   for(const c of cheats){
     const el=document.createElement("div");el.className="item";
     const key=c.key||c.cheatKey||c.name;
-    const nm=document.createElement("div");nm.innerHTML=`<div class="name">${c.name||key}</div><div class="meta">${c.author||""}</div>`;
+    const nm=document.createElement("div");nm.innerHTML=`<div class="name">${escHtml(c.name||key)}</div><div class="meta">${escHtml(c.author||"")}</div>`;
     const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!c.enabled;
     cb.onchange=async()=>{
-      const rr=await fetch("/api/cheats/toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:sid,cheat_key:key,enabled:cb.checked})});
-      const dd=await rr.json();toast(dd.message||(dd.ok?"Toggled":"Failed"));if(!dd.ok)cb.checked=!cb.checked;
+      try{
+        const dd=await apiFetch("/api/cheats/toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:sid,cheat_key:key,enabled:cb.checked})});
+        toast(dd.message||(dd.ok?"Toggled":"Failed"));if(!dd.ok)cb.checked=!cb.checked;
+      }catch(e){toast(e.message||"Failed");cb.checked=!cb.checked;}
     };
     el.append(nm,cb);cl.appendChild(el);
   }
   const pObj=d.patches||{};const patches=pObj.patches||pObj.entries||[];
-  if(!patches.length)pl.innerHTML='<div class="sub">No XML patches found for '+d.tid+'</div>';
+  if(!patches.length)pl.innerHTML='<div class="sub">No XML patches found for '+escHtml(d.tid)+'</div>';
   for(const p of patches){
     const el=document.createElement("div");el.className="item";
     const key=p.key||p.patchKey||p.name;
-    const nm=document.createElement("div");nm.innerHTML=`<div class="name">${p.name||key}</div><div class="meta">${p.author||""}</div>`;
+    const nm=document.createElement("div");nm.innerHTML=`<div class="name">${escHtml(p.name||key)}</div><div class="meta">${escHtml(p.author||"")}</div>`;
     const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!p.enabled;
     cb.onchange=async()=>{
-      const rr=await fetch("/api/patches/toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid:d.tid,patch_key:key,enabled:cb.checked})});
-      const dd=await rr.json();toast(dd.message||(dd.ok?"Toggled":"Failed"));if(!dd.ok)cb.checked=!cb.checked;
+      try{
+        const dd=await apiFetch("/api/patches/toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid:d.tid,patch_key:key,enabled:cb.checked})});
+        toast(dd.message||(dd.ok?"Toggled":"Failed"));if(!dd.ok)cb.checked=!cb.checked;
+      }catch(e){toast(e.message||"Failed");cb.checked=!cb.checked;}
     };
     el.append(nm,cb);pl.appendChild(el);
   }
@@ -2825,16 +2892,17 @@ function showCheatBar(txt,pct){
   $("cheatSyncFill").style.width=p+"%";
 }
 function pollCheatEndpoint(url,fmt){
-  if(cheatPollTimer){clearInterval(cheatPollTimer);cheatPollTimer=null;}
+  if(cheatPollTimer){clearTimeout(cheatPollTimer);cheatPollTimer=null;}
   const step=async()=>{
+    let keepGoing=true;
     try{
-      const r=await fetch(url);const s=await r.json();
+      const s=await apiFetch(url);
       const st=s.state||"idle";
       if(st==="running"){
         const info=fmt(s);
         showCheatBar(info.txt,info.pct);
       }else{
-        clearInterval(cheatPollTimer);cheatPollTimer=null;
+        keepGoing=false;cheatPollTimer=null;
         if(st==="ok"){
           showCheatBar(s.message||"Done!",100);
           toast(s.message||"Sync complete");
@@ -2846,9 +2914,11 @@ function pollCheatEndpoint(url,fmt){
           $("cheatSyncBar").classList.add("hidden");
         }
       }
-    }catch{}
+    }catch{}finally{
+      if(keepGoing)cheatPollTimer=setTimeout(step,document.hidden?1500:500);
+    }
   };
-  step();cheatPollTimer=setInterval(step,500);
+  step();
 }
 $("cheatSyncBtn").onclick=async()=>{
   showCheatBar("Starting cheat repo sync...",5);
@@ -2895,7 +2965,9 @@ function gamesRender(){
   const gl=$("gamesList");gl.innerHTML="";
   const arr=gamesCache.filter(g=>!q||g.tid.toLowerCase().includes(q));
   if(!arr.length){gl.innerHTML='<div class="sub">No games found in /user/appmeta</div>';return;}
-  for(const g of arr){
+  const gLimit=window._gamesLimit||200;
+  const gFrag=document.createDocumentFragment();
+  for(const g of arr.slice(0,gLimit)){
     const el=document.createElement("div");el.className="item";
     const left=document.createElement("div");left.className="row";
     if(g.hasIcon){
@@ -2907,7 +2979,7 @@ function gamesRender(){
     const gp=profilesMap[g.tid];
     const gpTxt=(gp&&gp.enabled)?(gp.enable_fan_speed?(" • 🌡️ "+gp.fan_threshold+"°C"):" • ⚙️ Profile"):"";
     const inf=document.createElement("div");
-    inf.innerHTML=`<div class="name">${g.tid} <span class="sub">${g.isPs4?"PS4":"PS5"}${ptTxt}${gpTxt}</span></div><div class="meta">/user/appmeta/${g.tid}</div>`;
+    inf.innerHTML=`<div class="name">${escHtml(g.tid)} <span class="sub">${g.isPs4?"PS4":"PS5"}${escHtml(ptTxt)}${escHtml(gpTxt)}</span></div><div class="meta">/user/appmeta/${escHtml(g.tid)}</div>`;
     left.appendChild(inf);
     const act=document.createElement("div");act.className="row";
     const lb=document.createElement("button");lb.className="btn";lb.style.cssText="padding:6px 10px;font-size:11px";lb.textContent="▶️ Launch";
@@ -3397,7 +3469,9 @@ gamesRender=function(){
   gl.className=gameGridMode?"ggrid":"list";
   const arr=gamesCache.filter(g=>!q||g.tid.toLowerCase().includes(q)||(g.title||"").toLowerCase().includes(q));
   if(!arr.length){gl.innerHTML='<div class="sub">No games found in /user/appmeta</div>';return;}
-  for(const g of arr){
+  const gLimit=window._gamesLimit||200;
+  const gFrag=document.createDocumentFragment();
+  for(const g of arr.slice(0,gLimit)){
     const title=g.title||g.tid;const ver=g.ver?("v"+g.ver+" • "):"";
     const mkSave=(tid,where)=>async()=>{
       const usb=(fmRootsInfo.find(x=>x.path.startsWith("/mnt/usb"))||{}).path||"/mnt/usb0";
@@ -3424,7 +3498,7 @@ gamesRender=function(){
       const ab=document.createElement("button");ab.className="btn sec";ab.style.cssText="padding:5px 7px;font-size:11px";ab.textContent="🎨";ab.title="Customize Art";ab.onclick=()=>openArtModal(g.tid,title);
       const ub=document.createElement("button");ub.className="btn sec";ub.style.cssText="padding:5px 7px;font-size:11px";ub.textContent="💾";ub.title="Save→USB";ub.onclick=mkSave(g.tid,"usb");
       const sb=document.createElement("button");sb.className="btn sec";sb.style.cssText="padding:5px 7px;font-size:11px";sb.textContent="📁";sb.title="Save→Local";sb.onclick=mkSave(g.tid,"local");
-      row.append(lb,ab,ub,sb);c.append(t,m,row);gl.appendChild(c);
+      row.append(lb,ab,ub,sb);c.append(t,m,row);gFrag.appendChild(c);
     }else{
       const el=document.createElement("div");el.className="item";
       const left=document.createElement("div");left.className="row";
@@ -3441,8 +3515,15 @@ gamesRender=function(){
       const ab=document.createElement("button");ab.className="btn sec";ab.style.cssText="padding:6px 9px;font-size:11px";ab.textContent="🎨 Art";ab.onclick=()=>openArtModal(g.tid,title);
       const ub=document.createElement("button");ub.className="btn sec";ub.style.cssText="padding:6px 9px;font-size:11px";ub.textContent="💾 Save→USB";ub.onclick=mkSave(g.tid,"usb");
       const sb=document.createElement("button");sb.className="btn sec";sb.style.cssText="padding:6px 9px;font-size:11px";sb.textContent="📁 Save→Local";sb.onclick=mkSave(g.tid,"local");
-      act.append(lb,ab,ub,sb);el.append(left,act);gl.appendChild(el);
+      act.append(lb,ab,ub,sb);el.append(left,act);gFrag.appendChild(el);
     }
+  }
+  gl.appendChild(gFrag);
+  if(arr.length>gLimit){
+    const more=document.createElement("button");more.className="btn sec";more.style.cssText="width:100%;margin-top:8px";
+    more.textContent=`Load more (${arr.length-gLimit} remaining)`;
+    more.onclick=()=>{window._gamesLimit=gLimit+200;gamesRender();};
+    gl.appendChild(more);
   }
 };
 async function trophiesLoad(){
@@ -3512,7 +3593,9 @@ function mediaRender(){
   mediaVis=mediaCache.filter(m=>(tp==="all"||m.type===tp)&&(!q||m.name.toLowerCase().includes(q)));
   $("mediaCount").textContent=`(${mediaVis.length})`;
   if(!mediaVis.length){mg.innerHTML='<div class="sub">No captures found</div>';mediaUpdateBtns();return;}
-  mediaVis.forEach((m,idx)=>{
+  const mLimit=window._mediaLimit||200;
+  const mFrag=document.createDocumentFragment();
+  mediaVis.slice(0,mLimit).forEach((m,idx)=>{
     const c=document.createElement("div");c.className="mcard";
     if(m.type==="video"){
       const vd=document.createElement("div");vd.style.cssText="width:100%;aspect-ratio:16/9;display:grid;place-items:center;background:#070b12;font-size:28px";
@@ -3529,13 +3612,22 @@ function mediaRender(){
     const nm=document.createElement("span");nm.className="sub";nm.style.cssText="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:85px";nm.textContent=m.name;
     const dl=document.createElement("button");dl.className="btn sec";dl.style.cssText="padding:3px 7px;font-size:11px";dl.textContent="⬇️";
     dl.onclick=()=>location.href="/api/fs/download?path="+encodeURIComponent(m.path);
-    bar.append(chk,nm,dl);c.appendChild(bar);mg.appendChild(c);
+    bar.append(chk,nm,dl);c.appendChild(bar);mFrag.appendChild(c);
   });
+  mg.appendChild(mFrag);
+  if(mediaVis.length>mLimit){
+    const more=document.createElement("button");more.className="btn sec";more.style.cssText="width:100%;margin-top:8px";
+    more.textContent=`Load more (${mediaVis.length-mLimit} remaining)`;
+    more.onclick=()=>{window._mediaLimit=mLimit+200;mediaRender();};
+    mg.appendChild(more);
+  }
   mediaUpdateBtns();
 }
 async function mediaLoad(){
-  const r=await fetch("/api/media/list");const d=await r.json();
-  mediaCache=d.items||[];mediaSel.clear();mediaRender();
+  try{
+    const d=await apiFetch("/api/media/list");
+    mediaCache=d.items||[];mediaSel.clear();mediaRender();
+  }catch{}
 }
 $("mediaRefreshBtn").onclick=mediaLoad;
 $("mediaSearch").oninput=mediaRender;$("mediaTypeSel").onchange=mediaRender;
@@ -4036,8 +4128,8 @@ function rmRenderQueue(){
     for(const [alb,info] of albums.slice(0,200)){
       const el=document.createElement("div");el.className="item";el.style.cursor="pointer";
       const thumb=document.createElement("div");thumb.style.cssText="width:40px;height:40px;flex-shrink:0;border-radius:8px;background:rgba(255,255,255,.06);border:1px solid var(--border);display:grid;place-items:center;overflow:hidden;font-size:18px";
-      if(info.art){thumb.innerHTML=`<img src="${info.art}" style="width:100%;height:100%;object-fit:cover">`;}
-      else{thumb.textContent="💿";rmReadTags(info.first).then(tm=>{if(tm.artUrl)thumb.innerHTML=`<img src="${tm.artUrl}" style="width:100%;height:100%;object-fit:cover">`;});}
+      if(info.art){thumb.innerHTML=`<img src="${escHtml(info.art)}" style="width:100%;height:100%;object-fit:cover">`;}
+      else{thumb.textContent="💿";rmReadTags(info.first).then(tm=>{if(tm.artUrl)thumb.innerHTML=`<img src="${escHtml(tm.artUrl)}" style="width:100%;height:100%;object-fit:cover">`;});}
       const left=document.createElement("div");left.style.cssText="flex:1;min-width:0";
       const nm=document.createElement("div");nm.className="name";nm.textContent=alb;
       const mt=document.createElement("div");mt.className="meta";mt.textContent=(info.artist?info.artist+" · ":"")+info.cnt+" track(s)";
@@ -4077,7 +4169,7 @@ function rmRenderQueue(){
     const fmts=Array.from(fmap.entries()).sort((a,b)=>b[1]-a[1]);
     for(const [fmt,cnt] of fmts){
       const el=document.createElement("div");el.className="item";el.style.cursor="pointer";
-      el.innerHTML=`<div style="flex:1"><div class="name">💿 ${fmt}</div><div class="meta">${cnt} track(s)</div></div>`;
+      el.innerHTML=`<div style="flex:1"><div class="name">💿 ${escHtml(fmt)}</div><div class="meta">${cnt} track(s)</div></div>`;
       el.onclick=()=>{rmSelectedFmt=fmt;rmPageLimit=120;rmRenderQueue();};
       ql.appendChild(el);
     }
@@ -4105,7 +4197,7 @@ function rmRenderQueue(){
   }
   if(rmLibTab==="formats"&&rmSelectedFmt){
     const back=document.createElement("div");back.className="item";back.style.cursor="pointer";
-    back.innerHTML=`<div class="name">⬅ All Formats (viewing ${rmSelectedFmt})</div>`;
+    back.innerHTML=`<div class="name">⬅ All Formats (viewing ${escHtml(rmSelectedFmt)})</div>`;
     back.onclick=()=>{rmSelectedFmt=null;rmRenderQueue();};
     ql.appendChild(back);
   }
@@ -4826,8 +4918,18 @@ async function pollKlog(){
   }catch{}
 }
 $("klogToggleBtn").onclick=()=>{
-  if(klogTimer){clearInterval(klogTimer);klogTimer=null;$("klogToggleBtn").textContent="Start Stream";return;}
-  pollKlog();klogTimer=setInterval(pollKlog,800);$("klogToggleBtn").textContent="Stop Stream";
+  if(klogTimer){clearTimeout(klogTimer);klogTimer=null;$("klogToggleBtn").textContent="Start Stream";return;}
+  $("klogToggleBtn").textContent="Stop Stream";
+  const stepKlog=async()=>{
+    if(!$("klogToggleBtn").textContent.startsWith("Stop")){klogTimer=null;return;}
+    try{
+      if(!document.hidden&&!$("tab-logs").classList.contains("hidden"))await pollKlog();
+    }finally{
+      if(klogTimer!==null)klogTimer=setTimeout(stepKlog,800);
+    }
+  };
+  klogTimer=0;
+  stepKlog();
 };
 $("klogClearBtn").onclick=()=>{$("klogView").value="";};
 $("klogTcpEn").onchange=async()=>{
@@ -5044,7 +5146,13 @@ $("dlqAddBtn").onclick=async()=>{
   if(d.ok){$("dlqUrls").value="";dlqRefresh();}
 };
 $("dlqClearBtn").onclick=async()=>{await fetch("/api/dlqueue/clear",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});dlqRefresh();};
-setInterval(()=>{if(!$("tab-pkg").classList.contains("hidden"))dlqRefresh();},2500);
+(function scheduleDlq(){
+  setTimeout(async()=>{
+    try{
+      if(!document.hidden&&!$("tab-pkg").classList.contains("hidden"))await dlqRefresh();
+    }finally{scheduleDlq();}
+  },2500);
+})();
 dlqRefresh();
 
 async function crashesLoad(){
@@ -5166,7 +5274,7 @@ async function gdLoadStatus(){
       $("gdCloudHeader").classList.remove("hidden");
       $("gdAutoSyncChk").checked=!!d.auto_sync;
       $("gdAuthBox").classList.add("hidden");
-      if(gdPollTimer){clearInterval(gdPollTimer);gdPollTimer=null;}
+      if(gdPollTimer){clearTimeout(gdPollTimer);gdPollTimer=null;}
       gdLoadFiles();
     }else if(d.polling){
       pill.textContent="Waiting for Google Approval...";pill.style.color="var(--warn)";
@@ -5174,7 +5282,12 @@ async function gdLoadStatus(){
       $("gdAuthUrl").href=d.verification_url||"https://www.google.com/device";
       $("gdAuthUrl").textContent=d.verification_url||"https://www.google.com/device";
       $("gdAuthCode").textContent=d.user_code||"----";
-      if(!gdPollTimer)gdPollTimer=setInterval(gdLoadStatus,3000);
+      if(!gdPollTimer){
+        const stepGd=async()=>{
+          try{if(!document.hidden)await gdLoadStatus();}finally{if(gdPollTimer)gdPollTimer=setTimeout(stepGd,3000);}
+        };
+        gdPollTimer=setTimeout(stepGd,3000);
+      }
     }else{
       pill.textContent=d.configured?"Configured (Disconnected)":"Not Configured";
       pill.style.color=d.error?"var(--bad)":"";
@@ -5185,7 +5298,7 @@ async function gdLoadStatus(){
       $("gdAutoSyncLbl").classList.add("hidden");
       $("gdCloudHeader").classList.add("hidden");
       $("gdAuthBox").classList.add("hidden");
-      if(gdPollTimer){clearInterval(gdPollTimer);gdPollTimer=null;}
+      if(gdPollTimer){clearTimeout(gdPollTimer);gdPollTimer=null;}
       $("gdFilesList").innerHTML=d.error?(`<div class="sub">${escHtml(d.error)}</div>`):'<div class="sub">Connect your Google Drive to view and restore cloud save backups.</div>';
     }
   }catch(e){}

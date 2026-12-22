@@ -4,6 +4,7 @@
  */
 #include "browser_fullscreen.hpp"
 #include "globalconf.hpp"
+#include "max_thread.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -86,11 +87,11 @@ void start_boot_browser_fullscreen_if_enabled() {
 #if !defined(__ORBIS__) && !defined(PS4) && !defined(MAX_HOST_TEST)
   if (!g_settings.snapshot().browser_fullscreen)
     return;
-  std::thread([] {
+  (void)max::daemon::spawn_detached_with_stack([] {
     std::this_thread::sleep_for(std::chrono::seconds(2));
     if (g_settings.snapshot().browser_fullscreen)
       (void)apply_browser_fullscreen(false);
-  }).detach();
+  });
 #endif
 }
 

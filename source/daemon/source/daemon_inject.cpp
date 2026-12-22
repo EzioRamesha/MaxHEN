@@ -7,6 +7,7 @@
 #include "daemon_ops.hpp"
 #include "daemon_power_state.hpp"
 #include "globalconf.hpp"
+#include "max_thread.hpp"
 #include "toolbox_injection.hpp"
 #include <max/elfldr.h>
 #include <max/platform.h>
@@ -424,8 +425,8 @@ void start_rest_inject(pid_t exec_pid, bool from_resume) {
   g_rest_wait_cv.notify_all();
 
   if (!g_rest_worker_started) {
-    if (pthread_create(&g_rest_worker_thread, nullptr, toolbox_rest_worker,
-                       nullptr) != 0) {
+    if (max::daemon::pthread_create_with_stack(
+            &g_rest_worker_thread, toolbox_rest_worker, nullptr) != 0) {
       LOG_ERROR("rest: pthread_create for shellui exec pid=%d failed",
                 static_cast<int>(exec_pid));
       return;

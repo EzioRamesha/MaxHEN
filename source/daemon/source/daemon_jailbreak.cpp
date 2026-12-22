@@ -24,6 +24,7 @@
  */
 
 #include "daemon_ops.hpp"
+#include "max_thread.hpp"
 #include "app_lifecycle_runtime.hpp"
 #include "game_profiles.hpp"
 #include "globalconf.hpp"
@@ -985,10 +986,12 @@ private:
   void remove_app_process(pid_t pid) {
     const auto pid_it = pid_to_tid_.find(pid);
     if (pid_it == pid_to_tid_.end()) {
+      max::daemon::target_runtime::handle_patch_clear(pid, "");
       return;
     }
     const std::string tid = pid_it->second;
     pid_to_tid_.erase(pid_it);
+    max::daemon::target_runtime::handle_patch_clear(pid, tid);
 
     const auto app_it = active_apps_.find(tid);
     if (app_it == active_apps_.end()) {
@@ -1525,8 +1528,9 @@ bool app_lifecycle_listener_start() noexcept {
   std::lock_guard<std::mutex> lock(g_lifecycle_thread_mutex);
   if (g_lifecycle_thread_started)
     return true;
-  if (pthread_create(&g_lifecycle_thread, nullptr,
-                     app_lifecycle_listener_thread_entry, nullptr) != 0) {
+  if (max::daemon::pthread_create_with_stack(
+          &g_lifecycle_thread, app_lifecycle_listener_thread_entry, nullptr) !=
+      0) {
     LOG_WARN("[lifecycle] SceSysCore listener unavailable: pthread_create failed");
     return false;
   }
@@ -1707,8 +1711,8 @@ bool app_jailbreak_runtime_start() noexcept {
     return true;
   app_jailbreak_start_cancelled.store(false, std::memory_order_release);
   app_jailbreak_startup.reset();
-  if (pthread_create(&g_jailbreak_thread, nullptr, app_jailbreak_thread_entry,
-                     nullptr) != 0) {
+  if (max::daemon::pthread_create_with_stack(
+          &g_jailbreak_thread, app_jailbreak_thread_entry, nullptr) != 0) {
     LOG_ERROR("[JB] runtime thread creation failed");
     return false;
   }

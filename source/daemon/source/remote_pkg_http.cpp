@@ -1436,7 +1436,18 @@ void handle_client(int fd) {
   req.reserve(2048);
   char tmp[4096];
   size_t hdr_end = std::string::npos;
+  const std::time_t hdr_deadline = std::time(nullptr) + 10;
   while (req.size() < kMaxHeaderBytes) {
+    if (std::time(nullptr) > hdr_deadline) {
+      send_json(fd, 408, "{\"ok\":false,\"message\":\"Header timeout\"}");
+      return;
+    }
+    struct pollfd hpfd {fd, POLLIN, 0};
+    const int prc = poll(&hpfd, 1, 1000);
+    if (prc == 0)
+      continue;
+    if (prc < 0)
+      return;
     const ssize_t n = recv(fd, tmp, sizeof(tmp), 0);
     if (n <= 0)
       return;
@@ -1445,8 +1456,10 @@ void handle_client(int fd) {
     if (hdr_end != std::string::npos)
       break;
   }
-  if (hdr_end == std::string::npos)
+  if (hdr_end == std::string::npos) {
+    send_json(fd, 431, "{\"ok\":false,\"message\":\"Headers too large\"}");
     return;
+  }
 
   const std::string_view hdr_view(req.data(), hdr_end);
   const size_t line_end = hdr_view.find("\r\n");
@@ -1467,11 +1480,34 @@ void handle_client(int fd) {
       qm == std::string_view::npos ? std::string_view() : target.substr(qm + 1);
 
   uint64_t content_len = 0;
-  size_t cl_pos = hdr_view.find("Content-Length:");
-  if (cl_pos == std::string_view::npos)
-    cl_pos = hdr_view.find("content-length:");
-  if (cl_pos != std::string_view::npos)
-    content_len = std::strtoull(hdr_view.data() + cl_pos + 15, nullptr, 10);
+  {
+    constexpr std::string_view kClPrefix = "content-length:";
+    size_t pos = line_end + 2;
+    while (pos < hdr_view.size()) {
+      const size_t next = hdr_view.find("\r\n", pos);
+      const std::string_view line =
+          next == std::string_view::npos
+              ? hdr_view.substr(pos)
+              : hdr_view.substr(pos, next - pos);
+      if (line.size() >= kClPrefix.size()) {
+        bool match = true;
+        for (size_t i = 0; i < kClPrefix.size(); ++i) {
+          if (std::tolower(static_cast<unsigned char>(line[i])) != kClPrefix[i]) {
+            match = false;
+            break;
+          }
+        }
+        if (match) {
+          content_len = std::strtoull(
+              std::string(line.substr(kClPrefix.size())).c_str(), nullptr, 10);
+          break;
+        }
+      }
+      if (next == std::string_view::npos)
+        break;
+      pos = next + 2;
+    }
+  }
   const size_t body_off = hdr_end + 4;
 
   max::daemon::http::HttpRequest hreq{};
@@ -1488,9 +1524,13 @@ void handle_client(int fd) {
   if (rb.stream.dispatch(hreq))
     return;
 
+  if (content_len > kMaxApiBodyBytes) {
+    send_json(fd, 413, "{\"ok\":false,\"message\":\"Payload too large\"}");
+    return;
+  }
   if (req.size() > body_off)
     hreq.body.assign(req.data() + body_off, req.size() - body_off);
-  while (hreq.body.size() < content_len && hreq.body.size() < kMaxApiBodyBytes) {
+  while (hreq.body.size() < content_len) {
     const size_t want = static_cast<size_t>(
         std::min<uint64_t>(sizeof(tmp), content_len - hreq.body.size()));
     const ssize_t n = recv(fd, tmp, want, 0);
@@ -1547,6 +1587,7 @@ void *server_loop(void *) {
     pthread_t ct{};
     pthread_attr_t attr{};
     pthread_attr_init(&attr);
+    (void)pthread_attr_setstacksize(&attr, 2u * 1024u * 1024u);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&ct, &attr, client_worker,
                        reinterpret_cast<void *>(static_cast<intptr_t>(cfd))) != 0) {
@@ -1593,7 +1634,12 @@ bool start() noexcept {
 
   g_listen_fd.store(fd, std::memory_order_release);
   g_running.store(true, std::memory_order_release);
-  if (pthread_create(&g_thread, nullptr, server_loop, nullptr) != 0) {
+  pthread_attr_t sattr{};
+  pthread_attr_init(&sattr);
+  (void)pthread_attr_setstacksize(&sattr, 2u * 1024u * 1024u);
+  const int src = pthread_create(&g_thread, &sattr, server_loop, nullptr);
+  pthread_attr_destroy(&sattr);
+  if (src != 0) {
     g_running.store(false, std::memory_order_release);
     g_listen_fd.store(-1, std::memory_order_release);
     close(fd);

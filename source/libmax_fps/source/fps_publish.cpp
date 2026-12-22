@@ -66,14 +66,18 @@ void publish_close() {
 void publish(const MaxFpsSample &sample) {
   if (!publish_open())
     return;
-  const uint32_t seq = g_map->seq;
-  __atomic_store_n(&g_map->seq, seq + 1u, __ATOMIC_RELEASE);
+  const uint32_t base =
+      __atomic_load_n(&g_map->seq, __ATOMIC_RELAXED) & ~1u;
+  __atomic_store_n(&g_map->seq, base + 1u, __ATOMIC_RELEASE);
   MaxFpsSample tmp = sample;
   tmp.magic = MAX_FPS_MAGIC;
-  tmp.seq = seq + 1u;
-  std::memcpy(static_cast<void *>(g_map), &tmp, sizeof(tmp));
+  g_map->magic = tmp.magic;
+  constexpr size_t kPayloadOff = offsetof(MaxFpsSample, pid);
+  std::memcpy(reinterpret_cast<char *>(g_map) + kPayloadOff,
+              reinterpret_cast<const char *>(&tmp) + kPayloadOff,
+              sizeof(tmp) - kPayloadOff);
   __atomic_thread_fence(__ATOMIC_RELEASE);
-  __atomic_store_n(&g_map->seq, seq + 2u, __ATOMIC_RELEASE);
+  __atomic_store_n(&g_map->seq, base + 2u, __ATOMIC_RELEASE);
 }
 
 } // namespace fps

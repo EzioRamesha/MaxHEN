@@ -1134,4 +1134,16 @@ void CheatApplier::clear_source_ownership(const std::string &source_key) {
       active_ranges_.end());
 }
 
+void CheatApplier::clear_pid(pid_t pid) {
+  if (pid <= 0) {
+    return;
+  }
+  active_ranges_.erase(
+      std::remove_if(active_ranges_.begin(), active_ranges_.end(),
+                     [&](const ActiveRange &range) {
+                       return range.pid == pid;
+                     }),
+      active_ranges_.end());
+}
+
 } // namespace max::cheats

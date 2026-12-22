@@ -203,6 +203,7 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle,
                 relocation.error_offset,
                 max_x64_relocate_error_string(relocation.error));
     }
+    g_trampoline_arena.release_unused(executableAddress);
     return false;
   }
 
@@ -218,6 +219,7 @@ bool PrepareDetour(uint64_t address, void *destination, DetourHandle *handle,
 }
 
 bool CommitDetour(DetourHandle *handle, bool log_failure) {
+  std::lock_guard<std::recursive_mutex> lock(g_install_detour_mutex);
   if (!handle || !handle->prepared || handle->committed) {
     return false;
   }
@@ -243,10 +245,13 @@ bool CommitDetour(DetourHandle *handle, bool log_failure) {
 }
 
 void AbortDetour(DetourHandle *handle) {
+  std::lock_guard<std::recursive_mutex> lock(g_install_detour_mutex);
   if (!handle) {
     return;
   }
-  /* Arena slots are process-lifetime allocations; never unmap one slot. */
+  if (handle->prepared && !handle->committed && handle->trampoline) {
+    g_trampoline_arena.release_unused(handle->trampoline);
+  }
   *handle = DetourHandle{};
 }
 

@@ -149,6 +149,29 @@ void *TrampolineArena::allocate_near(size_t length, uintptr_t target) noexcept {
   return reinterpret_cast<void *>(address);
 }
 
+void TrampolineArena::release_unused(const void *address) noexcept {
+  if (!address)
+    return;
+  const uintptr_t value = reinterpret_cast<uintptr_t>(address);
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (size_t i = 0; i < allocation_count_; ++i) {
+    if (allocations_[i].begin == value) {
+      const uintptr_t end = allocations_[i].end;
+      for (size_t m = 0; m < mapping_count_; ++m) {
+        Mapping &mapping = mappings_[m];
+        if (value >= mapping.base && mapping.base + mapping.used == end) {
+          mapping.used = static_cast<size_t>(value - mapping.base);
+          break;
+        }
+      }
+      allocations_[i] = allocations_[allocation_count_ - 1];
+      allocations_[allocation_count_ - 1] = Allocation{};
+      --allocation_count_;
+      return;
+    }
+  }
+}
+
 bool TrampolineArena::owns(const void *address) const noexcept {
   if (!address)
     return false;

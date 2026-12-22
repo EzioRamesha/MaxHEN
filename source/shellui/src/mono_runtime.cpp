@@ -51,7 +51,11 @@ MonoObject* New_Object(MonoClass* Klass)
 MonoObject* CreateUIColor(float r, float g, float b, float a)
 {
     MonoImage* pui = max::shellui::runtime().mono.pui_img;
+    if (!pui)
+        return nullptr;
     MonoClass* uIColor = mono_class_from_name(pui, "Sce.PlayStation.PUI", "UIColor");
+    if (!uIColor)
+        return nullptr;
 
     // Allocates memory for our new instance of a class.
     MonoObject* uIColorInstance = New_Object(uIColor);
@@ -69,7 +73,11 @@ MonoObject* CreateUIColor(float r, float g, float b, float a)
 MonoObject* CreateUIFont(int size, int style, int weight)
 {
     MonoImage* pui = max::shellui::runtime().mono.pui_img;
+    if (!pui)
+        return nullptr;
     MonoClass* uIFont = mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "UIFont");
+    if (!uIFont)
+        return nullptr;
 
     // Allocates memory for our new instance of a class.
     MonoObject* uIFontInstance = New_Object(uIFont);
@@ -87,10 +95,16 @@ MonoObject* CreateUIFont(int size, int style, int weight)
 MonoObject* CreateLabel(const char* name, float x, float y, const char* text, MonoObject* font, int horzAlign, int vertAlign, float r, float g, float b, float a)
 {
     MonoImage* pui = max::shellui::runtime().mono.pui_img;
+    if (!pui)
+        return nullptr;
     MonoDomain* dom = mono_domain_get ? mono_domain_get() : nullptr;
     if (!dom)
         dom = Root_Domain;
+    if (!dom)
+        return nullptr;
     MonoClass* labelClass = mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "Label");
+    if (!labelClass)
+        return nullptr;
 
     // Allocates memory for our new instance of a class.
     MonoObject* labelInstance = New_Object(labelClass);
@@ -108,7 +122,8 @@ MonoObject* CreateLabel(const char* name, float x, float y, const char* text, Mo
     Set_Property_Invoke(labelClass, labelInstance, "Font", font);
     Set_Property(labelClass, labelInstance, "HorizontalAlignment", horzAlign);
     Set_Property(labelClass, labelInstance, "VerticalAlignment", vertAlign);
-    Set_Property_Invoke(labelClass, labelInstance, "TextColor", CreateUIColor(r, g, b, a));
+    if (MonoObject* textColor = CreateUIColor(r, g, b, a))
+        Set_Property_Invoke(labelClass, labelInstance, "TextColor", textColor);
 
     Set_Property(labelClass, labelInstance, "FitWidthToText", false);
     Set_Property(labelClass, labelInstance, "FitHeightToText", true);
@@ -143,6 +158,8 @@ uint64_t Get_Address_of_Method(MonoImage *Assembly_Image, const char *Name_Space
                                const char *Class_Name, const char *Method_Name,
                                int Param_Count, bool log_failure)
 {
+  if (!Assembly_Image || !Name_Space || !Class_Name || !Method_Name)
+    return 0;
   MonoClass *klass = mono_class_from_name(Assembly_Image, Name_Space, Class_Name);
   if (!klass)
   {

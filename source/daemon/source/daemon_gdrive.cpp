@@ -2,6 +2,7 @@
 
 #include "http_codec.hpp"
 #include "max_cjson.hpp"
+#include "max_thread.hpp"
 #include "save_data_store.hpp"
 #include <max/fs.h>
 #include <max/log.h>
@@ -247,7 +248,7 @@ void ensure_auto_sync_thread_locked() {
   if (g_drive.sync_thread_started || !default_curl_http_client())
     return;
   g_drive.sync_thread_started = true;
-  std::thread([]() {
+  (void)max::daemon::spawn_detached_with_stack([]() {
     int elapsed = 0;
     for (;;) {
       ::sleep(5);
@@ -271,7 +272,7 @@ void ensure_auto_sync_thread_locked() {
       if (should_run)
         run_auto_sync_pass();
     }
-  }).detach();
+  });
 }
 
 bool ensure_access_token(std::string &out_token, std::string &out_err) {
@@ -650,7 +651,8 @@ bool start_device_auth(std::string &out_json, std::string &out_err) {
     g_drive.verification_url = ver_url;
   }
 
-  std::thread([cid, csec, dev_code, interval, expires_in, gen]() {
+  (void)max::daemon::spawn_detached_with_stack(
+      [cid, csec, dev_code, interval, expires_in, gen]() {
     const int64_t deadline =
         static_cast<int64_t>(std::time(nullptr)) + expires_in;
     int sleep_sec = interval;
@@ -715,7 +717,7 @@ bool start_device_auth(std::string &out_json, std::string &out_err) {
       g_drive.polling = false;
       g_drive.last_error = "Device authorization timed out";
     }
-  }).detach();
+  });
 
   out_json = status_json();
   return true;

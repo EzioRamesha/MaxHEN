@@ -55,7 +55,7 @@ int get_proc_cr3(pid_t pid, uint64_t *cr3, uint64_t *dmap_base) {
                      ptrs, sizeof(ptrs)) != 0)
     return -1;
 
-  if (ptrs[1] == 0)
+  if (ptrs[0] == 0 || ptrs[1] == 0 || ptrs[0] <= ptrs[1])
     return -1;
   if (cr3)
     *cr3 = ptrs[1];
@@ -88,7 +88,18 @@ uint64_t virt2phys(uintptr_t addr, uint64_t dmap, uint64_t pml,
   return static_cast<uint64_t>(-1);
 }
 
+constexpr uint64_t kUserVaLimit = 0x0000800000000000ULL;
+constexpr uint64_t kPhysAddrLimit = (1ULL << 52);
+
+bool is_valid_user_range(uint64_t va, size_t len) {
+  if (va >= kUserVaLimit || len == 0)
+    return false;
+  return static_cast<uint64_t>(len) <= (kUserVaLimit - va);
+}
+
 int copy_via_dmap(pid_t pid, uint64_t addr, void *buf, size_t len, bool to_proc) {
+  if (!is_valid_user_range(addr, len))
+    return -1;
   uint64_t cr3 = 0;
   uint64_t dmap = 0;
   if (get_proc_cr3(pid, &cr3, &dmap) < 0)
@@ -148,7 +159,8 @@ extern "C" int max_proc_dmap_init(pid_t pid, max_proc_dmap_ctx *ctx) {
 extern "C" int max_proc_translate(const max_proc_dmap_ctx *ctx,
                                      uint64_t va, uint64_t *phys,
                                      uint64_t *phys_limit) {
-  if (!ctx || !phys || ctx->pid <= 0 || ctx->cr3 == 0 || ctx->dmap == 0)
+  if (!ctx || !phys || ctx->pid <= 0 || ctx->cr3 == 0 || ctx->dmap == 0 ||
+      va >= kUserVaLimit)
     return -1;
   const uint64_t value =
       virt2phys(static_cast<uintptr_t>(va), ctx->dmap, ctx->cr3, phys_limit);
@@ -160,7 +172,9 @@ extern "C" int max_proc_translate(const max_proc_dmap_ctx *ctx,
 
 extern "C" int max_proc_copyout_phys(const max_proc_dmap_ctx *ctx,
                                         uint64_t phys, void *dst, size_t n) {
-  if (!ctx || ctx->pid <= 0 || ctx->dmap == 0 || !dst || n == 0)
+  if (!ctx || ctx->pid <= 0 || ctx->dmap == 0 || !dst || n == 0 ||
+      phys >= kPhysAddrLimit ||
+      static_cast<uint64_t>(n) > (kPhysAddrLimit - phys))
     return -1;
   return kernel_copyout(static_cast<intptr_t>(ctx->dmap + phys), dst, n);
 }

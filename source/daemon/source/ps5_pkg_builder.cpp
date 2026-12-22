@@ -16,14 +16,17 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <thread>
@@ -1631,8 +1634,13 @@ private:
     const uint32_t end_idx =
         batch_start_idx_ + static_cast<uint32_t>(batch_count_);
     if (end_idx * 32u > digests_.size()) {
-      digests_.resize((end_idx + 1024u) * 32u, 0);
-      crcs_.resize(end_idx + 1024u, 0);
+      const size_t cap = static_cast<size_t>(end_idx) + 1024u;
+      if (digests_.capacity() < cap * 32u)
+        digests_.reserve(std::max(cap * 32u, digests_.capacity() * 2u));
+      if (crcs_.capacity() < cap)
+        crcs_.reserve(std::max(cap, crcs_.capacity() * 2u));
+      digests_.resize(cap * 32u, 0);
+      crcs_.resize(cap, 0);
     }
 
     auto process_range = [&](size_t b0, size_t b1) {
@@ -1656,19 +1664,21 @@ private:
     if (nthreads <= 1) {
       process_range(0, batch_count_);
     } else {
-      std::vector<std::thread> workers;
-      workers.reserve(nthreads - 1);
+      ensure_pool_started(nthreads - 1);
       const size_t step = (batch_count_ + nthreads - 1) / nthreads;
-      for (size_t t = 1; t < nthreads; ++t) {
-        const size_t b0 = t * step;
-        if (b0 >= batch_count_)
-          break;
-        const size_t b1 = std::min(batch_count_, b0 + step);
-        workers.emplace_back(process_range, b0, b1);
+      std::function<void(size_t, size_t)> pool_task = process_range;
+      {
+        std::lock_guard<std::mutex> lk(pool_mu_);
+        pool_fn_ = &pool_task;
+        pool_step_ = step;
+        pool_total_ = batch_count_;
+        pool_pending_ = pool_workers_.size();
+        ++pool_gen_;
       }
+      pool_cv_.notify_all();
       process_range(0, std::min(batch_count_, step));
-      for (auto &w : workers)
-        w.join();
+      std::unique_lock<std::mutex> lk(pool_mu_);
+      pool_done_cv_.wait(lk, [&] { return pool_pending_ == 0; });
     }
 
     const size_t total_bytes = batch_count_ * kBlockSize;
@@ -1714,6 +1724,62 @@ private:
   uint32_t image_blocks_ = 0;
   std::vector<uint8_t> digests_;
   std::vector<uint32_t> crcs_;
+
+  std::mutex pool_mu_;
+  std::condition_variable pool_cv_;
+  std::condition_variable pool_done_cv_;
+  std::vector<std::thread> pool_workers_;
+  std::function<void(size_t, size_t)> const *pool_fn_ = nullptr;
+  size_t pool_step_ = 0;
+  size_t pool_total_ = 0;
+  size_t pool_pending_ = 0;
+  uint64_t pool_gen_ = 0;
+  bool pool_stop_ = false;
+
+  void ensure_pool_started(size_t want_workers) {
+    if (!pool_workers_.empty())
+      return;
+    for (size_t w = 0; w < want_workers; ++w) {
+      const size_t worker_slot = w + 1;
+      pool_workers_.emplace_back([this, worker_slot]() {
+        uint64_t seen_gen = 0;
+        for (;;) {
+          std::function<void(size_t, size_t)> const *fn = nullptr;
+          size_t step = 0, total = 0;
+          {
+            std::unique_lock<std::mutex> lk(pool_mu_);
+            pool_cv_.wait(lk, [&] { return pool_stop_ || pool_gen_ != seen_gen; });
+            if (pool_stop_)
+              return;
+            seen_gen = pool_gen_;
+            fn = pool_fn_;
+            step = pool_step_;
+            total = pool_total_;
+          }
+          const size_t b0 = worker_slot * step;
+          if (fn && b0 < total) {
+            (*fn)(b0, std::min(total, b0 + step));
+          }
+          std::lock_guard<std::mutex> lk(pool_mu_);
+          if (pool_pending_ > 0 && --pool_pending_ == 0)
+            pool_done_cv_.notify_one();
+        }
+      });
+    }
+  }
+
+public:
+  ~OuterPfsWriter() {
+    {
+      std::lock_guard<std::mutex> lk(pool_mu_);
+      pool_stop_ = true;
+    }
+    pool_cv_.notify_all();
+    for (auto &w : pool_workers_) {
+      if (w.joinable())
+        w.join();
+    }
+  }
 };
 
 // ---- Helpers for FinalImage + PlayGo + CNT ----------------------------------

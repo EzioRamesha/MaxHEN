@@ -525,6 +525,7 @@ int TargetPatchEngine::toggle_entry(const TargetProcessDesc &target,
 }
 
 void TargetPatchEngine::on_target_exited(pid_t pid, std::string_view title_id) {
+  applier_.clear_pid(pid);
   if (active_target_.pid <= 0)
     return;
   if (active_target_.pid == pid ||

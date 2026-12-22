@@ -30,6 +30,7 @@ along with this program; see the file COPYING. If not, see
 #include "game_profiles.hpp"
 #include "remote_pkg_http.hpp"
 #include <atomic>
+#include "max_thread.hpp"
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -183,7 +184,7 @@ bool start_daemon_services() {
         if (g_backup_busy.exchange(true, std::memory_order_acq_rel))
           return;
         const std::string why = reason ? reason : "crash";
-        std::thread([why, severe_freeze]() {
+        (void)max::daemon::spawn_detached_with_stack([why, severe_freeze]() {
           LOG_WARN("[emergency] Triggering auto save backup (%s, severe=%d)",
                    why.c_str(), severe_freeze ? 1 : 0);
           const int saved = max::daemon::game_profiles::sync_all_save_vault();
@@ -203,7 +204,7 @@ bool start_daemon_services() {
                        why.c_str(), saved, usb >= 0 ? " + USB0" : "");
           }
           g_backup_busy.store(false, std::memory_order_release);
-        }).detach();
+        });
       });
 
   if (!max::daemon::klog::start())

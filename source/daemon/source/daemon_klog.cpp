@@ -69,6 +69,7 @@ constexpr size_t kMaxTcpClients = 8;
 struct TcpClient {
   int fd = -1;
   uint64_t sent_seq = 0;
+  std::time_t last_progress_ts = 0;
 };
 
 std::mutex g_mu;
@@ -155,6 +156,7 @@ void *klog_worker(void *) {
   int proxy_fd = -1;
   int listen_fd = -1;
   std::vector<TcpClient> clients;
+  std::time_t last_flight_ts = 0;
   char buf[4096];
 
   while (g_running.load(std::memory_order_acquire)) {
@@ -235,9 +237,8 @@ void *klog_worker(void *) {
     }
 
     const std::time_t loop_now = std::time(nullptr);
-    static std::time_t s_last_flight_ts = 0;
     maybe_write_flight_recorder(
-        loop_now, s_last_flight_ts,
+        loop_now, last_flight_ts,
         g_unmount_deadlock.load(std::memory_order_acquire));
 
     const bool want_tcp =
@@ -274,7 +275,7 @@ void *klog_worker(void *) {
           const uint64_t tot = g_analyzer.total_seq();
           cur_seq = tot > 8192 ? tot - 8192 : 0;
         }
-        clients.push_back({cfd, cur_seq});
+        clients.push_back({cfd, cur_seq, loop_now});
       }
 
       for (size_t i = 0; i < clients.size();) {
@@ -286,12 +287,16 @@ void *klog_worker(void *) {
                                    MSG_NOSIGNAL);
           if (s > 0) {
             clients[i].sent_seq += static_cast<uint64_t>(s);
+            clients[i].last_progress_ts = loop_now;
           } else if (s < 0 && errno != EAGAIN && errno != EWOULDBLOCK &&
                      errno != EINTR) {
+            drop = true;
+          } else if (loop_now - clients[i].last_progress_ts > 15) {
             drop = true;
           }
         } else {
           clients[i].sent_seq = next_seq;
+          clients[i].last_progress_ts = loop_now;
         }
         if (drop) {
           ::close(clients[i].fd);
@@ -330,7 +335,12 @@ bool start() noexcept {
     return true;
   g_tcp_enabled.store(g_settings.snapshot().klog_server_enabled,
                       std::memory_order_release);
-  if (pthread_create(&g_thread, nullptr, klog_worker, nullptr) != 0) {
+  pthread_attr_t attr{};
+  pthread_attr_init(&attr);
+  (void)pthread_attr_setstacksize(&attr, 2u * 1024u * 1024u);
+  const int rc = pthread_create(&g_thread, &attr, klog_worker, nullptr);
+  pthread_attr_destroy(&attr);
+  if (rc != 0) {
     g_running.store(false, std::memory_order_release);
     return false;
   }

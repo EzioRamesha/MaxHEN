@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <pthread.h>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,7 @@ struct DlQueueHooks {
 class DlQueue {
 public:
   explicit DlQueue(DlQueueHooks hooks);
+  ~DlQueue();
 
   uint64_t enqueue(const std::string &url, const std::string &name,
                    const std::string &dest, bool auto_install,
@@ -67,6 +69,9 @@ private:
   std::vector<DlQueueItem> items_;
   uint64_t next_id_ = 1;
   bool worker_running_ = false;
+  bool worker_joinable_ = false;
+  bool stop_requested_ = false;
+  pthread_t worker_thread_{};
 };
 
 } // namespace max::daemon::http

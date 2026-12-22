@@ -1,4 +1,5 @@
 #include "http_routes_internal.hpp"
+#include "max_thread.hpp"
 
 #include "archive_manager.hpp"
 #include "daemon_gdrive.hpp"
@@ -386,7 +387,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     // Return stream session ID immediately so the browser starts polling
     // /api/pkg/stream_next before AppInstUtil issues its synchronous HEAD/GET.
     send_json(fd, 200, "{\"ok\":true,\"id\":\"" + json_escape(sess->id) + "\"}");
-    std::thread([url, content_id, sz, force_reinstall, sess]() {
+    (void)max::daemon::spawn_detached_with_stack(
+        [url, content_id, sz, force_reinstall, sess]() {
       usleep(120000);
       const bool ok =
           max::daemon::install_pkg({url, content_id, sz, force_reinstall}).status ==
@@ -394,7 +396,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       if (!ok) {
         pkg_stream_mgr().stop_session(sess->id);
       }
-    }).detach();
+    });
     return;
   });
   (void)api.register_route("POST", "/api/pkg/stream_data", [](const HttpRequest &rq) {

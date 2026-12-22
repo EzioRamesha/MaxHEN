@@ -528,7 +528,7 @@ static int test_patch_routes_and_domains(void) {
   return 0;
 }
 
-int test_hex_address_without_0x_prefix(void) {
+static int test_hex_address_without_0x_prefix(void) {
   static constexpr const char kXml[] =
       "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
       "<Patch>\n"
@@ -555,8 +555,6 @@ int test_hex_address_without_0x_prefix(void) {
   max_cheat_file_clear(&parsed);
   return 0;
 }
-
-} // namespace
 
 extern "C" int test_xml_patch_service_suite(void) {
   int failures = 0;

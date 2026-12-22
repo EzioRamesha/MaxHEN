@@ -3,6 +3,8 @@ name: PS4 Port CI
 on:
   push:
     branches: [feat/ps4-support]
+  pull_request:
+    branches: [feat/ps4-support, main]
 
 permissions:
   contents: read
@@ -79,9 +81,12 @@ jobs:
           export PATH="/usr/lib/llvm-$LLVM_VERSION/bin:$PS5_PAYLOAD_SDK/bin:$PATH"
           ./scripts/build.sh --release --jobs "$(nproc)"
 
-      - name: Host unit tests
+      - name: Host unit tests & WebStudio check
         run: |
           make -C source/util/tests KEYSTONE_PREFIX="$KEYSTONE_PREFIX" -j"$(nproc)" test
+          make -C source/util/tests clean
+          make -C source/util/tests KEYSTONE_PREFIX="$KEYSTONE_PREFIX" SANITIZE=1 -j"$(nproc)" test
+          python3 -c 'import re,subprocess,sys; html=open("assets/web_studio/index.html").read(); js="\n".join(re.findall(r"<script>([\s\S]*?)</script>",html)); p=subprocess.run(["node","--check","-"],input=js,text=True); sys.exit(p.returncode)'
 
   ps4-scaffold:
     name: PS4 SDK Scaffold Build

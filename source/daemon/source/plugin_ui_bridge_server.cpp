@@ -1,4 +1,5 @@
 #include "plugin_ui_bridge_server.hpp"
+#include "max_thread.hpp"
 
 #include <max/ipc_server.hpp>
 #include <max/log.h>
@@ -401,7 +402,8 @@ bool start(plugin_ui::ProtocolBroker &broker, plugin_ui::Registry &registry) {
   g_restart_requested.store(false, std::memory_order_release);
   g_running.store(true, std::memory_order_release);
   g_server_exited.store(false, std::memory_order_release);
-  if (pthread_create(&g_server_thread, nullptr, server_thread, nullptr) != 0) {
+  if (max::daemon::pthread_create_with_stack(&g_server_thread, server_thread,
+                                             nullptr) != 0) {
     g_running.store(false, std::memory_order_release);
     g_server_exited.store(true, std::memory_order_release);
     broker.set_snapshot_sink(nullptr, nullptr);

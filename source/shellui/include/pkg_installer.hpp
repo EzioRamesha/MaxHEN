@@ -18,3 +18,4 @@ bool pkg_search_path_exists(const std::string &system_path);
 PkgInstallerResult install_pkg_file(const std::string &system_path,
                                     const std::string &shellui_path,
                                     const std::string &name);
+void pkg_installer_teardown();

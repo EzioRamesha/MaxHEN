@@ -102,6 +102,10 @@ endif
 CFLAGS := $(COMMON_FLAGS) -std=c11 -D_DEFAULT_SOURCE
 CXXFLAGS := $(COMMON_FLAGS) -std=c++20 -D_DEFAULT_SOURCE
 LDFLAGS := $(KEYSTONE_LDFLAGS) -pthread $(KQUEUE_LDFLAGS)
+ifeq ($(SANITIZE),1)
+COMMON_FLAGS += -fsanitize=address,undefined -fno-omit-frame-pointer
+LDFLAGS += -fsanitize=address,undefined
+endif
 
 # Production sources under test (all live under $(REPO_ROOT), single source of truth)
 PROD_C_SRCS := \
@@ -212,7 +216,8 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/ps5_pkg_crypto.cpp \
 	$(REPO_ROOT)/source/daemon/source/ps5_dds_encoder.cpp \
 	$(REPO_ROOT)/source/daemon/source/ps5_pkg_builder.cpp \
-	$(REPO_ROOT)/source/daemon/source/ps5_image_reader.cpp
+	$(REPO_ROOT)/source/daemon/source/ps5_image_reader.cpp \
+	$(REPO_ROOT)/source/daemon/source/browser_fullscreen.cpp
 
 TEST_C_SRCS := \
 	test_harness.c \

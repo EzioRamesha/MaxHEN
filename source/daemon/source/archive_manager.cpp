@@ -363,6 +363,20 @@ bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
 
     if (tq)
       tq.set_current_file(rel);
+    constexpr UInt64 kMax7zSolidBlockBytes = 256ULL * 1024ULL * 1024ULL;
+    const UInt32 folder_idx = db.FileToFolder ? db.FileToFolder[i] : static_cast<UInt32>(-1);
+    if (folder_idx != static_cast<UInt32>(-1) && folder_idx != block_index &&
+        db.FolderToFile && db.UnpackPositions &&
+        folder_idx < db.db.NumFolders) {
+      const UInt64 folder_unpack_size =
+          db.UnpackPositions[db.FolderToFile[static_cast<size_t>(folder_idx) + 1]] -
+          db.UnpackPositions[db.FolderToFile[folder_idx]];
+      if (folder_unpack_size > kMax7zSolidBlockBytes) {
+        err = "7z solid block exceeds 256 MiB RAM limit: " + rel;
+        ok = false;
+        break;
+      }
+    }
     size_t offset = 0;
     size_t out_size_proc = 0;
     res = SzArEx_Extract(&db, &mv.vt, i, &block_index, &out_buf,

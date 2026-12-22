@@ -136,6 +136,7 @@ void ShelluiRuntime::teardown() {
   quick_drawer::teardown();
   toolbox_hero::shutdown();
   shellui_overlay_teardown();
+  pkg_installer_teardown();
   plugin_progress_teardown();
   cheat_progress_teardown();
   settings::clear();

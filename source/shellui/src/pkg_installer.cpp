@@ -62,6 +62,9 @@ AppInstApi g_appinst;
 extern "C" int sceKernelLoadStartModule(const char *name, std::size_t argc,
                                         const void *argv, std::uint32_t flags,
                                         std::uint32_t opt, int *result);
+extern "C" int sceKernelStopUnloadModule(int handle, std::size_t argc,
+                                         const void *argv, std::uint32_t flags,
+                                         std::uint32_t opt, int *result);
 extern "C" int sceKernelDlsym(int handle, const char *symbol, void **addrp);
 #endif
 
@@ -262,5 +265,18 @@ PkgInstallerResult install_pkg_file(const std::string &system_path,
     MetaInfo sh_meta{shellui_path.c_str(), "", "", "", display_name.c_str(), ""};
     rc = g_appinst.install_by_package(&sh_meta, &pkg_info, playgo.get());
   }
+  if (rc != 0) {
+    g_appinst.initialized = false;
+  }
   return {rc == 0, rc, display_name};
+}
+
+void pkg_installer_teardown() {
+#ifndef MAX_HOST_TEST
+  if (g_appinst.module_id >= 0) {
+    (void)sceKernelStopUnloadModule(g_appinst.module_id, 0, nullptr, 0, 0,
+                                    nullptr);
+  }
+#endif
+  g_appinst = AppInstApi{};
 }

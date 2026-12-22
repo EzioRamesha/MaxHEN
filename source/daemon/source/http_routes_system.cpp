@@ -1,6 +1,7 @@
 #include "daemon_auto_updater.hpp"
 #include "browser_fullscreen.hpp"
 #include "http_routes_internal.hpp"
+#include "max_thread.hpp"
 
 #include "archive_manager.hpp"
 #include "daemon_gdrive.hpp"
@@ -932,6 +933,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       (void)extract_json_bool(body, "muted", muted);
       const int s = ::socket(AF_INET, SOCK_STREAM, 0);
       if (s >= 0) {
+        struct timeval tv {10, 0};
+        (void)::setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        (void)::setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#ifdef SO_NOSIGPIPE
+        int one = 1;
+        (void)::setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
         sockaddr_in a{};
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -2091,10 +2099,10 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
               "{\"ok\":true,\"message\":\"Saves backed up (" +
                   std::to_string(saved) + (usb >= 0 ? " + USB0" : "") +
                   "), SSD synced. Powering off cleanly...\"}");
-    std::thread([]() {
+    (void)max::daemon::spawn_detached_with_stack([]() {
       ::usleep(300000);
       perform_clean_poweroff();
-    }).detach();
+    });
     return;
   });
   (void)api.register_route("POST", "/api/system/emergency_reboot", [](const HttpRequest &rq) {
@@ -2106,7 +2114,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
               "{\"ok\":true,\"message\":\"Saves backed up (" +
                   std::to_string(saved) + (usb >= 0 ? " + USB0" : "") +
                   "), SSD synced. Rebooting...\"}");
-    std::thread([]() {
+    (void)max::daemon::spawn_detached_with_stack([]() {
       ::usleep(300000);
       max::daemon::ntfs_mgr::unmount_all();
       ::sync();
@@ -2119,7 +2127,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       }
       ::sync();
       (void)::syscall(55, 0);
-    }).detach();
+    });
     return;
   });
   (void)api.register_route("GET", "/api/stats.json", [](const HttpRequest &rq) {
@@ -2969,6 +2977,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
           if (nr < 0) break;
           const int s = ::socket(AF_INET, SOCK_STREAM, 0);
           if (s >= 0) {
+            struct timeval tv {10, 0};
+            (void)::setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            (void)::setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#ifdef SO_NOSIGPIPE
+            int one = 1;
+            (void)::setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
             struct sockaddr_in sin {};
             sin.sin_family = AF_INET;
             sin.sin_port = htons(9080);

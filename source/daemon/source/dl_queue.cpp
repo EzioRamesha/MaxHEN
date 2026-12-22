@@ -22,6 +22,23 @@ const char *dl_status_name(DlStatus st) {
 
 DlQueue::DlQueue(DlQueueHooks hooks) : hooks_(std::move(hooks)) {}
 
+DlQueue::~DlQueue() {
+  pthread_t th{};
+  bool should_join = false;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    stop_requested_ = true;
+    if (worker_joinable_) {
+      th = worker_thread_;
+      worker_joinable_ = false;
+      should_join = true;
+    }
+  }
+  if (should_join) {
+    (void)pthread_join(th, nullptr);
+  }
+}
+
 template <typename Fn> bool DlQueue::update_item(uint64_t id, Fn &&fn) {
   std::lock_guard<std::mutex> lock(mu_);
   for (auto &it : items_) {
@@ -158,15 +175,21 @@ bool DlQueue::process_next_sync() {
 }
 
 void DlQueue::ensure_worker_locked() {
-  if (worker_running_)
+  if (worker_running_ || stop_requested_)
     return;
+  if (worker_joinable_) {
+    (void)pthread_join(worker_thread_, nullptr);
+    worker_joinable_ = false;
+  }
   worker_running_ = true;
-  pthread_t th{};
   pthread_attr_t attr{};
   pthread_attr_init(&attr);
-  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-  if (pthread_create(&th, &attr, worker_trampoline, this) != 0)
+  (void)pthread_attr_setstacksize(&attr, 2u * 1024u * 1024u);
+  if (pthread_create(&worker_thread_, &attr, worker_trampoline, this) != 0) {
     worker_running_ = false;
+  } else {
+    worker_joinable_ = true;
+  }
   pthread_attr_destroy(&attr);
 }
 
@@ -177,6 +200,13 @@ void *DlQueue::worker_trampoline(void *arg) {
 
 void DlQueue::worker_loop() {
   for (;;) {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (stop_requested_) {
+        worker_running_ = false;
+        return;
+      }
+    }
     if (!process_next_sync()) {
       std::lock_guard<std::mutex> lock(mu_);
       worker_running_ = false;

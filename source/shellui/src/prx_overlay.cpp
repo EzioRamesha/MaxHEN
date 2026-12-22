@@ -36,30 +36,59 @@
 
 namespace {
 std::atomic<bool> g_vr_active_flag{false};
-std::once_flag g_vr_poller_once;
+std::atomic<bool> g_vr_poller_stop{false};
+std::atomic<bool> g_vr_poller_paused{false};
+std::mutex g_vr_poller_mutex;
+bool g_vr_poller_started = false;
+pthread_t g_vr_poller_thread{};
 
 void *vr_active_poller_thread(void *) {
-  for (;;) {
-    bool next_vr = false;
-    const int vfd = ::open("/user/data/MaxHEN/tmp/vr_active", O_RDONLY);
-    if (vfd >= 0) {
-      char ch = '0';
-      if (::read(vfd, &ch, 1) == 1 && ch == '1')
-        next_vr = true;
-      ::close(vfd);
+  while (!g_vr_poller_stop.load(std::memory_order_acquire)) {
+    if (!g_vr_poller_paused.load(std::memory_order_acquire)) {
+      bool next_vr = false;
+      const int vfd = ::open("/user/data/MaxHEN/tmp/vr_active", O_RDONLY);
+      if (vfd >= 0) {
+        char ch = '0';
+        if (::read(vfd, &ch, 1) == 1 && ch == '1')
+          next_vr = true;
+        ::close(vfd);
+      }
+      g_vr_active_flag.store(next_vr, std::memory_order_relaxed);
     }
-    g_vr_active_flag.store(next_vr, std::memory_order_relaxed);
-    ::usleep(1000000);
+    for (int i = 0; i < 10 && !g_vr_poller_stop.load(std::memory_order_acquire);
+         ++i) {
+      ::usleep(100000);
+    }
   }
   return nullptr;
 }
 
 void ensure_vr_poller_started() {
-  std::call_once(g_vr_poller_once, []() {
-    pthread_t th{};
-    if (pthread_create(&th, nullptr, vr_active_poller_thread, nullptr) == 0)
-      pthread_detach(th);
-  });
+  std::lock_guard<std::mutex> lock(g_vr_poller_mutex);
+  if (g_vr_poller_started)
+    return;
+  g_vr_poller_stop.store(false, std::memory_order_release);
+  if (pthread_create(&g_vr_poller_thread, nullptr, vr_active_poller_thread,
+                     nullptr) == 0) {
+    g_vr_poller_started = true;
+  }
+}
+
+void stop_vr_poller() {
+  pthread_t th{};
+  bool should_join = false;
+  {
+    std::lock_guard<std::mutex> lock(g_vr_poller_mutex);
+    if (g_vr_poller_started) {
+      g_vr_poller_stop.store(true, std::memory_order_release);
+      th = g_vr_poller_thread;
+      g_vr_poller_started = false;
+      should_join = true;
+    }
+  }
+  if (should_join) {
+    pthread_join(th, nullptr);
+  }
 }
 } // namespace
 
@@ -276,7 +305,10 @@ bool sample_cpu_usage(const max::Settings &cfg, char *cpu_usage,
     if (sceKernelGetCpuUsage(bank.threads, &bank.thread_count))
       continue;
 
-    sceKernelClockGettime(kClockIdRealtime, &bank.current_time);
+    if (sceKernelClockGettime)
+      sceKernelClockGettime(kClockIdRealtime, &bank.current_time);
+    else
+      bank.current_time = {};
     sampler->current_bank = !sampler->current_bank;
 
     if (sampler->banks[sampler->current_bank].thread_count <= 0)
@@ -327,7 +359,8 @@ void format_fps_text(char *buf, size_t buf_sz) {
   uint64_t flips = 0;
   if (s_ioctl_bound && s_dce.sample(&flips)) {
     OrbisKernelTimespec ts{};
-    if (sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &ts) == 0) {
+    if (sceKernelClockGettime &&
+        sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &ts) == 0) {
       const uint64_t now_ns =
           static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL +
           static_cast<uint64_t>(ts.tv_nsec);
@@ -400,7 +433,9 @@ void update_overlay_metrics(const max::Settings &cfg) {
 
   if (cfg.overlay_gpu) {
     int soc_temp = -1;
-    const bool has_soc = (sceKernelGetSocSensorTemperature(0, &soc_temp) == 0);
+    const bool has_soc =
+        (sceKernelGetSocSensorTemperature &&
+         sceKernelGetSocSensorTemperature(0, &soc_temp) == 0);
     max::shellui::format_temp_value(has_soc ? soc_temp : -1,
                                     cfg.overlay_fahrenheit, g_overlay.gpu_temp,
                                     sizeof(g_overlay.gpu_temp));
@@ -438,7 +473,8 @@ void update_overlay_metrics(const max::Settings &cfg) {
 
   if (cfg.overlay_cpu || cfg.all_cpu_usage) {
     int cpu_t = -1;
-    const bool has_cpu = (sceKernelGetCpuTemperature(&cpu_t) == 0);
+    const bool has_cpu =
+        (sceKernelGetCpuTemperature && sceKernelGetCpuTemperature(&cpu_t) == 0);
     max::shellui::format_temp_value(has_cpu ? cpu_t : -1,
                                     cfg.overlay_fahrenheit, g_overlay.cpu_temp,
                                     sizeof(g_overlay.cpu_temp));
@@ -536,7 +572,20 @@ void shellui_overlay_notify_rebuilt(const ShelluiOverlaySnapshot &snap) {
   }
 }
 
+void shellui_overlay_set_suspended(bool suspended) {
+  g_vr_poller_paused.store(suspended, std::memory_order_release);
+  if (!suspended && g_overlay.inited) {
+    auto &ops = shellui_overlay_mono_ops();
+    shellui_overlay_bar_cache().teardown(ops);
+    g_overlay.cpu_sampler.reset();
+    g_overlay.has_built_cfg = false;
+    g_overlay.frames_until_update = 0;
+    g_overlay.frames_until_fps = 0;
+  }
+}
+
 void shellui_overlay_teardown() {
+  stop_vr_poller();
   auto &ops = shellui_overlay_mono_ops();
   shellui_overlay_bar_cache().teardown(ops);
   ops.reset_cached_thunks();
@@ -559,6 +608,20 @@ void OnRender_Hook(MonoObject *instance) {
   /* Steady-state UI thread HomeUI reload (e.g. display-TID toggle). */
   (void)shellui_poll_home_reload();
   max::shellui::folders::run_pending_folder_edit();
+
+  if (sceKernelClockGettime) {
+    static int64_t s_last_render_sec = 0;
+    OrbisKernelTimespec now_ts{};
+    if (sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &now_ts) == 0) {
+      if (s_last_render_sec != 0 && (now_ts.tv_sec - s_last_render_sec) > 15 &&
+          g_overlay.inited) {
+        LOG_INFO("[Overlay] Detected suspend/resume gap (%llds); re-binding UI",
+                 static_cast<long long>(now_ts.tv_sec - s_last_render_sec));
+        max::shellui::shellui_overlay_set_suspended(false);
+      }
+      s_last_render_sec = now_ts.tv_sec;
+    }
+  }
 
   if (!g_overlay.inited) {
     if (g_overlay.frames_until_init > 0) {

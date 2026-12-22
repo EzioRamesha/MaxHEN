@@ -28,6 +28,9 @@ public:
   /** Allocate a page-aligned slot within signed-32-bit reach of target. */
   void *allocate_near(size_t length, uintptr_t target) noexcept;
 
+  /** Recycle an unused slot (e.g. if relocation failed before commit). */
+  void release_unused(const void *address) noexcept;
+
   /** True when address belongs to one of this arena's live mappings. */
   bool owns(const void *address) const noexcept;
 

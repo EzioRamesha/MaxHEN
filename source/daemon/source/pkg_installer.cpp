@@ -3,6 +3,7 @@
  * Deep daemon-owned PKG Installer module + platform backend adapters.
  */
 #include "daemon_pkg_installer.hpp"
+#include "max_thread.hpp"
 
 #ifndef MAX_HOST_TEST
 #include "plugin_ui_bridge_server.hpp"
@@ -38,6 +39,30 @@ extern "C" bool max_ps4_bgft_poll_task(int task_id, bool *out_done,
 #endif
 
 namespace max::daemon {
+
+namespace {
+#if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
+std::mutex g_shellcore_auth_mu;
+int g_shellcore_auth_refs = 0;
+
+bool shellcore_auth_acquire() {
+  std::lock_guard<std::mutex> lock(g_shellcore_auth_mu);
+  if (g_shellcore_auth_refs == 0) {
+    if (!max_auth_acquire(SHELLCORE_AUTHID))
+      return false;
+  }
+  ++g_shellcore_auth_refs;
+  return true;
+}
+
+void shellcore_auth_release() {
+  std::lock_guard<std::mutex> lock(g_shellcore_auth_mu);
+  if (g_shellcore_auth_refs > 0 && --g_shellcore_auth_refs == 0) {
+    max_auth_release();
+  }
+}
+#endif
+} // namespace
 
 namespace {
 
@@ -216,7 +241,7 @@ bool daemon_ps5_bgft_install(const Ps5BgftInstallReq &req) {
   if (!req.is_http && req.is_patch && s_primary_slot && !req.title_id.empty()) {
     (void)s_primary_slot(req.title_id.c_str(), &pex.slot);
   }
-  const bool auth_ok = max_auth_acquire(SHELLCORE_AUTHID);
+  const bool auth_ok = shellcore_auth_acquire();
   int task_id = -1;
   int rc = req.is_http ? s_reg_remote(&pex.param, &task_id)
                        : s_reg_local(&pex, &task_id);
@@ -247,7 +272,7 @@ bool daemon_ps5_bgft_install(const Ps5BgftInstallReq &req) {
   }
   if (rc != 0 || task_id < 0) {
     if (auth_ok)
-      max_auth_release();
+      shellcore_auth_release();
     LOG_WARN("[daemon-pkg] BGFT %s register failed (%s) rc=0x%x",
              req.is_http ? "remote" : "local", req.uri.c_str(),
              static_cast<unsigned>(rc));
@@ -260,13 +285,13 @@ bool daemon_ps5_bgft_install(const Ps5BgftInstallReq &req) {
     if (s_unreg)
       (void)s_unreg(task_id);
     if (auth_ok)
-      max_auth_release();
+      shellcore_auth_release();
     LOG_WARN("[daemon-pkg] BGFT start task=%d failed rc=0x%x", task_id,
              static_cast<unsigned>(rc));
     return false;
   }
   if (auth_ok)
-    max_auth_release();
+    shellcore_auth_release();
   LOG_INFO("[daemon-pkg] BGFT %s install started: %s (task=%d)",
            req.is_http ? "HTTP" : "local", req.disp.c_str(), task_id);
   return true;
@@ -360,10 +385,10 @@ private:
       if (s_ready) {
         struct AppInstAuthGuard {
           bool active = false;
-          AppInstAuthGuard() { active = max_auth_acquire(SHELLCORE_AUTHID); }
+          AppInstAuthGuard() { active = shellcore_auth_acquire(); }
           ~AppInstAuthGuard() {
             if (active)
-              max_auth_release();
+              shellcore_auth_release();
           }
         };
 
@@ -765,10 +790,10 @@ bool install_app_title_dir(const std::string &dir_path, std::string &err_out) {
   }
   if (init_fn)
     (void)init_fn();
-  const bool auth_ok = max_auth_acquire(SHELLCORE_AUTHID);
+  const bool auth_ok = shellcore_auth_acquire();
   const int rc = dir_fn(norm.c_str(), nullptr);
   if (auth_ok)
-    max_auth_release();
+    shellcore_auth_release();
   if (rc != 0) {
     char hex[32]{};
     std::snprintf(hex, sizeof(hex), "0x%08x", static_cast<unsigned>(rc));
@@ -858,7 +883,7 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
   const std::string cid = res.content_id;
   const std::string tid = res.title_id;
   const std::string path = res.normalized_path;
-  std::thread([cid, tid, path]() {
+  (void)max::daemon::spawn_detached_with_stack([cid, tid, path]() {
     struct alignas(16) StatusBuf {
       uint8_t bytes[4096];
     };
@@ -873,10 +898,10 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
     for (int i = 0; i < 1800; ++i) {
       ::sleep(2);
       StatusBuf buf{};
-      const bool auth_ok = max_auth_acquire(SHELLCORE_AUTHID);
+      const bool auth_ok = shellcore_auth_acquire();
       const int rc = fn(cid.c_str(), buf.bytes);
       if (auth_ok)
-        max_auth_release();
+        shellcore_auth_release();
       if (rc != 0)
         break;
       const char *st_str = reinterpret_cast<const char *>(buf.bytes);
@@ -896,7 +921,7 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
         break;
       }
     }
-  }).detach();
+  });
 #elif !defined(MAX_HOST_TEST) && (defined(__ORBIS__) || defined(PS4))
   if (res.task_id < 0)
     return;
@@ -904,7 +929,7 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
   const std::string cid = res.content_id;
   const std::string tid = res.title_id;
   const std::string path = res.normalized_path;
-  std::thread([task_id, cid, tid, path]() {
+  (void)max::daemon::spawn_detached_with_stack([task_id, cid, tid, path]() {
     for (int i = 0; i < 1800; ++i) {
       ::sleep(2);
       bool done = false;
@@ -924,7 +949,7 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
       }
       break;
     }
-  }).detach();
+  });
 #endif
 }
 

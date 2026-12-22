@@ -30,6 +30,9 @@ public:
   /** Drop ownership records belonging only to one source_key. */
   void clear_source_ownership(const std::string &source_key);
 
+  /** Drop ownership records belonging to an exited PID. */
+  void clear_pid(pid_t pid);
+
 private:
   struct ActiveRange {
     pid_t pid = 0;
