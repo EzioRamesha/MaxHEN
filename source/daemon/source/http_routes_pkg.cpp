@@ -676,13 +676,17 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       if (auto_install) {
 #if !defined(__ORBIS__) && !defined(PS4)
         fs_task_queue().set_current_file("Installing PKG on PS5...");
-        std::string ierr;
-        if (!max::daemon::install_pkg_to_ps5(opts.output_path,
-                                             delete_after_install, ierr)) {
-          err = ierr.empty() ? "PKG built, but PS5 install failed" : ierr;
+        max::daemon::PkgInstallRequest ireq{};
+        ireq.path = opts.output_path;
+        ireq.force = true;
+        const auto ires = max::daemon::install_pkg(ireq);
+        if (!ires.ok()) {
+          err = ires.error.empty() ? "PKG built, but PS5 install failed" : ires.error;
           return false;
         }
+        max::daemon::schedule_post_install_cleanup(ires, delete_after_install);
 #else
+        (void)delete_after_install;
         err = "Auto-install after PS5 FPKG build is PS5-only";
         return false;
 #endif

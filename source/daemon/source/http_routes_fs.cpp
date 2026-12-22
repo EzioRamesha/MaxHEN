@@ -1,4 +1,5 @@
 #include "http_routes_internal.hpp"
+#include "archive_manager.hpp"
 #include <sys/statvfs.h>
 
 #include "daemon_gdrive.hpp"

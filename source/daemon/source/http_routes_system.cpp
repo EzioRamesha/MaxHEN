@@ -38,6 +38,10 @@
 #include <max/settings.hpp>
 #include <max/version.h>
 
+#if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
+#include <ps5/kernel.h>
+#endif
+
 #include <algorithm>
 #include <arpa/inet.h>
 #include <atomic>
