@@ -450,11 +450,15 @@ void perform_clean_poweroff() noexcept {
   max::daemon::freeze_watchdog::clear_session_marker();
   using PowerOffFn = int (*)();
   PowerOffFn fn = reinterpret_cast<PowerOffFn>(
-      ::dlsym(RTLD_DEFAULT, "sceKernelPowerOff"));
+      ::dlsym(RTLD_DEFAULT, "sceSystemServicePowerOff"));
+  if (!fn) {
+    fn = reinterpret_cast<PowerOffFn>(
+        ::dlsym(RTLD_DEFAULT, "sceKernelPowerOff"));
+  }
   if (fn) {
     (void)fn();
-    // Give SceSysCore up to 8s to flush SQLite DBs and cleanly unmount PFS
-    // before falling back to raw kernel halt on a truly hung system.
+    // Give SceSystemService/SceShellCore up to 8s to show the power-off
+    // screen, flush SQLite DBs, and cleanly unmount PFS before raw SYS_reboot.
     ::sleep(8);
   }
   // FreeBSD RB_POWEROFF (0x4000) via SYS_reboot (55) without RB_HALT (0x08),
