@@ -912,6 +912,58 @@ static int test_overlay_font_and_order(void) {
   return 0;
 }
 
+static int test_overlay_time_and_ntp_sync(void) {
+  max::Settings d;
+  TEST_ASSERT_TRUE(d.overlay_time);
+  TEST_ASSERT_TRUE(d.ntp_auto_sync);
+  TEST_ASSERT_EQ_INT(7, max::kOverlayMetricCount);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricTime, d.overlay_order[6]);
+
+  const std::string path = temp_ini_path();
+  max::Settings s = d;
+  s.overlay_time = false;
+  s.ntp_auto_sync = false;
+  s.overlay_order = {max::kOverlayMetricTime, max::kOverlayMetricFps,
+                     max::kOverlayMetricCpu,  max::kOverlayMetricGpu,
+                     max::kOverlayMetricMemory, max::kOverlayMetricIp,
+                     max::kOverlayMetricFan};
+  TEST_ASSERT_TRUE(max::settings_save_file(path.c_str(), s));
+
+  max::Settings loaded;
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &loaded));
+  TEST_ASSERT_TRUE(!loaded.overlay_time);
+  TEST_ASSERT_TRUE(!loaded.ntp_auto_sync);
+  TEST_ASSERT_EQ_INT(max::kOverlayMetricTime, loaded.overlay_order[0]);
+
+  const std::string ini = max::settings_serialize(loaded);
+  TEST_ASSERT_TRUE(ini.find("show_time=false") != std::string::npos);
+  TEST_ASSERT_TRUE(ini.find("ntp_auto_sync=false") != std::string::npos);
+  TEST_ASSERT_TRUE(ini.find("order=time,fps,cpu,gpu,memory,ip,fan") !=
+                   std::string::npos);
+
+  const auto diff = max::settings_diff_kv(d, loaded);
+  bool saw_show_time = false;
+  bool saw_ntp = false;
+  for (const auto &kv : diff) {
+    if (kv.key == "overlay.show_time" && kv.value == "false")
+      saw_show_time = true;
+    if (kv.key == "general.ntp_auto_sync" && kv.value == "false")
+      saw_ntp = true;
+  }
+  TEST_ASSERT_TRUE(saw_show_time);
+  TEST_ASSERT_TRUE(saw_ntp);
+
+  max::Settings patched = loaded;
+  TEST_ASSERT_TRUE(max::settings_apply_kv_pairs(
+      &patched,
+      {{"overlay.show_time", "1"}, {"general.ntp_auto_sync", "1"}}));
+  TEST_ASSERT_TRUE(patched.overlay_time);
+  TEST_ASSERT_TRUE(patched.ntp_auto_sync);
+
+  unlink(path.c_str());
+  return 0;
+}
+
 extern "C" int test_settings_suite(void) {
   int failures = 0;
   failures += max_test_run("settings_defaults_serialize", test_defaults_and_serialize_keys);
@@ -952,5 +1004,7 @@ extern "C" int test_settings_suite(void) {
                              test_legacy_kstuff_section_is_ignored);
   failures += max_test_run("settings_clamp_fan_threshold",
                              test_clamp_fan_threshold);
+  failures += max_test_run("settings_overlay_time_and_ntp_sync",
+                             test_overlay_time_and_ntp_sync);
   return failures;
 }

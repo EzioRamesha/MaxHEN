@@ -1,5 +1,7 @@
 #pragma once
 
+#include <max/settings.hpp>
+
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -20,14 +22,14 @@ inline constexpr float kIpWidth = 200.0f;
 inline constexpr float kFanWidth = 130.0f;
 inline constexpr float kFpsWidth = 130.0f;
 inline constexpr float kTimeWidth = 130.0f;
-inline constexpr int kMetricCount = 7;
-inline constexpr int kMetricFps = 0;
-inline constexpr int kMetricCpu = 1;
-inline constexpr int kMetricGpu = 2;
-inline constexpr int kMetricMemory = 3;
-inline constexpr int kMetricIp = 4;
-inline constexpr int kMetricFan = 5;
-inline constexpr int kMetricTime = 6;
+inline constexpr int kMetricCount = max::kOverlayMetricCount;
+inline constexpr int kMetricFps = max::kOverlayMetricFps;
+inline constexpr int kMetricCpu = max::kOverlayMetricCpu;
+inline constexpr int kMetricGpu = max::kOverlayMetricGpu;
+inline constexpr int kMetricMemory = max::kOverlayMetricMemory;
+inline constexpr int kMetricIp = max::kOverlayMetricIp;
+inline constexpr int kMetricFan = max::kOverlayMetricFan;
+inline constexpr int kMetricTime = max::kOverlayMetricTime;
 
 enum class BarEdge { Top, Bottom };
 enum class BarAlign { Left, Center, Right };

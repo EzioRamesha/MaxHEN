@@ -5,6 +5,7 @@
  */
 #include "archive_manager.hpp"
 #include "fs_task_queue.hpp"
+#include "http_routes_internal.hpp"
 
 #include "miniz.h"
 
@@ -41,29 +42,9 @@ std::string to_lower_str(std::string s) {
   return s;
 }
 
-bool ends_with_ci(const std::string &s, const char *suffix) {
-  const size_t n = std::strlen(suffix);
-  if (s.size() < n)
-    return false;
-  const size_t off = s.size() - n;
-  for (size_t i = 0; i < n; ++i) {
-    if (std::tolower(static_cast<unsigned char>(s[off + i])) !=
-        std::tolower(static_cast<unsigned char>(suffix[i])))
-      return false;
-  }
-  return true;
-}
-
 bool file_exists_reg(const std::string &p) {
   struct stat st {};
   return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
-}
-
-void mkdirs_parent(const std::string &file_path) {
-  for (size_t i = 1; i < file_path.size(); ++i) {
-    if (file_path[i] == '/')
-      (void)::mkdir(file_path.substr(0, i).c_str(), 0777);
-  }
 }
 
 bool is_safe_rel_entry(std::string &rel) {
@@ -75,24 +56,6 @@ bool is_safe_rel_entry(std::string &rel) {
     rel.erase(rel.begin());
   if (rel.empty() || rel.find("..") != std::string::npos)
     return false;
-  return true;
-}
-
-bool write_fd_all(int fd, const void *buf, size_t len) {
-  const auto *p = static_cast<const uint8_t *>(buf);
-  size_t rem = len;
-  while (rem > 0) {
-    const ssize_t w = ::write(fd, p, rem);
-    if (w < 0) {
-      if (errno == EINTR)
-        continue;
-      return false;
-    }
-    if (w == 0)
-      return false;
-    p += w;
-    rem -= static_cast<size_t>(w);
-  }
   return true;
 }
 
@@ -327,7 +290,7 @@ bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
         (req.dest_dir == "/" ? "/" : req.dest_dir + "/") + rel;
 
     if (SzArEx_IsDir(&db, i)) {
-      mkdirs_parent(full + "/x");
+      mkdirs_for_parent(full + "/x");
       (void)::mkdir(full.c_str(), 0777);
       if (tq)
         tq->add_progress(0, 1);
@@ -346,14 +309,14 @@ bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
       ok = false;
       break;
     }
-    mkdirs_parent(full);
+    mkdirs_for_parent(full);
     const int fd = ::open(full.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0) {
       err = "Cannot create output file: " + rel;
       ok = false;
       break;
     }
-    const bool w_ok = write_fd_all(fd, out_buf + offset, out_size_proc);
+    const bool w_ok = FsTaskQueue::write_all_fd(fd, out_buf + offset, out_size_proc);
     ::close(fd);
     if (!w_ok) {
       err = "Write failed: " + rel;
@@ -375,7 +338,6 @@ bool extract_7z(const ArchiveExtractRequest &req, int &out_files,
 struct RarCbCtx {
   FsTaskQueue *tq = nullptr;
   std::string password;
-  uint64_t cur_file_done = 0;
 };
 
 int CALLBACK rar_callback(UINT msg, LPARAM user_data, LPARAM p1, LPARAM p2) {
@@ -386,10 +348,8 @@ int CALLBACK rar_callback(UINT msg, LPARAM user_data, LPARAM p1, LPARAM p2) {
     return -1;
   switch (msg) {
   case UCM_PROCESSDATA:
-    if (ctx->tq && p2 > 0) {
+    if (ctx->tq && p2 > 0)
       ctx->tq->add_progress(static_cast<uint64_t>(p2), 0);
-      ctx->cur_file_done += static_cast<uint64_t>(p2);
-    }
     return 1;
   case UCM_NEEDPASSWORD:
     if (!ctx->password.empty() && p1 && p2 > 0) {
@@ -428,7 +388,7 @@ bool extract_rar(const ArchiveExtractRequest &req, int &out_files,
   if (tq)
     tq->set_totals(approx_total, 0);
 
-  RarCbCtx ctx{tq, req.password, 0};
+  RarCbCtx ctx{tq, req.password};
   RAROpenArchiveDataEx oad{};
   std::string arc_mut = req.archive_path;
   oad.ArcName = arc_mut.data();
@@ -451,7 +411,7 @@ bool extract_rar(const ArchiveExtractRequest &req, int &out_files,
     RARSetPassword(h, pw.data());
   }
 
-  mkdirs_parent(req.dest_dir + "/x");
+  mkdirs_for_parent(req.dest_dir + "/x");
   (void)::mkdir(req.dest_dir.c_str(), 0777);
   std::string dest_mut = req.dest_dir;
   auto hdr = std::make_unique<RARHeaderDataEx>();
@@ -473,7 +433,6 @@ bool extract_rar(const ArchiveExtractRequest &req, int &out_files,
     }
     if ((hdr->Flags & RHDF_DIRECTORY) == 0 && tq)
       tq->set_current_file(rel);
-    ctx.cur_file_done = 0;
     rc = RARProcessFile(h, RAR_EXTRACT, dest_mut.data(), nullptr);
     if (rc != ERAR_SUCCESS) {
       if (rc == ERAR_MISSING_PASSWORD || rc == ERAR_BAD_PASSWORD)
@@ -574,7 +533,7 @@ bool extract_tar_file(const std::string &tar_path, const std::string &dest_dir,
     const std::string full =
         (dest_dir == "/" ? "/" : dest_dir + "/") + rel;
     if (typeflag == '5') {
-      mkdirs_parent(full + "/x");
+      mkdirs_for_parent(full + "/x");
       (void)::mkdir(full.c_str(), 0777);
       (void)::fseeko(fp, static_cast<off_t>(fsize + pad), SEEK_CUR);
       continue;
@@ -582,7 +541,7 @@ bool extract_tar_file(const std::string &tar_path, const std::string &dest_dir,
 
     if (tq)
       tq->set_current_file(rel);
-    mkdirs_parent(full);
+    mkdirs_for_parent(full);
     const int fd = ::open(full.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0) {
       err = "Cannot create file: " + rel;
@@ -599,7 +558,7 @@ bool extract_tar_file(const std::string &tar_path, const std::string &dest_dir,
       const size_t chunk =
           static_cast<size_t>(std::min<uint64_t>(rem, sizeof(buf)));
       const size_t got = std::fread(buf, 1, chunk, fp);
-      if (got != chunk || !write_fd_all(fd, buf, got)) {
+      if (got != chunk || !FsTaskQueue::write_all_fd(fd, buf, got)) {
         err = "TAR extract failed: " + rel;
         ok = false;
         break;
@@ -690,7 +649,7 @@ bool gunzip_to_file(const std::string &gz_path, const std::string &out_path,
     zs.avail_out = sizeof(outbuf);
     rc = mz_inflate(&zs, MZ_NO_FLUSH);
     const size_t have = sizeof(outbuf) - zs.avail_out;
-    if (have > 0 && !write_fd_all(out_fd, outbuf, have)) {
+    if (have > 0 && !FsTaskQueue::write_all_fd(out_fd, outbuf, have)) {
       err = "Write failed during gunzip";
       ok = false;
       break;
@@ -732,7 +691,7 @@ bool concat_volumes_to_temp(const std::vector<std::string> &vols,
         ok = false;
         break;
       }
-      if (!write_fd_all(out_fd, buf, n)) {
+      if (!FsTaskQueue::write_all_fd(out_fd, buf, n)) {
         err = "Write failed merging volumes";
         ok = false;
         break;
@@ -784,7 +743,7 @@ bool extract_zip_single(const std::string &zip_path, const std::string &dest_dir
     const std::string full =
         (dest_dir == "/" ? "/" : dest_dir + "/") + rel;
     if (mz_zip_reader_is_file_a_directory(&za, i)) {
-      mkdirs_parent(full + "/x");
+      mkdirs_for_parent(full + "/x");
       (void)::mkdir(full.c_str(), 0777);
       if (tq)
         tq->add_progress(0, 1);
@@ -792,7 +751,7 @@ bool extract_zip_single(const std::string &zip_path, const std::string &dest_dir
     }
     if (tq)
       tq->set_current_file(rel);
-    mkdirs_parent(full);
+    mkdirs_for_parent(full);
     if (!mz_zip_reader_extract_to_file(&za, i, full.c_str(), 0)) {
       err = "Extract failed (encrypted or corrupt): " + rel;
       ok = false;
@@ -840,7 +799,7 @@ bool tar_add_recursive(int out_fd, const std::string &src,
   if (S_ISDIR(st.st_mode)) {
     uint8_t hdr[512]{};
     write_tar_header(hdr, rel_base + "/", 0, true);
-    if (!write_fd_all(out_fd, hdr, 512))
+    if (!FsTaskQueue::write_all_fd(out_fd, hdr, 512))
       return false;
     DIR *d = ::opendir(src.c_str());
     if (!d)
@@ -867,7 +826,7 @@ bool tar_add_recursive(int out_fd, const std::string &src,
   const uint64_t fsize = static_cast<uint64_t>(st.st_size);
   uint8_t hdr[512]{};
   write_tar_header(hdr, rel_base, fsize, false);
-  if (!write_fd_all(out_fd, hdr, 512))
+  if (!FsTaskQueue::write_all_fd(out_fd, hdr, 512))
     return false;
   FILE *fp = std::fopen(src.c_str(), "rb");
   if (!fp)
@@ -880,7 +839,7 @@ bool tar_add_recursive(int out_fd, const std::string &src,
       ok = false;
       break;
     }
-    if (!write_fd_all(out_fd, buf, n)) {
+    if (!FsTaskQueue::write_all_fd(out_fd, buf, n)) {
       ok = false;
       break;
     }
@@ -893,7 +852,7 @@ bool tar_add_recursive(int out_fd, const std::string &src,
   const uint64_t pad = (512 - (fsize % 512)) % 512;
   if (pad > 0) {
     uint8_t zeros[512]{};
-    if (!write_fd_all(out_fd, zeros, static_cast<size_t>(pad)))
+    if (!FsTaskQueue::write_all_fd(out_fd, zeros, static_cast<size_t>(pad)))
       return false;
   }
   if (tq)
@@ -915,7 +874,7 @@ bool gzip_file(const std::string &in_path, const std::string &gz_path,
     return false;
   }
   const uint8_t gz_hdr[10] = {0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3};
-  if (!write_fd_all(out_fd, gz_hdr, 10)) {
+  if (!FsTaskQueue::write_all_fd(out_fd, gz_hdr, 10)) {
     ::close(out_fd);
     std::fclose(in);
     err = "Write failed";
@@ -959,7 +918,7 @@ bool gzip_file(const std::string &in_path, const std::string &gz_path,
         break;
       }
       const size_t have = sizeof(outbuf) - zs.avail_out;
-      if (have > 0 && !write_fd_all(out_fd, outbuf, have)) {
+      if (have > 0 && !FsTaskQueue::write_all_fd(out_fd, outbuf, have)) {
         err = "Write failed";
         ok = false;
         break;
@@ -979,7 +938,7 @@ bool gzip_file(const std::string &in_path, const std::string &gz_path,
     trailer[5] = static_cast<uint8_t>((isize >> 8) & 0xff);
     trailer[6] = static_cast<uint8_t>((isize >> 16) & 0xff);
     trailer[7] = static_cast<uint8_t>((isize >> 24) & 0xff);
-    if (!write_fd_all(out_fd, trailer, 8)) {
+    if (!FsTaskQueue::write_all_fd(out_fd, trailer, 8)) {
       err = "Write failed";
       ok = false;
     }
@@ -1067,7 +1026,7 @@ bool split_output_file(const std::string &single_path, uint64_t split_bytes,
         eof = true;
         break;
       }
-      if (!write_fd_all(fd, buf, n)) {
+      if (!FsTaskQueue::write_all_fd(fd, buf, n)) {
         err = "Split write failed";
         ok = false;
         break;
@@ -1237,7 +1196,7 @@ bool compress_archive_any(const ArchiveCompressRequest &req, std::string &err,
     ok = tar_add_recursive(fd, req.src_path, base, tq);
     if (ok) {
       uint8_t eof[1024]{};
-      ok = write_fd_all(fd, eof, sizeof(eof));
+      ok = FsTaskQueue::write_all_fd(fd, eof, sizeof(eof));
     }
     ::close(fd);
     if (ok) {
@@ -1256,7 +1215,7 @@ bool compress_archive_any(const ArchiveCompressRequest &req, std::string &err,
     ok = tar_add_recursive(fd, req.src_path, base, tq);
     if (ok) {
       uint8_t eof[1024]{};
-      ok = write_fd_all(fd, eof, sizeof(eof));
+      ok = FsTaskQueue::write_all_fd(fd, eof, sizeof(eof));
     }
     ::close(fd);
     if (!ok && err.empty())
@@ -1280,6 +1239,67 @@ bool compress_archive_any(const ArchiveCompressRequest &req, std::string &err,
   if (ok && req.split_bytes > 0)
     ok = split_output_file(req.dest_path, req.split_bytes, err);
   return ok;
+}
+
+bool ends_with_ci(const std::string &s, const char *suffix) {
+  const size_t n = std::strlen(suffix);
+  if (s.size() < n)
+    return false;
+  const size_t off = s.size() - n;
+  for (size_t i = 0; i < n; ++i) {
+    if (std::tolower(static_cast<unsigned char>(s[off + i])) !=
+        std::tolower(static_cast<unsigned char>(suffix[i])))
+      return false;
+  }
+  return true;
+}
+
+bool extract_zip_flat_by_ext(
+    const std::string &zip_path, const std::string &dest_dir,
+    const std::vector<const char *> &exts, int &out_files, std::string &err,
+    const std::function<void(int pct, int extracted)> &on_progress) {
+  out_files = 0;
+  mz_zip_archive za{};
+  if (!mz_zip_reader_init_file(&za, zip_path.c_str(), 0)) {
+    err = "Cannot open ZIP archive";
+    return false;
+  }
+  mkdirs_for_parent(dest_dir + "/x");
+  (void)::mkdir(dest_dir.c_str(), 0777);
+  const mz_uint num = mz_zip_reader_get_num_files(&za);
+  for (mz_uint i = 0; i < num; ++i) {
+    mz_zip_archive_file_stat st{};
+    if (!mz_zip_reader_file_stat(&za, i, &st) ||
+        mz_zip_reader_is_file_a_directory(&za, i))
+      continue;
+    std::string rel(st.m_filename);
+    const size_t sl = rel.find_last_of("/\\");
+    const std::string base =
+        (sl == std::string::npos) ? rel : rel.substr(sl + 1);
+    if (base.empty() || base[0] == '.' || base.find("..") != std::string::npos ||
+        base.find('/') != std::string::npos ||
+        base.find('\\') != std::string::npos)
+      continue;
+    bool keep = false;
+    for (const char *ext : exts) {
+      if (ends_with_ci(base, ext)) {
+        keep = true;
+        break;
+      }
+    }
+    if (!keep)
+      continue;
+    const std::string dst = dest_dir + "/" + base;
+    if (mz_zip_reader_extract_to_file(&za, i, dst.c_str(), 0))
+      ++out_files;
+    if (on_progress && num > 0 && (i % 64 == 0 || i + 1 == num)) {
+      const int pct =
+          50 + static_cast<int>((static_cast<uint64_t>(i + 1) * 50u) / num);
+      on_progress(pct, out_files);
+    }
+  }
+  mz_zip_reader_end(&za);
+  return true;
 }
 
 } // namespace max::daemon::http

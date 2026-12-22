@@ -1,6 +1,7 @@
 #include "daemon_auto_updater.hpp"
 #include "http_routes_internal.hpp"
 
+#include "archive_manager.hpp"
 #include "daemon_gdrive.hpp"
 #include "daemon_klog.hpp"
 #include "daemon_mem_scan.hpp"
@@ -1157,16 +1158,16 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Missing tid\"}");
       return;
     }
-    bool en = true, ov = false, fps = false, hz120 = false, fan = false;
-    int temp = 70;
-    (void)extract_json_bool(body, "enabled", en);
-    (void)extract_json_bool(body, "overlay_enabled", ov);
-    (void)extract_json_bool(body, "overlay_fps", fps);
-    (void)extract_json_bool(body, "force_120hz", hz120);
-    (void)extract_json_bool(body, "enable_fan_speed", fan);
-    (void)extract_json_int(body, "fan_threshold", temp);
-    const bool ok = max::daemon::game_profiles::save_profile(
-        tid, en, ov, fps, hz120, fan, temp);
+    max::daemon::game_profiles::GameProfile gp;
+    gp.enabled = true;
+    gp.fan_threshold = 70;
+    (void)extract_json_bool(body, "enabled", gp.enabled);
+    (void)extract_json_bool(body, "overlay_enabled", gp.overlay_enabled);
+    (void)extract_json_bool(body, "overlay_fps", gp.overlay_fps);
+    (void)extract_json_bool(body, "force_120hz", gp.force_120hz);
+    (void)extract_json_bool(body, "enable_fan_speed", gp.enable_fan_speed);
+    (void)extract_json_int(body, "fan_threshold", gp.fan_threshold);
+    const bool ok = max::daemon::game_profiles::save_profile(tid, gp);
     send_json(fd, ok ? 200 : 400,
               ok ? "{\"ok\":true,\"message\":\"Profile saved\"}"
                  : "{\"ok\":false,\"message\":\"Invalid title ID\"}");
@@ -1589,61 +1590,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
   };
   static UrlImportState g_url_import;
 
-  auto flatten_zip_mods = [](const std::string &zip_path, const char *dest_dir,
-                             bool patches_only, int &out_cnt,
-                             std::string &out_err,
-                             UrlImportState *st_ptr) -> bool {
-    out_cnt = 0;
-    mz_zip_archive za{};
-    if (!mz_zip_reader_init_file(&za, zip_path.c_str(), 0)) {
-      out_err = "Cannot open ZIP archive";
-      return false;
-    }
-    const mz_uint num = mz_zip_reader_get_num_files(&za);
-    auto has_ext_ci = [](const std::string &s, const char *ext) {
-      const size_t el = std::strlen(ext);
-      if (s.size() <= el)
-        return false;
-      const size_t off = s.size() - el;
-      for (size_t i = 0; i < el; ++i) {
-        if (std::tolower(static_cast<unsigned char>(s[off + i])) != ext[i])
-          return false;
-      }
-      return true;
-    };
-    for (mz_uint i = 0; i < num; ++i) {
-      mz_zip_archive_file_stat st{};
-      if (!mz_zip_reader_file_stat(&za, i, &st) ||
-          mz_zip_reader_is_file_a_directory(&za, i))
-        continue;
-      std::string rel(st.m_filename);
-      const size_t sl = rel.find_last_of("/\\");
-      const std::string base =
-          (sl == std::string::npos) ? rel : rel.substr(sl + 1);
-      if (base.empty() || base[0] == '.' || !is_safe_segment(base))
-        continue;
-      const bool keep =
-          patches_only
-              ? has_ext_ci(base, ".xml")
-              : (has_ext_ci(base, ".json") || has_ext_ci(base, ".mc4") ||
-                 has_ext_ci(base, ".shn"));
-      if (!keep)
-        continue;
-      const std::string dst = std::string(dest_dir) + "/" + base;
-      if (mz_zip_reader_extract_to_file(&za, i, dst.c_str(), 0))
-        ++out_cnt;
-      if (st_ptr && num > 0 && (i % 64 == 0 || i + 1 == num)) {
-        std::lock_guard<std::mutex> lk(st_ptr->mu);
-        st_ptr->percent =
-            50 + static_cast<int>((static_cast<uint64_t>(i + 1) * 50u) / num);
-        st_ptr->extracted = out_cnt;
-      }
-    }
-    mz_zip_reader_end(&za);
-    return true;
+  auto mod_exts_for = [](bool patches_only) -> std::vector<const char *> {
+    if (patches_only)
+      return {".xml"};
+    return {".json", ".mc4", ".shn"};
   };
 
-  auto start_import_url_async = [flatten_zip_mods](
+  auto start_import_url_async = [mod_exts_for](
                                     int fd, const std::string &body,
                                     const char *dest_dir,
                                     const char *fallback_name,
@@ -1672,44 +1625,32 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       g_url_import.extracted = 0;
       g_url_import.message.clear();
     }
-    struct ImportJob {
-      std::string url;
-      std::string dest_dir;
-      std::string fallback_name;
-      bool is_https;
-      bool patches_only;
-      decltype(flatten_zip_mods) flatten;
-    };
-    auto *job = new ImportJob{url, dest_dir, fallback_name, is_https,
-                              patches_only, flatten_zip_mods};
-    pthread_t th{};
-    pthread_attr_t attr{};
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    auto run = [](void *vp) -> void * {
-      std::unique_ptr<ImportJob> j(static_cast<ImportJob *>(vp));
-      const size_t sl = j->url.find_last_of('/');
-      std::string fname =
-          (sl == std::string::npos) ? j->fallback_name : j->url.substr(sl + 1);
+    http::FsTaskItem item;
+    item.from = url;
+    item.to = dest_dir;
+    const std::string fb = fallback_name;
+    item.custom_fn = [url, dest_dir_s = std::string(dest_dir), fb, is_https,
+                      patches_only, mod_exts_for](std::string &out_err) -> bool {
+      const size_t sl = url.find_last_of('/');
+      std::string fname = (sl == std::string::npos) ? fb : url.substr(sl + 1);
       const size_t qm = fname.find('?');
       if (qm != std::string::npos)
         fname.resize(qm);
       if (fname.empty() || !is_safe_segment(fname))
-        fname = j->fallback_name;
-      const bool is_zip =
-          (fname.size() > 4 && fname.substr(fname.size() - 4) == ".zip");
-      mkdirs_for_parent(j->dest_dir + "/x");
-      (void)::mkdir(j->dest_dir.c_str(), 0777);
+        fname = fb;
+      const bool is_zip = http::ends_with_ci(fname, ".zip");
+      mkdirs_for_parent(dest_dir_s + "/x");
+      (void)::mkdir(dest_dir_s.c_str(), 0777);
       (void)::mkdir("/data/MaxHEN/tmp", 0777);
       const std::string dl_path =
-          is_zip ? ("/data/MaxHEN/tmp/" + j->fallback_name + ".zip")
-                 : (j->dest_dir + "/" + fname);
+          is_zip ? ("/data/MaxHEN/tmp/" + fb + ".zip")
+                 : (dest_dir_s + "/" + fname);
       std::string err;
       bool dl_ok = false;
-      if (j->is_https) {
+      if (is_https) {
         if (auto *hc = max::daemon::gdrive::default_curl_http_client()) {
           max::daemon::gdrive::HttpResponse resp;
-          dl_ok = hc->download_to_file(j->url, "", dl_path, resp) &&
+          dl_ok = hc->download_to_file(url, "", dl_path, resp) &&
                   resp.status >= 200 && resp.status < 300;
           if (!dl_ok) {
             err = resp.error.empty()
@@ -1721,7 +1662,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
           err = "HTTPS client unavailable in this build";
         }
       } else {
-        dl_ok = download_http_pkg(j->url, dl_path, err, false);
+        dl_ok = download_http_pkg(url, dl_path, err, false);
       }
       if (!dl_ok) {
         (void)::unlink(dl_path.c_str());
@@ -1731,7 +1672,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
         g_url_import.phase = "error";
         g_url_import.percent = 0;
         g_url_import.message = err.empty() ? "Download failed" : err;
-        return nullptr;
+        out_err = g_url_import.message;
+        return false;
       }
       int cnt = 1;
       if (is_zip) {
@@ -1740,8 +1682,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
           g_url_import.phase = "extracting";
           g_url_import.percent = 50;
         }
-        const bool uok = j->flatten(dl_path, j->dest_dir.c_str(),
-                                    j->patches_only, cnt, err, &g_url_import);
+        const bool uok = http::extract_zip_flat_by_ext(
+            dl_path, dest_dir_s, mod_exts_for(patches_only), cnt, err,
+            [](int pct, int extracted) {
+              std::lock_guard<std::mutex> lk(g_url_import.mu);
+              g_url_import.percent = pct;
+              g_url_import.extracted = extracted;
+            });
         (void)::unlink(dl_path.c_str());
         if (!uok) {
           std::lock_guard<std::mutex> lk(g_url_import.mu);
@@ -1750,7 +1697,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
           g_url_import.phase = "error";
           g_url_import.percent = 0;
           g_url_import.message = err.empty() ? "Extract failed" : err;
-          return nullptr;
+          out_err = g_url_import.message;
+          return false;
         }
       }
       std::lock_guard<std::mutex> lk(g_url_import.mu);
@@ -1759,29 +1707,30 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       g_url_import.phase = "done";
       g_url_import.percent = 100;
       g_url_import.extracted = cnt;
-      g_url_import.message =
-          "Imported " + std::to_string(cnt) + " file(s)";
-      return nullptr;
+      g_url_import.message = "Imported " + std::to_string(cnt) + " file(s)";
+      return true;
     };
-    if (pthread_create(&th, &attr, run, job) != 0) {
-      delete job;
+    int q_status = 200;
+    std::string q_err;
+    if (!fs_task_queue().start(http::FsTaskOp::Custom, true, {std::move(item)},
+                               false, q_status, q_err)) {
       std::lock_guard<std::mutex> lk(g_url_import.mu);
       g_url_import.running = false;
       g_url_import.state = "error";
-      g_url_import.message = "Failed to start import thread";
-      send_json(fd, 500, "{\"ok\":false,\"message\":\"Thread start failed\"}");
-      pthread_attr_destroy(&attr);
+      g_url_import.message = q_err.empty() ? "Task queue busy" : q_err;
+      send_json(fd, q_status,
+                "{\"ok\":false,\"message\":\"" +
+                    json_escape(g_url_import.message) + "\"}");
       return;
     }
-    pthread_attr_destroy(&attr);
     send_json(fd, 200,
               "{\"ok\":true,\"async\":true,\"message\":\"Import started\"}");
   };
 
-  auto handle_import_file = [flatten_zip_mods](int fd, const std::string &body,
-                                               const char *dest_dir,
-                                               const char *fallback_name,
-                                               bool patches_only) {
+  auto handle_import_file = [mod_exts_for](int fd, const std::string &body,
+                                           const char *dest_dir,
+                                           const char *fallback_name,
+                                           bool patches_only) {
     std::string src_path;
     if (!extract_json_string(body, "path", src_path) ||
         !is_safe_abs_path(src_path)) {
@@ -1790,13 +1739,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     }
     mkdirs_for_parent(std::string(dest_dir) + "/x");
     (void)::mkdir(dest_dir, 0777);
-    const bool is_zip =
-        (src_path.size() > 4 && src_path.substr(src_path.size() - 4) == ".zip");
+    const bool is_zip = http::ends_with_ci(src_path, ".zip");
     std::string err;
     if (is_zip) {
       int cnt = 0;
-      if (!flatten_zip_mods(src_path, dest_dir, patches_only, cnt, err,
-                            nullptr)) {
+      if (!http::extract_zip_flat_by_ext(src_path, dest_dir,
+                                         mod_exts_for(patches_only), cnt,
+                                         err)) {
         send_json(fd, 500,
                   "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
         return;

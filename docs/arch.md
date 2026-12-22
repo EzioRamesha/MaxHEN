@@ -99,7 +99,7 @@ MaxHEN/
 │   ├── common/       # 项目共享的底层实现
 │   ├── include/      # 公共头文件
 │   └── platform/ps5/stubs/ # PS5 系统库链接 stub
-├── third_party/      # 外部源码与预编译依赖，无 git submodule
+├── third_party/      # 外部源码与预编译依赖（miniz、cjson、7zip_sdk、unrar 等），无 git submodule
 ├── tools/            # NID stub 等仓库侧生成工具
 └── .cache/           # 本地缓存（不提交；不再存放内嵌 kstuff）
 ```
@@ -238,6 +238,8 @@ RAM 与 IP。采样实现参考 [PHU Games Tools](https://github.com/ArkSama)（
 | **daemon_settings.cpp** | LoadSettings + mtime 缓存 |
 | **daemon_fs.cpp** | remount / chmod / test_sb / reply / fan / ForceKill / pid 查找 |
 | **daemon_fps.cpp** | render/skip-hook FPS 线程 + 独立 V-sync 采样线程；原始值无效时由 V-sync 线程兜底；仅 render 线程发布 `/system_tmp/maxhen/fps_sample` |
+| **archive_manager.cpp** | 多格式归档解压与压缩（`miniz` ZIP、`third_party/7zip_sdk` 7Z、`third_party/unrar` RAR4/RAR5 加密与分卷、TAR/TAR.GZ），供 `FsTaskQueue` 与 WebUI Mod 导入共用 |
+| **game_profiles.cpp** | 按 Title ID 管理 `/data/MaxHEN/profiles/<TID>.cfg`（风扇目标温度、120Hz、Overlay 等游戏启动自动应用与退出恢复） |
 
 #### ShellUI 模块
 

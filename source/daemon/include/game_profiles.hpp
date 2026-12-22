@@ -10,6 +10,18 @@
 
 namespace max::daemon::game_profiles {
 
+struct GameProfile {
+  bool exists = false;
+  bool enabled = false;
+  bool overlay_enabled = false;
+  bool overlay_fps = false;
+  bool force_120hz = false;
+  bool enable_fan_speed = false;
+  bool fan_curve_enabled = false;
+  bool unlock_hfr_vrr = false;
+  int fan_threshold = 70;
+};
+
 void on_game_started(const std::string &title_id);
 void on_game_exited(const std::string &title_id);
 
@@ -21,9 +33,7 @@ std::string get_save_vault_json();
 std::string get_playtime_json();
 std::string get_profile_json(const std::string &title_id);
 std::string get_all_profiles_json();
-bool save_profile(const std::string &title_id, bool enabled,
-                  bool overlay_enabled, bool overlay_fps, bool force_120hz,
-                  bool enable_fan_speed, int fan_threshold);
+bool save_profile(const std::string &title_id, const GameProfile &profile);
 bool delete_profile(const std::string &title_id);
 
 } // namespace max::daemon::game_profiles

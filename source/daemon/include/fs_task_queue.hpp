@@ -18,6 +18,7 @@ enum class FsTaskOp : uint8_t {
   Zip = 4,
   Unzip = 5,
   UrlDl = 6,
+  Custom = 7,
 };
 
 bool parse_fs_task_op(std::string_view s, FsTaskOp &out);
@@ -29,6 +30,7 @@ struct FsTaskItem {
   std::string password;
   bool delete_after = false;
   uint64_t split_bytes = 0;
+  std::function<bool(std::string &err)> custom_fn;
 };
 
 struct FsTaskSnapshot {
@@ -45,17 +47,11 @@ struct FsTaskSnapshot {
 };
 
 struct FsTaskHooks {
-  std::function<bool(const std::string &zip_path, const std::string &dest_dir,
-                     int &out_files, std::string &err, bool track_task)>
-      unzip;
   std::function<bool(const FsTaskItem &item, int &out_files, std::string &err,
                      bool track_task)>
-      unzip_ex;
-  std::function<bool(const std::string &src, const std::string &dst_zip,
-                     std::string &err, bool track_task)>
-      zip;
+      unzip;
   std::function<bool(const FsTaskItem &item, std::string &err, bool track_task)>
-      zip_ex;
+      zip;
   std::function<bool(const std::string &url, const std::string &dest_path,
                      std::string &err, bool track_task)>
       url_dl;

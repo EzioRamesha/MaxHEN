@@ -267,21 +267,11 @@ void maybe_trigger_post_task_power();
 FsTaskQueue &fs_task_queue() {
   static FsTaskQueue q([]() {
     FsTaskHooks h;
-    h.unzip = [](const std::string &z, const std::string &d, int &cnt,
-                 std::string &e, bool tr) {
-      return extract_archive_any({z, d, {}, false}, cnt, e,
-                                 tr ? &fs_task_queue() : nullptr);
-    };
-    h.unzip_ex = [](const FsTaskItem &it, int &cnt, std::string &e, bool tr) {
+    h.unzip = [](const FsTaskItem &it, int &cnt, std::string &e, bool tr) {
       return extract_archive_any({it.from, it.to, it.password, it.delete_after},
                                  cnt, e, tr ? &fs_task_queue() : nullptr);
     };
-    h.zip = [](const std::string &s, const std::string &z, std::string &e,
-               bool tr) {
-      return compress_archive_any({s, z, 0}, e,
-                                  tr ? &fs_task_queue() : nullptr);
-    };
-    h.zip_ex = [](const FsTaskItem &it, std::string &e, bool tr) {
+    h.zip = [](const FsTaskItem &it, std::string &e, bool tr) {
       return compress_archive_any({it.from, it.to, it.split_bytes}, e,
                                   tr ? &fs_task_queue() : nullptr);
     };

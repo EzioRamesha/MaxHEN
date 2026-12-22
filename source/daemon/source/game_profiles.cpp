@@ -39,18 +39,6 @@ int clamp_profile_fan_target(int t) {
   return t;
 }
 
-struct GameProfile {
-  bool exists = false;
-  bool enabled = false;
-  bool overlay_enabled = false;
-  bool overlay_fps = false;
-  bool force_120hz = false;
-  bool enable_fan_speed = false;
-  bool fan_curve_enabled = false;
-  bool unlock_hfr_vrr = false;
-  int fan_threshold = 70;
-};
-
 struct SavedGlobalState {
   bool active = false;
   std::string title_id;
@@ -448,13 +436,11 @@ std::string get_all_profiles_json() {
   return j;
 }
 
-bool save_profile(const std::string &title_id, bool enabled,
-                  bool overlay_enabled, bool overlay_fps, bool force_120hz,
-                  bool enable_fan_speed, int fan_threshold) {
+bool save_profile(const std::string &title_id, const GameProfile &profile) {
   std::lock_guard<std::mutex> lk(g_mu);
   if (!valid_tid(title_id))
     return false;
-  const int clamped_temp = clamp_profile_fan_target(fan_threshold);
+  const int clamped_temp = clamp_profile_fan_target(profile.fan_threshold);
   (void)::mkdir("/data/MaxHEN", 0777);
   (void)::mkdir(kProfilesDir, 0777);
   char buf[256];
@@ -462,15 +448,16 @@ bool save_profile(const std::string &title_id, bool enabled,
       buf, sizeof(buf),
       "enabled=%d\noverlay_enabled=%d\noverlay_fps=%d\n"
       "force_120hz=%d\nenable_fan_speed=%d\nfan_threshold=%d\n",
-      enabled ? 1 : 0, overlay_enabled ? 1 : 0, overlay_fps ? 1 : 0,
-      force_120hz ? 1 : 0, enable_fan_speed ? 1 : 0, clamped_temp);
+      profile.enabled ? 1 : 0, profile.overlay_enabled ? 1 : 0,
+      profile.overlay_fps ? 1 : 0, profile.force_120hz ? 1 : 0,
+      profile.enable_fan_speed ? 1 : 0, clamped_temp);
   if (n <= 0)
     return false;
   if (!write_file_atomic(profile_path(title_id).c_str(), buf,
                          static_cast<size_t>(n)))
     return false;
   if (g_active_tid == title_id) {
-    if (enabled) {
+    if (profile.enabled) {
       apply_profile_to_settings_locked(title_id, read_profile_locked(title_id));
     } else if (g_saved.active && g_saved.title_id == title_id) {
       restore_locked();

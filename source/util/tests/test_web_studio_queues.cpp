@@ -1,6 +1,7 @@
 #include "daemon_pkg_installer.hpp"
 #include "dl_queue.hpp"
 #include "fs_task_queue.hpp"
+#include "game_profiles.hpp"
 #include "http_router.hpp"
 #include "pkg_stream.hpp"
 #include "test_harness.h"
@@ -31,7 +32,9 @@ static int test_fs_task_queue_copy_move_delete(void) {
   FsTaskQueue q;
   int st = 0;
   std::string err;
-  TEST_ASSERT_TRUE(q.start(FsTaskOp::Copy, true, {{src, dst}}, false, st, err));
+  TEST_ASSERT_TRUE(
+      q.start(FsTaskOp::Copy, true, {FsTaskItem{src, dst, {}, false, 0, {}}},
+              false, st, err));
   for (int i = 0; i < 200 && q.snapshot().active; ++i)
     ::usleep(5000);
   const FsTaskSnapshot snap = q.snapshot();
@@ -42,7 +45,8 @@ static int test_fs_task_queue_copy_move_delete(void) {
   TEST_ASSERT_TRUE(FsTaskQueue::path_exists(dst));
 
   TEST_ASSERT_TRUE(
-      q.start(FsTaskOp::Delete, true, {{dst, ""}}, false, st, err));
+      q.start(FsTaskOp::Delete, true, {FsTaskItem{dst, "", {}, false, 0, {}}},
+              false, st, err));
   for (int i = 0; i < 200 && q.snapshot().active; ++i)
     ::usleep(5000);
   TEST_ASSERT_TRUE(!q.snapshot().active);
@@ -184,12 +188,57 @@ static int test_http_router_exact_prefix_and_headers(void) {
   return 0;
 }
 
+int test_fs_task_queue_custom_and_hooks(void) {
+  bool custom_ran = false;
+  bool unzip_ran = false;
+  FsTaskHooks hooks;
+  hooks.unzip = [&](const FsTaskItem &it, int &out_files, std::string &,
+                    bool) -> bool {
+    unzip_ran = (it.password == "pw" && it.delete_after);
+    out_files = 3;
+    return unzip_ran;
+  };
+  FsTaskQueue q(hooks);
+  FsTaskItem custom_it;
+  custom_it.custom_fn = [&](std::string &) -> bool {
+    custom_ran = true;
+    return true;
+  };
+  int status = 0;
+  std::string err;
+  TEST_ASSERT_TRUE(q.start(FsTaskOp::Custom, true, {custom_it}, false, status, err));
+  for (int i = 0; i < 50 && q.snapshot().active; ++i)
+    usleep(10000);
+  TEST_ASSERT_TRUE(!q.snapshot().active);
+  TEST_ASSERT_TRUE(q.snapshot().ok);
+  TEST_ASSERT_TRUE(custom_ran);
+
+  FsTaskItem uz_it;
+  uz_it.from = "/tmp/a.rar";
+  uz_it.to = "/tmp/out";
+  uz_it.password = "pw";
+  uz_it.delete_after = true;
+  TEST_ASSERT_TRUE(q.start(FsTaskOp::Unzip, true, {uz_it}, false, status, err));
+  for (int i = 0; i < 50 && q.snapshot().active; ++i)
+    usleep(10000);
+  TEST_ASSERT_TRUE(!q.snapshot().active);
+  TEST_ASSERT_TRUE(q.snapshot().ok);
+  TEST_ASSERT_TRUE(unzip_ran);
+
+  max::daemon::game_profiles::GameProfile gp;
+  TEST_ASSERT_EQ_INT(70, gp.fan_threshold);
+  TEST_ASSERT_TRUE(!gp.enabled);
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_web_studio_queues_suite(void) {
   int failures = 0;
   failures += max_test_run("fs_task_queue_copy_move_delete",
                            test_fs_task_queue_copy_move_delete);
+  failures += max_test_run("fs_task_queue_custom_and_hooks",
+                           test_fs_task_queue_custom_and_hooks);
   failures += max_test_run("pkg_stream_guard_range_and_transfer",
                            test_pkg_stream_guard_range_and_transfer);
   failures += max_test_run("dl_queue_lifecycle", test_dl_queue_lifecycle);

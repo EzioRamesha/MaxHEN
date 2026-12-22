@@ -108,6 +108,7 @@ bool parse_fs_task_op(std::string_view s, FsTaskOp &out) {
   if (s == "zip") { out = FsTaskOp::Zip; return true; }
   if (s == "unzip") { out = FsTaskOp::Unzip; return true; }
   if (s == "url_dl") { out = FsTaskOp::UrlDl; return true; }
+  if (s == "custom") { out = FsTaskOp::Custom; return true; }
   return false;
 }
 
@@ -120,6 +121,7 @@ const char *fs_task_op_name(FsTaskOp op) {
   case FsTaskOp::Zip: return "zip";
   case FsTaskOp::Unzip: return "unzip";
   case FsTaskOp::UrlDl: return "url_dl";
+  case FsTaskOp::Custom: return "custom";
   }
   return "";
 }
@@ -606,10 +608,7 @@ void FsTaskQueue::worker_run() {
     }
     case FsTaskOp::Unzip: {
       int cnt = 0;
-      const bool uok = hooks_.unzip_ex
-                           ? hooks_.unzip_ex(it, cnt, err, true)
-                           : (hooks_.unzip &&
-                              hooks_.unzip(it.from, it.to, cnt, err, true));
+      const bool uok = hooks_.unzip && hooks_.unzip(it, cnt, err, true);
       if (!uok) {
         ok = false;
         if (err.empty())
@@ -618,10 +617,7 @@ void FsTaskQueue::worker_run() {
       break;
     }
     case FsTaskOp::Zip: {
-      const bool zok = hooks_.zip_ex
-                           ? hooks_.zip_ex(it, err, true)
-                           : (hooks_.zip &&
-                              hooks_.zip(it.from, it.to, err, true));
+      const bool zok = hooks_.zip && hooks_.zip(it, err, true);
       if (!zok) {
         ok = false;
         if (err.empty())
@@ -640,6 +636,13 @@ void FsTaskQueue::worker_run() {
       add_progress(0, 1);
       if (auto_install && hooks_.install_pkg)
         hooks_.install_pkg(it.to);
+      break;
+    case FsTaskOp::Custom:
+      if (!it.custom_fn || !it.custom_fn(err)) {
+        ok = false;
+        if (err.empty())
+          err = "Task failed";
+      }
       break;
     }
     if (!ok)

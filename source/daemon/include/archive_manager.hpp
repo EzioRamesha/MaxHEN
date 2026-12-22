@@ -6,12 +6,22 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 namespace max::daemon::http {
 
 class FsTaskQueue;
+
+/** Case-insensitive suffix check. */
+bool ends_with_ci(const std::string &s, const char *suffix);
+
+/** Flatten-extract files matching any extension in `exts` from a ZIP into `dest_dir`. */
+bool extract_zip_flat_by_ext(
+    const std::string &zip_path, const std::string &dest_dir,
+    const std::vector<const char *> &exts, int &out_files, std::string &err,
+    const std::function<void(int pct, int extracted)> &on_progress = {});
 
 struct ArchiveExtractRequest {
   std::string archive_path;
