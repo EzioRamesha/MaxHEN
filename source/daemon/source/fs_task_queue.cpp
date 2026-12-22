@@ -218,7 +218,10 @@ bool FsTaskQueue::start(FsTaskOp op, bool overwrite,
   current_file_.clear();
   error_.clear();
   ok_ = true;
-  start_ns_ = 0;
+  start_ns_ = mono_ns();
+  finish_ns_ = 0;
+  samples_.clear();
+  samples_.push_back({start_ns_, 0});
   pthread_mutex_unlock(&mu_);
 
   pthread_t wt{};
@@ -255,6 +258,15 @@ void FsTaskQueue::add_progress(uint64_t bytes, uint64_t files) {
   pthread_mutex_lock(&mu_);
   done_bytes_ += bytes;
   done_files_ += files;
+  const uint64_t now = mono_ns();
+  if (samples_.empty() || now - samples_.back().ns >= 250000000ULL) {
+    samples_.push_back({now, done_bytes_});
+    while (samples_.size() > 120 ||
+           (samples_.size() > 2 &&
+            now - samples_.front().ns > 30000000000ULL)) {
+      samples_.erase(samples_.begin());
+    }
+  }
   pthread_mutex_unlock(&mu_);
 }
 
@@ -268,16 +280,36 @@ void FsTaskQueue::set_totals(uint64_t bytes, uint64_t files) {
 FsTaskSnapshot FsTaskQueue::snapshot() const {
   FsTaskSnapshot snap;
   pthread_mutex_lock(&mu_);
+  const uint64_t now = mono_ns();
+  const bool expired =
+      (!active_ && finish_ns_ > 0 && now - finish_ns_ > 300000000000ULL);
   snap.active = active_;
-  snap.op = op_;
-  snap.total_bytes = total_bytes_;
-  snap.done_bytes = done_bytes_;
-  snap.total_files = total_files_;
-  snap.done_files = done_files_;
-  snap.current_file = current_file_;
-  snap.error = error_;
-  snap.ok = ok_;
+  snap.op = expired ? FsTaskOp::None : op_;
+  snap.total_bytes = expired ? 0 : total_bytes_;
+  snap.done_bytes = expired ? 0 : done_bytes_;
+  snap.total_files = expired ? 0 : total_files_;
+  snap.done_files = expired ? 0 : done_files_;
+  snap.current_file = expired ? std::string() : current_file_;
+  snap.error = expired ? std::string() : error_;
+  snap.ok = expired ? true : ok_;
   snap.start_ns = start_ns_;
+  snap.completion_id = completion_id_;
+  if (active_ && start_ns_ > 0 && now > start_ns_) {
+    snap.elapsed_sec = (now - start_ns_) / 1000000000ULL;
+    if (samples_.size() >= 2) {
+      const uint64_t dt_ns = now - samples_.front().ns;
+      const uint64_t db = (done_bytes_ >= samples_.front().bytes)
+                              ? (done_bytes_ - samples_.front().bytes)
+                              : 0;
+      if (dt_ns >= 250000000ULL && db > 0) {
+        snap.speed_bps = (db * 1000000000ULL) / dt_ns;
+        if (snap.speed_bps > 0 && total_bytes_ > done_bytes_)
+          snap.eta_sec = (total_bytes_ - done_bytes_) / snap.speed_bps;
+      }
+    }
+  } else if (!expired && finish_ns_ > start_ns_ && start_ns_ > 0) {
+    snap.elapsed_sec = (finish_ns_ - start_ns_) / 1000000000ULL;
+  }
   pthread_mutex_unlock(&mu_);
   return snap;
 }
@@ -653,6 +685,8 @@ void FsTaskQueue::worker_run() {
   ok_ = ok;
   error_ = err;
   active_ = false;
+  finish_ns_ = mono_ns();
+  ++completion_id_;
   pthread_mutex_unlock(&mu_);
   if (hooks_.on_complete)
     hooks_.on_complete();

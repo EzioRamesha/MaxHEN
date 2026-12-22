@@ -1364,7 +1364,25 @@ void handle_fs_read(int fd, const std::string &file_path) {
   }
   content.resize(off);
   ::close(in_fd);
-  send_json(fd, 200, "{\"ok\":true,\"content\":\"" + json_escape(content) + "\"}");
+  uint64_t h = 14695981039346656037ULL;
+  for (unsigned char c : content) {
+    h ^= c;
+    h *= 1099511628211ULL;
+  }
+  char vbuf[20]{};
+  std::snprintf(vbuf, sizeof(vbuf), "%016llx", static_cast<unsigned long long>(h));
+  const bool has_bom =
+      (content.size() >= 3 && static_cast<unsigned char>(content[0]) == 0xEF &&
+       static_cast<unsigned char>(content[1]) == 0xBB &&
+       static_cast<unsigned char>(content[2]) == 0xBF);
+  if (has_bom)
+    content.erase(0, 3);
+  const bool has_crlf = (content.find("\r\n") != std::string::npos);
+  send_json(fd, 200,
+            "{\"ok\":true,\"version\":\"" + std::string(vbuf) +
+                "\",\"bom\":" + (has_bom ? "true" : "false") +
+                ",\"eol\":\"" + (has_crlf ? "CRLF" : "LF") +
+                "\",\"content\":\"" + json_escape(content) + "\"}");
 }
 
 bool stream_upload_to_file(int fd, const std::string &req, size_t body_off,

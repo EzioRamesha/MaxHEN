@@ -3,9 +3,13 @@
  * Deep PkgMeta module implementation (PSF/SFO binary parser).
  */
 #include "pkg_meta_reader.hpp"
+#include "max_cjson.hpp"
 
 #include <cstring>
+#include <fcntl.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace max::daemon {
 namespace {
@@ -76,6 +80,172 @@ SfoMetadata parse_sfo_bytes(const uint8_t *data, size_t len) {
   }
   meta.valid = true;
   return meta;
+}
+
+namespace {
+
+uint32_t rd_be32(const uint8_t *p) {
+  return (static_cast<uint32_t>(p[0]) << 24) |
+         (static_cast<uint32_t>(p[1]) << 16) |
+         (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
+}
+
+bool read_at_exact(int fd, uint64_t off, void *buf, size_t len) {
+  auto *dst = static_cast<uint8_t *>(buf);
+  size_t done = 0;
+  while (done < len) {
+    const ssize_t n = ::pread(fd, dst + done, len - done,
+                              static_cast<off_t>(off + done));
+    if (n <= 0)
+      return false;
+    done += static_cast<size_t>(n);
+  }
+  return true;
+}
+
+struct PkgLocatedEntries {
+  uint64_t param_off = 0;
+  uint32_t param_size = 0;
+  bool param_is_json = false;
+  uint64_t icon_off = 0;
+  uint32_t icon_size = 0;
+};
+
+bool locate_pkg_entries(int fd, uint64_t file_size, PkgLocatedEntries &out) {
+  uint8_t hdr[0x438]{};
+  if (file_size < sizeof(hdr) || !read_at_exact(fd, 0, hdr, sizeof(hdr)))
+    return false;
+  uint64_t cont_off = 0;
+  const uint32_t magic = rd_be32(hdr);
+  if (magic == 0x7f464948u) { // FIH
+    cont_off = static_cast<uint64_t>(rd_le32(hdr + 0x58)) |
+               (static_cast<uint64_t>(rd_le32(hdr + 0x5c)) << 32);
+  } else if (magic == 0x7f4c4948u) { // LIH
+    cont_off = static_cast<uint64_t>(rd_le32(hdr + 0x30)) |
+               (static_cast<uint64_t>(rd_le32(hdr + 0x34)) << 32);
+  } else if (magic != 0x7f434e54u) { // CNT
+    return false;
+  }
+  if (cont_off > 0) {
+    if (cont_off + sizeof(hdr) > file_size ||
+        !read_at_exact(fd, cont_off, hdr, sizeof(hdr)) ||
+        rd_be32(hdr) != 0x7f434e54u)
+      return false;
+  }
+  const uint64_t cont_size = file_size - cont_off;
+  const uint32_t entry_count = rd_be32(hdr + 0x10);
+  const uint32_t table_offset = rd_be32(hdr + 0x18);
+  if (entry_count == 0 || entry_count > 4096)
+    return false;
+  const size_t table_bytes = static_cast<size_t>(entry_count) * 0x20u;
+  if (static_cast<uint64_t>(table_offset) + table_bytes > cont_size)
+    return false;
+  std::vector<uint8_t> table(table_bytes);
+  if (!read_at_exact(fd, cont_off + table_offset, table.data(), table_bytes))
+    return false;
+  for (uint32_t i = 0; i < entry_count; ++i) {
+    const uint8_t *e = table.data() + static_cast<size_t>(i) * 0x20u;
+    const uint32_t id = rd_be32(e);
+    const uint32_t flags1 = rd_be32(e + 0x08);
+    const uint32_t off = rd_be32(e + 0x10);
+    const uint32_t sz = rd_be32(e + 0x14);
+    if ((flags1 & 0x80000000u) != 0 || sz == 0 ||
+        static_cast<uint64_t>(off) + sz > cont_size)
+      continue;
+    if (id == 0x1000u && sz <= 256u * 1024u && out.param_size == 0) {
+      out.param_off = cont_off + off;
+      out.param_size = sz;
+      out.param_is_json = false;
+    } else if (id == 0x2000u && sz <= 256u * 1024u) {
+      out.param_off = cont_off + off;
+      out.param_size = sz;
+      out.param_is_json = true;
+    } else if (id >= 0x1200u && id <= 0x121fu && sz <= 4u * 1024u * 1024u &&
+               (id == 0x1200u || out.icon_size == 0)) {
+      out.icon_off = cont_off + off;
+      out.icon_size = sz;
+    }
+  }
+  return true;
+}
+
+} // namespace
+
+SfoMetadata parse_param_json_bytes(const uint8_t *data, size_t len) {
+  SfoMetadata meta{};
+  if (!data || len == 0)
+    return meta;
+  max_cjson::Root root(reinterpret_cast<const char *>(data), len);
+  if (!root || !cJSON_IsObject(root.get()))
+    return meta;
+  auto get_str = [&](const char *k) -> std::string {
+    cJSON *v = cJSON_GetObjectItemCaseSensitive(root.get(), k);
+    return (v && cJSON_IsString(v) && v->valuestring) ? v->valuestring : "";
+  };
+  meta.title_id = get_str("titleId");
+  meta.content_id = get_str("contentId");
+  meta.version = get_str("contentVersion");
+  if (meta.version.empty())
+    meta.version = get_str("masterVersion");
+  meta.category = get_str("applicationCategoryType");
+  cJSON *loc = cJSON_GetObjectItemCaseSensitive(root.get(), "localizedParameters");
+  if (loc && cJSON_IsObject(loc)) {
+    cJSON *en = cJSON_GetObjectItemCaseSensitive(loc, "en-US");
+    if (!en)
+      en = loc->child;
+    if (en && cJSON_IsObject(en)) {
+      cJSON *tn = cJSON_GetObjectItemCaseSensitive(en, "titleName");
+      if (tn && cJSON_IsString(tn) && tn->valuestring)
+        meta.title = tn->valuestring;
+    }
+  }
+  meta.valid = !meta.title_id.empty() || !meta.content_id.empty() || !meta.title.empty();
+  return meta;
+}
+
+SfoMetadata read_pkg_metadata_any(const std::string &pkg_path) {
+  const int fd = ::open(pkg_path.c_str(), O_RDONLY);
+  if (fd < 0)
+    return {};
+  struct stat st {};
+  PkgLocatedEntries loc{};
+  SfoMetadata out{};
+  if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
+      locate_pkg_entries(fd, static_cast<uint64_t>(st.st_size), loc) &&
+      loc.param_size > 0) {
+    std::vector<uint8_t> buf(loc.param_size);
+    if (read_at_exact(fd, loc.param_off, buf.data(), buf.size())) {
+      out = loc.param_is_json
+                ? parse_param_json_bytes(buf.data(), buf.size())
+                : parse_sfo_bytes(buf.data(), buf.size());
+    }
+  }
+  ::close(fd);
+  return out;
+}
+
+bool extract_pkg_icon_png(const std::string &pkg_path,
+                          std::vector<uint8_t> &out_png) {
+  out_png.clear();
+  const int fd = ::open(pkg_path.c_str(), O_RDONLY);
+  if (fd < 0)
+    return false;
+  struct stat st {};
+  PkgLocatedEntries loc{};
+  bool ok = false;
+  if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
+      locate_pkg_entries(fd, static_cast<uint64_t>(st.st_size), loc) &&
+      loc.icon_size >= 8) {
+    out_png.resize(loc.icon_size);
+    static constexpr uint8_t kPngMagic[8] = {0x89, 'P', 'N', 'G',
+                                             0x0d, 0x0a, 0x1a, 0x0a};
+    ok = read_at_exact(fd, loc.icon_off, out_png.data(), out_png.size()) &&
+         std::memcmp(out_png.data(), kPngMagic, 8) == 0;
+    if (!ok)
+      out_png.clear();
+  }
+  ::close(fd);
+  return ok;
 }
 
 } // namespace max::daemon

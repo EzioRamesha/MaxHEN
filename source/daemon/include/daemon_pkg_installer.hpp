@@ -91,6 +91,7 @@ private:
 
 PkgInstaller &default_pkg_installer();
 PkgInstallResult install_pkg(const PkgInstallRequest &req);
+bool install_app_title_dir(const std::string &dir_path, std::string &err_out);
 void schedule_post_install_cleanup(const PkgInstallResult &res,
                                    bool delete_after);
 std::string pkg_install_status_json();

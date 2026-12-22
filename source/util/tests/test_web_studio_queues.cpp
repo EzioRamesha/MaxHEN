@@ -224,6 +224,7 @@ int test_fs_task_queue_custom_and_hooks(void) {
   TEST_ASSERT_TRUE(!q.snapshot().active);
   TEST_ASSERT_TRUE(q.snapshot().ok);
   TEST_ASSERT_TRUE(unzip_ran);
+  TEST_ASSERT_TRUE(q.snapshot().completion_id >= 2);
 
   max::daemon::game_profiles::GameProfile gp;
   TEST_ASSERT_EQ_INT(70, gp.fan_threshold);

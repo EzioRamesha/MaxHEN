@@ -369,7 +369,12 @@ private:
 
         auto playgo = std::make_unique<PlayGoInfo>();
         AppInstallPkgInfo pkg_info{};
-        MetaInfo meta{uri.c_str(), "", "", "", disp.c_str(), ""};
+        std::string icon_url;
+        if (!PkgInstaller::is_http_uri(uri)) {
+          icon_url = "http://127.0.0.1:9080/api/pkgs/icon?path=" + uri;
+        }
+        MetaInfo meta{uri.c_str(), "", "", content_id.c_str(), disp.c_str(),
+                      icon_url.c_str()};
         int rc = -1;
         {
           AppInstAuthGuard auth;
@@ -522,6 +527,26 @@ PkgHeaderInfo PkgInstaller::inspect_pkg_header(const std::string &path) {
     }
   }
   ::close(fd);
+
+  if (got == static_cast<ssize_t>(sizeof(hdr)) &&
+      (std::memcmp(hdr, "\x7f" "FIH", 4) == 0 ||
+       std::memcmp(hdr, "\x7f" "LIH", 4) == 0)) {
+    const size_t off_pos =
+        (hdr[1] == 'F') ? 0x58u : 0x30u;
+    uint64_t cont_off = 0;
+    for (unsigned i = 0; i < 8; ++i)
+      cont_off |= static_cast<uint64_t>(hdr[off_pos + i]) << (i * 8);
+    if (cont_off > 0 && cont_off + sizeof(hdr) <= static_cast<uint64_t>(st.st_size)) {
+      const int fd2 = ::open(path.c_str(), O_RDONLY);
+      if (fd2 >= 0) {
+        if (::lseek(fd2, static_cast<off_t>(cont_off), SEEK_SET) ==
+            static_cast<off_t>(cont_off)) {
+          got = ::read(fd2, hdr, sizeof(hdr));
+        }
+        ::close(fd2);
+      }
+    }
+  }
 
   if (got != static_cast<ssize_t>(sizeof(hdr)) ||
       std::memcmp(hdr, "\x7f" "CNT", 4) != 0) {
@@ -703,6 +728,58 @@ PkgInstaller &default_pkg_installer() {
 
 PkgInstallResult install_pkg(const PkgInstallRequest &req) {
   return default_pkg_installer().install(req);
+}
+
+bool install_app_title_dir(const std::string &dir_path, std::string &err_out) {
+  err_out.clear();
+  if (!PkgInstaller::is_safe_local_path(dir_path)) {
+    err_out = "Unsafe folder path";
+    return false;
+  }
+  const std::string norm = PkgInstaller::normalize_local_path(dir_path);
+  if (!dir_exists(norm)) {
+    err_out = "Folder not found";
+    return false;
+  }
+#if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
+  uint32_t ah = 0;
+  if (kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &ah) != 0) {
+    const int loaded = sceKernelLoadStartModule(
+        "/system/common/lib/libSceAppInstUtil.sprx", 0, nullptr, 0, 0, nullptr);
+    if (loaded >= 0)
+      ah = static_cast<uint32_t>(loaded);
+  }
+  if (ah == 0) {
+    err_out = "libSceAppInstUtil.sprx unavailable";
+    return false;
+  }
+  using InitFn = int (*)();
+  using InstallDirFn = int (*)(const char *, void *);
+  auto init_fn = reinterpret_cast<InitFn>(
+      kernel_dynlib_dlsym(-1, ah, "sceAppInstUtilInitialize"));
+  auto dir_fn = reinterpret_cast<InstallDirFn>(
+      kernel_dynlib_dlsym(-1, ah, "sceAppInstUtilAppInstallTitleDir"));
+  if (!dir_fn) {
+    err_out = "sceAppInstUtilAppInstallTitleDir export missing";
+    return false;
+  }
+  if (init_fn)
+    (void)init_fn();
+  const bool auth_ok = max_auth_acquire(SHELLCORE_AUTHID);
+  const int rc = dir_fn(norm.c_str(), nullptr);
+  if (auth_ok)
+    max_auth_release();
+  if (rc != 0) {
+    char hex[32]{};
+    std::snprintf(hex, sizeof(hex), "0x%08x", static_cast<unsigned>(rc));
+    err_out = std::string("AppInstUtilAppInstallTitleDir failed (") + hex + ")";
+    return false;
+  }
+  return true;
+#else
+  err_out = "Game folder install is PS5-only";
+  return false;
+#endif
 }
 
 bool PkgInstaller::is_staged_pkg_path(const std::string &path) {

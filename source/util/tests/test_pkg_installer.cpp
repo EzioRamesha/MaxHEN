@@ -2,6 +2,7 @@
 #include "test_harness.h"
 
 #include "daemon_pkg_installer.hpp"
+#include "pkg_meta_reader.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -246,6 +247,17 @@ int test_rejects_truncated_pkg_and_addon_filename(void) {
 
   const std::string st_json = pkg_install_status_json();
   TEST_ASSERT_TRUE(st_json.find("\"ok\":true,\"items\":[") != std::string::npos);
+
+  static constexpr const char kParamJson[] =
+      "{\"titleId\":\"PPSA01234\",\"contentId\":\"UP0001-PPSA01234_00-TESTGAME00000001\","
+      "\"contentVersion\":\"01.000.000\",\"applicationCategoryType\":\"gd\","
+      "\"localizedParameters\":{\"en-US\":{\"titleName\":\"Test Game\"}}}";
+  const auto pmeta = max::daemon::parse_param_json_bytes(
+      reinterpret_cast<const uint8_t *>(kParamJson), sizeof(kParamJson) - 1);
+  TEST_ASSERT_TRUE(pmeta.valid);
+  TEST_ASSERT_STREQ("PPSA01234", pmeta.title_id.c_str());
+  TEST_ASSERT_STREQ("Test Game", pmeta.title.c_str());
+  TEST_ASSERT_STREQ("01.000.000", pmeta.version.c_str());
 
   (void)::unlink(pkg_path.c_str());
   (void)::rmdir(app_dir.c_str());

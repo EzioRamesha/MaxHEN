@@ -515,6 +515,57 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     send_json(rq.fd, 200, max::daemon::pkg_install_status_json());
     return;
   });
+  (void)api.register_route("GET", "/api/pkgs/icon", [](const HttpRequest &rq) {
+    const std::string p = query_param(rq.query, "path");
+    if (!is_safe_abs_path(p)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    std::vector<uint8_t> png;
+    struct stat st {};
+    if (::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+      std::string ip = p + "/sce_sys/icon0.png";
+      if (::stat(ip.c_str(), &st) != 0)
+        ip = p + "/icon0.png";
+      const int fd = ::open(ip.c_str(), O_RDONLY);
+      if (fd >= 0) {
+        struct stat ist {};
+        if (::fstat(fd, &ist) == 0 && ist.st_size > 8 &&
+            ist.st_size <= 4 * 1024 * 1024) {
+          png.resize(static_cast<size_t>(ist.st_size));
+          if (!read_at(fd, 0, png.data(), png.size()))
+            png.clear();
+        }
+        ::close(fd);
+      }
+    } else {
+      (void)max::daemon::extract_pkg_icon_png(p, png);
+    }
+    if (png.empty()) {
+      send_json(rq.fd, 404, "{\"ok\":false,\"message\":\"No icon0.png\"}");
+      return;
+    }
+    send_response(rq.fd, 200, "OK", "image/png",
+                  reinterpret_cast<const char *>(png.data()), png.size());
+    return;
+  });
+  (void)api.register_route("POST", "/api/pkgs/install_dir", [](const HttpRequest &rq) {
+    std::string dir_path;
+    if (!extract_json_string(rq.body, "path", dir_path) ||
+        !is_safe_abs_path(dir_path)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid folder path\"}");
+      return;
+    }
+    std::string err;
+    if (!max::daemon::install_app_title_dir(dir_path, err)) {
+      send_json(rq.fd, 500,
+                "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"message\":\"Game folder install started\"}");
+    return;
+  });
   (void)api.register_route("POST", "/api/pkgs/delete", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string_view path = rq.path;

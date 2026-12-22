@@ -371,6 +371,8 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmCutSelBtn" disabled title="Cut (move) selected items to clipboard">✂️ Move</button>
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmPasteBtn" disabled title="Paste clipboard items into active folder">📌 Paste Here</button>
         <button class="btn danger" style="padding:6px 10px;font-size:12px" id="fmDelSelBtn" disabled title="Delete selected items">🗑️ Delete</button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmTarSelBtn" disabled title="Download selected items as streaming .tar">🗜️ .tar</button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="fmFavAddBtn" title="Bookmark current folder">⭐</button>
         <button class="btn hidden" style="padding:6px 10px;font-size:12px" id="fmInstallPkgsBtn" title="Install selected .pkg files">📦 Install PKGs</button>
         <button class="btn hidden" style="padding:6px 10px;font-size:12px" id="fmCopyOtherBtn" disabled title="Copy selected items directly to the other pane">📋 Copy → Other</button>
         <button class="btn sec hidden" style="padding:6px 10px;font-size:12px" id="fmMoveOtherBtn" disabled title="Move selected items directly to the other pane">✂️ Move → Other</button>
@@ -381,10 +383,12 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
         <select id="fmSort" title="Sort order" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:5px 8px;border-radius:8px;font-size:12px">
           <option value="az">🔤 Name A–Z</option>
           <option value="za">🔤 Name Z–A</option>
+          <option value="type">🏷️ Type</option>
           <option value="szd">📊 Size ↓</option>
           <option value="sza">📊 Size ↑</option>
         </select>
       </div>
+      <div id="fmFavBar" class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
       <div class="fm-panes" id="fmPanes">
         <div class="fm-pane active" id="fmPane0">
           <div class="crumbs" id="fmCrumbs0"></div>
@@ -1812,11 +1816,16 @@ function fmSetActive(p){
   fmUpdateToolbar();
 }
 function fmSorted(entries){
-  const mode=$("fmSort").value||"az";
+  const mode=$("fmSort").value||localStorage.getItem("maxhen_fm_sort")||"az";
   const arr=entries.slice();
   arr.sort((a,b)=>{
     if(a.dir!==b.dir)return a.dir?-1:1;
     if(mode==="za")return b.name.localeCompare(a.name);
+    if(mode==="type"){
+      const ea=(a.name.includes(".")?a.name.split(".").pop().toLowerCase():"");
+      const eb=(b.name.includes(".")?b.name.split(".").pop().toLowerCase():"");
+      return ea.localeCompare(eb)||a.name.localeCompare(b.name);
+    }
     if(mode==="szd")return b.size-a.size||a.name.localeCompare(b.name);
     if(mode==="sza")return a.size-b.size||a.name.localeCompare(b.name);
     return a.name.localeCompare(b.name);
@@ -1829,6 +1838,7 @@ function fmUpdateToolbar(){
   $("fmCopySelBtn").disabled=n===0;
   $("fmCutSelBtn").disabled=n===0;
   $("fmDelSelBtn").disabled=n===0;
+  $("fmTarSelBtn").disabled=n===0;
   const selPkgs=Array.from(pn.sel).filter(x=>x.toLowerCase().endsWith(".pkg"));
   $("fmInstallPkgsBtn").classList.toggle("hidden",selPkgs.length===0);
   $("fmCopyOtherBtn").disabled=n===0||!fmDual;
@@ -2026,6 +2036,31 @@ function fmRender(p){
     if(!e.dir && /\.(zip|7z|rar|tar|tgz|001)$/i.test(e.name) || (!e.dir && /\.tar\.gz$/i.test(e.name))){
       act.appendChild(mkBtn("📦 Extract","btn","Extract Here / Extract To... (ZIP, 7Z, RAR, TAR, multi-part, password)",()=>openExtractModal(full,pn.cur,e.name)));
     }
+    if(e.dir && !isNtfsPath(full)){
+      act.appendChild(mkBtn("📏","btn sec","Measure folder size",async()=>{
+        toast("Measuring "+e.name+"...");
+        const r=await fetch("/api/fs/folder_size?path="+encodeURIComponent(full));
+        const d=await r.json();
+        if(!d.ok)return toast(d.message||"Measure failed");
+        alert(e.name+"\nSize: "+fmtBytes(d.bytes)+" ("+d.bytes+" B)\nFiles: "+d.files+"\nFolders: "+d.dirs);
+      }));
+      act.appendChild(mkBtn("🎮","btn sec","Install PS5 Game Folder (AppInstUtilTitleDir)",async()=>{
+        if(!confirm("Install PS5 game folder "+e.name+"?"))return;
+        const r=await fetch("/api/pkgs/install_dir",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full})});
+        const d=await r.json();toast(d.message||(d.ok?"Game folder install started":"Install failed"));
+      }));
+    }
+    if(!isNtfsPath(full)){
+      act.appendChild(mkBtn("🔒","btn sec","Permissions (chmod)",async()=>{
+        const m=prompt("Enter octal mode (e.g. 0755 or 0644):",e.dir?"0755":"0644");
+        if(!m)return;
+        const rec=e.dir?confirm("Apply recursively to all contents inside "+e.name+"?"):false;
+        const r=await fetch("/api/fs/chmod",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full,mode:m.trim(),recursive:rec})});
+        const d=await r.json();
+        if(!d.ok)return toast(d.message||"chmod failed");
+        if(d.async)fmStartTaskPoll();else toast("Permissions updated");
+      }));
+    }
     act.appendChild(mkBtn("🗜️","btn sec","Compress to .zip / .tar.gz / .tar",()=>openCompressModal(full,pn.cur,e.name)));
     act.appendChild(mkBtn("ℹ️","btn sec","Properties & SHA-256",async()=>{
       const wantSha=!e.dir&&confirm("Calculate SHA-256 checksum for "+e.name+"?\n(Click Cancel for quick size/info only)");
@@ -2120,6 +2155,7 @@ async function fmRunBatch(op,items,conflict){
   fmStartTaskPoll();
   return true;
 }
+let fmLastCompId=0;
 function fmStartTaskPoll(){
   if(fmPollTm)clearInterval(fmPollTm);
   $("fmTaskCard").classList.remove("hidden");
@@ -2131,10 +2167,14 @@ function fmStartTaskPoll(){
       $("fmTaskBar").style.width=pct.toFixed(1)+"%";
       const spd=t.speed_bps>0?(" • "+fmtBytes(t.speed_bps)+"/s"):"";
       const eta=t.eta_sec>0?(" • ETA "+t.eta_sec+"s"):"";
-      $("fmTaskStat").textContent=(t.active?(pct.toFixed(1)+"% • "+fmtBytes(t.done_bytes)+" / "+fmtBytes(t.total_bytes)+spd+eta+(t.current_file?" • "+t.current_file:"")):(t.ok?"Completed":"Failed: "+(t.error||"cancelled")));
+      const elp=t.elapsed_sec>0?(" • "+t.elapsed_sec+"s"):"";
+      $("fmTaskStat").textContent=(t.active?(pct.toFixed(1)+"% • "+fmtBytes(t.done_bytes)+" / "+fmtBytes(t.total_bytes)+spd+eta+elp+(t.current_file?" • "+t.current_file:"")):(t.ok?"Completed"+elp:"Failed: "+(t.error||"cancelled")));
       if(!t.active){
         clearInterval(fmPollTm);fmPollTm=null;
-        toast(t.ok?"Transfer complete!":(t.error||"Transfer stopped"));
+        if(!t.completion_id||t.completion_id!==fmLastCompId){
+          fmLastCompId=t.completion_id||fmLastCompId;
+          toast(t.ok?"Transfer complete!":(t.error||"Transfer stopped"));
+        }
         setTimeout(()=>$("fmTaskCard").classList.add("hidden"),2000);
         fmLoad(0,fmPanes[0].cur);
         if(fmDual)fmLoad(1,fmPanes[1].cur);
@@ -2144,18 +2184,30 @@ function fmStartTaskPoll(){
   poll();
   fmPollTm=setInterval(poll,350);
 }
+let fmEditVer="",fmEditEol="LF",fmEditBom=false,fmEditDirty=false;
 async function fmOpenEdit(p){
   const res=await fetch("/api/fs/read?path="+encodeURIComponent(p));const d=await res.json();
   if(!d.ok){toast(d.message||"Cannot open");return;}
-  fmEditTarget=p;$("fmEditPath").textContent=p;$("fmEditArea").value=d.content;$("fmEditorCard").classList.remove("hidden");
+  fmEditTarget=p;fmEditVer=d.version||"";fmEditEol=d.eol||"LF";fmEditBom=!!d.bom;fmEditDirty=false;
+  $("fmEditPath").textContent=p+" ["+fmEditEol+(fmEditBom?" • BOM":"")+"]";
+  $("fmEditArea").value=d.content;
+  $("fmEditorCard").classList.remove("hidden");
 }
-$("fmEditClose").onclick=()=>$("fmEditorCard").classList.add("hidden");
+$("fmEditArea").addEventListener("input",()=>{fmEditDirty=true;});
+$("fmEditClose").onclick=()=>{
+  if(fmEditDirty&&!confirm("Discard unsaved changes?"))return;
+  fmEditDirty=false;$("fmEditorCard").classList.add("hidden");
+};
 $("fmEditSave").onclick=async()=>{
-  const res=await fetch("/api/fs/write",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:fmEditTarget,content:$("fmEditArea").value})});
-  const d=await res.json();toast(d.ok?"Saved!":"Save failed");if(d.ok)fmLoad(fmActive,fmPanes[fmActive].cur);
+  const res=await fetch("/api/fs/write",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:fmEditTarget,content:$("fmEditArea").value,expected_version:fmEditVer,eol:fmEditEol,bom:fmEditBom})});
+  const d=await res.json();
+  if(res.status===409){toast(d.message||"File modified on disk! Reload before saving.");return;}
+  if(d.ok){fmEditVer=d.version||fmEditVer;fmEditDirty=false;toast("Saved!");fmLoad(fmActive,fmPanes[fmActive].cur);}
+  else toast(d.message||"Save failed");
 };
 let fmActiveXhr=null;
 $("fmTaskCancelBtn").onclick=async()=>{
+  if(!confirm("Cancel active transfer?"))return;
   if(fmActiveXhr){fmActiveXhr.abort();fmActiveXhr=null;toast("Upload cancelled");$("fmTaskCard").classList.add("hidden");return;}
   await fetch("/api/fs/task/cancel",{method:"POST"});toast("Cancelling...");
 };
@@ -2196,7 +2248,37 @@ $("fmDualBtn").onclick=()=>{
   }
   fmUpdateToolbar();
 };
-$("fmSort").onchange=()=>{fmRender(0);if(fmDual)fmRender(1);};
+const savedSort=localStorage.getItem("maxhen_fm_sort");
+if(savedSort&&$("fmSort").querySelector('option[value="'+savedSort+'"]'))$("fmSort").value=savedSort;
+$("fmSort").onchange=()=>{localStorage.setItem("maxhen_fm_sort",$("fmSort").value);fmRender(0);if(fmDual)fmRender(1);};
+function fmRenderFavs(){
+  let favs=[];try{favs=JSON.parse(localStorage.getItem("maxhen_fm_favs")||"[]");}catch{}
+  const bar=$("fmFavBar");if(!bar)return;
+  bar.innerHTML="";
+  for(const fp of favs){
+    const b=document.createElement("button");b.className="btn sec";b.style.cssText="padding:3px 9px;font-size:11px";
+    b.textContent="⭐ "+fp;b.onclick=()=>fmLoad(fmActive,fp);
+    b.oncontextmenu=e=>{e.preventDefault();const nf=favs.filter(x=>x!==fp);localStorage.setItem("maxhen_fm_favs",JSON.stringify(nf));fmRenderFavs();};
+    bar.appendChild(b);
+  }
+}
+fmRenderFavs();
+$("fmFavAddBtn").onclick=()=>{
+  const cur=fmPanes[fmActive].cur;
+  let favs=[];try{favs=JSON.parse(localStorage.getItem("maxhen_fm_favs")||"[]");}catch{}
+  if(favs.includes(cur))favs=favs.filter(x=>x!==cur);else favs.push(cur);
+  localStorage.setItem("maxhen_fm_favs",JSON.stringify(favs));fmRenderFavs();
+};
+$("fmTarSelBtn").onclick=async()=>{
+  const pn=fmPanes[fmActive];const paths=Array.from(pn.sel).map(n=>fmJoin(pn.cur,n));
+  if(!paths.length)return;
+  toast("Bundling "+paths.length+" item(s) as .tar...");
+  const r=await fetch("/api/fs/download_tar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({paths})});
+  if(!r.ok)return toast("TAR download failed");
+  const blob=await r.blob();const u=URL.createObjectURL(blob);
+  const a=document.createElement("a");a.href=u;a.download="maxhen_bundle.tar";a.click();
+  setTimeout(()=>URL.revokeObjectURL(u),5000);
+};
 $("fmSelAll").onchange=()=>{
   const pn=fmPanes[fmActive];const q=($("fmSearch"+fmActive).value||"").toLowerCase();
   const vis=pn.entries.filter(e=>!q||e.name.toLowerCase().includes(q));
@@ -2330,7 +2412,32 @@ for(const p of [0,1]){
   $("fmFileInput"+p).onchange=e=>doUpload(e.target.files);
   pane.ondragover=e=>{e.preventDefault();pane.classList.add("dropover");};
   pane.ondragleave=()=>pane.classList.remove("dropover");
-  pane.ondrop=e=>{e.preventDefault();pane.classList.remove("dropover");if(e.dataTransfer.files.length)doUpload(e.dataTransfer.files);};
+  pane.ondrop=async e=>{
+    e.preventDefault();pane.classList.remove("dropover");
+    const items=e.dataTransfer.items;
+    if(items&&items.length&&items[0].webkitGetAsEntry){
+      const out=[];
+      const walk=async(entry,pfx)=>{
+        if(entry.isFile){
+          await new Promise(res=>entry.file(f=>{
+            Object.defineProperty(f,"webkitRelativePath",{value:pfx?pfx+"/"+f.name:f.name});
+            out.push(f);res();
+          },()=>res()));
+        }else if(entry.isDirectory){
+          const rd=entry.createReader();
+          const readAll=()=>new Promise(res=>rd.readEntries(async ents=>{
+            if(!ents.length)return res();
+            for(const en of ents)await walk(en,pfx?pfx+"/"+entry.name:entry.name);
+            readAll().then(res);
+          },()=>res()));
+          await readAll();
+        }
+      };
+      for(const it of items){const en=it.webkitGetAsEntry();if(en)await walk(en,"");}
+      if(out.length){doUpload(out);return;}
+    }
+    if(e.dataTransfer.files.length)doUpload(e.dataTransfer.files);
+  };
 }
 
 async function toolsLoad(){

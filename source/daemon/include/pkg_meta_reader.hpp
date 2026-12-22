@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace max::daemon {
 
@@ -20,5 +21,9 @@ struct SfoMetadata {
 };
 
 SfoMetadata parse_sfo_bytes(const uint8_t *data, size_t len);
+SfoMetadata parse_param_json_bytes(const uint8_t *data, size_t len);
+SfoMetadata read_pkg_metadata_any(const std::string &pkg_path);
+bool extract_pkg_icon_png(const std::string &pkg_path,
+                          std::vector<uint8_t> &out_png);
 
 } // namespace max::daemon

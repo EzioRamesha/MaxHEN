@@ -44,6 +44,10 @@ struct FsTaskSnapshot {
   std::string error;
   bool ok = true;
   uint64_t start_ns = 0;
+  uint64_t speed_bps = 0;
+  uint64_t eta_sec = 0;
+  uint64_t elapsed_sec = 0;
+  uint64_t completion_id = 0;
 };
 
 struct FsTaskHooks {
@@ -108,6 +112,13 @@ private:
   std::string error_;
   bool ok_ = true;
   uint64_t start_ns_ = 0;
+  uint64_t finish_ns_ = 0;
+  uint64_t completion_id_ = 0;
+  struct SpeedSample {
+    uint64_t ns = 0;
+    uint64_t bytes = 0;
+  };
+  std::vector<SpeedSample> samples_;
 };
 
 } // namespace max::daemon::http

@@ -298,16 +298,68 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string_view path = rq.path;
   [[maybe_unused]] const std::string &body = rq.body;
-    std::string fpath, content;
+    std::string fpath, content, expected_ver, eol;
+    bool bom = false;
     if (!extract_json_string(body, "path", fpath) ||
         !extract_json_string(body, "content", content) ||
         !is_safe_abs_path(fpath) || is_protected_root(fpath)) {
       send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path or payload\"}");
       return;
     }
-    const bool ok =
-        write_file_atomic(fpath.c_str(), content.data(), content.size());
-    send_json(fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    (void)extract_json_string(body, "expected_version", expected_ver);
+    (void)extract_json_string(body, "eol", eol);
+    (void)extract_json_bool(body, "bom", bom);
+
+    auto fnv1a_hex = [](const uint8_t *d, size_t n) -> std::string {
+      uint64_t h = 14695981039346656037ULL;
+      for (size_t i = 0; i < n; ++i) {
+        h ^= d[i];
+        h *= 1099511628211ULL;
+      }
+      char b[20]{};
+      std::snprintf(b, sizeof(b), "%016llx", static_cast<unsigned long long>(h));
+      return std::string(b);
+    };
+
+    if (!expected_ver.empty()) {
+      const int rfd = ::open(fpath.c_str(), O_RDONLY);
+      if (rfd >= 0) {
+        struct stat st {};
+        if (::fstat(rfd, &st) == 0 && st.st_size <= static_cast<off_t>(kMaxTextEditBytes)) {
+          std::vector<uint8_t> cur(static_cast<size_t>(st.st_size));
+          if (cur.empty() || read_at(rfd, 0, cur.data(), cur.size())) {
+            const std::string cur_ver = fnv1a_hex(cur.data(), cur.size());
+            if (cur_ver != expected_ver) {
+              ::close(rfd);
+              send_json(fd, 409,
+                        "{\"ok\":false,\"conflict\":true,\"message\":\"File was modified on disk\"}");
+              return;
+            }
+          }
+        }
+        ::close(rfd);
+      }
+    }
+
+    std::string out;
+    if (bom)
+      out.append("\xEF\xBB\xBF", 3);
+    if (eol == "CRLF") {
+      out.reserve(out.size() + content.size() + 64);
+      for (size_t i = 0; i < content.size(); ++i) {
+        if (content[i] == '\n' && (i == 0 || content[i - 1] != '\r'))
+          out.push_back('\r');
+        out.push_back(content[i]);
+      }
+    } else {
+      out += content;
+    }
+    const bool ok = write_file_atomic(fpath.c_str(), out.data(), out.size());
+    const std::string new_ver = fnv1a_hex(
+        reinterpret_cast<const uint8_t *>(out.data()), out.size());
+    send_json(fd, ok ? 200 : 500,
+              ok ? ("{\"ok\":true,\"version\":\"" + new_ver + "\"}")
+                 : "{\"ok\":false}");
     return;
   });
   (void)api.register_route("POST", "/api/fs/mkdir", [](const HttpRequest &rq) {
@@ -924,16 +976,6 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
   [[maybe_unused]] const int fd = rq.fd;
 
                              const FsTaskSnapshot snap = fs_task_queue().snapshot();
-                             uint64_t speed_bps = 0;
-                             uint64_t eta_sec = 0;
-                             if (snap.active && snap.start_ns > 0 && snap.done_bytes > 0) {
-                               const uint64_t elapsed_ns = FsTaskQueue::mono_ns() - snap.start_ns;
-                               if (elapsed_ns > 100000000ULL) {
-                                 speed_bps = (snap.done_bytes * 1000000000ULL) / elapsed_ns;
-                                 if (speed_bps > 0 && snap.total_bytes > snap.done_bytes)
-                                   eta_sec = (snap.total_bytes - snap.done_bytes) / speed_bps;
-                               }
-                             }
                              std::string json =
                                  "{\"ok\":" + std::string(snap.ok ? "true" : "false") +
                                  ",\"active\":" + (snap.active ? "true" : "false") +
@@ -942,8 +984,10 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
                                  ",\"total_bytes\":" + std::to_string(snap.total_bytes) +
                                  ",\"done_files\":" + std::to_string(snap.done_files) +
                                  ",\"total_files\":" + std::to_string(snap.total_files) +
-                                 ",\"speed_bps\":" + std::to_string(speed_bps) +
-                                 ",\"eta_sec\":" + std::to_string(eta_sec) +
+                                 ",\"speed_bps\":" + std::to_string(snap.speed_bps) +
+                                 ",\"eta_sec\":" + std::to_string(snap.eta_sec) +
+                                 ",\"elapsed_sec\":" + std::to_string(snap.elapsed_sec) +
+                                 ",\"completion_id\":" + std::to_string(snap.completion_id) +
                                  ",\"current_file\":\"" + json_escape(snap.current_file) +
                                  "\",\"error\":\"" + json_escape(snap.error) + "\"}";
                              send_json(fd, 200, json);
@@ -954,6 +998,284 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
                              fs_task_queue().cancel();
                              send_json(fd, 200, "{\"ok\":true}");
                              });
+  (void)api.register_route("GET", "/api/fs/upload_probe", [](const HttpRequest &rq) {
+    const std::string dir = query_param(rq.query, "dir");
+    const std::string name = sanitize_file_name(query_param(rq.query, "name"));
+    if (!is_safe_abs_path(dir) || name.empty()) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    const std::string part = (dir == "/" ? "/" : dir + "/") + name + ".part";
+    struct stat st {};
+    if (::stat(part.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+      send_json(rq.fd, 200, "{\"ok\":true,\"exists\":false,\"size\":0,\"head_hash\":\"\"}");
+      return;
+    }
+    std::string head_hash;
+    const int pfd = ::open(part.c_str(), O_RDONLY);
+    if (pfd >= 0) {
+      const size_t n = std::min<size_t>(static_cast<size_t>(st.st_size), 65536u);
+      std::vector<uint8_t> hb(n);
+      if (n == 0 || read_at(pfd, 0, hb.data(), n)) {
+        uint64_t h = 14695981039346656037ULL;
+        for (uint8_t b : hb) {
+          h ^= b;
+          h *= 1099511628211ULL;
+        }
+        char buf[20]{};
+        std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(h));
+        head_hash = buf;
+      }
+      ::close(pfd);
+    }
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"exists\":true,\"size\":" +
+                  std::to_string(static_cast<uint64_t>(st.st_size)) +
+                  ",\"head_hash\":\"" + head_hash + "\"}");
+  });
+  (void)api.register_route("GET", "/api/fs/folder_size", [](const HttpRequest &rq) {
+    const std::string dir = query_param(rq.query, "path");
+    struct stat root_st {};
+    if (!is_safe_abs_path(dir) || ::lstat(dir.c_str(), &root_st) != 0 ||
+        !S_ISDIR(root_st.st_mode)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Not a directory\"}");
+      return;
+    }
+    uint64_t bytes = 0, files = 0, dirs = 0;
+    std::vector<std::string> stack{dir};
+    while (!stack.empty()) {
+      const std::string cur = std::move(stack.back());
+      stack.pop_back();
+      DIR *d = ::opendir(cur.c_str());
+      if (!d)
+        continue;
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (std::strcmp(de->d_name, ".") == 0 || std::strcmp(de->d_name, "..") == 0)
+          continue;
+        const std::string full = (cur == "/" ? "/" : cur + "/") + de->d_name;
+        struct stat st {};
+        if (::lstat(full.c_str(), &st) != 0)
+          continue;
+        if (S_ISDIR(st.st_mode)) {
+          ++dirs;
+          stack.push_back(full);
+        } else if (S_ISREG(st.st_mode)) {
+          ++files;
+          bytes += static_cast<uint64_t>(st.st_size);
+        }
+      }
+      ::closedir(d);
+    }
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"bytes\":" + std::to_string(bytes) +
+                  ",\"files\":" + std::to_string(files) +
+                  ",\"dirs\":" + std::to_string(dirs) + "}");
+  });
+  (void)api.register_route("POST", "/api/fs/chmod", [](const HttpRequest &rq) {
+    std::string fpath, mode_str;
+    bool recursive = false;
+    if (!extract_json_string(rq.body, "path", fpath) ||
+        !extract_json_string(rq.body, "mode", mode_str) ||
+        !is_safe_abs_path(fpath) || is_protected_root(fpath)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid path or mode\"}");
+      return;
+    }
+    (void)extract_json_bool(rq.body, "recursive", recursive);
+    char *endp = nullptr;
+    const unsigned long m = std::strtoul(mode_str.c_str(), &endp, 8);
+    if (!endp || *endp != '\0' || m > 07777ul) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid octal mode\"}");
+      return;
+    }
+    const mode_t mode = static_cast<mode_t>(m);
+    if (!recursive) {
+      const bool ok = (::chmod(fpath.c_str(), mode) == 0);
+      send_json(rq.fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+      return;
+    }
+    FsTaskItem item;
+    item.from = fpath;
+    item.custom_fn = [fpath, mode](std::string &err) -> bool {
+      std::vector<std::string> stack{fpath};
+      while (!stack.empty()) {
+        if (fs_task_queue().is_cancelled()) {
+          err = "Cancelled";
+          return false;
+        }
+        const std::string cur = std::move(stack.back());
+        stack.pop_back();
+        struct stat st {};
+        if (::lstat(cur.c_str(), &st) != 0 || S_ISLNK(st.st_mode))
+          continue;
+        (void)::chmod(cur.c_str(), mode);
+        fs_task_queue().add_progress(0, 1);
+        if (S_ISDIR(st.st_mode)) {
+          DIR *d = ::opendir(cur.c_str());
+          if (!d)
+            continue;
+          struct dirent *de = nullptr;
+          while ((de = ::readdir(d)) != nullptr) {
+            if (std::strcmp(de->d_name, ".") == 0 ||
+                std::strcmp(de->d_name, "..") == 0)
+              continue;
+            stack.push_back((cur == "/" ? "/" : cur + "/") + de->d_name);
+          }
+          ::closedir(d);
+        }
+      }
+      return true;
+    };
+    int st_code = 200;
+    std::string q_err;
+    const bool ok = fs_task_queue().start(FsTaskOp::Custom, true, {std::move(item)},
+                                          false, st_code, q_err);
+    send_json(rq.fd, ok ? 200 : st_code,
+              ok ? "{\"ok\":true,\"async\":true}"
+                 : ("{\"ok\":false,\"message\":\"" + json_escape(q_err) + "\"}"));
+  });
+  (void)api.register_route("POST", "/api/fs/download_tar", [](const HttpRequest &rq) {
+    cJSON *root = cJSON_Parse(rq.body.c_str());
+    const cJSON *arr = root ? cJSON_GetObjectItemCaseSensitive(root, "paths") : nullptr;
+    std::vector<std::string> roots;
+    if (cJSON_IsArray(arr)) {
+      const cJSON *el = nullptr;
+      cJSON_ArrayForEach(el, arr) {
+        if (cJSON_IsString(el) && el->valuestring &&
+            is_safe_abs_path(el->valuestring))
+          roots.emplace_back(el->valuestring);
+      }
+    }
+    if (root)
+      cJSON_Delete(root);
+    if (roots.empty()) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"No valid paths\"}");
+      return;
+    }
+    const char *hdr =
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/x-tar\r\n"
+        "Content-Disposition: attachment; filename=\"maxhen_bundle.tar\"\r\n"
+        "Connection: close\r\n\r\n";
+    if (!FsTaskQueue::write_all_fd(rq.fd, hdr, std::strlen(hdr)))
+      return;
+
+    auto write_tar_hdr = [](int out_fd, const std::string &name, uint64_t sz,
+                            char typeflag, mode_t mode) -> bool {
+      uint8_t h[512]{};
+      std::string short_name = name;
+      if (short_name.size() > 99) {
+        const std::string pax_kv = "path=" + name + "\n";
+        const std::string rec = std::to_string(pax_kv.size() + 3 +
+                                               std::to_string(pax_kv.size()).size()) +
+                                " " + pax_kv;
+        uint8_t ph[512]{};
+        std::snprintf(reinterpret_cast<char *>(ph), 100, "PaxHeader/%s",
+                      short_name.substr(short_name.size() > 80 ? short_name.size() - 80 : 0).c_str());
+        std::snprintf(reinterpret_cast<char *>(ph + 100), 8, "%07o", 0644);
+        std::snprintf(reinterpret_cast<char *>(ph + 108), 8, "%07o", 0);
+        std::snprintf(reinterpret_cast<char *>(ph + 116), 8, "%07o", 0);
+        std::snprintf(reinterpret_cast<char *>(ph + 124), 12, "%011llo",
+                      static_cast<unsigned long long>(rec.size()));
+        ph[156] = 'x';
+        std::memcpy(ph + 257, "ustar", 6);
+        ph[263] = '0';
+        ph[264] = '0';
+        std::memset(ph + 148, ' ', 8);
+        unsigned psum = 0;
+        for (uint8_t b : ph) psum += b;
+        std::snprintf(reinterpret_cast<char *>(ph + 148), 8, "%06o ", psum);
+        if (!FsTaskQueue::write_all_fd(out_fd, ph, 512) ||
+            !FsTaskQueue::write_all_fd(out_fd, rec.data(), rec.size()))
+          return false;
+        const size_t ppad = (512 - (rec.size() % 512)) % 512;
+        if (ppad > 0) {
+          uint8_t pz[512]{};
+          if (!FsTaskQueue::write_all_fd(out_fd, pz, ppad))
+            return false;
+        }
+        short_name.resize(99);
+      }
+      std::memcpy(h, short_name.data(), std::min<size_t>(short_name.size(), 99));
+      std::snprintf(reinterpret_cast<char *>(h + 100), 8, "%07o",
+                    static_cast<unsigned>(mode & 07777));
+      std::snprintf(reinterpret_cast<char *>(h + 108), 8, "%07o", 0);
+      std::snprintf(reinterpret_cast<char *>(h + 116), 8, "%07o", 0);
+      std::snprintf(reinterpret_cast<char *>(h + 124), 12, "%011llo",
+                    static_cast<unsigned long long>(sz));
+      h[156] = static_cast<uint8_t>(typeflag);
+      std::memcpy(h + 257, "ustar", 6);
+      h[263] = '0';
+      h[264] = '0';
+      std::memset(h + 148, ' ', 8);
+      unsigned sum = 0;
+      for (uint8_t b : h) sum += b;
+      std::snprintf(reinterpret_cast<char *>(h + 148), 8, "%06o ", sum);
+      return FsTaskQueue::write_all_fd(out_fd, h, 512);
+    };
+
+    std::vector<uint8_t> fbuf(64 * 1024);
+    for (const auto &rp : roots) {
+      const size_t sl = rp.find_last_of('/');
+      const std::string base = (sl == std::string::npos) ? rp : rp.substr(sl + 1);
+      if (base.empty())
+        continue;
+      std::vector<std::pair<std::string, std::string>> stack{{rp, base}};
+      while (!stack.empty()) {
+        auto [abs_p, rel_p] = std::move(stack.back());
+        stack.pop_back();
+        struct stat st {};
+        if (::lstat(abs_p.c_str(), &st) != 0)
+          continue;
+        if (S_ISDIR(st.st_mode)) {
+          if (!write_tar_hdr(rq.fd, rel_p + "/", 0, '5', st.st_mode))
+            return;
+          DIR *d = ::opendir(abs_p.c_str());
+          if (!d)
+            continue;
+          struct dirent *de = nullptr;
+          while ((de = ::readdir(d)) != nullptr) {
+            if (std::strcmp(de->d_name, ".") == 0 ||
+                std::strcmp(de->d_name, "..") == 0)
+              continue;
+            stack.push_back({(abs_p == "/" ? "/" : abs_p + "/") + de->d_name,
+                             rel_p + "/" + de->d_name});
+          }
+          ::closedir(d);
+        } else if (S_ISREG(st.st_mode)) {
+          const int in_fd = ::open(abs_p.c_str(), O_RDONLY);
+          if (in_fd < 0)
+            continue;
+          const uint64_t fsz = static_cast<uint64_t>(st.st_size);
+          if (!write_tar_hdr(rq.fd, rel_p, fsz, '0', st.st_mode)) {
+            ::close(in_fd);
+            return;
+          }
+          uint64_t rem = fsz;
+          while (rem > 0) {
+            const ssize_t n = ::read(
+                in_fd, fbuf.data(),
+                std::min<size_t>(fbuf.size(), static_cast<size_t>(rem)));
+            if (n <= 0 || !FsTaskQueue::write_all_fd(rq.fd, fbuf.data(),
+                                                     static_cast<size_t>(n))) {
+              ::close(in_fd);
+              return;
+            }
+            rem -= static_cast<uint64_t>(n);
+          }
+          ::close(in_fd);
+          const size_t pad = static_cast<size_t>((512 - (fsz % 512)) % 512);
+          if (pad > 0) {
+            uint8_t pz[512]{};
+            if (!FsTaskQueue::write_all_fd(rq.fd, pz, pad))
+              return;
+          }
+        }
+      }
+    }
+    uint8_t eof[1024]{};
+    (void)FsTaskQueue::write_all_fd(rq.fd, eof, sizeof(eof));
+  });
 }
 
 } // namespace max::daemon::remote_pkg_http::detail
