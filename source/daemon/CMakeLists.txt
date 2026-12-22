@@ -142,7 +142,7 @@ if(MAXHEN_PLATFORM STREQUAL "PS5")
     ${_pbs_ps5_offsets}
   )
   set_source_files_properties(${_pbs_sources} PROPERTIES
-    COMPILE_FLAGS "-w -I${_pbs_dir}/src -I${_pbs_gen_dir} -DPBS_PS5_CONTROLLER=1 -DPBS_VERSION_MAJOR=0 -DPBS_VERSION_MINOR=4 -DPBS_VERSION_PATCH=0 -Dmain=pbs_embedded_main"
+    COMPILE_FLAGS "-w -fno-stack-protector -I${_pbs_dir}/src -I${_pbs_gen_dir} -DPBS_PS5_CONTROLLER=1 -DPBS_VERSION_MAJOR=0 -DPBS_VERSION_MINOR=4 -DPBS_VERSION_PATCH=0 -Dmain=pbs_embedded_main"
   )
 elseif(MAXHEN_PLATFORM STREQUAL "PS4")
   set(_pbs_sources
@@ -164,7 +164,7 @@ elseif(MAXHEN_PLATFORM STREQUAL "PS4")
     "${_pbs_dir}/src/platform/ps4/system/layout_runtime.c"
   )
   set_source_files_properties(${_pbs_sources} PROPERTIES
-    COMPILE_FLAGS "-w -I${_pbs_dir}/src -I${_pbs_gen_dir} -DPBS_PS4 -DPBS_PS4_CAPTURE_HEIGHT=720 -DPBS_PS4_CAPTURE_FPS=60 -DPBS_PS4_REMOTE_AVCAP=1 -DPBS_PS4_WORKER_BOOT=1 -DPBS_PS4_EXPORTED_READ=1 -DPBS_PS4_DYNAMIC_LAYOUT=1 -DPBS_PS4_CAPTURE_USAGE=0 -DPBS_PS4_IMAGE_PASTE=0 -DPBS_PS4_READ_WAIT_EVENTS=0 -DPBS_PS4_REMOTE_IDLE_RUN=0 -Dmain=pbs_embedded_main"
+    COMPILE_FLAGS "-w -fno-stack-protector -I${_pbs_dir}/src -I${_pbs_gen_dir} -DPBS_PS4 -DPBS_PS4_CAPTURE_HEIGHT=720 -DPBS_PS4_CAPTURE_FPS=60 -DPBS_PS4_REMOTE_AVCAP=1 -DPBS_PS4_WORKER_BOOT=1 -DPBS_PS4_EXPORTED_READ=1 -DPBS_PS4_DYNAMIC_LAYOUT=1 -DPBS_PS4_CAPTURE_USAGE=0 -DPBS_PS4_IMAGE_PASTE=0 -DPBS_PS4_READ_WAIT_EVENTS=0 -DPBS_PS4_REMOTE_IDLE_RUN=0 -Dmain=pbs_embedded_main"
   )
 endif()
 
