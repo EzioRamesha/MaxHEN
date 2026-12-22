@@ -87,6 +87,26 @@ body::after{
 .studio-main>[id^="tab-"]:not(.hidden){
   animation:tabSlideIn .26s cubic-bezier(.22,1,.36,1) both;
 }
+.studio-main>[id^="tab-"]:not(.hidden) .card:nth-child(2){
+  animation:tabSlideIn .32s .045s cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes borderBeamSpin{to{transform:rotate(360deg)}}
+.drop{position:relative;overflow:hidden}
+.drop::after{
+  content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;pointer-events:none;
+  background:conic-gradient(from 0deg,transparent 0deg 280deg,var(--accent) 330deg,transparent 360deg);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;opacity:.45;
+  animation:borderBeamSpin 6s linear infinite;
+}
+.drop:hover::after,.drop.over::after{opacity:1;animation-duration:2.6s}
+.btn:not(.sec):not(.danger){position:relative;overflow:hidden}
+.btn:not(.sec):not(.danger)::after{
+  content:"";position:absolute;top:0;left:-120%;width:70%;height:100%;pointer-events:none;
+  background:linear-gradient(105deg,transparent 20%,rgba(255,255,255,.35) 50%,transparent 80%);
+  transition:left .48s cubic-bezier(.22,1,.36,1);
+}
+.btn:not(.sec):not(.danger):hover:not(:disabled)::after{left:140%}
 .wrap{
   max-width:1380px;margin:0 auto;
   padding:20px max(18px,env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));
