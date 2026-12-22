@@ -9,6 +9,7 @@
 #include "daemon_ops.hpp"
 #include "daemon_power_state.hpp"
 #include "max_thread.hpp"
+#include "plugin_ui_bridge_server.hpp"
 #include <max/freeze_hb.h>
 #include <max/log.h>
 
@@ -147,6 +148,14 @@ void *watchdog_worker(void *) {
   uint64_t last_probe_ms = 0;
   uint32_t suppressed_seq = 0;
   bool suppress_until_new_seq = false;
+  {
+    uint64_t dummy_ns = 0;
+    uint32_t cur_seq = 0;
+    if (max_freeze_hb_read(&dummy_ns, &cur_seq) == 0) {
+      suppressed_seq = cur_seq;
+      suppress_until_new_seq = true;
+    }
+  }
   while (g_running.load(std::memory_order_acquire)) {
     if (g_shellui_reset_req.exchange(false, std::memory_order_acq_rel)) {
       policy.reset();
@@ -165,9 +174,12 @@ void *watchdog_worker(void *) {
       run_vfs_probe_once();
     }
 
+    const bool shellui_connected =
+        max::daemon::plugin_ui_bridge::is_client_connected();
     uint64_t hb_ns = 0;
     uint32_t hb_seq = 0;
-    bool have_hb = (max_freeze_hb_read(&hb_ns, &hb_seq) == 0 && hb_ns > 0);
+    bool have_hb = shellui_connected &&
+                   (max_freeze_hb_read(&hb_ns, &hb_seq) == 0 && hb_ns > 0);
     if (suppress_until_new_seq) {
       if (have_hb && hb_seq != suppressed_seq) {
         suppress_until_new_seq = false;
@@ -190,8 +202,8 @@ void *watchdog_worker(void *) {
     FreezeEvalInput in{};
     in.now_ms = now;
     in.auto_poweroff = get_auto_poweroff_on_freeze();
-    in.is_sleeping =
-        daemon_power_state_is_sleeping() || (get_running_bigapp_id_fast() > 0);
+    in.is_sleeping = daemon_power_state_is_sleeping() ||
+                     (get_running_bigapp_id_fast() > 0) || !shellui_connected;
     in.big_app_running = (get_running_bigapp_id_fast() > 0);
     in.shellui_hb_mono_ms = have_hb ? (hb_ns / 1000000ull) : 0;
     in.game_render_live = daemon_fps_is_live();
@@ -200,11 +212,21 @@ void *watchdog_worker(void *) {
     const FreezeEvalResult out = policy.evaluate(in);
     g_last_shellui_stall_ms.store(policy.current_shellui_stall_ms(now),
                                   std::memory_order_release);
-    if (out.triggered && g_cb) {
-      LOG_ERROR("[freeze-watchdog] Triggering safe poweroff: %s",
-                out.reason.c_str());
-      g_cb(out.reason.c_str(), true);
-      break;
+    if (out.triggered) {
+      if (vfs_inflight == 0 &&
+          out.reason.find("ShellUI compositor") != std::string::npos) {
+        // OnRender_Hook stops when the PS5 home/browser screen is idle; do not
+        // hard-poweroff an idle console without a VFS/klog freeze signal.
+        LOG_WARN("[freeze-watchdog] ShellUI render idle/paused (%s); skipping "
+                 "poweroff",
+                 out.reason.c_str());
+        policy.reset();
+      } else if (g_cb) {
+        LOG_ERROR("[freeze-watchdog] Triggering safe poweroff: %s",
+                  out.reason.c_str());
+        g_cb(out.reason.c_str(), true);
+        break;
+      }
     }
     ::usleep(1000 * 1000);
   }
