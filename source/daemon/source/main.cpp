@@ -21,6 +21,7 @@ along with this program; see the file COPYING. If not, see
 #include <max/proc_query.h>
 #include <max/platform.h>
 #include "daemon_auto_updater.hpp"
+#include "browser_fullscreen.hpp"
 #include "daemon_headset.hpp"
 #include "daemon_klog.hpp"
 #include "daemon_ntfs.hpp"
@@ -347,6 +348,7 @@ int main() {
   max::daemon::apply_startup_destination(boot_settings);
 #if !defined(__ORBIS__) && !defined(PS4)
   max::daemon::auto_updater::start_boot_check_if_enabled();
+  max::daemon::start_boot_browser_fullscreen_if_enabled();
 #endif
 
   daemon_wait_for_stack_shutdown();

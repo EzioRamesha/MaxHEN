@@ -985,6 +985,8 @@ void apply_doc_fields(const IniDoc *parser, Settings *out) {
   out->auto_update_apply_on_boot =
       parse_bool(ini_get(parser, "general.auto_update_apply_on_boot"),
                  out->auto_update_apply_on_boot);
+  out->browser_fullscreen = parse_bool(
+      ini_get(parser, "general.browser_fullscreen"), out->browser_fullscreen);
   out->svc_binsrv =
       parse_bool(ini_get(parser, "services.binsrv"), out->svc_binsrv);
   out->svc_ftpsrv =
@@ -1351,6 +1353,7 @@ std::string settings_serialize(const Settings &in) {
   b += "debug_no_rest=" + bool_text(in.debug_no_rest) + "\n";
   b += "auto_update_on_boot=" + bool_text(in.auto_update_on_boot) + "\n";
   b += "auto_update_apply_on_boot=" + bool_text(in.auto_update_apply_on_boot) + "\n";
+  b += "browser_fullscreen=" + bool_text(in.browser_fullscreen) + "\n";
   b += "\n";
   b += "[services]\n";
   b += "binsrv=" + bool_text(in.svc_binsrv) + "\n";
@@ -1623,6 +1626,8 @@ std::vector<SettingsKeyValue> settings_diff_kv(const Settings &before,
   if (before.auto_update_apply_on_boot != after.auto_update_apply_on_boot)
     push("general.auto_update_apply_on_boot",
          bool_text(after.auto_update_apply_on_boot));
+  if (before.browser_fullscreen != after.browser_fullscreen)
+    push("general.browser_fullscreen", bool_text(after.browser_fullscreen));
   if (before.svc_binsrv != after.svc_binsrv)
     push("services.binsrv", bool_text(after.svc_binsrv));
   if (before.svc_ftpsrv != after.svc_ftpsrv)

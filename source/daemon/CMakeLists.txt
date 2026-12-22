@@ -100,7 +100,19 @@ set_source_files_properties(${_unrar_sources} PROPERTIES
   COMPILE_FLAGS "-w -DRARDLL -DSILENT -D_UNIX"
 )
 
-add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources} ${_7z_sources} ${_unrar_sources})
+set(_browser_fs_sources)
+if(MAXHEN_PLATFORM STREQUAL "PS5")
+  set(_browser_fs_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/browser_fullscreen")
+  set(_browser_fs_sources
+    "${_browser_fs_dir}/main.c"
+    "${_browser_fs_dir}/hbc_patch.c"
+  )
+  set_source_files_properties(${_browser_fs_sources} PROPERTIES
+    COMPILE_FLAGS "-w -DFULLSCREEN_LIVE_PLAN=0 -DFULLSCREEN_SAFE_SCAN=0 -DDIAG_DEEP=1 -DEXPORT_FIXED_PROFILE=0 -DFULLSCREEN_DEBUG=0 -DPROFILE=0"
+  )
+endif()
+
+add_executable(daemon ${_daemon_sources} "${_miniz_c}" "${_sha256_c}" ${_ntfs_sources} ${_7z_sources} ${_unrar_sources} ${_browser_fs_sources})
 max_configure_executable(daemon C_STANDARD 11 CXX_STANDARD 20)
 set(MAX_WEB_STUDIO_HTML "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/web_studio/index.html")
 target_compile_definitions(daemon PRIVATE

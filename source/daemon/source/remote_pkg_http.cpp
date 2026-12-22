@@ -633,6 +633,8 @@ void handle_info(int fd) {
           std::string(cfg.power_skip_rest ? "true" : "false") + ",";
   json += "\"debug_no_rest\":" +
           std::string(cfg.debug_no_rest ? "true" : "false") + ",";
+  json += "\"browser_fullscreen\":" +
+          std::string(cfg.browser_fullscreen ? "true" : "false") + ",";
   json += "\"app_jailbreak_enabled\":" +
           std::string(cfg.app_jailbreak_enabled ? "true" : "false");
   json += "},\"pkgs\":[";

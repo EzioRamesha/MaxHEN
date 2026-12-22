@@ -1,4 +1,5 @@
 #include "daemon_auto_updater.hpp"
+#include "browser_fullscreen.hpp"
 #include "http_routes_internal.hpp"
 
 #include "archive_manager.hpp"
@@ -851,6 +852,35 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                   (cfg.enabled ? "true" : "false") + ",\"auto_apply\":" +
                   (cfg.auto_apply ? "true" : "false") + "}");
   });
+  (void)api.register_route("GET", "/api/system/browser_fullscreen", [](const HttpRequest &rq) {
+    const auto st = max::daemon::get_browser_fullscreen_status();
+    const bool en = g_settings.snapshot().browser_fullscreen;
+    send_json(rq.fd, 200,
+              std::string("{\"ok\":true,\"supported\":") +
+                  (st.supported ? "true" : "false") + ",\"enabled\":" +
+                  (en ? "true" : "false") + ",\"applied\":" +
+                  (st.applied ? "true" : "false") + ",\"in_progress\":" +
+                  (st.in_progress ? "true" : "false") + ",\"engine\":\"" +
+                  json_escape(st.engine) + "\",\"message\":\"" +
+                  json_escape(st.message) + "\"}");
+  });
+  (void)api.register_route("POST", "/api/system/browser_fullscreen", [](const HttpRequest &rq) {
+    std::string action = "apply";
+    (void)extract_json_string(rq.body, "action", action);
+    if (action != "apply" && action != "restore") {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"action must be apply or restore\"}");
+      return;
+    }
+    const bool restore = (action == "restore");
+    const auto st = max::daemon::apply_browser_fullscreen(restore);
+    const bool ok = st.supported && st.ok;
+    send_json(rq.fd, st.supported ? (ok ? 200 : 500) : 400,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"supported\":" + (st.supported ? "true" : "false") +
+                  ",\"applied\":" + (st.applied ? "true" : "false") +
+                  ",\"engine\":\"" + json_escape(st.engine) +
+                  "\",\"message\":\"" + json_escape(st.message) + "\"}");
+  });
   (void)api.register_route("POST", "/api/audio/control", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string &body = rq.body;
@@ -1028,6 +1058,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       kvs.push_back({"power.skip_rest", b ? "1" : "0"});
     if (extract_json_bool(body, "debug_no_rest", b))
       kvs.push_back({"debug.no_rest", b ? "1" : "0"});
+    if (extract_json_bool(body, "browser_fullscreen", b))
+      kvs.push_back({"general.browser_fullscreen", b ? "1" : "0"});
     if (extract_json_bool(body, "svc_binsrv", b))
       kvs.push_back({"services.binsrv", b ? "1" : "0"});
     if (extract_json_bool(body, "svc_ftpsrv", b))

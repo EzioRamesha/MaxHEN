@@ -113,6 +113,8 @@ enum DaemonCommands : unsigned int {
 
   // Crit daemon PKG installation via deep PkgInstaller module.
   BREW_INSTALL_PKG = 0x9000130u,
+  // Crit daemon PS5 Web Browser Fullscreen (1920x1080 apply/restore/status).
+  BREW_BROWSER_FULLSCREEN = 0x9000131u,
 
   // Legacy: manual elfldr launch removed (embedded 9020 is bootstrapper-managed)
   BREW_UTIL_LAUNCH_ELFLDR = 0xE1F1D8u,

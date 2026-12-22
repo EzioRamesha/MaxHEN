@@ -435,6 +435,7 @@ struct Settings {
   bool debug_no_rest = false;
   bool auto_update_on_boot = false;
   bool auto_update_apply_on_boot = false;
+  bool browser_fullscreen = false;
 
   // [services] (nexHEN-inspired optional payload services)
   bool svc_binsrv = true;

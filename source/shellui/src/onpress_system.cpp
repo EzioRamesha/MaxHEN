@@ -3,8 +3,10 @@
 #include "plugin_progress.hpp"
 #include "toolbox_hero_ui.hpp"
 #include "toolbox_i18n.hpp"
+#include <max/ipc_client.hpp>
 #include <max/notify_i18n.h>
 #include <cstdlib>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -311,6 +313,22 @@ static OnPressResult id_hero_theme_accent(OnPressContext &ctx) {
   return OnPressResult::EarlyReturn;
 }
 
+static OnPressResult id_browser_fullscreen(OnPressContext &ctx) {
+  const bool next_enabled = (std::atol(ctx.value.c_str()) != 0);
+  if (next_enabled == ctx.pending.browser_fullscreen) {
+    return OnPressResult::EarlyReturn;
+  }
+  ctx.pending.browser_fullscreen = next_enabled;
+  std::thread([next_enabled] {
+    std::string reply;
+    const std::string payload =
+        next_enabled ? "{\"action\":\"apply\"}" : "{\"action\":\"restore\"}";
+    (void)IPC_Client::get_instance(false).ipc_send_command(
+        BREW_BROWSER_FULLSCREEN, reply, payload, 15000);
+  }).detach();
+  return OnPressResult::Handled;
+}
+
 static const OnPressExactEntry kExact[] = {
     {"id_start_opt", id_start_opt},
     {"id_log_level", id_log_level},
@@ -330,6 +348,7 @@ static const OnPressExactEntry kExact[] = {
     {"id_toolbox_shortcut", id_toolbox_shortcut},
     {"id_quick_menu_shortcut", id_quick_menu_shortcut},
     {"id_hero_theme_accent", id_hero_theme_accent},
+    {"id_browser_fullscreen", id_browser_fullscreen},
 };
 
 const OnPressExactEntry *onpress_system_exact(size_t *count) {

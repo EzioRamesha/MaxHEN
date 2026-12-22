@@ -1,5 +1,6 @@
 /* Host unit tests for libmax_settings schema (no PS5 SDK). */
 #include "test_harness.h"
+#include "browser_fullscreen.hpp"
 
 #include <max/settings.hpp>
 
@@ -971,6 +972,43 @@ static int test_overlay_time_and_ntp_sync(void) {
   return 0;
 }
 
+static int test_browser_fullscreen_setting_roundtrip(void) {
+  max::Settings def{};
+  TEST_ASSERT_TRUE(!def.browser_fullscreen);
+
+  const std::string path = temp_ini_path();
+  TEST_ASSERT_TRUE(!path.empty());
+  def.browser_fullscreen = true;
+  TEST_ASSERT_TRUE(max::settings_save_file(path.c_str(), def));
+
+  max::Settings loaded{};
+  TEST_ASSERT_TRUE(max::settings_load_file(path.c_str(), &loaded));
+  TEST_ASSERT_TRUE(loaded.browser_fullscreen);
+
+  max::Settings orig{};
+  const std::vector<max::SettingsKeyValue> kvs =
+      max::settings_diff_kv(orig, loaded);
+  bool found = false;
+  for (const auto &kv : kvs) {
+    if (kv.key == "general.browser_fullscreen" && kv.value == "true")
+      found = true;
+  }
+  TEST_ASSERT_TRUE(found);
+  unlink(path.c_str());
+
+  const auto st0 = max::daemon::get_browser_fullscreen_status();
+  TEST_ASSERT_TRUE(!st0.supported);
+  TEST_ASSERT_TRUE(!st0.in_progress);
+  const auto st1 = max::daemon::apply_browser_fullscreen(false);
+  TEST_ASSERT_TRUE(!st1.ok);
+  TEST_ASSERT_TRUE(!st1.supported);
+  TEST_ASSERT_TRUE(!st1.message.empty());
+  const auto st2 = max::daemon::apply_browser_fullscreen(true);
+  TEST_ASSERT_TRUE(!st2.ok);
+  TEST_ASSERT_TRUE(!st2.supported);
+  return 0;
+}
+
 extern "C" int test_settings_suite(void) {
   int failures = 0;
   failures += max_test_run("settings_defaults_serialize", test_defaults_and_serialize_keys);
@@ -1013,5 +1051,7 @@ extern "C" int test_settings_suite(void) {
                              test_clamp_fan_threshold);
   failures += max_test_run("settings_overlay_time_and_ntp_sync",
                              test_overlay_time_and_ntp_sync);
+  failures += max_test_run("settings_browser_fullscreen_roundtrip",
+                             test_browser_fullscreen_setting_roundtrip);
   return failures;
 }

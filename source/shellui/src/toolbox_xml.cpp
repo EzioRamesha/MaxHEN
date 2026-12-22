@@ -1052,7 +1052,11 @@ void append_toolbox_display_group(ps5ui::Group& g) {
       .toggle("id_custom_game_opts", toolbox_i18n::tr("game_opts.toggle"),
               toolbox_on("id_custom_game_opts"),
               toolbox_i18n::tr("game_opts.toggle.sub"), std::nullopt,
-              kIconMenuOption);
+              kIconMenuOption)
+      .toggle("id_browser_fullscreen", "Fullscreen Web Browser (1920x1080)",
+              toolbox_on("id_browser_fullscreen"),
+              "Apply 1920x1080 fullscreen layout to PS5 Web Browser",
+              std::nullopt, kIconSettings);
 }
 
 void append_toolbox_account_group(ps5ui::Group& g) {

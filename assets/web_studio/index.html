@@ -1066,6 +1066,12 @@ input[type=text]:focus-visible,input[type=url]:focus-visible{border-color:var(--
         <div class="switch"><span>Auto NTP Clock Sync</span><input type="checkbox" id="cfgNtpSync"></div>
         <div class="switch"><span>Turn Off Instead of Rest Mode</span><input type="checkbox" id="cfgSkipRest"></div>
         <div class="switch"><span>Disable Rest Mode Support (Exit on Wake)</span><input type="checkbox" id="cfgNoRest"></div>
+        <div class="switch"><span>Fullscreen Web Browser on Boot (PS5 1920×1080)</span><input type="checkbox" id="cfgBrowserFs"></div>
+        <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center">
+          <button type="button" class="btn" style="padding:6px 10px;font-size:12px" id="bfsApplyBtn">🌐 Apply Browser Fullscreen</button>
+          <button type="button" class="btn sec" style="padding:6px 10px;font-size:12px" id="bfsRestoreBtn">↩️ Restore Browser Layout</button>
+          <span class="sub" id="bfsStat">--</span>
+        </div>
         <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:6px;font-size:12px">
           <label><input type="checkbox" id="cfgSvcBin"> binsrv (:9090)</label>
           <label><input type="checkbox" id="cfgSvcFtp"> ftpsrv (:2121)</label>
@@ -1705,6 +1711,7 @@ $("saveCfgBtn").onclick=async()=>{
     ntp_auto_sync:$("cfgNtpSync").checked,
     power_skip_rest:$("cfgSkipRest").checked,
     debug_no_rest:$("cfgNoRest").checked,
+    browser_fullscreen:$("cfgBrowserFs").checked,
     svc_binsrv:$("cfgSvcBin").checked,
     svc_ftpsrv:$("cfgSvcFtp").checked,
     svc_shsrv:$("cfgSvcSh").checked,
@@ -1718,6 +1725,15 @@ $("saveCfgBtn").onclick=async()=>{
   const res=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const d=await res.json();toast(d.ok?"Settings saved":"Failed to save");refresh();
 };
+async function runBrowserFs(action){
+  $("bfsStat").textContent=(action==="restore"?"Restoring...":"Applying...");
+  const r=await fetch("/api/system/browser_fullscreen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action})});
+  const d=await r.json();
+  toast(d.message||(d.ok?"Done":"Failed"));
+  $("bfsStat").textContent=d.message||"--";
+}
+$("bfsApplyBtn").onclick=()=>runBrowserFs("apply");
+$("bfsRestoreBtn").onclick=()=>runBrowserFs("restore");
 
 async function installPkg(path){
   const res=await fetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
@@ -1805,6 +1821,10 @@ async function refresh(){
     $("cfgNtpSync").checked=!!d.cfg.ntp_auto_sync;
     $("cfgSkipRest").checked=!!d.cfg.power_skip_rest;
     $("cfgNoRest").checked=!!d.cfg.debug_no_rest;
+    $("cfgBrowserFs").checked=!!d.cfg.browser_fullscreen;
+    fetch("/api/system/browser_fullscreen").then(r=>r.json()).then(b=>{
+      if($("bfsStat"))$("bfsStat").textContent=b.supported?(b.applied?"Fullscreen active"+(b.engine?" ("+b.engine+")":""):(b.message||"Normal layout")):"PS5 only";
+    }).catch(()=>{});
     $("cfgSvcBin").checked=d.cfg.svc_binsrv!==false;
     $("cfgSvcFtp").checked=d.cfg.svc_ftpsrv!==false;
     $("cfgSvcSh").checked=!!d.cfg.svc_shsrv;

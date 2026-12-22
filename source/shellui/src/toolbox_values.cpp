@@ -60,6 +60,8 @@ const ExactValueEntry kExactValues[] = {
      +[]() -> std::string { return bool_str(shellui_settings().overlay_ram); }},
     {"id_disp_titleids",
      +[]() -> std::string { return bool_str(shellui_settings().display_tids); }},
+    {"id_browser_fullscreen",
+     +[]() -> std::string { return bool_str(shellui_settings().browser_fullscreen); }},
     {"id_enable_fan_speed",
      +[]() -> std::string { return bool_str(shellui_settings().enable_fan_speed); }},
     {"id_fan_curve_enabled",

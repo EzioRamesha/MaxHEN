@@ -8,6 +8,7 @@
 #include "daemon_ops.hpp"
 #include "max_cjson.hpp"
 #include "daemon_pkg_installer.hpp"
+#include "browser_fullscreen.hpp"
 
 #include <max/ipc_validation.hpp>
 #include <max/platform.h>
@@ -197,6 +198,32 @@ Reply handle_install_pkg(const RequestContext &ctx) {
   return Reply::failed("install failed");
 }
 
+Reply handle_browser_fullscreen(const std::string &payload) {
+  cJSON *root = cJSON_Parse(payload.c_str());
+  std::string action = "apply";
+  if (root) {
+    if (const cJSON *a = cJSON_GetObjectItemCaseSensitive(root, "action");
+        cJSON_IsString(a) && a->valuestring) {
+      action = a->valuestring;
+    }
+    cJSON_Delete(root);
+  }
+  if (action != "apply" && action != "restore" && action != "status") {
+    return Reply::failed("action must be apply, restore, or status");
+  }
+  if (action == "status") {
+    const auto st = max::daemon::get_browser_fullscreen_status();
+    return st.supported ? Reply::ok(st.applied ? "1" : "0")
+                        : Reply::failed(st.message);
+  }
+  const bool restore = (action == "restore");
+  const auto st = max::daemon::apply_browser_fullscreen(restore);
+  if (st.supported && st.ok)
+    return Reply::ok(st.message);
+  return Reply::failed(st.message.empty() ? "browser fullscreen failed"
+                                          : st.message);
+}
+
 constexpr RouteEntry kFsRoutes[] = {
     {BREW_REMOUNT_FOLDER, PayloadKind::Json, handle_remount_folder,
      "BREW_REMOUNT_FOLDER"},
@@ -211,6 +238,8 @@ constexpr RouteEntry kFsRoutes[] = {
     {BREW_CHMOD_DIR, PayloadKind::Json, handle_chmod_dir, "BREW_CHMOD_DIR"},
     {BREW_INSTALL_PKG, PayloadKind::Json, handle_install_pkg,
      "BREW_INSTALL_PKG"},
+    {BREW_BROWSER_FULLSCREEN, PayloadKind::Json, handle_browser_fullscreen,
+     "BREW_BROWSER_FULLSCREEN"},
 };
 
 } // namespace
