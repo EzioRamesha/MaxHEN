@@ -219,6 +219,7 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/ps5_image_reader.cpp \
 	$(REPO_ROOT)/source/daemon/source/browser_fullscreen.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_freeze_watchdog.cpp \
+	$(REPO_ROOT)/source/daemon/source/crash_detection_engine.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_pbs.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_ftp.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_system_tweaks.cpp

@@ -6,6 +6,8 @@
 
 #ifndef MAX_HOST_TEST
 #include "atomic_fs.hpp"
+#include "crash_detection_engine.hpp"
+#include "daemon_klog.hpp"
 #include "daemon_ops.hpp"
 #include "daemon_power_state.hpp"
 #include "max_thread.hpp"
@@ -118,6 +120,7 @@ std::atomic<bool> g_vfs_probe_inflight{false};
 std::atomic<uint64_t> g_vfs_probe_start_ms{0};
 std::atomic<uint64_t> g_last_shellui_stall_ms{0};
 std::atomic<bool> g_armed{false};
+std::atomic<bool> g_shutting_down{false};
 std::atomic<bool> g_shellui_reset_req{false};
 pthread_t g_thread{};
 bool g_thread_started = false;
@@ -152,10 +155,11 @@ void run_vfs_probe_once() noexcept {
 }
 
 void *watchdog_worker(void *) {
-  FreezePolicy policy;
+  crash_engine::CrashDetectionEngine engine;
   uint64_t last_probe_ms = 0;
   uint32_t suppressed_seq = 0;
   bool suppress_until_new_seq = false;
+  bool logged_warning = false;
   {
     uint64_t dummy_ns = 0;
     uint32_t cur_seq = 0;
@@ -166,7 +170,8 @@ void *watchdog_worker(void *) {
   }
   while (g_running.load(std::memory_order_acquire)) {
     if (g_shellui_reset_req.exchange(false, std::memory_order_acq_rel)) {
-      policy.reset();
+      engine.reset();
+      logged_warning = false;
       g_armed.store(false, std::memory_order_release);
       g_last_shellui_stall_ms.store(0, std::memory_order_release);
       uint64_t dummy_ns = 0;
@@ -203,37 +208,45 @@ void *watchdog_worker(void *) {
         g_vfs_probe_inflight.load(std::memory_order_acquire)
             ? (now - g_vfs_probe_start_ms.load(std::memory_order_acquire))
             : 0;
-    // Require >= 25s for VFS fsync probe so heavy game-save / shader-cache
-    // NVMe I/O spikes during gameplay or launch never false-trigger poweroff.
-    const uint64_t vfs_inflight =
-        (raw_vfs_inflight >= 25000) ? raw_vfs_inflight : 0;
 
-    FreezeEvalInput in{};
-    in.now_ms = now;
-    in.auto_poweroff = get_auto_poweroff_on_freeze();
-    in.is_sleeping = daemon_power_state_is_sleeping();
-    in.big_app_running = big_app;
-    in.shellui_hb_mono_ms = have_hb ? (hb_ns / 1000000ull) : 0;
-    in.game_render_live = daemon_fps_is_live();
-    in.vfs_inflight_ms = vfs_inflight;
+    crash_engine::CrashSignals sig{};
+    sig.now_ms = now;
+    sig.auto_poweroff = get_auto_poweroff_on_freeze();
+    sig.is_sleeping = daemon_power_state_is_sleeping();
+    sig.is_shutting_down = g_shutting_down.load(std::memory_order_acquire);
+    sig.big_app_running = big_app;
+    sig.shellui_hb_mono_ms = have_hb ? (hb_ns / 1000000ull) : 0;
+    sig.game_render_live = daemon_fps_is_live();
+    sig.vfs_inflight_ms = raw_vfs_inflight;
+    sig.ipc_alive = big_app || shellui_connected;
+    sig.klog = max::daemon::klog::snapshot_fault_flags();
 
-    const FreezeEvalResult out = policy.evaluate(in);
-    g_last_shellui_stall_ms.store(policy.current_shellui_stall_ms(now),
+    const crash_engine::CrashDecision dec = engine.evaluate(sig);
+    g_last_shellui_stall_ms.store(engine.shellui_stall_ms(now),
                                   std::memory_order_release);
-    if (out.triggered) {
-      if (vfs_inflight == 0 &&
-          (out.reason.find("ShellUI compositor") != std::string::npos ||
-           out.reason.find("In-game GPU") != std::string::npos)) {
-        // OnRender_Hook stops when idle, and daemon_fps_is_live() can pause
-        // during FMV cutscenes, loading screens, or VRR/HDR transitions.
-        // Never power off mid-game/idle without a real VFS or klog freeze.
-        LOG_WARN("[freeze-watchdog] Render/FPS paused (%s); skipping poweroff",
-                 out.reason.c_str());
-        policy.reset();
-      } else if (g_cb) {
-        LOG_ERROR("[freeze-watchdog] Triggering safe poweroff: %s",
-                  out.reason.c_str());
-        g_cb(out.reason.c_str(), true);
+
+    if (dec.tier == crash_engine::CrashTier::Healthy) {
+      logged_warning = false;
+    } else if (dec.tier == crash_engine::CrashTier::Warning) {
+      if (!logged_warning) {
+        logged_warning = true;
+        LOG_WARN("[crash-engine] Tier 1 warning (%s); poweroff suppressed (total=%u)",
+                 dec.reason.c_str(), dec.suppressed_false_positives);
+      }
+    } else if (dec.tier == crash_engine::CrashTier::SoftHang) {
+      if (dec.write_blackbox) {
+        LOG_WARN("[crash-engine] Tier 2 soft hang (conf=%d%%): %s",
+                 dec.confidence, dec.reason.c_str());
+        (void)max::daemon::klog::capture_crash_snapshot(dec.reason);
+        if (dec.trigger_local_backup && g_cb)
+          g_cb(dec.reason.c_str(), false);
+      }
+    } else if (dec.tier == crash_engine::CrashTier::CriticalDeadlock) {
+      LOG_ERROR("[crash-engine] Tier 3 critical deadlock (conf=%d%%): %s",
+                dec.confidence, dec.reason.c_str());
+      (void)max::daemon::klog::capture_crash_snapshot(dec.reason);
+      if (dec.trigger_poweroff && g_cb) {
+        g_cb(dec.reason.c_str(), true);
         break;
       }
     }
@@ -296,6 +309,10 @@ void reset_shellui_heartbeat() noexcept {
   g_shellui_reset_req.store(true, std::memory_order_release);
 }
 
+void mark_shutting_down() noexcept {
+  g_shutting_down.store(true, std::memory_order_release);
+}
+
 WatchdogStatus status() noexcept {
   WatchdogStatus st{};
   st.armed = g_armed.load(std::memory_order_acquire);
@@ -309,6 +326,7 @@ WatchdogStatus status() noexcept {
 }
 #else
 void reset_shellui_heartbeat() noexcept {}
+void mark_shutting_down() noexcept {}
 #endif // !MAX_HOST_TEST
 
 } // namespace max::daemon::freeze_watchdog

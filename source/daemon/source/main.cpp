@@ -433,6 +433,7 @@ bool get_auto_poweroff_on_freeze() noexcept {
 }
 
 void perform_clean_poweroff() noexcept {
+  max::daemon::freeze_watchdog::mark_shutting_down();
   // Hard deadline: if ftp/pbs/unmount/sceKernelPowerOff hangs on a deadlocked
   // subsystem, force SYS_reboot(RB_POWEROFF) after 12s so user never needs
   // a hard power-button hold.

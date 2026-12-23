@@ -1,5 +1,6 @@
 #pragma once
 
+#include "crash_detection_engine.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -21,6 +22,7 @@ bool unmount_deadlock_active() noexcept;
 std::string unmount_deadlock_tid();
 std::string last_crash_reason();
 std::time_t last_crash_ts() noexcept;
+max::daemon::crash_engine::KlogFaultSnapshot snapshot_fault_flags() noexcept;
 void set_emergency_backup_callback(void (*cb)(const char *reason,
                                           bool severe_freeze)) noexcept;
 

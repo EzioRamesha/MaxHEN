@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "crash_detection_engine.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -40,6 +41,7 @@ public:
   bool unmount_deadlock() const { return unmount_deadlock_; }
   const std::string &unmount_tid() const { return unmount_tid_; }
   const std::string &last_crash_reason() const { return last_crash_reason_; }
+  crash_engine::KlogFaultSnapshot fault_snapshot(std::time_t now) const;
 
   static bool is_real_sigsegv(std::string_view s);
   static std::string detect_crash_reason(std::string_view s);
@@ -54,6 +56,11 @@ private:
   uint64_t total_seq_ = 0;
   std::time_t last_crash_ts_ = 0;
   std::time_t last_backup_ts_ = 0;
+  std::time_t last_panic_ts_ = 0;
+  std::time_t last_gpu_hang_ts_ = 0;
+  std::time_t last_shellcore_freeze_ts_ = 0;
+  std::time_t last_app_crash_ts_ = 0;
+  std::time_t last_usb_cam_ts_ = 0;
   std::time_t unmount_win_ts_ = 0;
   int unmount_win_hits_ = 0;
   bool unmount_deadlock_ = false;

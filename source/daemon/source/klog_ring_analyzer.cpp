@@ -131,8 +131,24 @@ KlogAction KlogRingAnalyzer::ingest(std::string_view chunk, std::time_t now) {
 
   std::string crash_reason = detect_crash_reason(scan_view);
   if (crash_reason == "kernel panic" || crash_reason == "Fatal trap" ||
-      crash_reason == "GPU hang" || crash_reason == "thermal shutdown")
+      crash_reason == "thermal shutdown" ||
+      crash_reason == "OOM / kernel memory exhaustion") {
+    last_panic_ts_ = now;
+    if (crash_reason != "OOM / kernel memory exhaustion")
+      act.severe_freeze = true;
+  } else if (crash_reason == "GPU hang") {
+    last_gpu_hang_ts_ = now;
     act.severe_freeze = true;
+  } else if (crash_reason == "USB CAM I/O error") {
+    last_usb_cam_ts_ = now;
+  } else if (crash_reason == "SIGSEGV" || crash_reason == "Fatal error" ||
+             crash_reason == "page fault") {
+    last_app_crash_ts_ = now;
+  }
+  if (scan_view.find("ShellCoreMain::Update() for") != std::string_view::npos ||
+      scan_view.find("Main thread has frozen") != std::string_view::npos) {
+    last_shellcore_freeze_ts_ = now;
+  }
 
   // Count unmount markers that end within the new chunk (avoid double-counting
   // markers that already ended inside carry_).
@@ -214,6 +230,22 @@ std::vector<char> KlogRingAnalyzer::recent_snapshot(size_t max_bytes) const {
 void KlogRingAnalyzer::clear() {
   ring_.clear();
   carry_.clear();
+}
+
+crash_engine::KlogFaultSnapshot
+KlogRingAnalyzer::fault_snapshot(std::time_t now) const {
+  crash_engine::KlogFaultSnapshot snap{};
+  const auto fresh = [now](std::time_t ts, std::time_t win) {
+    return ts != 0 && now >= ts && (now - ts) <= win;
+  };
+  snap.kernel_panic = fresh(last_panic_ts_, 15);
+  snap.gpu_hang = fresh(last_gpu_hang_ts_, 15);
+  snap.shellcore_frozen = fresh(last_shellcore_freeze_ts_, 12);
+  snap.app_crash = fresh(last_app_crash_ts_, 15);
+  snap.usb_cam_error = fresh(last_usb_cam_ts_, 15);
+  snap.unmount_deadlock = unmount_deadlock_ && fresh(unmount_win_ts_, 10);
+  snap.unmount_hits = fresh(unmount_win_ts_, 10) ? unmount_win_hits_ : 0;
+  return snap;
 }
 
 } // namespace max::daemon

@@ -2,6 +2,7 @@
 #include "test_harness.h"
 
 #include "atomic_fs.hpp"
+#include "crash_detection_engine.hpp"
 #include "daemon_freeze_watchdog.hpp"
 #include "klog_ring_analyzer.hpp"
 
@@ -147,6 +148,84 @@ int test_atomic_write_file_roundtrip(void) {
   return 0;
 }
 
+int test_crash_engine_false_positive_vs_real_deadlock(void) {
+  using namespace max::daemon::crash_engine;
+  CrashDetectionEngine eng;
+
+  // 1. Mid-game FMV cutscene / loading screen: 60s render pause alone must NOT poweroff!
+  CrashSignals cutscene{};
+  cutscene.now_ms = 1000;
+  cutscene.big_app_running = true;
+  cutscene.game_render_live = true;
+  TEST_ASSERT_TRUE(eng.evaluate(cutscene).tier == CrashTier::Healthy);
+
+  cutscene.now_ms = 2000;
+  cutscene.game_render_live = false;
+  TEST_ASSERT_TRUE(eng.evaluate(cutscene).tier == CrashTier::Healthy);
+
+  cutscene.now_ms = 62000;
+  const CrashDecision d_cut = eng.evaluate(cutscene);
+  TEST_ASSERT_TRUE(d_cut.tier == CrashTier::Warning);
+  TEST_ASSERT_TRUE(!d_cut.trigger_poweroff);
+  TEST_ASSERT_TRUE(d_cut.suppressed_false_positives >= 1);
+
+  // 2. USB CAM unplug error must NOT poweroff.
+  eng.reset();
+  CrashSignals usb{};
+  usb.now_ms = 5000;
+  usb.klog.usb_cam_error = true;
+  const CrashDecision d_usb = eng.evaluate(usb);
+  TEST_ASSERT_TRUE(d_usb.tier == CrashTier::Warning);
+  TEST_ASSERT_TRUE(!d_usb.trigger_poweroff);
+
+  // 3. Single app-level SIGSEGV -> SoftHang (blackbox + local backup, NO poweroff).
+  eng.reset();
+  CrashSignals app{};
+  app.now_ms = 5000;
+  app.big_app_running = true;
+  app.game_render_live = true;
+  app.klog.app_crash = true;
+  const CrashDecision d_app = eng.evaluate(app);
+  TEST_ASSERT_TRUE(d_app.tier == CrashTier::SoftHang);
+  TEST_ASSERT_TRUE(d_app.write_blackbox);
+  TEST_ASSERT_TRUE(d_app.trigger_local_backup);
+  TEST_ASSERT_TRUE(!d_app.trigger_poweroff);
+
+  // 4. Heavy save I/O (12s VFS) -> Healthy (no false deadlock).
+  eng.reset();
+  CrashSignals io{};
+  io.now_ms = 15000;
+  io.vfs_inflight_ms = 12000;
+  TEST_ASSERT_TRUE(eng.evaluate(io).tier == CrashTier::Healthy);
+
+  // 5. Corroborated VFS deadlock (25s + unmount storm) -> CriticalDeadlock + poweroff.
+  io.now_ms = 30000;
+  io.vfs_inflight_ms = 25000;
+  io.klog.unmount_deadlock = true;
+  const CrashDecision d_vfs = eng.evaluate(io);
+  TEST_ASSERT_TRUE(d_vfs.tier == CrashTier::CriticalDeadlock);
+  TEST_ASSERT_TRUE(d_vfs.trigger_poweroff);
+  TEST_ASSERT_TRUE(!d_vfs.trigger_local_backup);
+
+  // 6. Sleep / shutdown guard suppresses even fatal signals.
+  eng.reset();
+  CrashSignals slp{};
+  slp.now_ms = 5000;
+  slp.is_shutting_down = true;
+  slp.klog.kernel_panic = true;
+  const CrashDecision d_slp = eng.evaluate(slp);
+  TEST_ASSERT_TRUE(d_slp.tier == CrashTier::Healthy);
+  TEST_ASSERT_TRUE(!d_slp.trigger_poweroff);
+
+  // 7. Kernel panic during active session -> immediate CriticalDeadlock (100% conf).
+  slp.is_shutting_down = false;
+  const CrashDecision d_kp = eng.evaluate(slp);
+  TEST_ASSERT_TRUE(d_kp.tier == CrashTier::CriticalDeadlock);
+  TEST_ASSERT_EQ_INT(100, d_kp.confidence);
+  TEST_ASSERT_TRUE(d_kp.trigger_poweroff);
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_klog_ring_analyzer_suite(void) {
@@ -161,5 +240,7 @@ extern "C" int test_klog_ring_analyzer_suite(void) {
                         test_freeze_policy_ingame_and_sleep_guards);
   fails += max_test_run("klog_ring_analyzer.atomic_write_file_roundtrip",
                         test_atomic_write_file_roundtrip);
+  fails += max_test_run("klog_ring_analyzer.crash_engine_false_positive_vs_real_deadlock",
+                        test_crash_engine_false_positive_vs_real_deadlock);
   return fails;
 }

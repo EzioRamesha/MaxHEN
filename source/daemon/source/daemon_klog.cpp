@@ -420,6 +420,11 @@ std::time_t last_crash_ts() noexcept {
   return g_last_crash_ts;
 }
 
+max::daemon::crash_engine::KlogFaultSnapshot snapshot_fault_flags() noexcept {
+  std::lock_guard<std::mutex> lock(g_mu);
+  return g_analyzer.fault_snapshot(std::time(nullptr));
+}
+
 void set_emergency_backup_callback(
     void (*cb)(const char *reason, bool severe_freeze)) noexcept {
   std::lock_guard<std::mutex> lock(g_mu);
