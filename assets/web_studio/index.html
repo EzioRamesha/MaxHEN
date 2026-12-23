@@ -287,15 +287,18 @@ html,body{overflow-x:hidden}
   color:var(--accent);border-bottom-color:var(--accent);font-weight:600;background:transparent;
 }
 @media(min-width:980px){
-  .studio-shell{display:block}
+  .studio-shell{display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"hero" "tabs" "main";gap:16px;align-items:start}
+  .hud-hero{grid-area:hero;margin-bottom:0}
   .tabs{
+    grid-area:tabs;
     position:relative;display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;gap:5px;
-    margin-bottom:18px;padding:7px;border-radius:18px;
+    margin-bottom:0;padding:7px;border-radius:18px;
     background:rgba(9,15,28,.62);
     backdrop-filter:blur(28px) saturate(165%);-webkit-backdrop-filter:blur(28px) saturate(165%);
     border:1px solid rgba(148,197,255,.15);
     box-shadow:0 14px 36px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.12);
   }
+  .studio-main{grid-area:main;min-width:0}
   .tab-slider{
     position:absolute;top:0;left:0;width:110px;height:36px;border-radius:12px;pointer-events:none;
     background:linear-gradient(135deg,var(--glow1),rgba(255,255,255,.06));
@@ -311,6 +314,57 @@ html,body{overflow-x:hidden}
   }
   .tab:hover{transform:translateY(-2px);background:transparent}
   .tab.active{color:var(--accent);background:transparent}
+
+  /* 12 Distinct Spatial Layout Architectures */
+  [data-theme="cybergrid"] .studio-shell{grid-template-columns:220px minmax(0,1fr) 250px;grid-template-areas:"tabs main hero"}
+  [data-theme="cybergrid"] .tabs,[data-theme="aurora"] .tabs,[data-theme="amber"] .tabs,[data-theme="crimson"] .tabs,[data-theme="sakura"] .tabs,[data-theme="light"] .tabs{
+    flex-direction:column;flex-wrap:nowrap;justify-content:flex-start;align-items:stretch;position:sticky;top:16px;
+  }
+  [data-theme="cybergrid"] .tabs .tab,[data-theme="aurora"] .tabs .tab,[data-theme="amber"] .tabs .tab,[data-theme="crimson"] .tabs .tab,[data-theme="sakura"] .tabs .tab,[data-theme="light"] .tabs .tab{width:100%}
+  [data-theme="cybergrid"] .hud-hero{grid-template-columns:1fr;position:sticky;top:16px}
+
+  [data-theme="brutalist"] .studio-shell{grid-template-columns:270px minmax(0,1fr);grid-template-areas:"hero tabs" "hero main"}
+  [data-theme="brutalist"] .hud-hero{grid-template-columns:1fr;position:sticky;top:16px}
+  [data-theme="brutalist"] .grid.two{grid-template-columns:.85fr 1.15fr}
+
+  [data-theme="matrix"] .studio-shell{grid-template-columns:255px minmax(0,1fr);grid-template-areas:"tabs tabs" "hero main"}
+  [data-theme="matrix"] .hud-hero{grid-template-columns:1fr;position:sticky;top:16px}
+  [data-theme="matrix"] .grid.two{grid-template-columns:1fr}
+
+  [data-theme="synthwave"] .studio-shell{grid-template-areas:"hero" "main" "tabs";padding-bottom:96px}
+  [data-theme="synthwave"] .tabs{
+    position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:70;width:min(1260px,95vw);
+    flex-wrap:wrap;justify-content:center;border-radius:22px;padding:6px 10px;gap:3px;
+    box-shadow:0 18px 48px rgba(0,0,0,.65),0 0 28px var(--glow1);
+  }
+  [data-theme="synthwave"] .tabs .tab{padding:6px 10px;font-size:11.5px}
+  [data-theme="synthwave"] .grid.two>:first-child{order:2}
+  [data-theme="synthwave"] .grid.two>:last-child{order:1}
+
+  [data-theme="aurora"] .studio-shell{grid-template-columns:225px minmax(0,1fr);grid-template-areas:"hero hero" "tabs main";gap:20px}
+  [data-theme="aurora"] .tabs{border-radius:28px;padding:10px}
+  [data-theme="aurora"] .grid.two{grid-template-columns:1fr 1fr}
+
+  [data-theme="ps5"] .studio-shell{grid-template-areas:"tabs" "main" "hero"}
+  [data-theme="ps5"] .grid.two{grid-template-columns:1.35fr .65fr}
+
+  [data-theme="amber"] .studio-shell{grid-template-columns:minmax(0,1fr) 235px;grid-template-areas:"hero hero" "main tabs"}
+
+  [data-theme="monolith"] .wrap{max-width:1060px}
+  [data-theme="monolith"] .studio-shell{grid-template-areas:"tabs" "main" "hero"}
+  [data-theme="monolith"] .tabs{background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;backdrop-filter:none;justify-content:flex-start;padding:0 0 6px}
+  [data-theme="monolith"] .grid.two{grid-template-columns:1fr}
+
+  [data-theme="crimson"] .wrap{max-width:1580px}
+  [data-theme="crimson"] .studio-shell{grid-template-columns:215px minmax(0,1fr);grid-template-areas:"hero hero" "tabs main"}
+  [data-theme="crimson"] .grid.two{grid-template-columns:1.4fr .6fr}
+
+  [data-theme="sakura"] .studio-shell{grid-template-columns:245px minmax(0,1fr);grid-template-areas:"tabs hero" "tabs main"}
+  [data-theme="sakura"] .grid.two{grid-template-columns:1fr 1fr}
+
+  [data-theme="light"] .studio-shell{grid-template-columns:230px minmax(0,1fr);grid-template-areas:"tabs hero" "tabs main"}
+  [data-theme="light"] .tabs{background:rgba(255,255,255,.78);border-color:rgba(15,23,42,.10);box-shadow:0 8px 24px rgba(15,23,42,.06)}
+  [data-theme="light"] .grid.two{grid-template-columns:1.1fr .9fr}
 }
 @media(max-width:979px){.tab-slider{display:none}}
 .grid{display:grid;grid-template-columns:1fr;gap:var(--gap)}
@@ -462,6 +516,12 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   .item:hover .row,.item:focus-within .row,.fm-row:hover .fm-acts,.fm-row.sel .fm-acts,.fm-row:focus-within .fm-acts,.gcard:hover .row,.gcard:focus-within .row{opacity:1}
 }
 .hidden{display:none!important}
+#cursorAura{
+  position:fixed;top:0;left:0;width:320px;height:320px;border-radius:999px;pointer-events:none;z-index:1;
+  background:radial-gradient(circle,var(--glow1) 0%,transparent 68%);
+  transform:translate3d(-999px,-999px,0);transition:opacity .25s ease;mix-blend-mode:screen;opacity:.85;
+}
+@media(hover:none),(prefers-reduced-motion:reduce){#cursorAura{display:none}}
 .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
 .gcard{background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:10px;display:flex;flex-direction:column;gap:6px;transition:transform .42s cubic-bezier(.175,.885,.32,1.275),border-color .2s ease,box-shadow .25s ease;will-change:transform}
 .gcard:hover{border-color:var(--accent);transform:translateY(-4px);box-shadow:0 12px 26px rgba(0,0,0,.32),0 0 18px var(--glow1)}
@@ -496,6 +556,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
 </head>
 <body>
 <canvas id="bgFx" aria-hidden="true"></canvas>
+<div id="cursorAura" aria-hidden="true"></div>
 <div class="horizon-grid" aria-hidden="true"></div>
 <a class="skip-link" href="#mainContent">Skip to content</a>
 <div class="wrap">
@@ -526,19 +587,19 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <option value="zh">中文</option>
         <option value="es">ES</option>
       </select>
-      <select id="quickTheme" aria-label="Theme" title="Switch Theme" style="padding:5px 9px;font-size:12px;border-radius:6px;cursor:pointer">
-        <option value="spatial2060">2060 Spatial Glass</option>
-        <option value="cybergrid">Cyberpunk Neon</option>
-        <option value="brutalist">Neo-Brutalist</option>
-        <option value="matrix">CRT Terminal</option>
-        <option value="synthwave">Outrun 1984</option>
-        <option value="aurora">Liquid Aurora</option>
-        <option value="ps5">DualSense Cobalt</option>
-        <option value="amber">Solar Cockpit</option>
-        <option value="monolith">Obsidian Monolith</option>
-        <option value="crimson">Redline Telemetry</option>
-        <option value="sakura">Neo-Tokyo Sakura</option>
-        <option value="light">Frosted Porcelain</option>
+      <select id="quickTheme" aria-label="Theme" title="Switch Layout & Theme" style="padding:5px 9px;font-size:12px;border-radius:6px;cursor:pointer">
+        <option value="spatial2060">2060 Spatial • Top Dock</option>
+        <option value="cybergrid">Cyberpunk • 3-Col Split Rail</option>
+        <option value="brutalist">Neo-Brutalist • Bento Masthead</option>
+        <option value="matrix">CRT Terminal • CLI + 1-Col</option>
+        <option value="synthwave">Outrun 1984 • Bottom Dock</option>
+        <option value="aurora">Liquid Aurora • Pill Island</option>
+        <option value="ps5">DualSense • XMB + Footer</option>
+        <option value="amber">Solar Cockpit • Right Rail</option>
+        <option value="monolith">Obsidian Monolith • Swiss 1-Col</option>
+        <option value="crimson">Redline • Pit-Wall Wide</option>
+        <option value="sakura">Sakura • Magazine Rail</option>
+        <option value="light">Porcelain • macOS Sidebar</option>
       </select>
       <button class="btn sec" style="padding:5px 10px;font-size:12px" id="installShortcutBtn" aria-label="Create App Shortcut" title="Create Desktop/Phone App Shortcut">Shortcut</button>
     </div>
@@ -1586,18 +1647,18 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div style="margin-bottom:14px">
         <div style="font-size:13px;font-weight:600;margin-bottom:6px">Browser Interface Theme</div>
         <div class="theme-grid" id="swatches">
-          <div class="theme-card" data-t="spatial2060"><span class="theme-dot" style="background:linear-gradient(135deg,#38BDF8,#818CF8)"></span>2060 Spatial</div>
-          <div class="theme-card" data-t="cybergrid"><span class="theme-dot" style="background:linear-gradient(135deg,#00F0FF,#FF2A85)"></span>Cyberpunk Neon</div>
-          <div class="theme-card" data-t="brutalist"><span class="theme-dot" style="background:#CCFF00;border:2px solid #fff"></span>Neo-Brutalist</div>
-          <div class="theme-card" data-t="matrix"><span class="theme-dot" style="background:#10B981"></span>CRT Terminal</div>
-          <div class="theme-card" data-t="synthwave"><span class="theme-dot" style="background:linear-gradient(135deg,#FB7185,#C084FC)"></span>Outrun 1984</div>
-          <div class="theme-card" data-t="aurora"><span class="theme-dot" style="background:linear-gradient(135deg,#2DD4BF,#A855F7)"></span>Liquid Aurora</div>
-          <div class="theme-card" data-t="ps5"><span class="theme-dot" style="background:linear-gradient(135deg,#3B82F6,#818CF8)"></span>DualSense Cobalt</div>
-          <div class="theme-card" data-t="amber"><span class="theme-dot" style="background:#F5B74F"></span>Solar Cockpit</div>
-          <div class="theme-card" data-t="monolith"><span class="theme-dot" style="background:#FFFFFF;border:1px solid #52525B"></span>Obsidian Monolith</div>
-          <div class="theme-card" data-t="crimson"><span class="theme-dot" style="background:#F43F5E"></span>Redline</div>
-          <div class="theme-card" data-t="sakura"><span class="theme-dot" style="background:linear-gradient(135deg,#F472B6,#FBBF24)"></span>Neo-Tokyo Sakura</div>
-          <div class="theme-card" data-t="light"><span class="theme-dot" style="background:#E2E8F0;border:1px solid #94A3B8"></span>Frosted Porcelain</div>
+          <div class="theme-card" data-t="spatial2060"><span class="theme-dot" style="background:linear-gradient(135deg,#38BDF8,#818CF8)"></span><span>2060 Spatial<br><small class="sub">Top Dock</small></span></div>
+          <div class="theme-card" data-t="cybergrid"><span class="theme-dot" style="background:linear-gradient(135deg,#00F0FF,#FF2A85)"></span><span>Cyberpunk<br><small class="sub">3-Col Split Rail</small></span></div>
+          <div class="theme-card" data-t="brutalist"><span class="theme-dot" style="background:#CCFF00;border:2px solid #fff"></span><span>Neo-Brutalist<br><small class="sub">Bento Masthead</small></span></div>
+          <div class="theme-card" data-t="matrix"><span class="theme-dot" style="background:#10B981"></span><span>CRT Terminal<br><small class="sub">CLI + 1-Column</small></span></div>
+          <div class="theme-card" data-t="synthwave"><span class="theme-dot" style="background:linear-gradient(135deg,#FB7185,#C084FC)"></span><span>Outrun 1984<br><small class="sub">Bottom Dock</small></span></div>
+          <div class="theme-card" data-t="aurora"><span class="theme-dot" style="background:linear-gradient(135deg,#2DD4BF,#A855F7)"></span><span>Liquid Aurora<br><small class="sub">Pill Island</small></span></div>
+          <div class="theme-card" data-t="ps5"><span class="theme-dot" style="background:linear-gradient(135deg,#3B82F6,#818CF8)"></span><span>DualSense<br><small class="sub">XMB + Footer</small></span></div>
+          <div class="theme-card" data-t="amber"><span class="theme-dot" style="background:#F5B74F"></span><span>Solar Cockpit<br><small class="sub">Right Rail</small></span></div>
+          <div class="theme-card" data-t="monolith"><span class="theme-dot" style="background:#FFFFFF;border:1px solid #52525B"></span><span>Monolith<br><small class="sub">Swiss 1-Column</small></span></div>
+          <div class="theme-card" data-t="crimson"><span class="theme-dot" style="background:#F43F5E"></span><span>Redline<br><small class="sub">Pit-Wall Wide</small></span></div>
+          <div class="theme-card" data-t="sakura"><span class="theme-dot" style="background:linear-gradient(135deg,#F472B6,#FBBF24)"></span><span>Sakura<br><small class="sub">Magazine Rail</small></span></div>
+          <div class="theme-card" data-t="light"><span class="theme-dot" style="background:#E2E8F0;border:1px solid #94A3B8"></span><span>Porcelain<br><small class="sub">macOS Sidebar</small></span></div>
         </div>
       </div>
       <div class="switch">
@@ -1951,6 +2012,7 @@ function applyPrefs(){
   $("densitySel").value=dn;
   $("quickTheme").value=th;
   document.querySelectorAll(".theme-card").forEach(s=>s.classList.toggle("active",s.dataset.t===th));
+  if(typeof window._syncTabSlider==="function")setTimeout(window._syncTabSlider,40);
 }
 $("quickTheme").onchange=()=>{const t=$("quickTheme").value;localStorage.setItem("oh_theme",t);applyPrefs();};
 let screenTm=null,pbsPollTm=null;
@@ -6332,8 +6394,17 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
 
   // Interactive pointer spotlight glow on .card & spring 3D tilt on .gcard/.mcard
   let ptrX=window.innerWidth*.5,ptrY=window.innerHeight*.3;
+  const aura=$("cursorAura");
   document.addEventListener("mousemove",e=>{
     ptrX=e.clientX;ptrY=e.clientY;
+    if(aura)aura.style.transform=`translate3d(${ptrX-160}px,${ptrY-160}px,0)`;
+    const btn=e.target.closest&&e.target.closest(".btn:not(:disabled)");
+    if(btn){
+      const br=btn.getBoundingClientRect();
+      const bx=((e.clientX-br.left-br.width/2)/Math.max(br.width,1))*5;
+      const by=((e.clientY-br.top-br.height/2)/Math.max(br.height,1))*4;
+      btn.style.transform=`translate3d(${bx.toFixed(1)}px,${(by-1).toFixed(1)}px,0)`;
+    }
     const card=e.target.closest&&e.target.closest(".card");
     if(card){
       const r=card.getBoundingClientRect();
@@ -6492,6 +6563,8 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
   document.addEventListener("mouseout",e=>{
     const tile=e.target.closest&&e.target.closest(".gcard,.mcard");
     if(tile&&(!e.relatedTarget||!tile.contains(e.relatedTarget)))tile.style.transform="";
+    const btn=e.target.closest&&e.target.closest(".btn");
+    if(btn&&(!e.relatedTarget||!btn.contains(e.relatedTarget)))btn.style.transform="";
   });
 
   // Sliding spatial dock indicator sync
@@ -6502,6 +6575,7 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
     sl.style.height=act.offsetHeight+"px";
     sl.style.transform=`translate3d(${act.offsetLeft}px,${act.offsetTop}px,0)`;
   };
+  window._syncTabSlider=syncTabSlider;
   setTimeout(syncTabSlider,40);
   window.addEventListener("resize",syncTabSlider,{passive:true});
   document.querySelectorAll(".tabs .tab").forEach(b=>b.addEventListener("click",()=>setTimeout(syncTabSlider,0)));
