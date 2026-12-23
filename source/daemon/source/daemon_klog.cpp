@@ -236,8 +236,10 @@ void *klog_worker(void *) {
             }
             (void)write_crash_file(act.crash_reason, snap_copy);
           }
+          // Never trigger poweroff directly from klog substrings; CrashDetectionEngine
+          // in daemon_freeze_watchdog owns all corroborated poweroff decisions.
           if (cb)
-            cb(act.crash_reason.c_str(), act.severe_freeze);
+            cb(act.crash_reason.c_str(), false);
           continue;
         }
         if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {

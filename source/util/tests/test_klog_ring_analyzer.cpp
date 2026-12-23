@@ -223,6 +223,21 @@ int test_crash_engine_false_positive_vs_real_deadlock(void) {
   TEST_ASSERT_TRUE(d_kp.tier == CrashTier::CriticalDeadlock);
   TEST_ASSERT_EQ_INT(100, d_kp.confidence);
   TEST_ASSERT_TRUE(d_kp.trigger_poweroff);
+
+  // 8. Mid-game active rendering with klog gpu_hang / unmount_deadlock must NOT poweroff.
+  eng.reset();
+  CrashSignals live_game{};
+  live_game.now_ms = 2700000; // 45 mins
+  live_game.big_app_running = true;
+  live_game.game_render_live = true;
+  live_game.klog.gpu_hang = true;
+  live_game.klog.unmount_deadlock = true;
+  live_game.klog.unmount_hits = 40;
+  for (int i = 0; i < 4; ++i) {
+    live_game.now_ms += 1000;
+    const CrashDecision d_live = eng.evaluate(live_game);
+    TEST_ASSERT_TRUE(!d_live.trigger_poweroff);
+  }
   return 0;
 }
 

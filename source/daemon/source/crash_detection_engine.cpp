@@ -24,8 +24,10 @@ CrashDecision CrashDetectionEngine::evaluate(const CrashSignals &in) {
     return out;
   }
 
-  // Track ShellUI OnRender heartbeat stall.
-  if (in.shellui_hb_mono_ms > 0) {
+  // Track ShellUI OnRender heartbeat stall (paused naturally while a game is running).
+  if (in.big_app_running) {
+    shellui_stall_since_ms_ = 0;
+  } else if (in.shellui_hb_mono_ms > 0) {
     if (!seen_shellui_hb_ || in.shellui_hb_mono_ms != last_shellui_hb_ms_) {
       seen_shellui_hb_ = true;
       last_shellui_hb_ms_ = in.shellui_hb_mono_ms;
@@ -91,9 +93,9 @@ CrashDecision CrashDetectionEngine::evaluate(const CrashSignals &in) {
     return out;
   }
 
-  // Tier 3B: Corroborated GPU hardware hang.
-  if (in.klog.gpu_hang &&
-      ((in.big_app_running && !in.game_render_live) || gpu_hang_ticks_ >= 2)) {
+  // Tier 3B: Corroborated GPU hardware hang (never while frames are still rendering).
+  if (in.klog.gpu_hang && !in.game_render_live && gpu_hang_ticks_ >= 3 &&
+      (in.vfs_inflight_ms >= 5000 || !in.ipc_alive)) {
     critical_fired_ = true;
     out.tier = CrashTier::CriticalDeadlock;
     out.confidence = 95;
@@ -136,7 +138,7 @@ CrashDecision CrashDetectionEngine::evaluate(const CrashSignals &in) {
   if (in.klog.unmount_deadlock && in.klog.unmount_hits >= 30)
     ++quorum;
 
-  if (quorum >= 2) {
+  if (quorum >= 2 && !(in.big_app_running && in.game_render_live)) {
     critical_fired_ = true;
     out.tier = CrashTier::CriticalDeadlock;
     out.confidence = 90;
