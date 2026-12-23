@@ -24,6 +24,39 @@
   --accent:#D99B52;--accent2:#F3E7D3;--glow1:rgba(217,155,82,.16);--glow2:rgba(243,231,211,.08);
   --card-rad:2px;--btn-rad:2px;--card-shadow:0 24px 60px rgba(0,0,0,.65);
 }
+[data-theme="velvet"]{
+  --bg:#11060A;--panel:rgba(26,10,16,.82);--panel2:rgba(36,14,22,.86);--input:#16080D;
+  --border:rgba(229,193,133,.16);--border-strong:rgba(229,193,133,.34);--text:#F7EFE2;--muted:#B49D8E;
+  --accent:#E5C185;--accent2:#FB7185;--glow1:rgba(229,193,133,.18);--glow2:rgba(251,113,133,.10);
+  --card-rad:6px;--btn-rad:4px;--card-shadow:0 24px 60px rgba(0,0,0,.65);
+}
+[data-theme="travertine"]{
+  color-scheme:light;
+  --bg:#EDE6DC;--panel:rgba(250,247,242,.88);--panel2:#E4DBCF;--input:#FBF9F5;
+  --border:rgba(28,25,23,.13);--border-strong:rgba(28,25,23,.28);--text:#1C1917;--muted:#6B6258;
+  --accent:#C2593F;--accent2:#8C6D46;--glow1:rgba(194,89,63,.12);--glow2:rgba(140,109,70,.08);
+  --card-rad:2px;--btn-rad:2px;--card-shadow:0 12px 32px rgba(28,25,23,.08);
+}
+[data-theme="travertine"] .top{background:rgba(250,247,242,.90);border-color:rgba(28,25,23,.14);box-shadow:0 8px 24px rgba(28,25,23,.06)}
+[data-theme="travertine"] .telemetry-strip{background:rgba(228,219,207,.85)}
+[data-theme="travertine"] select,[data-theme="travertine"] textarea{background:var(--input)!important;color:var(--text)!important}
+[data-theme="biolum"]{
+  --bg:#030912;--panel:rgba(7,18,32,.72);--panel2:rgba(10,26,44,.76);--input:#05101E;
+  --border:rgba(45,212,191,.16);--border-strong:rgba(56,189,248,.34);--text:#E6F7FA;--muted:#7FA7B8;
+  --accent:#2DD4BF;--accent2:#38BDF8;--glow1:rgba(45,212,191,.18);--glow2:rgba(56,189,248,.14);
+  --card-rad:24px;--btn-rad:999px;--card-shadow:0 20px 52px rgba(0,0,0,.55),0 0 28px rgba(45,212,191,.10);
+}
+[data-theme="velvet"] .title,[data-theme="velvet"] .card h2,[data-theme="travertine"] .title,[data-theme="travertine"] .card h2{
+  font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.015em;
+}
+[data-atmo="evening"] .card{
+  box-shadow:0 24px 64px rgba(0,0,0,.72),0 0 46px var(--glow1),inset 0 0 38px var(--glow1);
+  border-color:var(--border-strong);
+}
+body::after{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:2;opacity:.032;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
 [data-theme="latente"] .title,[data-theme="latente"] .card h2,[data-theme="latente"] .hud-val{
   font-family:Georgia,"Times New Roman",serif;font-style:italic;font-weight:400;letter-spacing:-.01em;
 }
@@ -401,6 +434,25 @@ html,body{overflow-x:hidden}
   [data-theme="latente"] .tab.active{border-bottom:2px solid #D99B52;color:#F3E7D3}
   [data-theme="latente"] .tab-slider{display:none}
 
+  [data-theme="velvet"] .studio-shell{grid-template-columns:250px minmax(0,1fr);grid-template-areas:"tabs hero" "tabs main";gap:22px}
+  [data-theme="velvet"] .tabs{flex-direction:column;flex-wrap:nowrap;align-items:stretch;background:rgba(22,8,13,.84);border:1px solid rgba(229,193,133,.22);border-radius:6px;padding:10px;position:sticky;top:16px}
+  [data-theme="velvet"] .tabs .tab{width:100%;border-radius:4px;font-family:Georgia,serif}
+  [data-theme="velvet"] .tabs .tab.active{background:linear-gradient(90deg,rgba(229,193,133,.22),transparent);border-left:3px solid #E5C185;color:#F7EFE2}
+  [data-theme="velvet"] .tab-slider{display:none}
+
+  [data-theme="travertine"] .studio-shell{grid-template-areas:"tabs" "main" "hero";gap:20px}
+  [data-theme="travertine"] .tabs{background:transparent;border:0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;backdrop-filter:none;padding:6px 0}
+  [data-theme="travertine"] .tab{border-radius:0;font-family:Georgia,serif}
+  [data-theme="travertine"] .tab.active{border-bottom:2px solid #C2593F;color:#C2593F}
+  [data-theme="travertine"] .tab-slider{display:none}
+  [data-theme="travertine"] .grid.two{grid-template-columns:1fr 1fr;gap:22px}
+
+  [data-theme="biolum"] .studio-shell{grid-template-areas:"hero" "main" "tabs";padding-bottom:88px}
+  [data-theme="biolum"] .tabs{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:70;width:min(1240px,95vw);flex-wrap:wrap;justify-content:center;border-radius:26px;padding:6px 10px;background:rgba(5,16,30,.78);border:1px solid rgba(45,212,191,.28)}
+  [data-theme="biolum"] .tab{padding:6px 10px;font-size:11.5px;border-radius:999px}
+  [data-theme="biolum"] .tab.active{background:linear-gradient(135deg,rgba(45,212,191,.24),rgba(56,189,248,.16));color:#2DD4BF}
+  [data-theme="biolum"] .tab-slider{display:none}
+
   /* Unique Menu Styles per Theme */
   [data-theme="cybergrid"] .tabs{background:rgba(12,6,24,.88);border:1px solid rgba(0,240,255,.3);border-radius:4px;padding:8px}
   [data-theme="cybergrid"] .tab{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%);border-left:3px solid transparent;border-radius:0}
@@ -649,6 +701,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <a id="pldMgrPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent);color:var(--accent)">Payloads :8084</a>
       <a id="cheatRunPill" class="pill hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;border-color:var(--accent2);color:var(--accent2)">CheatRunner :9999</a>
       <button id="safetyPill" class="pill hidden" aria-label="Safety status" style="cursor:pointer;border-color:#F43F5E;color:#FDA4AF"></button>
+      <button id="atmoBtn" class="pill" aria-label="Toggle 14:00 / 22:00 room lighting" style="cursor:pointer" title="Toggle 14:00 (Day) / 22:00 (Lit Evening) Atmosphere">🌙 22:00</button>
       <button id="qrBtn" class="pill" aria-label="Open Mobile QR Quick Connect" style="cursor:pointer" title="Mobile QR Quick Connect">QR</button>
       <button id="guideBtn" class="pill" aria-label="Open Quick Start Guide" style="cursor:pointer" title="Quick Start Guide">Guide</button>
       <button id="cmdBtn" class="pill" aria-label="Open Command Palette" style="cursor:pointer" title="Command Palette (Ctrl+K)">⌘K</button>
@@ -659,6 +712,9 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       </select>
       <select id="quickTheme" aria-label="Theme" title="Switch Layout & Theme" style="padding:5px 8px;font-size:12px;border-radius:6px;cursor:pointer;max-width:195px">
         <option value="latente">Latente Onyx • Editorial Chiaroscuro</option>
+        <option value="velvet">Noir Atelier • Velvet &amp; Brass</option>
+        <option value="travertine">Porto Travertine • Sunlit Stone</option>
+        <option value="biolum">Abyssal Biolum • Caustic Dock</option>
         <option value="spatial2060">2060 Spatial • Top Dock</option>
         <option value="cybergrid">Cyberpunk • 3-Col Split Rail</option>
         <option value="brutalist">Neo-Brutalist • Bento Masthead</option>
@@ -1719,6 +1775,9 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <div style="font-size:13px;font-weight:600;margin-bottom:6px">Browser Interface Theme</div>
         <div class="theme-grid" id="swatches">
           <div class="theme-card" data-t="latente"><span class="theme-dot" style="background:radial-gradient(circle,#D99B52,#0C0707);border:1px solid #F3E7D3"></span><span>Latente Onyx<br><small class="sub">Editorial Chiaroscuro</small></span></div>
+          <div class="theme-card" data-t="velvet"><span class="theme-dot" style="background:linear-gradient(135deg,#E5C185,#11060A);border:1px solid #E5C185"></span><span>Noir Atelier<br><small class="sub">Velvet &amp; Brass Rail</small></span></div>
+          <div class="theme-card" data-t="travertine"><span class="theme-dot" style="background:linear-gradient(135deg,#EDE6DC,#C2593F);border:1px solid #1C1917"></span><span>Porto Travertine<br><small class="sub">Sunlit Stone</small></span></div>
+          <div class="theme-card" data-t="biolum"><span class="theme-dot" style="background:linear-gradient(135deg,#2DD4BF,#030912)"></span><span>Abyssal Biolum<br><small class="sub">Caustic Bottom Dock</small></span></div>
           <div class="theme-card" data-t="spatial2060"><span class="theme-dot" style="background:linear-gradient(135deg,#38BDF8,#818CF8)"></span><span>2060 Spatial<br><small class="sub">Top Dock</small></span></div>
           <div class="theme-card" data-t="cybergrid"><span class="theme-dot" style="background:linear-gradient(135deg,#00F0FF,#FF2A85)"></span><span>Cyberpunk<br><small class="sub">3-Col Split Rail</small></span></div>
           <div class="theme-card" data-t="brutalist"><span class="theme-dot" style="background:#CCFF00;border:2px solid #fff"></span><span>Neo-Brutalist<br><small class="sub">Bento Masthead</small></span></div>
@@ -6464,6 +6523,19 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
   document.addEventListener("mousedown",hideTip);
   window.addEventListener("scroll",hideTip,true);
 
+  // 14:00 (Day) / 22:00 (Evening Lit) Chiaroscuro State Switch
+  const syncAtmo=()=>{
+    const m=localStorage.getItem("maxhen_atmo")||"evening";
+    document.documentElement.dataset.atmo=m;
+    const b=$("atmoBtn");
+    if(b)b.textContent=m==="day"?"☀️ 14:00":"🌙 22:00";
+  };
+  syncAtmo();
+  if($("atmoBtn"))$("atmoBtn").onclick=()=>{
+    const cur=document.documentElement.dataset.atmo==="day"?"evening":"day";
+    localStorage.setItem("maxhen_atmo",cur);syncAtmo();
+  };
+
   // Interactive pointer spotlight glow on .card & spring 3D tilt on .gcard/.mcard
   let ptrX=window.innerWidth*.5,ptrY=window.innerHeight*.3;
   const aura=$("cursorAura");
@@ -6612,17 +6684,42 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
               ctx.beginPath();ctx.ellipse(0,0,6,3,0,0,6.283);ctx.fill();ctx.restore();
               continue;
             }
-            if(th==="latente"){
+            if(th==="latente"||th==="velvet"){
               if(i===0){
-                const g=ctx.createRadialGradient(ptrX,ptrY,12,ptrX,ptrY,340);
-                g.addColorStop(0,"rgba(217,155,82,.22)");g.addColorStop(.5,"rgba(217,155,82,.07)");g.addColorStop(1,"transparent");
+                const ev=document.documentElement.dataset.atmo!=="day";
+                const g=ctx.createRadialGradient(ptrX,ptrY,12,ptrX,ptrY,ev?420:260);
+                g.addColorStop(0,th==="velvet"?(ev?"rgba(229,193,133,.24)":"rgba(229,193,133,.10)"):(ev?"rgba(217,155,82,.26)":"rgba(217,155,82,.10)"));
+                g.addColorStop(.55,th==="velvet"?"rgba(251,113,133,.06)":"rgba(217,155,82,.07)");
+                g.addColorStop(1,"transparent");
                 ctx.fillStyle=g;ctx.globalAlpha=1;ctx.fillRect(0,0,w,h);
               }
-              p.y-=.24;p.x+=Math.sin(t*.8+p.ph)*.24;
+              p.y-=.22;p.x+=Math.sin(t*.8+p.ph)*.22;
               if(p.y<-10)p.y=h+10;
               const d=Math.hypot(ptrX-p.x,ptrY-p.y);
-              ctx.fillStyle=d<240?acc2:acc;ctx.globalAlpha=d<240?.78:.24;
+              ctx.fillStyle=d<240?acc2:acc;ctx.globalAlpha=d<240?.78:.22;
               ctx.beginPath();ctx.arc(p.x,p.y,p.r*1.1,0,6.283);ctx.fill();
+              continue;
+            }
+            if(th==="travertine"){
+              if(i===0){
+                ctx.save();ctx.translate(w*.2+(ptrX-w*.5)*.06,0);ctx.rotate(-.24);
+                for(let s=0;s<5;s++){
+                  ctx.fillStyle="rgba(194,89,63,.06)";
+                  ctx.fillRect(s*240+Math.sin(t*.4+s)*18,-200,95,h*1.6);
+                }
+                ctx.restore();
+              }
+              continue;
+            }
+            if(th==="biolum"){
+              if(i===0){
+                const g=ctx.createRadialGradient(ptrX,ptrY,14,ptrX,ptrY,360);
+                g.addColorStop(0,"rgba(45,212,191,.22)");g.addColorStop(.6,"rgba(56,189,248,.09)");g.addColorStop(1,"transparent");
+                ctx.fillStyle=g;ctx.globalAlpha=1;ctx.fillRect(0,0,w,h);
+              }
+              p.y-=.35;p.x+=Math.sin(t+p.ph)*.45;if(p.y<-12)p.y=h+12;
+              ctx.fillStyle=i%2?acc2:acc;ctx.globalAlpha=.42+Math.sin(t*2+p.ph)*.25;
+              ctx.beginPath();ctx.arc(p.x,p.y,p.r*1.8,0,6.283);ctx.fill();
               continue;
             }
             if(th==="amber"){p.vy-=.004;if(p.vy<-1.1)p.vy=-1.1;}
