@@ -230,9 +230,9 @@ body::after{
 .studio-shell{display:block;min-width:0;max-width:100%}
 .studio-main{min-width:0;max-width:100%}
 .top{
-  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;
   min-width:0;max-width:100%;box-sizing:border-box;
-  margin-bottom:14px;padding:10px 16px;border-radius:999px;
+  margin-bottom:14px;padding:10px 16px;border-radius:var(--card-rad,16px);
   background:linear-gradient(135deg,rgba(10,16,32,.62),rgba(6,10,22,.72));
   backdrop-filter:blur(28px) saturate(170%);-webkit-backdrop-filter:blur(28px) saturate(170%);
   border:1px solid rgba(148,197,255,.18);
@@ -424,9 +424,12 @@ html,body{overflow-x:hidden}
   [data-theme="ps5"] .tab.active{transform:scale(1.06);background:linear-gradient(145deg,rgba(59,130,246,.28),rgba(129,140,248,.16));box-shadow:0 8px 24px rgba(59,130,246,.28)}
   [data-theme="ps5"] .tab-slider{display:none}
 
-  [data-theme="amber"] .tab.active{border-right:3px solid #F5B74F;background:linear-gradient(270deg,rgba(245,183,79,.16),transparent)}
-  [data-theme="crimson"] .tab{transform:skewX(-6deg);border-radius:4px}
-  [data-theme="crimson"] .tab.active{background:linear-gradient(90deg,rgba(244,63,94,.26),rgba(244,63,94,.06));border-left:3px solid #F43F5E}
+  [data-theme="amber"] .tab.active{border-right:3px solid #F5B74F;background:linear-gradient(270deg,rgba(245,183,79,.16),transparent);border-radius:8px}
+  [data-theme="amber"] .tab-slider,[data-theme="aurora"] .tab-slider,[data-theme="crimson"] .tab-slider,[data-theme="sakura"] .tab-slider{display:none}
+  [data-theme="aurora"] .tab.active{background:linear-gradient(135deg,rgba(45,212,191,.22),rgba(168,85,247,.16));border:1px solid rgba(45,212,191,.35);border-radius:16px}
+  [data-theme="sakura"] .tab.active{background:linear-gradient(135deg,rgba(244,114,182,.22),rgba(251,191,36,.12));border:1px solid rgba(244,114,182,.38);border-radius:12px}
+  [data-theme="crimson"] .tab{border-radius:8px}
+  [data-theme="crimson"] .tab.active{background:linear-gradient(90deg,rgba(244,63,94,.24),rgba(244,63,94,.06));border-left:3px solid #F43F5E}
   [data-theme="monolith"] .tab{border-radius:0;padding:8px 10px}
   [data-theme="monolith"] .tab.active{border-bottom:2px solid #FFF;color:#FFF}
   [data-theme="monolith"] .tab-slider{display:none}
@@ -654,7 +657,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <option value="zh">中文</option>
         <option value="es">ES</option>
       </select>
-      <select id="quickTheme" aria-label="Theme" title="Switch Layout & Theme" style="padding:5px 9px;font-size:12px;border-radius:6px;cursor:pointer">
+      <select id="quickTheme" aria-label="Theme" title="Switch Layout & Theme" style="padding:5px 8px;font-size:12px;border-radius:6px;cursor:pointer;max-width:195px">
         <option value="latente">Latente Onyx • Editorial Chiaroscuro</option>
         <option value="spatial2060">2060 Spatial • Top Dock</option>
         <option value="cybergrid">Cyberpunk • 3-Col Split Rail</option>
