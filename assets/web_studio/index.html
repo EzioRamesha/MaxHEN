@@ -300,7 +300,7 @@ html,body{overflow-x:hidden}
 }
 .title{margin:0;font-size:18px;font-weight:700;letter-spacing:-.025em;text-wrap:balance}
 .sub{font-size:12px;color:var(--muted);margin-top:1px}
-.pills{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.pills{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
 .telemetry-strip{
   display:flex;align-items:center;gap:0;border-radius:9px;overflow:hidden;
   background:rgba(10,14,22,.65);border:1px solid var(--border);
@@ -308,8 +308,8 @@ html,body{overflow-x:hidden}
 }
 [data-theme="light"] .telemetry-strip{background:rgba(241,245,249,.9)}
 .telemetry-strip .pill{
-  border:0;border-right:1px solid var(--border);border-radius:0;background:transparent;padding:6px 11px;
-  display:inline-flex;align-items:center;gap:6px;
+  border:0;border-right:1px solid var(--border);border-radius:0;background:transparent;padding:5px 9px;
+  display:inline-flex;align-items:center;gap:5px;
 }
 .telemetry-strip .pill:last-child{border-right:0}
 .telemetry-strip .pill:hover{background:rgba(255,255,255,.05)}
@@ -318,7 +318,7 @@ html,body{overflow-x:hidden}
 .tab{display:flex;align-items:center;gap:9px}
 .tab.active .nav-ico,.tab:hover .nav-ico{opacity:1;color:var(--accent)}
 .pill{
-  font-size:12px;padding:5px 10px;border-radius:6px;background:var(--panel);
+  font-size:11.5px;padding:4px 8px;border-radius:6px;background:var(--panel);
   border:1px solid var(--border);color:var(--muted);
   font-variant-numeric:tabular-nums;
   transition:border-color .14s ease,color .14s ease,background-color .14s ease;
@@ -353,21 +353,19 @@ html,body{overflow-x:hidden}
     box-shadow:0 14px 36px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.12);
   }
   .studio-main{grid-area:main;min-width:0}
-  .tab-slider{
-    position:absolute;top:0;left:0;width:110px;height:36px;border-radius:12px;pointer-events:none;
-    background:linear-gradient(135deg,var(--glow1),rgba(255,255,255,.06));
-    border:1px solid rgba(255,255,255,.20);
-    box-shadow:0 4px 18px var(--glow1);
-    transition:transform .34s cubic-bezier(.175,.885,.32,1.275),width .24s ease,height .24s ease;
-    z-index:0;
-  }
+  .tab-slider{display:none!important}
   .tab{
-    position:relative;z-index:1;width:auto;border:none;
+    position:relative;z-index:1;width:auto;border:1px solid transparent;
     border-radius:12px;padding:8px 13px;font-size:12.5px;white-space:nowrap;flex-shrink:0;
-    transition:color .18s ease,transform .22s cubic-bezier(.175,.885,.32,1.275);
+    transition:color .18s ease,background-color .18s ease,border-color .18s ease,transform .22s cubic-bezier(.175,.885,.32,1.275);
   }
-  .tab:hover{transform:translateY(-2px);background:transparent}
-  .tab.active{color:var(--accent);background:transparent}
+  .tab:hover{transform:translateY(-2px);background:rgba(255,255,255,.04)}
+  .tab.active{
+    color:var(--accent);
+    background:linear-gradient(135deg,var(--glow1),rgba(255,255,255,.06));
+    border-color:rgba(255,255,255,.20);
+    box-shadow:0 4px 16px var(--glow1);
+  }
 
   /* 12 Distinct Spatial Layout Architectures */
   [data-theme="cybergrid"] .studio-shell{grid-template-columns:220px minmax(0,1fr) 250px;grid-template-areas:"tabs main hero"}
@@ -710,7 +708,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <option value="zh">中文</option>
         <option value="es">ES</option>
       </select>
-      <select id="quickTheme" aria-label="Theme" title="Switch Layout & Theme" style="padding:5px 8px;font-size:12px;border-radius:6px;cursor:pointer;max-width:195px">
+      <select id="quickTheme" aria-label="Theme" title="Switch Layout & Theme" style="padding:4px 7px;font-size:11.5px;border-radius:6px;cursor:pointer;max-width:175px">
         <option value="latente">Latente Onyx • Editorial Chiaroscuro</option>
         <option value="velvet">Noir Atelier • Velvet &amp; Brass</option>
         <option value="travertine">Porto Travertine • Sunlit Stone</option>
