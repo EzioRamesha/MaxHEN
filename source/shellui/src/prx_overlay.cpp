@@ -727,9 +727,12 @@ void OnRender_Hook(MonoObject *instance) {
           }
         }
         if (have_tm) {
+          const int h12 =
+              (tm_now.tm_hour % 12 == 0) ? 12 : (tm_now.tm_hour % 12);
+          const char *ampm = (tm_now.tm_hour >= 12) ? "PM" : "AM";
           std::snprintf(g_overlay.time_str, sizeof(g_overlay.time_str),
-                        "%02d:%02d:%02d", tm_now.tm_hour, tm_now.tm_min,
-                        tm_now.tm_sec);
+                        "%02d:%02d:%02d %s", h12, tm_now.tm_min,
+                        tm_now.tm_sec, ampm);
         } else {
           std::snprintf(g_overlay.time_str, sizeof(g_overlay.time_str),
                         "--:--:--");
