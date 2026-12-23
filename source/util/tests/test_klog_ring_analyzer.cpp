@@ -256,6 +256,14 @@ int test_crash_engine_false_positive_vs_real_deadlock(void) {
   const CrashDecision d_vlc = eng.evaluate(vlc);
   TEST_ASSERT_TRUE(d_vlc.tier == CrashTier::Warning);
   TEST_ASSERT_TRUE(!d_vlc.trigger_poweroff);
+
+  // 10. Idle/VLC + isolated GPU ring timeout log while VFS is healthy -> NO poweroff.
+  vlc.now_ms = 928000;
+  vlc.klog.gpu_hang = true;
+  for (int i = 0; i < 4; ++i) {
+    vlc.now_ms += 1000;
+    TEST_ASSERT_TRUE(!eng.evaluate(vlc).trigger_poweroff);
+  }
   return 0;
 }
 

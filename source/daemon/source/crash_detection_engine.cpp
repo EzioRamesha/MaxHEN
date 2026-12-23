@@ -93,9 +93,9 @@ CrashDecision CrashDetectionEngine::evaluate(const CrashSignals &in) {
     return out;
   }
 
-  // Tier 3B: Corroborated GPU hardware hang (never while frames are still rendering).
+  // Tier 3B: Corroborated GPU hardware hang (requires render stall + VFS stall).
   if (in.klog.gpu_hang && !in.game_render_live && gpu_hang_ticks_ >= 3 &&
-      (in.vfs_inflight_ms >= 5000 || !in.ipc_alive)) {
+      in.vfs_inflight_ms >= 5000) {
     critical_fired_ = true;
     out.tier = CrashTier::CriticalDeadlock;
     out.confidence = 95;

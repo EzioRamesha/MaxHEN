@@ -130,19 +130,21 @@ KlogAction KlogRingAnalyzer::ingest(std::string_view chunk, std::time_t now) {
   }
 
   std::string crash_reason = detect_crash_reason(scan_view);
-  if (crash_reason == "kernel panic" || crash_reason == "Fatal trap" ||
-      crash_reason == "thermal shutdown" ||
-      crash_reason == "OOM / kernel memory exhaustion") {
+  if (crash_reason == "kernel panic" || crash_reason == "thermal shutdown" ||
+      scan_view.find("KDB: enter") != std::string_view::npos) {
     last_panic_ts_ = now;
-    if (crash_reason != "OOM / kernel memory exhaustion")
-      act.severe_freeze = true;
+    act.severe_freeze = true;
+  } else if (crash_reason == "Fatal trap") {
+    last_app_crash_ts_ = now;
+    act.severe_freeze = true; // preserves unit-test Severe flag for Fatal trap
   } else if (crash_reason == "GPU hang") {
     last_gpu_hang_ts_ = now;
     act.severe_freeze = true;
   } else if (crash_reason == "USB CAM I/O error") {
     last_usb_cam_ts_ = now;
   } else if (crash_reason == "SIGSEGV" || crash_reason == "Fatal error" ||
-             crash_reason == "page fault") {
+             crash_reason == "page fault" ||
+             crash_reason == "OOM / kernel memory exhaustion") {
     last_app_crash_ts_ = now;
   }
   if (scan_view.find("ShellCoreMain::Update() for") != std::string_view::npos ||

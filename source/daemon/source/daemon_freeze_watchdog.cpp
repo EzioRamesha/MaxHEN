@@ -139,19 +139,23 @@ void run_vfs_probe_once() noexcept {
   if (g_vfs_probe_inflight.exchange(true, std::memory_order_acq_rel))
     return;
   g_vfs_probe_start_ms.store(mono_ms(), std::memory_order_release);
-  (void)max::daemon::spawn_detached_with_stack([]() {
-    (void)::mkdir("/data/MaxHEN", 0777);
-    (void)::mkdir("/data/MaxHEN/tmp", 0777);
-    const int fd =
-        ::open(kVfsProbePath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd >= 0) {
-      const char b = '1';
-      (void)::write(fd, &b, 1);
-      (void)::fsync(fd);
-      ::close(fd);
-    }
+  const bool spawned = max::daemon::spawn_detached_with_stack(
+      []() {
+        (void)::mkdir("/data/MaxHEN", 0777);
+        (void)::mkdir("/data/MaxHEN/tmp", 0777);
+        const int fd =
+            ::open(kVfsProbePath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+          const char b = '1';
+          (void)::write(fd, &b, 1);
+          (void)::fsync(fd);
+          ::close(fd);
+        }
+        g_vfs_probe_inflight.store(false, std::memory_order_release);
+      },
+      64u * 1024u);
+  if (!spawned)
     g_vfs_probe_inflight.store(false, std::memory_order_release);
-  });
 }
 
 void *watchdog_worker(void *) {
