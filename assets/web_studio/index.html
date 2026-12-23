@@ -18,6 +18,27 @@
   --accent:#F5B74F;--accent2:#3B82F6;--glow1:rgba(245,183,79,.12);--glow2:rgba(59,130,246,.10);
   --ok:#34D399;--warn:#F5B74F;--err:#F43F5E;--pad:18px;--gap:16px;--rad:10px;
 }
+[data-theme="latente"]{
+  --bg:#0C0707;--panel:rgba(20,13,12,.84);--panel2:rgba(28,18,16,.86);--input:#120A09;
+  --border:rgba(243,231,211,.12);--border-strong:rgba(243,231,211,.26);--text:#F3E7D3;--muted:#9C8B7A;
+  --accent:#D99B52;--accent2:#F3E7D3;--glow1:rgba(217,155,82,.16);--glow2:rgba(243,231,211,.08);
+  --card-rad:2px;--btn-rad:2px;--card-shadow:0 24px 60px rgba(0,0,0,.65);
+}
+[data-theme="latente"] .title,[data-theme="latente"] .card h2,[data-theme="latente"] .hud-val{
+  font-family:Georgia,"Times New Roman",serif;font-style:italic;font-weight:400;letter-spacing:-.01em;
+}
+[data-theme="latente"] .top{
+  background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;backdrop-filter:none;padding:12px 4px;
+}
+[data-theme="latente"] .card,[data-theme="latente"] .hud-gauge{
+  background:linear-gradient(180deg,rgba(22,14,13,.82),rgba(14,9,8,.92));
+  border:1px solid var(--border);box-shadow:inset 0 1px 0 rgba(243,231,211,.05);
+  transition:border-color .45s ease,box-shadow .55s ease,background .55s ease;
+}
+[data-theme="latente"] .card:hover,[data-theme="latente"] .hud-gauge:hover{
+  border-color:rgba(217,155,82,.42);
+  box-shadow:0 20px 55px rgba(0,0,0,.7),0 0 42px rgba(217,155,82,.14),inset 0 0 36px rgba(217,155,82,.07);
+}
 [data-theme="spatial2060"]{
   --bg:#040814;--panel:rgba(9,16,34,.72);--panel2:rgba(13,22,46,.76);--input:#070D1C;
   --accent:#38BDF8;--accent2:#818CF8;--glow1:rgba(56,189,248,.16);--glow2:rgba(129,140,248,.12);
@@ -365,6 +386,17 @@ html,body{overflow-x:hidden}
   [data-theme="light"] .studio-shell{grid-template-columns:230px minmax(0,1fr);grid-template-areas:"tabs hero" "tabs main"}
   [data-theme="light"] .tabs{background:rgba(255,255,255,.78);border-color:rgba(15,23,42,.10);box-shadow:0 8px 24px rgba(15,23,42,.06)}
   [data-theme="light"] .grid.two{grid-template-columns:1.1fr .9fr}
+
+  [data-theme="latente"] .wrap{max-width:1320px}
+  [data-theme="latente"] .studio-shell{grid-template-areas:"tabs" "hero" "main";gap:22px}
+  [data-theme="latente"] .tabs{
+    background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;backdrop-filter:none;
+    padding:4px 0 10px;justify-content:space-between;
+  }
+  [data-theme="latente"] .hud-hero{gap:0;border:1px solid var(--border);border-radius:2px;overflow:hidden}
+  [data-theme="latente"] .hud-gauge{border:0;border-right:1px solid var(--border);border-radius:0;padding:18px 20px}
+  [data-theme="latente"] .hud-gauge:last-child{border-right:0}
+  [data-theme="latente"] .grid.two{grid-template-columns:1.28fr .72fr;gap:22px}
 }
 @media(max-width:979px){.tab-slider{display:none}}
 .grid{display:grid;grid-template-columns:1fr;gap:var(--gap)}
@@ -588,6 +620,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <option value="es">ES</option>
       </select>
       <select id="quickTheme" aria-label="Theme" title="Switch Layout & Theme" style="padding:5px 9px;font-size:12px;border-radius:6px;cursor:pointer">
+        <option value="latente">Latente Onyx • Editorial Chiaroscuro</option>
         <option value="spatial2060">2060 Spatial • Top Dock</option>
         <option value="cybergrid">Cyberpunk • 3-Col Split Rail</option>
         <option value="brutalist">Neo-Brutalist • Bento Masthead</option>
@@ -1647,6 +1680,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div style="margin-bottom:14px">
         <div style="font-size:13px;font-weight:600;margin-bottom:6px">Browser Interface Theme</div>
         <div class="theme-grid" id="swatches">
+          <div class="theme-card" data-t="latente"><span class="theme-dot" style="background:radial-gradient(circle,#D99B52,#0C0707);border:1px solid #F3E7D3"></span><span>Latente Onyx<br><small class="sub">Editorial Chiaroscuro</small></span></div>
           <div class="theme-card" data-t="spatial2060"><span class="theme-dot" style="background:linear-gradient(135deg,#38BDF8,#818CF8)"></span><span>2060 Spatial<br><small class="sub">Top Dock</small></span></div>
           <div class="theme-card" data-t="cybergrid"><span class="theme-dot" style="background:linear-gradient(135deg,#00F0FF,#FF2A85)"></span><span>Cyberpunk<br><small class="sub">3-Col Split Rail</small></span></div>
           <div class="theme-card" data-t="brutalist"><span class="theme-dot" style="background:#CCFF00;border:2px solid #fff"></span><span>Neo-Brutalist<br><small class="sub">Bento Masthead</small></span></div>
@@ -6526,6 +6560,17 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
               ctx.save();ctx.translate(p.x,p.y);ctx.rotate(t+p.ph);
               ctx.fillStyle=i%4===0?acc2:acc;ctx.globalAlpha=.46;
               ctx.beginPath();ctx.ellipse(0,0,5,2.6,0,0,6.283);ctx.fill();ctx.restore();
+              continue;
+            }
+            if(th==="latente"){
+              const g=ctx.createRadialGradient(ptrX,ptrY,10,ptrX,ptrY,260);
+              g.addColorStop(0,"rgba(217,155,82,.09)");g.addColorStop(1,"transparent");
+              if(i===0){ctx.fillStyle=g;ctx.globalAlpha=1;ctx.fillRect(0,0,w,h);}
+              p.y-=.18;p.x+=Math.sin(t*.7+p.ph)*.18;
+              if(p.y<-10)p.y=h+10;
+              const d=Math.hypot(ptrX-p.x,ptrY-p.y);
+              ctx.fillStyle=d<220?acc2:acc;ctx.globalAlpha=d<220?.52:.14;
+              ctx.beginPath();ctx.arc(p.x,p.y,p.r*.85,0,6.283);ctx.fill();
               continue;
             }
             if(th==="amber"){p.vy-=.004;if(p.vy<-1.1)p.vy=-1.1;}
