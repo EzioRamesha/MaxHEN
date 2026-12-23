@@ -328,9 +328,12 @@ int main() {
 #if !defined(__ORBIS__) && !defined(PS4) && !defined(MAX_HOST_TEST)
   if ((sys_ver.version & 0xffff0000u) == 0x14230000u &&
       KERNEL_ADDRESS_ALLPROC == 0 && KERNEL_ADDRESS_DATA_BASE != 0) {
-    KERNEL_ADDRESS_TEXT_BASE = KERNEL_ADDRESS_DATA_BASE - 0x0CE0000;
-    KERNEL_ADDRESS_ALLPROC = KERNEL_ADDRESS_DATA_BASE + 0x28D9EA0;
-    KERNEL_ADDRESS_SECURITY_FLAGS = KERNEL_ADDRESS_DATA_BASE + 0x0DA4064;
+    const_cast<intptr_t &>(KERNEL_ADDRESS_TEXT_BASE) =
+        KERNEL_ADDRESS_DATA_BASE - 0x0CE0000;
+    const_cast<intptr_t &>(KERNEL_ADDRESS_ALLPROC) =
+        KERNEL_ADDRESS_DATA_BASE + 0x28D9EA0;
+    const_cast<intptr_t &>(KERNEL_ADDRESS_SECURITY_FLAGS) =
+        KERNEL_ADDRESS_DATA_BASE + 0x0DA4064;
     LOG_INFO("[fw] Applied 14.23 kernel offset fallback (data=0x%lx)",
              static_cast<unsigned long>(KERNEL_ADDRESS_DATA_BASE));
   }
