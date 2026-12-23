@@ -123,19 +123,20 @@ CrashDecision CrashDetectionEngine::evaluate(const CrashSignals &in) {
     return out;
   }
 
-  // Tier 3D: Multi-signal quorum (>=2 independent subsystem failures).
+  // Tier 3D: Multi-signal quorum (>=2 independent non-ShellUI-duplicate failures).
+  // Never double-count ShellUI stall + !ipc_alive as a system deadlock (e.g.
+  // during screen dim, idle media/VLC playback, or ShellUI reload).
   int quorum = 0;
-  if (ui_stall >= kSubsystemStallMs)
+  if (ui_stall >= kSubsystemStallMs && in.vfs_inflight_ms >= 15000)
     ++quorum;
   if (gm_stall >= kSubsystemStallMs && in.vfs_inflight_ms >= 15000)
     ++quorum;
   if (sc_stall >= 10000)
     ++quorum;
-  if (!in.ipc_alive && (ui_stall >= kSubsystemStallMs || gm_stall >= kSubsystemStallMs))
-    ++quorum;
   if (pt_exhausted)
     ++quorum;
-  if (in.klog.unmount_deadlock && in.klog.unmount_hits >= 30)
+  if (in.klog.unmount_deadlock && in.klog.unmount_hits >= 30 &&
+      in.vfs_inflight_ms >= 15000)
     ++quorum;
 
   if (quorum >= 2 && !(in.big_app_running && in.game_render_live)) {

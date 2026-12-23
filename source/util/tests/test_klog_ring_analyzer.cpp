@@ -238,6 +238,24 @@ int test_crash_engine_false_positive_vs_real_deadlock(void) {
     const CrashDecision d_live = eng.evaluate(live_game);
     TEST_ASSERT_TRUE(!d_live.trigger_poweroff);
   }
+
+  // 9. 15-min idle / VLC movie playback: ShellUI HB stalls + IPC disconnects,
+  //    but VFS & klog are healthy -> MUST NOT trigger poweroff.
+  eng.reset();
+  CrashSignals vlc{};
+  vlc.now_ms = 1000;
+  vlc.shellui_hb_mono_ms = 1000;
+  vlc.ipc_alive = true;
+  TEST_ASSERT_TRUE(eng.evaluate(vlc).tier == CrashTier::Healthy);
+
+  vlc.now_ms = 900000; // 15 minutes
+  vlc.ipc_alive = false;
+  TEST_ASSERT_TRUE(!eng.evaluate(vlc).trigger_poweroff);
+
+  vlc.now_ms = 925000; // 15m25s
+  const CrashDecision d_vlc = eng.evaluate(vlc);
+  TEST_ASSERT_TRUE(d_vlc.tier == CrashTier::Warning);
+  TEST_ASSERT_TRUE(!d_vlc.trigger_poweroff);
   return 0;
 }
 
