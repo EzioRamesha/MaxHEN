@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  PS5_SDK_VERSION: v0.45
+  PS5_SDK_VERSION: v0.50
   PS4_SDK_VERSION: v0.9
   PACBREW_VERSION: v0.41.1
   KEYSTONE_VERSION: 0.9.2
