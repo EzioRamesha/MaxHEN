@@ -1050,8 +1050,19 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     }
     bool auto_install = true;
     bool delete_after = false;
+    int connections = 8;
+    std::string dest_dir = kPkgStageDir;
     (void)extract_json_bool(body, "auto_install", auto_install);
     (void)extract_json_bool(body, "delete_after", delete_after);
+    (void)extract_json_int(body, "connections", connections);
+    if (connections < 1) connections = 1;
+    if (connections > 16) connections = 16;
+    if (extract_json_string(body, "dest_dir", dest_dir) &&
+        !is_safe_abs_path(dest_dir)) {
+      dest_dir = kPkgStageDir;
+    }
+    while (dest_dir.size() > 1 && dest_dir.back() == '/')
+      dest_dir.pop_back();
 
     int added = 0;
     size_t p = 0;
@@ -1064,21 +1075,54 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       size_t s = 0;
       while (s < u.size() && (u[s] == ' ' || u[s] == '\t')) ++s;
       if (s > 0) u = u.substr(s);
-      if (u.rfind("http://", 0) == 0) {
+      if (u.rfind("http://", 0) == 0 || u.rfind("https://", 0) == 0) {
         const size_t sl = u.find_last_of('/');
-        const std::string nm = sanitize_pkg_name(
-            sl == std::string::npos ? "remote.pkg" : u.substr(sl + 1));
-        (void)dl_queue().enqueue(u, nm, std::string(kPkgStageDir) + "/" + nm,
-                                 auto_install, delete_after);
+        std::string raw_nm = sl == std::string::npos ? "download.bin" : u.substr(sl + 1);
+        const size_t qm = raw_nm.find('?');
+        if (qm != std::string::npos) raw_nm.resize(qm);
+        const std::string nm = sanitize_pkg_name(raw_nm.empty() ? "download.bin" : raw_nm);
+        (void)dl_queue().enqueue(u, nm, dest_dir + "/" + nm,
+                                 auto_install, delete_after,
+                                 static_cast<uint8_t>(connections));
         ++added;
       }
       p = e + 1;
     }
     if (added == 0) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"No valid http:// URLs found\"}");
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"No valid http:// or https:// URLs found\"}");
       return;
     }
     send_json(fd, 200, "{\"ok\":true,\"added\":" + std::to_string(added) + "}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/dlqueue/pause", [](const HttpRequest &rq) {
+    std::string id_s;
+    if (!extract_json_string(rq.body, "id", id_s)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Missing id\"}");
+      return;
+    }
+    const bool ok = dl_queue().pause(std::strtoull(id_s.c_str(), nullptr, 10));
+    send_json(rq.fd, ok ? 200 : 404, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/dlqueue/resume", [](const HttpRequest &rq) {
+    std::string id_s;
+    if (!extract_json_string(rq.body, "id", id_s)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Missing id\"}");
+      return;
+    }
+    const bool ok = dl_queue().resume(std::strtoull(id_s.c_str(), nullptr, 10));
+    send_json(rq.fd, ok ? 200 : 404, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/dlqueue/pause_all", [](const HttpRequest &rq) {
+    dl_queue().pause_all();
+    send_json(rq.fd, 200, "{\"ok\":true}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/dlqueue/resume_all", [](const HttpRequest &rq) {
+    dl_queue().resume_all();
+    send_json(rq.fd, 200, "{\"ok\":true}");
     return;
   });
   (void)api.register_route("POST", "/api/dlqueue/remove", [](const HttpRequest &rq) {
@@ -1147,16 +1191,23 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
                              for (size_t i = 0; i < items.size(); ++i) {
                                if (i > 0) j += ",";
                                const auto &it = items[i];
-                               uint64_t cur_sz = 0;
+                               uint64_t cur_sz = it.bytes_done;
                                struct stat st {};
+                               const std::string part_p = it.dest + ".part";
                                if (::stat(it.dest.c_str(), &st) == 0 && st.st_size > 0)
+                                 cur_sz = static_cast<uint64_t>(st.st_size);
+                               else if (::stat(part_p.c_str(), &st) == 0 && st.st_size > 0)
                                  cur_sz = static_cast<uint64_t>(st.st_size);
                                j += "{\"id\":" + std::to_string(it.id) +
                                     ",\"name\":\"" + json_escape(it.name) +
                                     "\",\"url\":\"" + json_escape(it.url) +
+                                    "\",\"dest\":\"" + json_escape(it.dest) +
                                     "\",\"status\":\"" + json_escape(dl_status_name(it.status)) +
                                     "\",\"error\":\"" + json_escape(it.error) +
                                     "\",\"bytes\":" + std::to_string(cur_sz) +
+                                    ",\"total_bytes\":" + std::to_string(it.total_bytes) +
+                                    ",\"speed_bps\":" + std::to_string(it.speed_bps) +
+                                    ",\"connections\":" + std::to_string(it.connections) +
                                     ",\"auto_install\":" + (it.auto_install ? "true" : "false") + "}";
                              }
                              j += "]}";

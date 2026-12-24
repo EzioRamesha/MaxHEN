@@ -1,4 +1,5 @@
 #include "daemon_auto_updater.hpp"
+#include "atomic_fs.hpp"
 #include "browser_fullscreen.hpp"
 #include "http_routes_internal.hpp"
 #include "max_thread.hpp"
@@ -2921,12 +2922,17 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string &body = rq.body;
     std::string url;
+    std::string custom_rules;
     bool shields = true;
-    if (!extract_json_string(body, "url", url) || url.rfind("http://", 0) != 0) {
-      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// URLs are supported by proxy\"}");
+    bool block_popups = true;
+    if (!extract_json_string(body, "url", url) ||
+        (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0)) {
+      send_json(fd, 400, "{\"ok\":false,\"message\":\"Only http:// and https:// URLs are supported\"}");
       return;
     }
     (void)extract_json_bool(body, "shields", shields);
+    (void)extract_json_bool(body, "block_popups", block_popups);
+    (void)extract_json_string(body, "custom_rules", custom_rules);
     static constexpr const char *kAdHosts[] = {
         "doubleclick.net", "googlesyndication.com", "google-analytics.com",
         "googletagmanager.com", "adservice.google", "taboola.com",
@@ -2935,11 +2941,25 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
         "amazon-adsystem.com", "pubmatic.com", "rubiconproject.com",
         "openx.net", "adsafeprotected.com", "moatads.com", "zedo.com",
         "revcontent.com", "mgid.com", "exoclick.com", "trafficjunky.com",
-        "juicyads.com", "clickadu.com", "adsterra.com"
+        "juicyads.com", "clickadu.com", "adsterra.com", "monetag.com",
+        "hilltopads.net", "adcash.com", "popcash.net", "onclickalgo.com",
+        "bidswitch.net", "casalemedia.com", "yieldmo.com", "sharethrough.com",
+        "smartadserver.com", "33across.com", "spotxchange.com", "coinhive.com",
+        "coin-hive.com", "jsecoin.com", "hotjar.com", "clarity.ms", "quantserve.com",
+        "googleads.g.doubleclick.net", "youtube.com/pagead", "youtube.com/api/stats/ads",
+        "s.youtube.com/api/stats/ads", "ad.doubleclick.net", "pagead2.googlesyndication.com"
     };
     auto is_ad_str = [&](const std::string &s) -> bool {
       for (const char *h : kAdHosts) {
         if (s.find(h) != std::string::npos) return true;
+      }
+      size_t cp = 0;
+      while (cp < custom_rules.size()) {
+        size_t ce = custom_rules.find_first_of(",|\n", cp);
+        if (ce == std::string::npos) ce = custom_rules.size();
+        const std::string tok = custom_rules.substr(cp, ce - cp);
+        if (tok.size() >= 3 && s.find(tok) != std::string::npos) return true;
+        cp = ce + 1;
       }
       return false;
     };
@@ -2986,22 +3006,57 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       };
       strip_tag_with_ad("<script", "</script>");
       strip_tag_with_ad("<iframe", "</iframe>");
-      // Strip popup window.open hijacks
-      size_t wp = 0;
-      while ((wp = html.find("window.open(", wp)) != std::string::npos) {
-        html.replace(wp, 12, "void(0&&");
-        ++blocked_count;
+      strip_tag_with_ad("<ins", "</ins>");
+      if (block_popups) {
+        size_t wp = 0;
+        while ((wp = html.find("window.open(", wp)) != std::string::npos) {
+          html.replace(wp, 12, "void(0&&");
+          ++blocked_count;
+        }
       }
     }
-    // Inject <base href="..."> so relative assets resolve
+    // Inject <base href="...">, Brave cosmetic CSS, and postMessage link bridge
+    const std::string shield_css =
+        shields
+            ? "<style>[id*=\"ad-\"],[class*=\"ad-banner\"],[class*=\"adsbox\"],.adsbygoogle,iframe[src*=\"ads\"]{display:none!important;}</style>"
+            : "";
+    const std::string nav_bridge =
+        "<script>(function(){document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.href||'';if(!/^https?:/i.test(h))return;e.preventDefault();parent.postMessage({type:'mh_nav',url:h},'*');},true);window.open=function(u){if(u&&/^https?:/i.test(u))parent.postMessage({type:'mh_popup',url:u},'*');return null;};})();</script>";
     const size_t hp = html.find("<head>");
-    const std::string base_tag = "<base href=\"" + url + "\">";
+    const std::string base_tag = "<base href=\"" + url + "\">" + shield_css + nav_bridge;
     if (hp != std::string::npos) html.insert(hp + 6, base_tag);
     else html = base_tag + html;
     send_json(fd, 200,
               "{\"ok\":true,\"blocked\":false,\"blocked_count\":" +
                   std::to_string(blocked_count) + ",\"url\":\"" +
                   json_escape(url) + "\",\"html\":\"" + json_escape(html) + "\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/browser/profile", [](const HttpRequest &rq) {
+    const int pfd = ::open("/data/MaxHEN/browser_profile.json", O_RDONLY);
+    if (pfd < 0) {
+      send_json(rq.fd, 200, "{\"ok\":true,\"profile\":{}}");
+      return;
+    }
+    struct stat st {};
+    std::string raw;
+    if (::fstat(pfd, &st) == 0 && st.st_size > 0 && st.st_size <= 512 * 1024) {
+      raw.resize(static_cast<size_t>(st.st_size));
+      if (!read_at(pfd, 0, raw.data(), raw.size())) raw.clear();
+    }
+    ::close(pfd);
+    if (raw.empty()) raw = "{}";
+    send_json(rq.fd, 200, "{\"ok\":true,\"profile\":" + raw + "}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/browser/profile", [](const HttpRequest &rq) {
+    if (rq.body.empty() || rq.body.size() > 512 * 1024) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid profile payload\"}");
+      return;
+    }
+    const bool ok = atomic_write_file("/data/MaxHEN/browser_profile.json",
+                                      rq.body.data(), rq.body.size());
+    send_json(rq.fd, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return;
   });
   (void)api.register_route("POST", "/api/system/after_task_power", [](const HttpRequest &rq) {

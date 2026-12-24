@@ -1222,23 +1222,153 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   </div>
 
   <div id="tab-browser" class="grid hidden">
-    <div class="card">
-      <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
-        <div id="brTabs" class="row" style="flex:1;overflow-x:auto;gap:4px"></div>
-        <button class="btn sec" style="padding:4px 9px;font-size:11px" id="brNewTabBtn">+ Tab</button>
-        <button class="btn sec" style="padding:4px 9px;font-size:11px" id="brPs5OpenBtn" title="Launch Browser on PS5/PS4 TV">🖥️ Open on PS5</button>
+    <style>
+      .br-shell{display:flex;flex-direction:column;gap:8px;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:10px;box-sizing:border-box;width:100%;transition:all .2s ease}
+      .br-shell.br-fs{position:fixed;inset:0;width:100vw;height:100vh;z-index:99999;border-radius:0;border:none;padding:10px 14px;background:#0b1120;box-sizing:border-box;overflow:hidden}
+      html body.br-fullscreen header.top,html body.br-fullscreen .wrap>header.top,html body.br-fullscreen .studio-shell>.hud-hero,html body.br-fullscreen .studio-shell>nav.tabs,html body.br-fullscreen .hud-hero,html body.br-fullscreen .telemetry-strip,html body.br-fullscreen .skip-link,html body.br-fullscreen #bgFx,html body.br-fullscreen #cursorAura,html body.br-fullscreen .horizon-grid{display:none!important}
+      html body.br-fullscreen .wrap,html body.br-fullscreen .studio-shell,html body.br-fullscreen .studio-main,html body.br-fullscreen #tab-browser{display:block!important;max-width:none!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;transform:none!important;filter:none!important;backdrop-filter:none!important}
+      .br-modal-bg{position:fixed;inset:0;z-index:100000;background:rgba(2,6,23,.78);display:flex;align-items:center;justify-content:center;padding:16px}
+      .br-modal{width:100%;max-width:540px;background:#0f172a;border:1px solid rgba(148,163,184,.25);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;color:#e2e8f0}
+      .br-tabbar{display:flex;align-items:center;gap:6px;overflow-x:auto;padding-bottom:4px;border-bottom:1px solid var(--border)}
+      .br-tab{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:9px;font-size:12px;cursor:pointer;border:1px solid var(--border);background:var(--panel2);color:var(--text);white-space:nowrap;transition:background .15s}
+      .br-tab.active{background:var(--accent);color:#fff;border-color:transparent;font-weight:600}
+      .br-tab .br-x{opacity:.7;font-size:11px;padding:0 3px;border-radius:4px}
+      .br-tab .br-x:hover{opacity:1;background:rgba(0,0,0,.25)}
+      .br-navbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+      .br-omni{display:flex;align-items:center;flex:1;min-width:220px;background:var(--panel2);border:1px solid var(--border);border-radius:999px;padding:2px 10px;gap:6px}
+      .br-omni input{flex:1;border:none;background:transparent;color:var(--text);font-size:12.5px;padding:5px 2px;outline:none}
+      .br-drawer{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
+      .br-frame{width:100%;height:calc(100vh - 280px);min-height:480px;border:1px solid var(--border);border-radius:10px;background:#0b1120}
+      .br-shell.br-fs .br-frame{height:calc(100vh - 155px)}
+      .br-dl-row{display:flex;flex-direction:column;gap:5px;padding:9px 10px;border-radius:9px;background:var(--panel);border:1px solid var(--border);font-size:12px}
+      .br-pbar{height:5px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+      .br-pbar>span{display:block;height:100%;background:var(--accent);transition:width .25s ease}
+    </style>
+    <div id="brShell" class="br-shell">
+      <div class="br-tabbar">
+        <div id="brTabs" class="row" style="flex:1;overflow-x:auto;gap:5px"></div>
+        <button class="btn sec" style="padding:5px 10px;font-size:11px" id="brNewTabBtn" title="New Tab">+</button>
+        <button class="btn sec" style="padding:5px 10px;font-size:11px" id="brPs5OpenBtn" title="Launch Browser on PS5/PS4 TV">🖥️ TV Browser</button>
+        <button class="btn sec" style="padding:5px 10px;font-size:11px" id="brFsBtn" title="Toggle Fullscreen Browser">⛶ Fullscreen</button>
       </div>
-      <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
-        <button class="btn sec" style="padding:5px 9px;font-size:12px" id="brBackBtn">◀</button>
-        <button class="btn sec" style="padding:5px 9px;font-size:12px" id="brReloadBtn">↻</button>
-        <button class="btn sec" style="padding:5px 9px;font-size:12px" id="brHomeBtn">🏠</button>
-        <input id="brUrlInput" type="text" placeholder="Enter http:// URL or pick a Speed-Dial bookmark…" style="flex:1;min-width:200px;padding:6px 10px;font-size:12px">
-        <button class="btn" style="padding:6px 12px;font-size:12px" id="brGoBtn">Go</button>
-        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brShieldBtn" title="Brave-Style Built-in Ad &amp; Tracker Blocker">🛡️ Shields ON (<span id="brAdsBlocked">0</span>)</button>
-        <button class="btn sec" style="padding:6px 9px;font-size:12px" id="brBmAddBtn" title="Bookmark current URL">⭐</button>
+      <div class="br-navbar">
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brBackBtn" title="Back">◀</button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brFwdBtn" title="Forward">▶</button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brReloadBtn" title="Reload">↻</button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brHomeBtn" title="Home">🏠</button>
+        <div class="br-omni">
+          <span id="brLockIcon" style="font-size:12px;opacity:.85">🔒</span>
+          <input id="brUrlInput" type="text" placeholder="Search or enter http:// / https:// URL…">
+          <button class="btn sec" style="padding:3px 9px;font-size:11px;border-radius:999px" id="brBmAddBtn" title="Bookmark">⭐</button>
+        </div>
+        <button class="btn" style="padding:6px 13px;font-size:12px" id="brGoBtn">Go</button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brShieldBtn" title="Brave Shields Ad &amp; Tracker Blocker">🛡️ <span id="brAdsBlocked">0</span></button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brGrabBtn" title="IDM Grab All Download Links from Page">🕸️ Grab</button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brDlBtn" title="IDM / ADM Downloads Manager">⬇️ <span id="brDlBadge">0</span></button>
+        <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brSetBtn" title="Browser Settings">⚙️</button>
       </div>
-      <div id="brSpeedDial" class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px"></div>
-      <iframe id="brFrame" sandbox="allow-forms allow-same-origin allow-scripts" style="width:100%;height:520px;border:1px solid var(--border);border-radius:10px;background:#fff"></iframe>
+      <div id="brSpeedDial" class="row" style="flex-wrap:wrap;gap:6px"></div>
+
+      <div id="brDlDrawer" class="br-drawer hidden">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <b style="font-size:13px">⬇️ IDM / ADM Download Manager (Max-Speed • Pause &amp; Resume)</b>
+          <div class="row" style="gap:5px;flex-wrap:wrap">
+            <button class="btn sec" style="padding:4px 8px;font-size:11px" id="brDlPauseAllBtn">⏸ Pause All</button>
+            <button class="btn sec" style="padding:4px 8px;font-size:11px" id="brDlResumeAllBtn">▶ Resume All</button>
+            <select id="brDlConnSel" title="Parallel Connections" style="padding:4px 6px;border-radius:8px;font-size:11px">
+              <option value="1">1x Conn</option>
+              <option value="4">4x Conn</option>
+              <option value="8" selected>8x Max</option>
+              <option value="16">16x Turbo</option>
+            </select>
+            <select id="brDlAfterPow" title="After Queue Completes" style="padding:4px 6px;border-radius:8px;font-size:11px">
+              <option value="none">After: Stay On</option>
+              <option value="rest">After: Rest Mode</option>
+              <option value="shutdown">After: Power Off</option>
+            </select>
+            <button class="btn sec" style="padding:4px 8px;font-size:11px" id="brDlClearBtn">Clear Done</button>
+            <button class="btn sec" style="padding:4px 8px;font-size:11px" id="brDlCloseBtn">✕</button>
+          </div>
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <input id="brDlUrlIn" type="text" placeholder="Paste direct http:// or https:// .pkg / .zip / .7z / .tar URL…" style="flex:1;min-width:220px;padding:6px 9px;font-size:12px">
+          <select id="brDlDestSel" style="padding:6px 8px;border-radius:8px;font-size:11.5px">
+            <option value="/data/MaxHEN/pkgs">/data/MaxHEN/pkgs (Internal)</option>
+            <option value="/mnt/usb0">/mnt/usb0 (USB0)</option>
+            <option value="/mnt/ext1">/mnt/ext1 (EXT1)</option>
+          </select>
+          <input id="brDlCustomDest" type="text" placeholder="Custom folder (optional)" style="width:155px;padding:6px 8px;font-size:11.5px">
+          <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="brDlAutoInst" checked> Auto-Install .pkg</label>
+          <button class="btn" style="padding:6px 12px;font-size:12px" id="brDlAddBtn">Start Download</button>
+        </div>
+        <div id="brDlList" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto"></div>
+      </div>
+
+      <div id="brIdmModal" class="br-modal-bg hidden">
+        <div class="br-modal">
+          <div class="row" style="justify-content:space-between">
+            <b style="font-size:14px">⬇️ New Download (IDM / ADM Grabber)</b>
+            <button class="btn sec" style="padding:3px 8px;font-size:11px" id="brIdmCancelBtn">✕</button>
+          </div>
+          <div id="brIdmLinks" style="display:flex;flex-direction:column;gap:5px;max-height:170px;overflow-y:auto"></div>
+          <div class="grid two" style="gap:8px;font-size:12px">
+            <label>Save To Folder
+              <select id="brIdmDest" style="width:100%;margin-top:4px;padding:6px;border-radius:8px">
+                <option value="/data/MaxHEN/pkgs">/data/MaxHEN/pkgs (Internal)</option>
+                <option value="/mnt/usb0">/mnt/usb0 (USB0)</option>
+                <option value="/mnt/ext1">/mnt/ext1 (EXT1)</option>
+              </select>
+            </label>
+            <label>Connections
+              <select id="brIdmConn" style="width:100%;margin-top:4px;padding:6px;border-radius:8px">
+                <option value="1">1x</option><option value="4">4x</option><option value="8" selected>8x Max</option><option value="16">16x Turbo</option>
+              </select>
+            </label>
+          </div>
+          <label style="font-size:12px;display:flex;align-items:center;gap:6px"><input type="checkbox" id="brIdmAutoInst" checked> Auto-Install .pkg when download finishes</label>
+          <div class="row" style="justify-content:flex-end;gap:8px">
+            <button class="btn sec" style="padding:6px 12px;font-size:12px" id="brIdmLaterBtn">Cancel</button>
+            <button class="btn" style="padding:6px 14px;font-size:12px" id="brIdmStartBtn">⬇ Start Download</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="brSetDrawer" class="br-drawer hidden">
+        <div class="row" style="justify-content:space-between">
+          <b style="font-size:13px">⚙️ Browser &amp; Shields Settings</b>
+          <button class="btn sec" style="padding:4px 9px;font-size:11px" id="brSetCloseBtn">✕</button>
+        </div>
+        <div class="grid two" style="gap:10px;font-size:12px">
+          <label>Search Engine
+            <select id="brSetSearch" style="width:100%;margin-top:4px;padding:6px;border-radius:8px">
+              <option value="https://duckduckgo.com/?q=">DuckDuckGo (Privacy)</option>
+              <option value="https://www.google.com/search?q=">Google</option>
+              <option value="https://www.startpage.com/sp/search?query=">Startpage</option>
+            </select>
+          </label>
+          <label>Default Download Location
+            <select id="brSetDest" style="width:100%;margin-top:4px;padding:6px;border-radius:8px">
+              <option value="/data/MaxHEN/pkgs">/data/MaxHEN/pkgs (Internal)</option>
+              <option value="/mnt/usb0">/mnt/usb0 (USB0)</option>
+              <option value="/mnt/ext1">/mnt/ext1 (EXT1)</option>
+            </select>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="brSetShields" checked> Brave Shields (Ad &amp; Tracker Blocker)</label>
+          <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="brSetPopups" checked> Block Popups &amp; Ad Redirects</label>
+          <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="brSetAutoInst" checked> Auto-Install downloaded .pkg files</label>
+          <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="brSetAutoExt"> Auto-Extract downloaded .zip / .tar</label>
+        </div>
+        <label style="font-size:12px">Custom Ad-Block Domains (comma-separated)
+          <input id="brSetCustomAds" type="text" placeholder="ads.example.com, tracker.net" style="width:100%;margin-top:4px;padding:6px 9px;font-size:12px">
+        </label>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn" style="padding:6px 12px;font-size:12px" id="brSetSaveBtn">Save Settings</button>
+          <button class="btn sec" style="padding:6px 12px;font-size:12px" id="brSetClearDataBtn">Clear Cache, Cookies &amp; History</button>
+          <button class="btn sec" style="padding:6px 12px;font-size:12px" id="brSetResetBmBtn">Reset Bookmarks</button>
+        </div>
+      </div>
+
+      <iframe id="brFrame" class="br-frame" allowfullscreen allow="autoplay; fullscreen; encrypted-media; picture-in-picture" sandbox="allow-forms allow-same-origin allow-scripts allow-presentation"></iframe>
     </div>
   </div>
 
@@ -6451,64 +6581,217 @@ $("brPs5OpenBtn").onclick=async()=>{
   toast(d.launched?"Launched PS5/PS4 Browser!":(d.message||"Sent shortcut notification"));
 };
 
-let brTabs=[{id:1,title:"Home",url:"about:home",history:["about:home"],idx:0,html:""}],brActive=1,brNextId=2,brShields=true,brBlockedTotal=0;
-let brBookmarks=JSON.parse(localStorage.getItem("mh_bookmarks")||'[{"name":"MaxHEN Studio","url":"http://127.0.0.1:9080/"},{"name":"Local Share :8000","url":"http://192.168.1.2:8000/"}]');
-function brSaveBm(){localStorage.setItem("mh_bookmarks",JSON.stringify(brBookmarks));}
+let brTabs=[{id:1,title:"New Tab",url:"about:home",history:["about:home"],idx:0,html:"",embedUrl:""}],brActive=1,brNextId=2,brBlockedTotal=0,brFs=false,brDlPoll=null,brNavCtrl=null;
+const brDefBm=[{name:"MaxHEN Studio",url:"http://127.0.0.1:9080/"},{name:"YouTube 4K (Ad-Free)",url:"https://www.youtube.com/watch?v=aqz-KE-bpKQ"},{name:"Local Share :8000",url:"http://192.168.1.2:8000/"}];
+let brBookmarks=JSON.parse(localStorage.getItem("mh_bookmarks")||JSON.stringify(brDefBm));
+let brHistory=JSON.parse(localStorage.getItem("mh_br_hist")||"[]");
+let brCfg=Object.assign({search:"https://duckduckgo.com/?q=",dest:"/data/MaxHEN/pkgs",shields:true,popups:true,autoInst:true,autoExt:false,customAds:""},JSON.parse(localStorage.getItem("mh_br_cfg")||"{}"));
+function brSyncProfile(){fetch("/api/browser/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({bookmarks:brBookmarks,cfg:brCfg,history:brHistory.slice(0,50)})}).catch(()=>{});}
+function brSaveBm(){localStorage.setItem("mh_bookmarks",JSON.stringify(brBookmarks));brSyncProfile();}
+function brSaveCfg(){localStorage.setItem("mh_br_cfg",JSON.stringify(brCfg));brSyncProfile();}
+fetch("/api/browser/profile").then(r=>r.json()).then(d=>{const p=d&&d.profile;if(!p)return;if(Array.isArray(p.bookmarks)&&p.bookmarks.length){brBookmarks=p.bookmarks;localStorage.setItem("mh_bookmarks",JSON.stringify(brBookmarks));}if(p.cfg&&typeof p.cfg==="object"){brCfg=Object.assign(brCfg,p.cfg);localStorage.setItem("mh_br_cfg",JSON.stringify(brCfg));}if(Array.isArray(p.history)){brHistory=p.history;localStorage.setItem("mh_br_hist",JSON.stringify(brHistory));}}).catch(()=>{});
+function brExtractYtId(u){const m=u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);return m?m[1]:"";}
 function brCurTab(){return brTabs.find(t=>t.id===brActive)||brTabs[0];}
+function brGetDest(){const c=$("brDlCustomDest").value.trim();return c||$("brDlDestSel").value||brCfg.dest||"/data/MaxHEN/pkgs";}
+function brFmtBytes(n){if(!n||n<=0)return"0 B";const u=["B","KB","MB","GB"];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(i?1:0)+" "+u[i];}
 function brRender(){
   const tb=$("brTabs");tb.innerHTML="";
   for(const t of brTabs){
-    const b=document.createElement("button");b.className="btn "+(t.id===brActive?"":"sec");
-    b.style.cssText="padding:4px 9px;font-size:11px;white-space:nowrap";
-    b.textContent=(t.title||"Tab").slice(0,18)+(brTabs.length>1?" ✕":"");
-    b.onclick=e=>{
-      if(brTabs.length>1&&e.offsetX>b.offsetWidth-18){brTabs=brTabs.filter(x=>x.id!==t.id);if(brActive===t.id)brActive=brTabs[0].id;brRender();return;}
-      brActive=t.id;brRender();
-    };
+    const b=document.createElement("div");b.className="br-tab"+(t.id===brActive?" active":"");
+    const sp=document.createElement("span");sp.textContent=(t.title||"Tab").slice(0,20);b.appendChild(sp);
+    if(brTabs.length>1){const x=document.createElement("span");x.className="br-x";x.textContent="✕";x.onclick=e=>{e.stopPropagation();brTabs=brTabs.filter(z=>z.id!==t.id);if(brActive===t.id)brActive=brTabs[0].id;brRender();};b.appendChild(x);}
+    b.onclick=()=>{brActive=t.id;brRender();};
     tb.appendChild(b);
   }
   const sd=$("brSpeedDial");sd.innerHTML="";
   brBookmarks.forEach((bm,idx)=>{
-    const a=document.createElement("button");a.className="btn sec";a.style.cssText="padding:4px 9px;font-size:11px";
+    const a=document.createElement("button");a.className="btn sec";a.style.cssText="padding:4px 9px;font-size:11px;border-radius:999px";
     a.textContent="🔖 "+bm.name;a.onclick=()=>brNavigate(bm.url);
     a.oncontextmenu=e=>{e.preventDefault();if(confirm("Remove bookmark "+bm.name+"?")){brBookmarks.splice(idx,1);brSaveBm();brRender();}};
     sd.appendChild(a);
   });
   const cur=brCurTab();
   $("brUrlInput").value=cur.url==="about:home"?"":cur.url;
-  $("brShieldBtn").innerHTML=`🛡️ Shields ${brShields?"ON":"OFF"} (<span id="brAdsBlocked">${brBlockedTotal}</span>)`;
+  $("brLockIcon").textContent=cur.url.startsWith("https://")?"🔒":(cur.url==="about:home"?"🌐":"🔓");
+  $("brShieldBtn").innerHTML=`🛡️ ${brCfg.shields?"ON":"OFF"} (<span id="brAdsBlocked">${brBlockedTotal}</span>)`;
+  $("brBackBtn").disabled=cur.idx<=0;
+  $("brFwdBtn").disabled=cur.idx>=cur.history.length-1;
+  $("brFsBtn").textContent=brFs?"✕ Exit Fullscreen":"⛶ Fullscreen";
+  $("brShell").classList.toggle("br-fs",brFs);
+  document.body.classList.toggle("br-fullscreen",brFs);
   if(cur.url==="about:home"){
-    $("brFrame").srcdoc=`<body style="font-family:system-ui;background:#0b1120;color:#e2e8f0;padding:24px"><h2>🌐 MaxHEN Brave-Style Browser</h2><p style="color:#94a3b8">Built-in Ad, Tracker &amp; Popup Blocker active (${brBlockedTotal} blocked this session).</p><p style="color:#94a3b8">Enter any <b>http://</b> URL above or click a bookmark pill. Tip: click <b>📌 Shortcut</b> in the top bar to install MaxHEN Studio as a desktop/phone app.</p></body>`;
+    $("brFrame").removeAttribute("src");
+    $("brFrame").srcdoc=`<body style="margin:0;font-family:system-ui,-apple-system,sans-serif;background:radial-gradient(circle at 20% 20%,#1e293b,#0b1120 70%);color:#e2e8f0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px"><div style="max-width:640px;width:100%;text-align:center"><div style="font-size:40px;margin-bottom:8px">🦁</div><h1 style="margin:0 0 8px;font-size:24px">MaxHEN Browser</h1><p style="color:#94a3b8;margin:0 0 20px;font-size:14px">Brave-style Ad &amp; Popup Blocker (${brBlockedTotal} blocked) • 4K YouTube Privacy Player • IDM/ADM Max-Speed Downloads</p><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:left"><div style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);padding:12px;border-radius:12px"><b>🛡️ Built-in Shields</b><div style="color:#94a3b8;font-size:12px;margin-top:4px">Blocks ad networks, trackers, popunders &amp; ad banners.</div></div><div style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);padding:12px;border-radius:12px"><b>⚡ IDM/ADM Queue</b><div style="color:#94a3b8;font-size:12px;margin-top:4px">8x-16x connections, pause/resume, ETA, folder &amp; install.</div></div><div style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);padding:12px;border-radius:12px"><b>🎬 4K Media &amp; Profile</b><div style="color:#94a3b8;font-size:12px;margin-top:4px">Ad-free YouTube 4K playback + synced bookmarks &amp; cache.</div></div></div></div></body>`;
+  }else if(cur.embedUrl){
+    $("brFrame").removeAttribute("srcdoc");
+    $("brFrame").src=cur.embedUrl;
   }else if(cur.html){
+    $("brFrame").removeAttribute("src");
     $("brFrame").srcdoc=cur.html;
   }
 }
-async function brNavigate(url,pushHist=true){
-  if(!url||url==="about:home"){const t=brCurTab();t.url="about:home";t.title="Home";t.html="";brRender();return;}
-  if(!/^https?:\/\//i.test(url))url="http://"+url;
-  const t=brCurTab();t.url=url;t.title=url.replace(/^https?:\/\//,"").split("/")[0];
-  if(pushHist){t.history=t.history.slice(0,t.idx+1);t.history.push(url);t.idx=t.history.length-1;}
-  if(/\.(pkg|elf|bin|zip)$/i.test(url.split("?")[0])){
-    if(confirm("Send "+url+" to MaxHEN Background Download Queue?")){
-      await fetch("/api/dlqueue/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls:url,auto_install:true})});
-      toast("Added to Download Queue!");return;
-    }
-  }
-  if(url.startsWith("https://")){window.open(url,"_blank");toast("Opened HTTPS site in system browser");brRender();return;}
-  $("brFrame").srcdoc='<body style="font-family:system-ui;background:#0b1120;color:#94a3b8;padding:24px">Loading '+escHtml(url)+'...</body>';
-  const r=await fetch("/api/browser/fetch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,shields:brShields})});
+function brFmtEta(remBytes,spd){if(!spd||spd<=0||!remBytes||remBytes<=0)return"";const s=Math.round(remBytes/spd);if(s<60)return" • ETA "+s+"s";const m=Math.floor(s/60);return" • ETA "+m+"m "+(s%60)+"s";}
+async function brEnqueueDownload(urls,destDir,conn){
+  const dest=destDir||brGetDest();
+  const c=Number(conn||$("brDlConnSel").value||8);
+  const r=await fetch("/api/dlqueue/add",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls:Array.isArray(urls)?urls.join("\n"):urls,dest_dir:dest,connections:c,auto_install:!!brCfg.autoInst})});
   const d=await r.json();
-  if(!d.ok){t.html='<body style="font-family:system-ui;background:#0b1120;color:#f87171;padding:24px"><h3>Failed to load</h3><p>'+escHtml(d.message||"Error")+'</p></body>';brRender();return;}
-  brBlockedTotal+=(d.blocked_count||0);t.html=d.html||"";brRender();
+  if(!d.ok)return toast(d.message||"Failed to queue download");
+  toast("Queued "+(d.added||1)+" download(s) -> "+dest);
+  $("brDlDrawer").classList.remove("hidden");
+  brDlRefresh();
 }
-$("brGoBtn").onclick=()=>brNavigate($("brUrlInput").value.trim());
-$("brUrlInput").onkeydown=e=>{if(e.key==="Enter")brNavigate($("brUrlInput").value.trim());};
+function brOpenIdmGrab(urls){
+  const box=$("brIdmLinks");box.innerHTML="";
+  const list=Array.isArray(urls)?urls:[urls];
+  if(!list.length)return toast("No downloadable links found on this page");
+  list.forEach((u,i)=>{
+    const lbl=document.createElement("label");lbl.style.cssText="display:flex;align-items:center;gap:6px;font-size:11.5px;word-break:break-all;background:rgba(255,255,255,.04);padding:5px 8px;border-radius:7px";
+    lbl.innerHTML=`<input type="checkbox" class="br-idm-chk" value="${escHtml(u)}" checked> <span>${escHtml(u)}</span>`;
+    box.appendChild(lbl);
+  });
+  $("brIdmDest").value=brGetDest();
+  $("brIdmConn").value=$("brDlConnSel").value||"8";
+  $("brIdmAutoInst").checked=!!brCfg.autoInst;
+  $("brIdmModal").classList.remove("hidden");
+}
+async function brNavigate(raw,pushHist=true){
+  let url=(raw||"").trim();
+  if(!url||url==="about:home"){const t=brCurTab();t.url="about:home";t.title="New Tab";t.html="";t.embedUrl="";brRender();return;}
+  if(!/^https?:\/\//i.test(url)){
+    if(/^[\w.-]+\.[a-z]{2,}(\/|$|:)/i.test(url)||/^localhost(:\d+)?/i.test(url)||/^\d+\.\d+\.\d+\.\d+(:\d+)?/.test(url))url="http://"+url;
+    else url=(brCfg.search||"https://duckduckgo.com/?q=")+encodeURIComponent(url);
+  }
+  if(/\.(pkg|elf|bin|zip|tar|gz|7z|rar)$/i.test(url.split("?")[0])){
+    brOpenIdmGrab(url);return;
+  }
+  const t=brCurTab();t.url=url;t.title=url.replace(/^https?:\/\//,"").split("/")[0];t.embedUrl="";
+  if(pushHist){t.history=t.history.slice(0,t.idx+1);t.history.push(url);t.idx=t.history.length-1;brHistory=[url,...brHistory.filter(x=>x!==url)].slice(0,50);localStorage.setItem("mh_br_hist",JSON.stringify(brHistory));brSyncProfile();}
+  const ytId=brExtractYtId(url);
+  if(ytId){
+    t.title="YouTube 4K";t.html="";
+    t.embedUrl=`https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1&vq=hd2160`;
+    toast("🎬 Playing YouTube 4K (Privacy Mode)");brRender();return;
+  }
+  if(brNavCtrl)brNavCtrl.abort();
+  brNavCtrl=new AbortController();
+  const timer=setTimeout(()=>brNavCtrl?.abort(),20000);
+  $("brFrame").removeAttribute("src");
+  $("brFrame").srcdoc='<body style="font-family:system-ui;background:#0b1120;color:#94a3b8;padding:24px">Loading '+escHtml(url)+'...</body>';
+  try{
+    const r=await fetch("/api/browser/fetch",{method:"POST",signal:brNavCtrl.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({url,shields:brCfg.shields,block_popups:brCfg.popups,custom_rules:brCfg.customAds})});
+    const d=await r.json();
+    if(!d.ok){t.html='<body style="font-family:system-ui;background:#0b1120;color:#f87171;padding:24px"><h3>Failed to load</h3><p>'+escHtml(d.message||"Error")+'</p></body>';brRender();return;}
+    brBlockedTotal+=(d.blocked_count||0);t.html=d.html||"";brRender();
+  }catch(e){
+    if(e.name!=="AbortError"){t.html='<body style="font-family:system-ui;background:#0b1120;color:#f87171;padding:24px"><h3>Request failed or timed out</h3><p>'+escHtml(e.message||"Network error")+'</p></body>';brRender();}
+  }finally{clearTimeout(timer);}
+}
+async function brDlRefresh(){
+  try{
+    const r=await fetch("/api/dlqueue/list");const d=await r.json();
+    const items=d.items||[];
+    const active=items.filter(i=>i.status==="downloading"||i.status==="queued"||i.status==="installing").length;
+    $("brDlBadge").textContent=String(active);
+    const list=$("brDlList");list.innerHTML="";
+    if(!items.length){list.innerHTML='<div class="sub">No active or recent downloads.</div>';return;}
+    for(const it of items){
+      const row=document.createElement("div");row.className="br-dl-row";
+      const pct=it.total_bytes>0?Math.min(100,Math.round((it.bytes/it.total_bytes)*100)):(it.status==="done"?100:0);
+      const spd=it.speed_bps>0?(" • "+brFmtBytes(it.speed_bps)+"/s"+brFmtEta(it.total_bytes>it.bytes?it.total_bytes-it.bytes:0,it.speed_bps)):"";
+      const top=document.createElement("div");top.className="row";top.style.justifyContent="space-between";
+      top.innerHTML=`<span><b>${escHtml(it.name)}</b> <span style="opacity:.7">(${escHtml(it.status)}${it.connections?" • "+it.connections+"x":""}${spd})</span></span><span>${pct}% • ${brFmtBytes(it.bytes)}${it.total_bytes?" / "+brFmtBytes(it.total_bytes):""}</span>`;
+      row.appendChild(top);
+      const destL=document.createElement("div");destL.style.cssText="font-size:11px;opacity:.65";destL.textContent="Saved to: "+(it.dest||brGetDest());row.appendChild(destL);
+      const pb=document.createElement("div");pb.className="br-pbar";pb.innerHTML=`<span style="width:${pct}%"></span>`;row.appendChild(pb);
+      const acts=document.createElement("div");acts.className="row";acts.style.gap="6px";
+      if(it.status==="downloading"||it.status==="queued"){
+        const pbBtn=document.createElement("button");pbBtn.className="btn sec";pbBtn.style.cssText="padding:3px 9px;font-size:11px";pbBtn.textContent="⏸ Pause";
+        pbBtn.onclick=async()=>{await fetch("/api/dlqueue/pause",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:String(it.id)})});brDlRefresh();};
+        acts.appendChild(pbBtn);
+      }
+      if(it.status==="paused"||it.status==="error"){
+        const rsBtn=document.createElement("button");rsBtn.className="btn";rsBtn.style.cssText="padding:3px 9px;font-size:11px";rsBtn.textContent="▶ Resume";
+        rsBtn.onclick=async()=>{await fetch("/api/dlqueue/resume",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:String(it.id)})});brDlRefresh();};
+        acts.appendChild(rsBtn);
+      }
+      if(it.status==="done"&&it.dest&&/\.(zip|tar|tgz|gz)$/i.test(it.dest)){
+        const exBtn=document.createElement("button");exBtn.className="btn";exBtn.style.cssText="padding:3px 9px;font-size:11px";exBtn.textContent="📦 Extract";
+        exBtn.onclick=async()=>{const dir=it.dest.replace(/\/[^/]+$/,"");await fetch("/api/fs/extract",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({archive:it.dest,dest_dir:dir})});toast("Extracting "+it.name);};
+        acts.appendChild(exBtn);
+      }
+      if(it.status==="done"&&it.dest&&/\.pkg$/i.test(it.dest)){
+        const inBtn=document.createElement("button");inBtn.className="btn";inBtn.style.cssText="padding:3px 9px;font-size:11px";inBtn.textContent="⚡ Install";
+        inBtn.onclick=async()=>{await fetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:it.dest})});toast("Installing "+it.name);};
+        acts.appendChild(inBtn);
+      }
+      if(it.status==="done"&&it.dest){
+        const fdBtn=document.createElement("button");fdBtn.className="btn sec";fdBtn.style.cssText="padding:3px 9px;font-size:11px";fdBtn.textContent="📂 Folder";
+        fdBtn.onclick=()=>{const dir=it.dest.replace(/\/[^/]+$/,"");brFs=false;document.body.classList.remove("br-fullscreen");if(document.fullscreenElement)document.exitFullscreen?.();brRender();document.querySelector('[data-tab="fm"]')?.click();if(typeof fmLoad==="function")fmLoad(0,dir);};
+        acts.appendChild(fdBtn);
+      }
+      const rmBtn=document.createElement("button");rmBtn.className="btn sec";rmBtn.style.cssText="padding:3px 9px;font-size:11px";rmBtn.textContent="✕";
+      rmBtn.onclick=async()=>{await fetch("/api/dlqueue/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:String(it.id)})});brDlRefresh();};
+      acts.appendChild(rmBtn);
+      row.appendChild(acts);list.appendChild(row);
+    }
+  }catch(_){}
+}
+window.addEventListener("message",ev=>{
+  const d=ev.data;if(!d||typeof d!=="object")return;
+  if(d.type==="mh_nav"&&d.url)brNavigate(d.url);
+  if(d.type==="mh_popup"){if(brCfg.popups){brBlockedTotal++;brRender();toast("🛡️ Blocked popup");}else if(d.url)brNavigate(d.url);}
+});
+$("brGoBtn").onclick=()=>brNavigate($("brUrlInput").value);
+$("brUrlInput").onkeydown=e=>{if(e.key==="Enter")brNavigate($("brUrlInput").value);};
 $("brHomeBtn").onclick=()=>brNavigate("about:home");
 $("brReloadBtn").onclick=()=>brNavigate(brCurTab().url,false);
 $("brBackBtn").onclick=()=>{const t=brCurTab();if(t.idx>0){t.idx--;brNavigate(t.history[t.idx],false);}};
-$("brNewTabBtn").onclick=()=>{const id=brNextId++;brTabs.push({id,title:"Home",url:"about:home",history:["about:home"],idx:0,html:""});brActive=id;brRender();};
-$("brShieldBtn").onclick=()=>{brShields=!brShields;toast("Brave Shields "+(brShields?"ON":"OFF"));brRender();};
+$("brFwdBtn").onclick=()=>{const t=brCurTab();if(t.idx<t.history.length-1){t.idx++;brNavigate(t.history[t.idx],false);}};
+$("brNewTabBtn").onclick=()=>{const id=brNextId++;brTabs.push({id,title:"New Tab",url:"about:home",history:["about:home"],idx:0,html:""});brActive=id;brRender();};
+$("brFsBtn").onclick=()=>{
+  brFs=!brFs;
+  if(brFs)document.documentElement.requestFullscreen?.().catch(()=>{});
+  else if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
+  brRender();
+};
+$("brGrabBtn").onclick=()=>{
+  const cur=brCurTab();
+  const matches=(cur.html||"").match(/https?:\/\/[^\s"'<>]+\.(pkg|zip|7z|rar|tar|gz|elf|bin)(\?[^\s"'<>]*)?/gi)||[];
+  brOpenIdmGrab([...new Set(matches)]);
+};
+$("brIdmCancelBtn").onclick=$("brIdmLaterBtn").onclick=()=>$("brIdmModal").classList.add("hidden");
+$("brIdmStartBtn").onclick=async()=>{
+  const picked=[...document.querySelectorAll(".br-idm-chk:checked")].map(c=>c.value);
+  if(!picked.length)return toast("Select at least one link");
+  brCfg.autoInst=$("brIdmAutoInst").checked;
+  $("brIdmModal").classList.add("hidden");
+  await brEnqueueDownload(picked,$("brIdmDest").value,$("brIdmConn").value);
+};
+$("brDlPauseAllBtn").onclick=async()=>{await fetch("/api/dlqueue/pause_all",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});brDlRefresh();};
+$("brDlResumeAllBtn").onclick=async()=>{await fetch("/api/dlqueue/resume_all",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});brDlRefresh();};
+$("brDlAfterPow").onchange=async()=>{await fetch("/api/system/after_task_power",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:$("brDlAfterPow").value})});toast("After-queue power: "+$("brDlAfterPow").value);};
+$("brShieldBtn").onclick=()=>{brCfg.shields=!brCfg.shields;brSaveCfg();toast("Brave Shields "+(brCfg.shields?"ON":"OFF"));brRender();};
 $("brBmAddBtn").onclick=()=>{const u=$("brUrlInput").value.trim();if(!u)return toast("Enter URL first");const nm=prompt("Bookmark name:",u.replace(/^https?:\/\//,"").split("/")[0]);if(!nm)return;brBookmarks.push({name:nm,url:u});brSaveBm();brRender();};
+$("brDlBtn").onclick=()=>{$("brDlDrawer").classList.toggle("hidden");$("brSetDrawer").classList.add("hidden");brDlRefresh();};
+$("brDlCloseBtn").onclick=()=>$("brDlDrawer").classList.add("hidden");
+$("brDlClearBtn").onclick=async()=>{await fetch("/api/dlqueue/clear",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});brDlRefresh();};
+$("brDlAddBtn").onclick=async()=>{const u=$("brDlUrlIn").value.trim();if(!u)return toast("Paste a URL first");brCfg.autoInst=$("brDlAutoInst").checked;await brEnqueueDownload(u);$("brDlUrlIn").value="";};
+$("brSetBtn").onclick=()=>{
+  $("brSetSearch").value=brCfg.search;$("brSetDest").value=brCfg.dest;$("brSetShields").checked=brCfg.shields;
+  $("brSetPopups").checked=brCfg.popups;$("brSetAutoInst").checked=brCfg.autoInst;$("brSetAutoExt").checked=brCfg.autoExt;
+  $("brSetCustomAds").value=brCfg.customAds||"";
+  $("brSetDrawer").classList.toggle("hidden");$("brDlDrawer").classList.add("hidden");
+};
+$("brSetCloseBtn").onclick=()=>$("brSetDrawer").classList.add("hidden");
+$("brSetSaveBtn").onclick=()=>{
+  brCfg={search:$("brSetSearch").value,dest:$("brSetDest").value,shields:$("brSetShields").checked,popups:$("brSetPopups").checked,autoInst:$("brSetAutoInst").checked,autoExt:$("brSetAutoExt").checked,customAds:$("brSetCustomAds").value.trim()};
+  $("brDlDestSel").value=brCfg.dest;$("brDlAutoInst").checked=brCfg.autoInst;
+  brSaveCfg();$("brSetDrawer").classList.add("hidden");toast("Browser settings saved");brRender();
+};
+$("brSetClearDataBtn").onclick=()=>{brHistory=[];localStorage.removeItem("mh_br_hist");brBlockedTotal=0;brSyncProfile();toast("Browser cache, cookies & history cleared");brRender();};
+$("brSetResetBmBtn").onclick=()=>{brBookmarks=[...brDefBm];brSaveBm();brRender();toast("Bookmarks reset");};
+if(!brDlPoll)brDlPoll=setInterval(()=>{if(!$("tab-browser").classList.contains("hidden"))brDlRefresh();},2000);
 
 /* ---- Console Bridge (PS4 <-> PS5 Network File Sharing) ---- */
 let bridgePeerIp="";

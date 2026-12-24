@@ -1,6 +1,8 @@
 #include "dl_queue.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <pthread.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -16,6 +18,7 @@ const char *dl_status_name(DlStatus st) {
   case DlStatus::Done: return "done";
   case DlStatus::Error: return "error";
   case DlStatus::Cancelled: return "cancelled";
+  case DlStatus::Paused: return "paused";
   }
   return "queued";
 }
@@ -52,7 +55,7 @@ template <typename Fn> bool DlQueue::update_item(uint64_t id, Fn &&fn) {
 
 uint64_t DlQueue::enqueue(const std::string &url, const std::string &name,
                           const std::string &dest, bool auto_install,
-                          bool delete_after) {
+                          bool delete_after, uint8_t connections) {
   std::lock_guard<std::mutex> lock(mu_);
   DlQueueItem item;
   item.id = next_id_++;
@@ -62,10 +65,68 @@ uint64_t DlQueue::enqueue(const std::string &url, const std::string &name,
   item.status = DlStatus::Queued;
   item.auto_install = auto_install;
   item.delete_after = delete_after;
+  item.connections = connections > 0 ? connections : 8;
   const uint64_t id = item.id;
   items_.push_back(std::move(item));
   ensure_worker_locked();
   return id;
+}
+
+bool DlQueue::pause(uint64_t id) {
+  return update_item(id, [](DlQueueItem &it) {
+    if (it.status == DlStatus::Queued) {
+      it.status = DlStatus::Paused;
+      it.speed_bps = 0;
+    } else if (it.status == DlStatus::Downloading) {
+      it.pause_requested = true;
+    }
+  });
+}
+
+bool DlQueue::resume(uint64_t id) {
+  std::lock_guard<std::mutex> lock(mu_);
+  for (auto &it : items_) {
+    if (it.id == id) {
+      if (it.status == DlStatus::Paused || it.status == DlStatus::Error) {
+        it.pause_requested = false;
+        it.cancel_requested = false;
+        it.error.clear();
+        it.status = DlStatus::Queued;
+        ensure_worker_locked();
+        return true;
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
+void DlQueue::pause_all() {
+  std::lock_guard<std::mutex> lock(mu_);
+  for (auto &it : items_) {
+    if (it.status == DlStatus::Queued) {
+      it.status = DlStatus::Paused;
+      it.speed_bps = 0;
+    } else if (it.status == DlStatus::Downloading) {
+      it.pause_requested = true;
+    }
+  }
+}
+
+void DlQueue::resume_all() {
+  std::lock_guard<std::mutex> lock(mu_);
+  bool any = false;
+  for (auto &it : items_) {
+    if (it.status == DlStatus::Paused || it.status == DlStatus::Error) {
+      it.pause_requested = false;
+      it.cancel_requested = false;
+      it.error.clear();
+      it.status = DlStatus::Queued;
+      any = true;
+    }
+  }
+  if (any)
+    ensure_worker_locked();
 }
 
 bool DlQueue::cancel(uint64_t id) {
@@ -127,29 +188,73 @@ bool DlQueue::process_next_sync() {
   if (!hooks_.stage_dir.empty())
     (void)::mkdir(hooks_.stage_dir.c_str(), 0777);
 
+  const std::string part_path = cur.dest + ".part";
+  const auto start_tp = std::chrono::steady_clock::now();
   std::string err;
-  const bool ok =
-      hooks_.download ? hooks_.download(cur.url, cur.dest, err) : false;
+  bool ok = false;
+  if (hooks_.download_ex) {
+    auto should_stop = [this, id = cur.id]() -> bool {
+      std::lock_guard<std::mutex> lock(mu_);
+      for (const auto &it : items_) {
+        if (it.id == id)
+          return it.cancel_requested || it.pause_requested || stop_requested_;
+      }
+      return true;
+    };
+    auto on_prog = [this, id = cur.id, start_tp](uint64_t done, uint64_t total) {
+      const auto now = std::chrono::steady_clock::now();
+      const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          now - start_tp)
+                          .count();
+      const uint64_t spd = ms > 200 ? (done * 1000ULL) / static_cast<uint64_t>(ms) : 0;
+      (void)update_item(id, [&](DlQueueItem &it) {
+        it.bytes_done = done;
+        if (total > 0)
+          it.total_bytes = total;
+        it.speed_bps = spd;
+      });
+    };
+    ok = hooks_.download_ex(cur.url, part_path, should_stop, on_prog, err);
+    if (ok && ::rename(part_path.c_str(), cur.dest.c_str()) != 0) {
+      ok = false;
+      err = "Failed finalizing downloaded file";
+    }
+  } else if (hooks_.download) {
+    ok = hooks_.download(cur.url, cur.dest, err);
+  }
 
   bool was_cancelled = false;
+  bool was_paused = false;
   (void)update_item(cur.id, [&](const DlQueueItem &it) {
     was_cancelled = it.cancel_requested;
+    was_paused = it.pause_requested;
   });
   if (was_cancelled) {
+    (void)::unlink(part_path.c_str());
     (void)::unlink(cur.dest.c_str());
     (void)update_item(cur.id, [](DlQueueItem &it) {
       it.status = DlStatus::Cancelled;
+      it.speed_bps = 0;
+    });
+    return true;
+  }
+  if (was_paused) {
+    (void)update_item(cur.id, [](DlQueueItem &it) {
+      it.status = DlStatus::Paused;
+      it.pause_requested = false;
+      it.speed_bps = 0;
     });
     return true;
   }
   if (!ok) {
-    (void)::unlink(cur.dest.c_str());
     (void)update_item(cur.id, [&](DlQueueItem &it) {
       it.status = DlStatus::Error;
       it.error = err.empty() ? "Download failed" : err;
+      it.speed_bps = 0;
     });
     return true;
   }
+  (void)update_item(cur.id, [](DlQueueItem &it) { it.speed_bps = 0; });
 
   bool installed_ok = true;
   if (cur.auto_install && cur.dest.size() >= 4 &&

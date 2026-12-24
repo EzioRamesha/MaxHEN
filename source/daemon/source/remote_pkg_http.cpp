@@ -1572,6 +1572,151 @@ DlQueue &dl_queue() {
     h.stage_dir = kPkgStageDir;
     h.download = [](const std::string &u, const std::string &d,
                     std::string &e) { return download_http_pkg(u, d, e, false); };
+    h.download_ex = [](const std::string &u, const std::string &part_path,
+                       const std::function<bool()> &should_stop,
+                       const std::function<void(uint64_t, uint64_t)> &on_prog,
+                       std::string &e) -> bool {
+      if (u.rfind("https://", 0) == 0) {
+        auto *hc = max::daemon::gdrive::default_curl_http_client();
+        if (!hc) {
+          e = "HTTPS downloads require libcurl (unavailable in this build)";
+          return false;
+        }
+        max::daemon::gdrive::HttpResponse hresp;
+        if (!hc->download_to_file(u, "", part_path, hresp) ||
+            hresp.status < 200 || hresp.status >= 300) {
+          e = !hresp.error.empty()
+                  ? hresp.error
+                  : ("HTTPS download failed (HTTP " +
+                     std::to_string(hresp.status) + ")");
+          return false;
+        }
+        struct stat st {};
+        if (::stat(part_path.c_str(), &st) == 0 && st.st_size > 0)
+          on_prog(static_cast<uint64_t>(st.st_size),
+                  static_cast<uint64_t>(st.st_size));
+        return true;
+      }
+      if (u.rfind("http://", 0) != 0) {
+        e = "Only http:// and https:// URLs are supported";
+        return false;
+      }
+      const std::string_view rest = std::string_view(u).substr(7);
+      const size_t slash = rest.find('/');
+      const std::string_view hostport =
+          slash == std::string_view::npos ? rest : rest.substr(0, slash);
+      const std::string req_path =
+          slash == std::string_view::npos ? "/" : std::string(rest.substr(slash));
+      const size_t colon = hostport.find(':');
+      const std::string host(
+          colon == std::string_view::npos ? hostport : hostport.substr(0, colon));
+      const std::string port(
+          colon == std::string_view::npos ? "80" : hostport.substr(colon + 1));
+
+      struct stat pst {};
+      uint64_t existing = 0;
+      if (::stat(part_path.c_str(), &pst) == 0 && pst.st_size > 0)
+        existing = static_cast<uint64_t>(pst.st_size);
+
+      if (existing == 0) {
+        // Fresh http:// download: use multi-range parallel fast path when supported.
+        return download_http_pkg(u, part_path, e, false);
+      }
+
+      struct addrinfo hints {};
+      hints.ai_family = AF_INET;
+      hints.ai_socktype = SOCK_STREAM;
+      struct addrinfo *res = nullptr;
+      if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || !res) {
+        e = "DNS/host lookup failed";
+        return false;
+      }
+      const int sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+      if (sock < 0) {
+        freeaddrinfo(res);
+        e = "Socket error";
+        return false;
+      }
+      struct timeval tv {15, 0};
+      (void)setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+      if (connect(sock, res->ai_addr, res->ai_addrlen) != 0) {
+        close(sock);
+        freeaddrinfo(res);
+        e = "Connection failed";
+        return false;
+      }
+      freeaddrinfo(res);
+
+      char req[1536];
+      const int rn = std::snprintf(
+          req, sizeof(req),
+          "GET %s HTTP/1.1\r\nHost: %s\r\nRange: bytes=%llu-\r\nConnection: close\r\n\r\n",
+          req_path.c_str(), host.c_str(),
+          static_cast<unsigned long long>(existing));
+      if (rn <= 0 || send(sock, req, static_cast<size_t>(rn), 0) != rn) {
+        close(sock);
+        e = "Send failed";
+        return false;
+      }
+      std::string hdr;
+      char tmp[4096];
+      size_t body_start = 0;
+      for (;;) {
+        const ssize_t n = recv(sock, tmp, sizeof(tmp), 0);
+        if (n <= 0) break;
+        hdr.append(tmp, static_cast<size_t>(n));
+        const size_t sep = hdr.find("\r\n\r\n");
+        if (sep != std::string::npos) {
+          body_start = sep + 4;
+          break;
+        }
+        if (hdr.size() > 32768) break;
+      }
+      if (body_start == 0) {
+        close(sock);
+        e = "Invalid HTTP response";
+        return false;
+      }
+      int status = 200;
+      const size_t sp = hdr.find(' ');
+      if (sp != std::string::npos) status = std::atoi(hdr.c_str() + sp + 1);
+      if (status != 206 && status != 200) {
+        close(sock);
+        e = "HTTP " + std::to_string(status);
+        return false;
+      }
+      const bool append = (status == 206);
+      const int out_fd = ::open(
+          part_path.c_str(),
+          O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0666);
+      if (out_fd < 0) {
+        close(sock);
+        e = "Cannot open output file";
+        return false;
+      }
+      uint64_t done = append ? existing : 0;
+      if (hdr.size() > body_start) {
+        const size_t rem = hdr.size() - body_start;
+        (void)write(out_fd, hdr.data() + body_start, rem);
+        done += rem;
+      }
+      std::vector<char> bigbuf(256 * 1024);
+      while (!should_stop()) {
+        const ssize_t n = recv(sock, bigbuf.data(), bigbuf.size(), 0);
+        if (n <= 0) break;
+        if (write(out_fd, bigbuf.data(), static_cast<size_t>(n)) != n) {
+          close(out_fd);
+          close(sock);
+          e = "Disk write error";
+          return false;
+        }
+        done += static_cast<uint64_t>(n);
+        on_prog(done, 0);
+      }
+      close(out_fd);
+      close(sock);
+      return !should_stop();
+    };
     h.install_pkg_ex = [](const std::string &p, bool delete_after) {
       const auto res = max::daemon::install_pkg({p, {}, 0, false});
       if (res.status != max::daemon::PkgInstallStatus::Started)
