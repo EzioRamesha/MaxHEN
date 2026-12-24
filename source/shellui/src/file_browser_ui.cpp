@@ -28,6 +28,7 @@
 #include <string>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <thread>
 #include <sys/time.h>
 #include <unistd.h>
 #include <utility>
@@ -619,24 +620,31 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
   }
 
   if (entry.kind == FileKind::Pkg) {
-    std::string detail;
-    const IPC_Ret ipc_rc =
-        IPC_Client::get_instance(false).install_pkg(system_file, false, &detail);
-    if (ipc_rc == IPC_Ret::NO_ERROR) {
-      if (!entry.name.empty())
-        notify("notify.pkg.install_started_fmt", entry.name.c_str());
-      else
-        notify("notify.pkg.install_started");
-      return;
-    }
-    if (detail.rfind("already_installed:", 0) == 0) {
-      max_notify(1, "Already installed: %s", entry.name.c_str());
-      return;
-    }
-
-    auto launch_pkg = [&](const std::string &shellui_file) {
+    const std::string sh_file =
+        target.root.is_usb
+            ? pkg_search_path_shellui_view(system_file)
+            : join_path(join_path(target.root.shellui_path, target.rel_path),
+                        entry.name);
+    const std::string pkg_name = entry.name;
+    // Dispatch off the SceShellUI Mono UI thread so large PKG installs never
+    // block Circle/Back navigation.
+    std::thread([system_file, sh_file, pkg_name]() {
+      std::string detail;
+      const IPC_Ret ipc_rc =
+          IPC_Client::get_instance(false).install_pkg(system_file, false, &detail);
+      if (ipc_rc == IPC_Ret::NO_ERROR) {
+        if (!pkg_name.empty())
+          notify("notify.pkg.install_started_fmt", pkg_name.c_str());
+        else
+          notify("notify.pkg.install_started");
+        return;
+      }
+      if (detail.rfind("already_installed:", 0) == 0) {
+        max_notify(1, "Already installed: %s", pkg_name.c_str());
+        return;
+      }
       const PkgInstallerResult result =
-          install_pkg_file(system_file, shellui_file, entry.name);
+          install_pkg_file(system_file, sh_file, pkg_name);
       if (result.started) {
         if (!result.name.empty())
           notify("notify.pkg.install_started_fmt", result.name.c_str());
@@ -645,18 +653,7 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
       } else {
         notify("notify.pkg.install_failed", result.error_code);
       }
-    };
-
-    if (target.root.is_usb) {
-      // Do not wrap launch_pkg in usb_storage::with_device: its ScopedAccess
-      // calls requestUsbUnmap immediately on return while SceShellCore is still
-      // reading the PKG asynchronously.
-      launch_pkg(pkg_search_path_shellui_view(system_file));
-      return;
-    }
-
-    launch_pkg(join_path(join_path(target.root.shellui_path, target.rel_path),
-                         entry.name));
+    }).detach();
     return;
   }
 

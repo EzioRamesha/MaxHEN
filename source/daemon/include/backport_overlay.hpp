@@ -41,6 +41,9 @@ struct OverlayCreateResult {
 constexpr const char *kOverlaysRoot = "/data/MaxHEN/backports";
 
 OverlayCreateResult create_backport_overlay(const OverlayCreateOptions &opts);
+OverlayCreateResult capture_mounted_backport_overlay(const std::string &title_id,
+                                                   const std::string &target_fw,
+                                                   uint32_t host_fw_ver);
 std::vector<OverlayEntry> list_backport_overlays();
 bool set_backport_overlay_enabled(const std::string &title_id, bool enabled);
 bool delete_backport_overlay(const std::string &title_id);

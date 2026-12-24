@@ -378,6 +378,34 @@ bool inspect_or_patch_impl(uint8_t *buf, size_t len,
     }
   }
 
+  // Raw NID remapping for lower-FW symbol compatibility (e.g. BackPork 6.xx libc.prx).
+  if (target && target->fw_packed > 0) {
+    struct NidRemapRule {
+      uint32_t max_fw;
+      const char *from;
+      const char *to;
+    };
+    static constexpr NidRemapRule kNidRules[] = {
+        {0x0761u, "4h6F1LLbTiw#A#B", "IWIBBdTHit4#A#B"},
+    };
+    for (const auto &rule : kNidRules) {
+      if (target->fw_packed > rule.max_fw)
+        continue;
+      const size_t nlen = std::strlen(rule.from);
+      if (nlen == 0 || nlen != std::strlen(rule.to) || len < nlen)
+        continue;
+      for (size_t pos = 0; pos + nlen <= len;) {
+        if (std::memcmp(buf + pos, rule.from, nlen) == 0) {
+          std::memcpy(buf + pos, rule.to, nlen);
+          modified_out = true;
+          pos += nlen;
+        } else {
+          ++pos;
+        }
+      }
+    }
+  }
+
   return info.has_proc_param || info.has_module_param || info.has_sceversion;
 }
 

@@ -961,6 +961,28 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
                   " (FW " + json_escape(res.entry.target_fw) + ")\"}");
     return;
   });
+  (void)api.register_route("POST", "/api/backport/overlay/capture", [](const HttpRequest &rq) {
+    std::string tid;
+    std::string target_fw = "auto";
+    if (!extract_json_string(rq.body, "title_id", tid)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Missing title_id\"}");
+      return;
+    }
+    (void)extract_json_string(rq.body, "target_fw", target_fw);
+    const auto res = max::daemon::backport_overlay::capture_mounted_backport_overlay(
+        tid, target_fw, detect_prospero_host_fw());
+    if (!res.ok) {
+      send_json(rq.fd, 400,
+                "{\"ok\":false,\"message\":\"" + json_escape(res.error) + "\"}");
+      return;
+    }
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"title_id\":\"" + json_escape(res.entry.title_id) +
+                  "\",\"binaries_patched\":" + std::to_string(res.entry.binaries_patched) +
+                  ",\"message\":\"Captured & backported " + json_escape(res.entry.title_id) +
+                  " (FW " + json_escape(res.entry.target_fw) + ")\"}");
+    return;
+  });
   (void)api.register_route("POST", "/api/backport/overlay/toggle", [](const HttpRequest &rq) {
     std::string tid;
     bool en = true;

@@ -344,6 +344,20 @@ private:
     if (disp.empty())
       disp = "Package";
 
+    const std::string tid = !title_id.empty()
+                                ? title_id
+                                : ((content_id.size() >= 16)
+                                       ? content_id.substr(7, 9)
+                                       : std::string());
+    // Prefer PS5 BGFT background queue first for local PKGs so huge installs
+    // run in the background without blocking Toolbox / WebUI callers.
+    if (!PkgInstaller::is_http_uri(uri) && !content_id.empty() && pkg_size > 0 &&
+        daemon_ps5_bgft_install(
+            {uri, disp, content_id, tid, is_patch, pkg_size, false})) {
+      LOG_INFO("[daemon-pkg] BGFT background install started: %s", uri.c_str());
+      return true;
+    }
+
     static std::mutex s_appinst_mu;
     static uint32_t s_handle = 0;
     static InitFn s_init = nullptr;
@@ -428,18 +442,9 @@ private:
     }
     if (appinst_ok)
       return true;
-    const std::string tid = !title_id.empty()
-                                ? title_id
-                                : ((content_id.size() >= 16)
-                                       ? content_id.substr(7, 9)
-                                       : std::string());
     if (PkgInstaller::is_http_uri(uri)) {
       return daemon_ps5_bgft_install(
           {uri, disp, content_id, tid, is_patch, pkg_size, true});
-    }
-    if (!content_id.empty() && pkg_size > 0) {
-      return daemon_ps5_bgft_install(
-          {uri, disp, content_id, tid, is_patch, pkg_size, false});
     }
     return false;
   }

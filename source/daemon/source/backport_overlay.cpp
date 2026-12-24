@@ -162,6 +162,23 @@ void copy_overlay_dir_recursive(const std::string &src_dir,
   ::closedir(d);
 }
 
+void remove_empty_dirs_recursive(const std::string &dir) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return;
+  while (struct dirent *ent = ::readdir(d)) {
+    if (std::strcmp(ent->d_name, ".") == 0 ||
+        std::strcmp(ent->d_name, "..") == 0)
+      continue;
+    const std::string full = dir + "/" + ent->d_name;
+    struct stat st {};
+    if (::lstat(full.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
+      remove_empty_dirs_recursive(full);
+  }
+  ::closedir(d);
+  (void)::rmdir(dir.c_str());
+}
+
 void remove_dir_recursive(const std::string &dir) {
   DIR *d = ::opendir(dir.c_str());
   if (!d)
@@ -271,6 +288,7 @@ std::string extract_tid_from_param_json(const std::string &raw) {
 struct ActiveMount {
   std::string title_id;
   std::string mountpoint;
+  std::string sandbox_dir;
 };
 
 std::mutex g_mu;
@@ -306,73 +324,110 @@ bool is_mounted_already(const std::string &mp) {
   return false;
 }
 
+std::string find_highest_sandbox_dir(const std::string &tid) {
+  std::string highest;
+  for (int slot = 0; slot < 1000; ++slot) {
+    char sdir[96]{};
+    std::snprintf(sdir, sizeof(sdir), "/mnt/sandbox/%s_%03d", tid.c_str(), slot);
+    struct stat st {};
+    if (::stat(sdir, &st) == 0 && S_ISDIR(st.st_mode))
+      highest = sdir;
+    else
+      break;
+  }
+  return highest;
+}
+
 void try_mount_overlay_for_tid(const std::string &tid) noexcept {
   if (!is_valid_tid(tid))
     return;
   const std::string ov_dir = std::string(kOverlaysRoot) + "/" + tid;
   OverlayEntry meta{};
-  if (!read_overlay_meta(ov_dir, meta) || !meta.enabled)
-    return;
+  const bool has_overlay = read_overlay_meta(ov_dir, meta) && meta.enabled;
 
   std::lock_guard<std::mutex> lock(g_mu);
   // 1. Mount micro-overlay over pfsmnt/<TID>-app0-patch0-union (or -app0)
-  for (const char *sfx : {"-app0-patch0-union", "-app0"}) {
-    const std::string target = std::string("/mnt/sandbox/pfsmnt/") + tid + sfx;
-    struct stat st {};
-    if (::stat(target.c_str(), &st) == 0 && S_ISDIR(st.st_mode) &&
-        !is_mounted_already(target)) {
-      if (unionfs_mount(ov_dir.c_str(), target.c_str())) {
-        g_active_mounts.push_back({tid, target});
-        LOG_INFO("[backport-overlay] Mounted %s -> %s", ov_dir.c_str(),
-                 target.c_str());
+  if (has_overlay) {
+    for (const char *sfx : {"-app0-patch0-union", "-app0-union", "-app0"}) {
+      const std::string target = std::string("/mnt/sandbox/pfsmnt/") + tid + sfx;
+      struct stat st {};
+      if (::stat(target.c_str(), &st) == 0 && S_ISDIR(st.st_mode) &&
+          !is_mounted_already(target)) {
+        if (unionfs_mount(ov_dir.c_str(), target.c_str())) {
+          g_active_mounts.push_back({tid, target, ""});
+          LOG_INFO("[backport-overlay] Mounted %s -> %s", ov_dir.c_str(),
+                   target.c_str());
+        }
+        break;
+      }
+    }
+  }
+
+  // 2. BackPork-style fakelib mount: highest /mnt/sandbox/<TID>_NNN/<rnd>/common/lib
+  const std::string sdir = find_highest_sandbox_dir(tid);
+  if (sdir.empty())
+    return;
+
+  std::string fl_dir;
+  struct stat fl_st {};
+  if (has_overlay && ::stat((ov_dir + "/fakelib").c_str(), &fl_st) == 0 &&
+      S_ISDIR(fl_st.st_mode)) {
+    fl_dir = ov_dir + "/fakelib";
+  } else if (::stat((sdir + "/app0/fakelib").c_str(), &fl_st) == 0 &&
+             S_ISDIR(fl_st.st_mode)) {
+    fl_dir = sdir + "/app0/fakelib";
+  }
+  if (fl_dir.empty())
+    return;
+
+  DIR *d = ::opendir(sdir.c_str());
+  if (!d)
+    return;
+  while (struct dirent *ent = ::readdir(d)) {
+    if (ent->d_name[0] == '.')
+      continue;
+    const std::string clib = sdir + "/" + ent->d_name + "/common/lib";
+    struct stat cst {};
+    if (::stat(clib.c_str(), &cst) == 0 && S_ISDIR(cst.st_mode) &&
+        !is_mounted_already(clib)) {
+      if (unionfs_mount(fl_dir.c_str(), clib.c_str())) {
+        g_active_mounts.push_back({tid, clib, sdir});
+        LOG_INFO("[backport-overlay] Mounted fakelib %s -> %s",
+                 fl_dir.c_str(), clib.c_str());
       }
       break;
     }
   }
-
-  // 2. If fakelib/ exists, mount over sandbox/<TID>_XXX/<rnd>/common/lib
-  const std::string fl_dir = ov_dir + "/fakelib";
-  struct stat fl_st {};
-  if (::stat(fl_dir.c_str(), &fl_st) == 0 && S_ISDIR(fl_st.st_mode)) {
-    for (int slot = 0; slot <= 50; ++slot) {
-      char sdir[96]{};
-      std::snprintf(sdir, sizeof(sdir), "/mnt/sandbox/%s_%03d", tid.c_str(), slot);
-      DIR *d = ::opendir(sdir);
-      if (!d)
-        continue;
-      while (struct dirent *ent = ::readdir(d)) {
-        if (ent->d_name[0] == '.')
-          continue;
-        const std::string clib =
-            std::string(sdir) + "/" + ent->d_name + "/common/lib";
-        struct stat cst {};
-        if (::stat(clib.c_str(), &cst) == 0 && S_ISDIR(cst.st_mode) &&
-            !is_mounted_already(clib)) {
-          if (unionfs_mount(fl_dir.c_str(), clib.c_str())) {
-            g_active_mounts.push_back({tid, clib});
-            LOG_INFO("[backport-overlay] Mounted fakelib %s -> %s",
-                     fl_dir.c_str(), clib.c_str());
-          }
-        }
-      }
-      ::closedir(d);
-    }
-  }
+  ::closedir(d);
 }
 
 void unmount_for_tid(const std::string &tid) noexcept {
-  std::lock_guard<std::mutex> lock(g_mu);
-  for (size_t i = 0; i < g_active_mounts.size();) {
-    if (tid.empty() || g_active_mounts[i].title_id == tid) {
-      if (::unmount(g_active_mounts[i].mountpoint.c_str(), MNT_FORCE) == 0) {
-        LOG_INFO("[backport-overlay] Unmounted %s",
-                 g_active_mounts[i].mountpoint.c_str());
+  std::vector<ActiveMount> to_clean;
+  {
+    std::lock_guard<std::mutex> lock(g_mu);
+    for (size_t i = 0; i < g_active_mounts.size();) {
+      if (tid.empty() || g_active_mounts[i].title_id == tid) {
+        to_clean.push_back(std::move(g_active_mounts[i]));
+        g_active_mounts.erase(g_active_mounts.begin() +
+                              static_cast<ptrdiff_t>(i));
+      } else {
+        ++i;
       }
-      g_active_mounts.erase(g_active_mounts.begin() +
-                            static_cast<ptrdiff_t>(i));
-    } else {
-      ++i;
     }
+  }
+  for (const auto &m : to_clean) {
+    if (!m.sandbox_dir.empty()) {
+      const std::string app0 = m.sandbox_dir + "/app0";
+      struct stat st {};
+      for (int w = 0; w < 10 && ::stat(app0.c_str(), &st) == 0; ++w)
+        ::usleep(200 * 1000);
+    }
+    if (::unmount(m.mountpoint.c_str(), 0) == 0 ||
+        ::unmount(m.mountpoint.c_str(), MNT_FORCE) == 0) {
+      LOG_INFO("[backport-overlay] Unmounted %s", m.mountpoint.c_str());
+    }
+    if (!m.sandbox_dir.empty())
+      remove_empty_dirs_recursive(m.sandbox_dir);
   }
 }
 
@@ -494,6 +549,48 @@ OverlayCreateResult create_backport_overlay(const OverlayCreateOptions &opts) {
   res.ok = true;
   res.entry = entry;
   return res;
+}
+
+OverlayCreateResult capture_mounted_backport_overlay(const std::string &title_id,
+                                                   const std::string &target_fw,
+                                                   uint32_t host_fw_ver) {
+  OverlayCreateResult res{};
+  if (!is_valid_tid(title_id)) {
+    res.error = "Invalid Title ID";
+    return res;
+  }
+  std::string mounted_dir;
+  for (const char *sfx : {"-app0-patch0-union", "-app0-union", "-app0"}) {
+    const std::string cand =
+        std::string("/mnt/sandbox/pfsmnt/") + title_id + sfx;
+    struct stat st {};
+    if (::stat(cand.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+      mounted_dir = cand;
+      break;
+    }
+  }
+  if (mounted_dir.empty()) {
+    for (int slot = 999; slot >= 0; --slot) {
+      char cand[128]{};
+      std::snprintf(cand, sizeof(cand), "/mnt/sandbox/%s_%03d/app0",
+                    title_id.c_str(), slot);
+      struct stat st {};
+      if (::stat(cand, &st) == 0 && S_ISDIR(st.st_mode)) {
+        mounted_dir = cand;
+        break;
+      }
+    }
+  }
+  if (mounted_dir.empty()) {
+    res.error = "Game is not currently mounted in pfsmnt/sandbox; launch it first";
+    return res;
+  }
+  OverlayCreateOptions opts{};
+  opts.source_path = mounted_dir;
+  opts.title_id = title_id;
+  opts.target_fw = target_fw.empty() ? "auto" : target_fw;
+  opts.host_fw_ver = host_fw_ver;
+  return create_backport_overlay(opts);
 }
 
 std::vector<OverlayEntry> list_backport_overlays() {
