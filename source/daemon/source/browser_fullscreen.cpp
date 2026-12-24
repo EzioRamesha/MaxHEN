@@ -90,10 +90,14 @@ void start_boot_browser_fullscreen_if_enabled() {
   (void)max::daemon::spawn_detached_with_stack([] {
     // Wait for SceShellUI startup RNPS reloads and Toolbox injection to finish
     // so NPXS40036/NPXS40003 discovery never collides with pt_syscall.
-    std::this_thread::sleep_for(std::chrono::seconds(18));
+    std::this_thread::sleep_for(std::chrono::seconds(22));
     if (!g_settings.snapshot().browser_fullscreen)
       return;
-    (void)apply_browser_fullscreen(false);
+    const auto st = apply_browser_fullscreen(false);
+    if (!st.ok) {
+      // Do not loop on boot if browser discovery fails on this firmware.
+      (void)update_settings_kv({{"general.browser_fullscreen", "0"}});
+    }
   });
 #endif
 }

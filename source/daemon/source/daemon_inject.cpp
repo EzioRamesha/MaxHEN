@@ -249,6 +249,7 @@ bool toolbox_inject_immediate(pid_t expected_pid = 0) {
   toolbox_wait_kstuff();
   toolbox_wait_immediate_sprx(observed_pid > 1 ? observed_pid
                                                : toolbox_live_pid());
+  usleep(1500 * 1000);
   LOG_INFO("Activating toolbox...");
 
   const max::ToolboxInjectionOutcome outcome = g_toolbox_inject.inject(
