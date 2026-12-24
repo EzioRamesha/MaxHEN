@@ -22,6 +22,7 @@ struct Ps5PkgBuildOptions {
   std::string category_override;    // "", "gd" (Base), "gp" (Patch), "ac" (DLC)
   std::string target_content_id;    // optional targetContentId for Patch (gp)
   std::string required_fw_override; // e.g. "04.00" or "0x04000000"
+  std::string backport_fw;          // e.g. "11.40", "7.61", "auto"
   std::string archive_password;
   std::string stage_dir = "/data/MaxHEN/tmp_pkg_build";
   std::string passcode = "00000000000000000000000000000000"; // 32 chars

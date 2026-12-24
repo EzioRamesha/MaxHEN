@@ -15,8 +15,16 @@
 #include "max_cjson.hpp"
 #include "miniz.h"
 #include "pkg_meta_reader.hpp"
+#include "ps5_backport_engine.hpp"
 #include "ps5_image_reader.hpp"
 #include "ps5_pkg_builder.hpp"
+
+#if !defined(__ORBIS__) && !defined(PS4) && !defined(MAX_HOST_TEST)
+extern "C" {
+struct OrbisKernelSwVersion;
+int sceKernelGetProsperoSystemSwVersion(OrbisKernelSwVersion *) __attribute__((weak));
+}
+#endif
 #include "plugin_manager_runtime.hpp"
 #include "plugin_ui_bridge_server.hpp"
 #include "remote_audio.hpp"
@@ -604,6 +612,21 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_string(rq.body, "category", opts.category_override);
     (void)extract_json_string(rq.body, "target_content_id", opts.target_content_id);
     (void)extract_json_string(rq.body, "required_fw", opts.required_fw_override);
+    (void)extract_json_string(rq.body, "backport_fw", opts.backport_fw);
+    if (opts.backport_fw == "auto") {
+#if !defined(__ORBIS__) && !defined(PS4) && !defined(MAX_HOST_TEST)
+      struct SwV { uint64_t pad; uint32_t ver; uint8_t pad2[20]; } sv{};
+      if (sceKernelGetProsperoSystemSwVersion &&
+          sceKernelGetProsperoSystemSwVersion(reinterpret_cast<OrbisKernelSwVersion *>(&sv)) == 0 &&
+          sv.ver != 0) {
+        char fwbuf[16]{};
+        const uint32_t majmin = (sv.ver >> 16);
+        std::snprintf(fwbuf, sizeof(fwbuf), "%02x.%02x",
+                      (majmin >> 8) & 0xFFu, majmin & 0xFFu);
+        opts.backport_fw = fwbuf;
+      }
+#endif
+    }
     (void)extract_json_string(rq.body, "archive_password", opts.archive_password);
     std::string pc_tmp;
     if (extract_json_string(rq.body, "passcode", pc_tmp) && !pc_tmp.empty())
@@ -740,6 +763,73 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
               std::string("{\"ok\":") + (ok ? "true" : "false") +
                   ",\"extracted\":" + std::to_string(count) +
                   ",\"message\":\"" + json_escape(ok ? ("Extracted " + std::to_string(count) + " sce_sys files") : err) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/backport/inspect", [](const HttpRequest &rq) {
+    std::string dir_path;
+    if (!extract_json_string(rq.body, "path", dir_path) ||
+        !is_safe_abs_path(dir_path)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid game folder path\"}");
+      return;
+    }
+    const auto info = max::daemon::backport::inspect_game_backport(dir_path);
+    if (!info.ok) {
+      send_json(rq.fd, 400,
+                "{\"ok\":false,\"message\":\"" + json_escape(info.error) + "\"}");
+      return;
+    }
+    std::string j = "{\"ok\":true";
+    j += ",\"path\":\"" + json_escape(info.path) + "\"";
+    j += ",\"title_id\":\"" + json_escape(info.title_id) + "\"";
+    j += ",\"content_id\":\"" + json_escape(info.content_id) + "\"";
+    j += ",\"param_req_fw\":\"" + json_escape(info.param_req_fw) + "\"";
+    j += ",\"param_sdk_ver\":\"" + json_escape(info.param_sdk_ver) + "\"";
+    j += std::string(",\"has_fakelib\":") + (info.has_fakelib ? "true" : "false");
+    j += ",\"total_binaries\":" + std::to_string(info.total_binaries);
+    j += ",\"patchable_binaries\":" + std::to_string(info.patchable_binaries);
+    j += ",\"encrypted_binaries\":" + std::to_string(info.encrypted_binaries);
+    j += ",\"max_ps5_sdk\":\"" + max::daemon::backport::format_sdk_hex(info.max_ps5_sdk) + "\"";
+    j += ",\"max_ps4_sdk\":\"" + max::daemon::backport::format_sdk_hex(info.max_ps4_sdk) + "\"";
+    j += ",\"eboot_format\":\"" + json_escape(info.eboot_format) + "\"}";
+    send_json(rq.fd, 200, j);
+    return;
+  });
+  (void)api.register_route("POST", "/api/backport/run", [](const HttpRequest &rq) {
+    max::daemon::backport::BackportRunOptions opts{};
+    if (!extract_json_string(rq.body, "path", opts.game_dir) ||
+        !is_safe_abs_path(opts.game_dir) ||
+        is_protected_resolved_path(opts.game_dir)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid or protected folder path\"}");
+      return;
+    }
+    (void)extract_json_string(rq.body, "target_fw", opts.target_fw);
+    if (opts.target_fw.empty())
+      opts.target_fw = "auto";
+    (void)extract_json_bool(rq.body, "backup", opts.create_backups);
+#if !defined(__ORBIS__) && !defined(PS4) && !defined(MAX_HOST_TEST)
+    struct SwV { uint64_t pad; uint32_t ver; uint8_t pad2[20]; } sv{};
+    if (sceKernelGetProsperoSystemSwVersion &&
+        sceKernelGetProsperoSystemSwVersion(reinterpret_cast<OrbisKernelSwVersion *>(&sv)) == 0) {
+      opts.host_fw_ver = (sv.ver >> 16);
+    }
+#endif
+    const auto res = max::daemon::backport::backport_game_folder(opts);
+    if (!res.ok) {
+      send_json(rq.fd, 400,
+                "{\"ok\":false,\"message\":\"" + json_escape(res.error) + "\"}");
+      return;
+    }
+    std::string j = "{\"ok\":true";
+    j += ",\"target_label\":\"" + json_escape(res.target_label) + "\"";
+    j += ",\"target_ps5_sdk\":\"" + max::daemon::backport::format_sdk_hex(res.target_ps5_sdk) + "\"";
+    j += ",\"binaries_scanned\":" + std::to_string(res.binaries_scanned);
+    j += ",\"binaries_patched\":" + std::to_string(res.binaries_patched);
+    j += ",\"binaries_skipped\":" + std::to_string(res.binaries_skipped);
+    j += ",\"binaries_encrypted\":" + std::to_string(res.binaries_encrypted);
+    j += std::string(",\"param_json_patched\":") + (res.param_json_patched ? "true" : "false");
+    j += ",\"message\":\"Backported " + std::to_string(res.binaries_patched) +
+         " binaries to FW " + json_escape(res.target_label) + "\"}";
+    send_json(rq.fd, 200, j);
     return;
   });
   (void)api.register_route("POST", "/api/pkgs/install_dir", [](const HttpRequest &rq) {

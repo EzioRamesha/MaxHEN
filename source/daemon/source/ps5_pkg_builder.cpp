@@ -5,6 +5,8 @@
  */
 #include "ps5_pkg_builder.hpp"
 
+#include "ps5_backport_engine.hpp"
+
 #include "max_cjson.hpp"
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz.h"
@@ -2628,6 +2630,50 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
 
   if (!validate_inner_name_rules(inner_items, raw_dirs, res.error))
     return res;
+
+  // Optional in-memory PS5 Backport (downgrade param.json + ELF/FSELF SDK).
+  if (!opts.backport_fw.empty()) {
+    max::daemon::backport::BackportTarget bp_tgt{};
+    if (max::daemon::backport::resolve_backport_target(opts.backport_fw, 0,
+                                                       bp_tgt)) {
+      bool pj_mod = false;
+      auto pj_it = meta_map.find(kIdParamJson);
+      if (pj_it != meta_map.end() && !pj_it->second.data.empty()) {
+        if (max::daemon::backport::patch_param_json_bytes(
+                pj_it->second.data, bp_tgt, pj_mod) &&
+            pj_mod) {
+          pj_it->second.size = pj_it->second.data.size();
+        }
+      }
+      for (auto &it : inner_items) {
+        if (!it.is_module || it.size > 128ULL * 1024 * 1024)
+          continue;
+        std::vector<uint8_t> bin;
+        bool loaded = false;
+        if (!it.inline_data.empty()) {
+          bin = it.inline_data;
+          loaded = true;
+        } else if (!it.abs_path.empty()) {
+          loaded = read_file_all(it.abs_path, bin);
+        } else if (it.stream_read) {
+          bin.resize(static_cast<size_t>(it.size));
+          loaded = (it.size == 0) ||
+                   it.stream_read(0, bin.data(), bin.size());
+        }
+        if (loaded) {
+          bool bin_mod = false;
+          if (max::daemon::backport::patch_ps5_binary_sdk(bin, bp_tgt,
+                                                          bin_mod) &&
+              bin_mod) {
+            it.inline_data = std::move(bin);
+            it.abs_path.clear();
+            it.stream_read = nullptr;
+            it.size = it.inline_data.size();
+          }
+        }
+      }
+    }
+  }
 
   // Auto-sign loose unencrypted 64-bit ELFs (\x7FELF) to PS5 FSELF in memory.
   if (opts.auto_sign_elf) {

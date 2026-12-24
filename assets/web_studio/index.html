@@ -903,6 +903,21 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
             <label class="sub">Target Content ID (for Update Patch gp)</label>
             <input id="pbTargetCidInput" aria-label="Target Content ID" autocomplete="off" spellcheck="false" type="text" placeholder="Base game Content ID (e.g. UP9000-PPSA01342_00-...)" style="font-family:monospace;font-size:12px">
           </div>
+          <div style="width:170px;display:flex;flex-direction:column;gap:4px">
+            <label class="sub">Backport Target FW</label>
+            <select id="pbBackportFwSel" aria-label="Backport Target Firmware" style="font-size:12px;padding:7px 9px">
+              <option value="">None (Keep Original SDK)</option>
+              <option value="auto">Auto (This PS5 FW)</option>
+              <option value="04.03">PS5 4.03</option>
+              <option value="05.50">PS5 5.50</option>
+              <option value="06.50">PS5 6.50</option>
+              <option value="07.61">PS5 7.61</option>
+              <option value="08.60">PS5 8.60</option>
+              <option value="09.60">PS5 9.60</option>
+              <option value="10.01">PS5 10.01</option>
+              <option value="11.40">PS5 11.40</option>
+            </select>
+          </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:7px;margin-top:4px;font-size:12px">
           <label class="row" style="justify-content:space-between;cursor:pointer">
@@ -2113,6 +2128,37 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     </div>
   </div>
 </div>
+<div id="bpModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:86;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
+  <div class="card" style="max-width:540px;width:100%;animation:fadeSlideUp .18s ease">
+    <h2><span>🧬 Universal PS5 Backport Engine</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('bpModal').classList.add('hidden')" aria-label="Close modal">✕</button></h2>
+    <div id="bpPathLabel" class="sub" style="font-family:monospace;margin-bottom:10px;word-break:break-all">--</div>
+    <div id="bpInspectBox" class="list" style="padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.6">Scanning game folder...</div>
+    <div class="row" style="gap:10px;margin-bottom:10px">
+      <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+        <label class="sub">Target Firmware</label>
+        <select id="bpTargetFwSel" style="font-size:12px;padding:7px 9px">
+          <option value="auto">Auto (This PS5 FW)</option>
+          <option value="04.03">PS5 4.03</option>
+          <option value="05.50">PS5 5.50</option>
+          <option value="06.50">PS5 6.50</option>
+          <option value="07.61">PS5 7.61</option>
+          <option value="08.60">PS5 8.60</option>
+          <option value="09.60">PS5 9.60</option>
+          <option value="10.01">PS5 10.01</option>
+          <option value="11.40">PS5 11.40</option>
+        </select>
+      </div>
+    </div>
+    <label class="row" style="justify-content:space-between;cursor:pointer;font-size:12px;margin-bottom:12px">
+      <span>💾 Create .bak backup before patching</span>
+      <input type="checkbox" id="bpBackupChk" checked>
+    </label>
+    <div class="row" style="justify-content:flex-end">
+      <button class="btn sec" onclick="$('bpModal').classList.add('hidden')">Close</button>
+      <button class="btn" id="bpRunBtn">🧬 Backport Now</button>
+    </div>
+  </div>
+</div>
 <div id="artModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.78);display:grid;place-items:center;z-index:87;padding:18px" onclick="if(event.target===this)this.classList.add('hidden')">
   <div class="card" style="max-width:400px;width:100%">
     <h2><span id="artTitle">🎨 Game Art</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('artModal').classList.add('hidden')" aria-label="Close modal">✕</button></h2>
@@ -2962,6 +3008,7 @@ function fmRender(p){
     }
     if(e.dir&&!isNtfsPath(full)){
       items.push({label:"🛠️ Open in PKG Maker",fn:()=>openPkgBuildModal(full)});
+      items.push({label:"🧬 Backport Game",fn:()=>openBackportModal(full)});
       items.push({label:"🎮 Install Game Folder",fn:async()=>{
         if(!confirm("Install PS5 game folder "+e.name+"?"))return;
         const r=await fetch("/api/pkgs/install_dir",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:full})});
@@ -4171,6 +4218,7 @@ function openPkgBuildModal(srcPath){
   if($("pbCategorySel"))$("pbCategorySel").value="";
   if($("pbReqFwInput"))$("pbReqFwInput").value="";
   if($("pbTargetCidInput"))$("pbTargetCidInput").value="";
+  if($("pbBackportFwSel"))$("pbBackportFwSel").value="";
   $("pbArchPassInput").value="";
   $("pbArchPassRow").classList.add("hidden");
   $("pbInfoCard").classList.add("hidden");
@@ -4197,6 +4245,7 @@ function pbCollectOpts(){
     category:$("pbCategorySel")?$("pbCategorySel").value:"",
     required_fw:$("pbReqFwInput")?$("pbReqFwInput").value.trim():"",
     target_content_id:$("pbTargetCidInput")?$("pbTargetCidInput").value.trim():"",
+    backport_fw:$("pbBackportFwSel")?$("pbBackportFwSel").value:"",
     passcode:$("pbPassInput").value.trim(),
     archive_password:$("pbArchPassInput").value,
     auto_sign_elf:$("pbAutoSign").checked,
@@ -4292,6 +4341,36 @@ async function pkgPreview(p){
     row.appendChild(db);el.appendChild(row);
   }
   $("pkgModal").classList.remove("hidden");
+}
+let bpCurrentDir="";
+async function openBackportModal(dirPath){
+  bpCurrentDir=dirPath||"";
+  $("bpPathLabel").textContent=bpCurrentDir;
+  $("bpInspectBox").textContent="Scanning eboot.bin, .prx/.sprx, and param.json...";
+  $("bpRunBtn").disabled=true;
+  $("bpModal").classList.remove("hidden");
+  try{
+    const r=await fetch("/api/backport/inspect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:bpCurrentDir})});
+    const d=await r.json();
+    if(!r.ok||!d.ok){$("bpInspectBox").textContent="Inspect failed: "+(d.message||"error");return;}
+    $("bpInspectBox").innerHTML=`<b>Title ID:</b> ${escHtml(d.title_id||"--")} • <b>eboot:</b> ${escHtml(d.eboot_format||"--")}<br><b>param.json Req FW:</b> ${escHtml(d.param_req_fw||"--")} • <b>Max PS5 SDK:</b> ${escHtml(d.max_ps5_sdk||"--")}<br><b>Binaries:</b> ${d.total_binaries||0} total • ${d.patchable_binaries||0} patchable • ${d.encrypted_binaries||0} encrypted SELF${d.has_fakelib?" • <b>fakelib/ present</b>":""}`;
+    $("bpRunBtn").disabled=false;
+  }catch(e){$("bpInspectBox").textContent="Inspect error: "+e.message;}
+}
+if($("bpRunBtn")){
+  $("bpRunBtn").onclick=async()=>{
+    if(!bpCurrentDir)return;
+    const btn=$("bpRunBtn");
+    btn.disabled=true;btn.textContent="Backporting...";
+    try{
+      const r=await fetch("/api/backport/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:bpCurrentDir,target_fw:$("bpTargetFwSel").value,backup:$("bpBackupChk").checked})});
+      const d=await r.json();
+      if(!r.ok||!d.ok){toast("Backport failed: "+(d.message||"error"),true);return;}
+      toast(d.message||"Backport complete");
+      openBackportModal(bpCurrentDir);
+    }catch(e){toast("Backport error: "+e.message,true);}
+    finally{btn.disabled=false;btn.textContent="🧬 Backport Now";}
+  };
 }
 </script>
 <script>
