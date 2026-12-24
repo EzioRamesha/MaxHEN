@@ -27,6 +27,29 @@ struct OrbisKernelSwVersion;
 int sceKernelGetProsperoSystemSwVersion(OrbisKernelSwVersion *) __attribute__((weak));
 }
 #endif
+
+namespace {
+uint32_t detect_prospero_host_fw() {
+#if !defined(__ORBIS__) && !defined(PS4) && !defined(MAX_HOST_TEST)
+  struct ProsperoSwVersion {
+    uint64_t pad0;
+    char version_str[0x1C];
+    uint32_t version;
+    uint64_t pad1;
+    uint8_t extra[16];
+  } sv{};
+  static_assert(offsetof(ProsperoSwVersion, version) == 36, "version offset");
+  static_assert(sizeof(ProsperoSwVersion) >= 48, "ProsperoSwVersion size");
+  if (sceKernelGetProsperoSystemSwVersion &&
+      sceKernelGetProsperoSystemSwVersion(
+          reinterpret_cast<OrbisKernelSwVersion *>(&sv)) == 0 &&
+      sv.version != 0) {
+    return (sv.version >> 16);
+  }
+#endif
+  return 0;
+}
+} // namespace
 #include "plugin_manager_runtime.hpp"
 #include "plugin_ui_bridge_server.hpp"
 #include "remote_audio.hpp"
@@ -52,6 +75,7 @@ int sceKernelGetProsperoSystemSwVersion(OrbisKernelSwVersion *) __attribute__((w
 #include <cctype>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -616,18 +640,13 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_string(rq.body, "required_fw", opts.required_fw_override);
     (void)extract_json_string(rq.body, "backport_fw", opts.backport_fw);
     if (opts.backport_fw == "auto") {
-#if !defined(__ORBIS__) && !defined(PS4) && !defined(MAX_HOST_TEST)
-      struct SwV { uint64_t pad; uint32_t ver; uint8_t pad2[20]; } sv{};
-      if (sceKernelGetProsperoSystemSwVersion &&
-          sceKernelGetProsperoSystemSwVersion(reinterpret_cast<OrbisKernelSwVersion *>(&sv)) == 0 &&
-          sv.ver != 0) {
+      const uint32_t majmin = detect_prospero_host_fw();
+      if (majmin != 0) {
         char fwbuf[16]{};
-        const uint32_t majmin = (sv.ver >> 16);
         std::snprintf(fwbuf, sizeof(fwbuf), "%02x.%02x",
                       (majmin >> 8) & 0xFFu, majmin & 0xFFu);
         opts.backport_fw = fwbuf;
       }
-#endif
     }
     (void)extract_json_string(rq.body, "archive_password", opts.archive_password);
     std::string pc_tmp;
@@ -808,13 +827,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     if (opts.target_fw.empty())
       opts.target_fw = "auto";
     (void)extract_json_bool(rq.body, "backup", opts.create_backups);
-#if !defined(__ORBIS__) && !defined(PS4) && !defined(MAX_HOST_TEST)
-    struct SwV { uint64_t pad; uint32_t ver; uint8_t pad2[20]; } sv{};
-    if (sceKernelGetProsperoSystemSwVersion &&
-        sceKernelGetProsperoSystemSwVersion(reinterpret_cast<OrbisKernelSwVersion *>(&sv)) == 0) {
-      opts.host_fw_ver = (sv.ver >> 16);
-    }
-#endif
+    opts.host_fw_ver = detect_prospero_host_fw();
     const auto res = max::daemon::backport::backport_game_folder(opts);
     if (!res.ok) {
       send_json(rq.fd, 400,
@@ -934,13 +947,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_string(rq.body, "target_fw", opts.target_fw);
     if (opts.target_fw.empty())
       opts.target_fw = "auto";
-#if !defined(__ORBIS__) && !defined(PS4) && !defined(MAX_HOST_TEST)
-    struct SwV { uint64_t pad; uint32_t ver; uint8_t pad2[20]; } sv{};
-    if (sceKernelGetProsperoSystemSwVersion &&
-        sceKernelGetProsperoSystemSwVersion(reinterpret_cast<OrbisKernelSwVersion *>(&sv)) == 0) {
-      opts.host_fw_ver = (sv.ver >> 16);
-    }
-#endif
+    opts.host_fw_ver = detect_prospero_host_fw();
     const auto res = max::daemon::backport_overlay::create_backport_overlay(opts);
     if (!res.ok) {
       send_json(rq.fd, 400,
