@@ -75,6 +75,14 @@ CURL *create_curl_handle(const std::string &url, long timeout_sec,
   curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout_sec);
   curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
   curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 8L);
+  curl_easy_setopt(curl, CURLOPT_AUTOREFERER, 1L);
+  curl_easy_setopt(curl, CURLOPT_USERAGENT,
+                   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                   "AppleWebKit/537.36 (KHTML, like Gecko) "
+                   "Chrome/131.0.0.0 Safari/537.36");
+  curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+  curl_easy_setopt(curl, CURLOPT_COOKIEFILE, "/data/MaxHEN/tmp/browser_cookies.txt");
+  curl_easy_setopt(curl, CURLOPT_COOKIEJAR, "/data/MaxHEN/tmp/browser_cookies.txt");
   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
   struct curl_blob ca_blob {};

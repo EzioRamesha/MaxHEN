@@ -6682,7 +6682,7 @@ async function brNavigate(raw,pushHist=true){
   try{
     const r=await fetch("/api/browser/fetch",{method:"POST",signal:brNavCtrl.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({url,shields:brCfg.shields,block_popups:brCfg.popups,custom_rules:brCfg.customAds})});
     const d=await r.json();
-    if(!d.ok){t.html='<body style="font-family:system-ui;background:#0b1120;color:#f87171;padding:24px"><h3>Failed to load</h3><p>'+escHtml(d.message||"Error")+'</p></body>';brRender();return;}
+    if(!d.ok){const msg=String(d.message||"Error");t.html='<body style="font-family:system-ui;background:#0b1120;color:#f87171;padding:24px"><h3>Failed to load</h3><p>'+escHtml(msg)+'</p>'+(msg.includes("403")?'<p style="color:#94a3b8;font-size:13px">This site blocked proxy access (Cloudflare/WAF). You can open it directly in your browser:</p><a href="'+escHtml(url)+'" target="_blank" rel="noopener" style="display:inline-block;padding:8px 14px;background:#3b82f6;color:#fff;border-radius:8px;text-decoration:none;font-size:13px">Open Directly in New Tab ↗</a>':'')+'</body>';brRender();return;}
     brBlockedTotal+=(d.blocked_count||0);t.html=d.html||"";brRender();
   }catch(e){
     if(e.name!=="AbortError"){t.html='<body style="font-family:system-ui;background:#0b1120;color:#f87171;padding:24px"><h3>Request failed or timed out</h3><p>'+escHtml(e.message||"Network error")+'</p></body>';brRender();}
