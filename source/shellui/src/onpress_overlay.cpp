@@ -20,10 +20,13 @@ void rebuild_overlay_bar() {
   RemoveGameWidget(REMOVE_ALL_OVERLAYS);
   apply_overlay_layout();
   const ShelluiOverlaySnapshot snap = shellui_overlay_snapshot();
+  bool ok = true;
   if (snap.settings.overlay_enabled) {
-    (void)max::shellui::shellui_create_enabled_overlay_widgets(snap);
+    ok = max::shellui::shellui_create_enabled_overlay_widgets(snap);
   }
-  max::shellui::shellui_overlay_notify_rebuilt(shellui_overlay_snapshot());
+  if (ok) {
+    max::shellui::shellui_overlay_notify_rebuilt(shellui_overlay_snapshot());
+  }
 }
 
 static OnPressResult toggle_overlay_flag(OnPressContext &ctx, bool &flag) {

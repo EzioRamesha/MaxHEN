@@ -146,17 +146,15 @@ int OnPress_Hook(MonoObject *Instance, MonoObject *element, MonoObject *e) {
 
   if (result == OnPressResult::Consumed) {
     // Fully owned by MaxHEN (dynamic XML). Skip stock SettingPage.OnPressed.
-    if (!ctx.dirty || settings_commit(ctx.baseline, ctx.pending)) {
-      if (ctx.rebuild_overlay)
-        rebuild_overlay_bar();
-    }
+    // Overlay rebuilds are deferred to OnRender_Hook via settings_commit
+    // generation bump so we never mutate Game scene widgets mid-OnPressed.
+    if (ctx.dirty)
+      (void)settings_commit(ctx.baseline, ctx.pending);
     return 0;
   }
   if (result == OnPressResult::Handled) {
-    if (!ctx.dirty || settings_commit(ctx.baseline, ctx.pending)) {
-      if (ctx.rebuild_overlay)
-        rebuild_overlay_bar();
-    }
+    if (ctx.dirty)
+      (void)settings_commit(ctx.baseline, ctx.pending);
   }
 
   // Handled augments stock value/navigation behavior. EarlyReturn and NotMine

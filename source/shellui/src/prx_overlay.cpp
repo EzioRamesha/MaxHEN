@@ -577,6 +577,7 @@ void shellui_overlay_set_suspended(bool suspended) {
     shellui_overlay_bar_cache().teardown(ops);
     g_overlay.cpu_sampler.reset();
     g_overlay.has_built_cfg = false;
+    g_overlay.last_gen = 0;
     g_overlay.frames_until_update = 0;
     g_overlay.frames_until_fps = 0;
   }

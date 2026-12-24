@@ -264,8 +264,11 @@ void remove_orphan_by_name(MonoObject *root, const char *name) {
     return;
   MonoClass *widgetClass =
       mono_class_from_name(pui, "Sce.PlayStation.PUI.UI2", "Widget");
+  MonoString *name_str = mono_string_new(dom, name);
+  if (!widgetClass || !name_str)
+    return;
   MonoObject *child = Invoke<MonoObject *>(
-      pui, widgetClass, root, "FindWidgetByName", mono_string_new(dom, name));
+      pui, widgetClass, root, "FindWidgetByName", name_str);
   if (child)
     g_overlay_mono_ops.remove_from_parent(child);
 }
@@ -422,10 +425,13 @@ bool create_configs_on_root(MonoObject *root,
     const float text_b = config.bold
                              ? (static_cast<float>(snap.settings.overlay_label_b) / 255.0f)
                              : (static_cast<float>(snap.settings.overlay_value_b) / 255.0f);
-    MonoObject *label =
-        CreateLabel(config.id, 0.0f, snap.layout.label_margin_top, config.text,
-                    bar_font, config.bold, kAlignTop, text_r, text_g,
-                    text_b, config.a);
+    MonoObject *lbl_font = CreateUIFont(
+        max::overlay_font_pt(snap.settings.overlay_font_size), kFontStyle,
+        kFontWeight);
+    MonoObject *label = CreateLabel(
+        config.id, 0.0f, snap.layout.label_margin_top, config.text,
+        lbl_font ? lbl_font : bar_font, config.bold, kAlignTop, text_r, text_g,
+        text_b, config.a);
     if (!label) {
       g_overlay_mono_ops.remove_from_parent(cell);
       created_all = false;

@@ -16,6 +16,7 @@ along with this program; see the file COPYING. If not, see
 
 #include <max/log.h>
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <string.h>
@@ -80,16 +81,16 @@ pt_resolve(pid_t pid, const char* nid) {
 }
 
 
-static pid_t g_cached_syscall_pid = -1;
-static intptr_t g_cached_syscall_addr = 0;
+static _Atomic pid_t g_cached_syscall_pid = -1;
+static _Atomic intptr_t g_cached_syscall_addr = 0;
 
 int
 pt_attach(pid_t pid) {
   int status = 0;
   pid_t wrc = -1;
 
-  g_cached_syscall_pid = -1;
-  g_cached_syscall_addr = 0;
+  atomic_store_explicit(&g_cached_syscall_pid, -1, memory_order_relaxed);
+  atomic_store_explicit(&g_cached_syscall_addr, 0, memory_order_relaxed);
 
   if (sys_ptrace(PT_ATTACH, pid, 0, 0) == -1) {
     return -1;
@@ -119,9 +120,9 @@ pt_attach(pid_t pid) {
 
 int
 pt_detach(pid_t pid, int sig) {
-  if (pid == g_cached_syscall_pid) {
-    g_cached_syscall_pid = -1;
-    g_cached_syscall_addr = 0;
+  if (pid == atomic_load_explicit(&g_cached_syscall_pid, memory_order_relaxed)) {
+    atomic_store_explicit(&g_cached_syscall_pid, -1, memory_order_relaxed);
+    atomic_store_explicit(&g_cached_syscall_addr, 0, memory_order_relaxed);
   }
   if(sys_ptrace(PT_DETACH, pid, 0, sig) == -1) {
     return -1;
@@ -385,6 +386,10 @@ pt_call2(pid_t pid, intptr_t addr, ...)
    * waiters while the original thread is being repurposed as the stager.
    */
   if (pt_continue(pid, 0) != 0) {
+    if (have_fpreg) {
+      (void)pt_setfpregs(pid, &bak_fpreg);
+    }
+    (void)pt_setregs(pid, &bak_reg);
     return -1;
   }
 
@@ -451,12 +456,15 @@ pt_call2(pid_t pid, intptr_t addr, ...)
 
 long
 pt_syscall(pid_t pid, int sysno, ...) {
-  intptr_t addr = (pid == g_cached_syscall_pid) ? g_cached_syscall_addr : 0;
+  intptr_t addr =
+      (pid == atomic_load_explicit(&g_cached_syscall_pid, memory_order_acquire))
+          ? atomic_load_explicit(&g_cached_syscall_addr, memory_order_acquire)
+          : 0;
   if (!addr) {
     addr = pt_resolve(pid, "HoLVWNanBBc");
     if (addr) {
-      g_cached_syscall_pid = pid;
-      g_cached_syscall_addr = addr;
+      atomic_store_explicit(&g_cached_syscall_addr, addr, memory_order_release);
+      atomic_store_explicit(&g_cached_syscall_pid, pid, memory_order_release);
     }
   }
   struct reg jmp_reg;

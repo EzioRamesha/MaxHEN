@@ -1639,6 +1639,11 @@ DlQueue &dl_queue() {
       }
       struct timeval tv {15, 0};
       (void)setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+      (void)setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+#ifdef SO_NOSIGPIPE
+      int one = 1;
+      (void)setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
       if (connect(sock, res->ai_addr, res->ai_addrlen) != 0) {
         close(sock);
         freeaddrinfo(res);
@@ -1991,6 +1996,7 @@ void *server_loop(void *) {
     pthread_t sth{};
     pthread_attr_t attr{};
     pthread_attr_init(&attr);
+    (void)pthread_attr_setstacksize(&attr, 2u * 1024u * 1024u);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     auto bg = [](void *) -> void * {
       (void)max::daemon::game_profiles::sync_all_save_vault();
