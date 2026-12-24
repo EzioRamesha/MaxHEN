@@ -215,6 +215,7 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/fs_store.cpp \
 	$(REPO_ROOT)/source/daemon/source/ps5_pkg_crypto.cpp \
 	$(REPO_ROOT)/source/daemon/source/ps5_dds_encoder.cpp \
+	$(REPO_ROOT)/source/daemon/source/ps5_backport_engine.cpp \
 	$(REPO_ROOT)/source/daemon/source/ps5_pkg_builder.cpp \
 	$(REPO_ROOT)/source/daemon/source/ps5_image_reader.cpp \
 	$(REPO_ROOT)/source/daemon/source/browser_fullscreen.cpp \
