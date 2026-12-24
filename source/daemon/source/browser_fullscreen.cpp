@@ -3,6 +3,7 @@
  * Built-in PS5 Web Browser Fullscreen controller.
  */
 #include "browser_fullscreen.hpp"
+#include "daemon_ops.hpp"
 #include "globalconf.hpp"
 #include "max_thread.hpp"
 
