@@ -883,6 +883,21 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
             <input id="pbPassInput" aria-label="Passcode" autocomplete="off" spellcheck="false" type="text" value="00000000000000000000000000000000" style="font-family:monospace;font-size:12px">
           </div>
         </div>
+        <div class="row" style="gap:8px">
+          <div style="flex:1;min-width:160px;display:flex;flex-direction:column;gap:4px">
+            <label class="sub">Package Mode</label>
+            <select id="pbCategorySel" aria-label="Package mode" style="font-size:12px;padding:7px 9px">
+              <option value="">Auto from param.json</option>
+              <option value="gd">Base Game (gd)</option>
+              <option value="gp">Update Patch (gp)</option>
+              <option value="ac">DLC / Add-on (ac)</option>
+            </select>
+          </div>
+          <div style="width:150px;display:flex;flex-direction:column;gap:4px">
+            <label class="sub">Min FW Override</label>
+            <input id="pbReqFwInput" aria-label="Minimum firmware override" autocomplete="off" spellcheck="false" type="text" placeholder="Auto (e.g. 04.00)" style="font-family:monospace;font-size:12px">
+          </div>
+        </div>
         <div style="display:flex;flex-direction:column;gap:7px;margin-top:4px;font-size:12px">
           <label class="row" style="justify-content:space-between;cursor:pointer">
             <span>🔏 Auto-sign raw ELFs to PS5 FSELF (recommended)</span>
@@ -902,8 +917,9 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           </label>
         </div>
       </div>
-      <div class="row" style="justify-content:flex-end;gap:8px">
+      <div class="row" style="justify-content:flex-end;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn sec" onclick="openPkgBuildModal('')">Reset</button>
+        <button type="button" class="btn sec" id="pbAddQueueBtn">+ Add to Queue</button>
         <button type="button" class="btn" id="pbStartBtn" style="padding:10px 18px">🛠️ Build PS5 FPKG</button>
       </div>
     </div>
@@ -925,10 +941,25 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div class="card hidden" id="pbProgCard">
         <h2 style="margin-bottom:8px">
           <span id="pbProgTitle">Building PKG…</span>
-          <button class="btn sec hidden" style="padding:5px 10px;font-size:12px" id="pbProgInstallBtn">📦 Install Built PKG</button>
+          <span class="row" style="gap:6px">
+            <button class="btn sec hidden" style="padding:5px 10px;font-size:12px" id="pbVerifyBtn">🔍 Verify PKG</button>
+            <button class="btn sec hidden" style="padding:5px 10px;font-size:12px" id="pbProgInstallBtn">📦 Install Built PKG</button>
+          </span>
         </h2>
         <div class="bar" style="height:8px"><i id="pbProgBar"></i></div>
         <div class="sub" id="pbProgStat">Preparing…</div>
+      </div>
+      <div class="card">
+        <h2 style="margin-bottom:8px">
+          <span>📚 Batch PKG Build Queue <span class="sub" id="pbQueueCount">(0)</span></span>
+          <span class="row" style="gap:6px">
+            <button type="button" class="btn sec" style="padding:5px 10px;font-size:12px" id="pbQueueClearBtn">Clear</button>
+            <button type="button" class="btn" style="padding:5px 11px;font-size:12px" id="pbQueueRunBtn">▶ Run Queue</button>
+          </span>
+        </h2>
+        <div class="list" id="pbQueueList" style="max-height:200px">
+          <div class="sub">Add multiple folders, images, or archives to build them sequentially.</div>
+        </div>
       </div>
     </div>
   </div>
@@ -3175,6 +3206,14 @@ function fmStartTaskPoll(){
               $("pbProgInstallBtn").classList.remove("hidden");
               $("pbProgInstallBtn").onclick=()=>installPkg(builtPath);
             }
+            if($("pbVerifyBtn")){
+              $("pbVerifyBtn").classList.remove("hidden");
+              $("pbVerifyBtn").onclick=async()=>{
+                const vr=await fetch("/api/pkgs/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:builtPath})});
+                const vd=await vr.json();
+                toast(vd.summary||vd.message||(vd.ok?"Verified":"Verification failed"));
+              };
+            }
           }
           if(!t.ok&&t.op==="extract"&&lastExtractReq&&/pass/i.test(t.error||"")){
             openExtractModal(lastExtractReq.path,lastExtractReq.curDir,lastExtractReq.name);
@@ -4122,6 +4161,8 @@ function openPkgBuildModal(srcPath){
   $("pbCidInput").value="";
   $("pbTitleInput").value="";
   $("pbVerInput").value="";
+  if($("pbCategorySel"))$("pbCategorySel").value="";
+  if($("pbReqFwInput"))$("pbReqFwInput").value="";
   $("pbArchPassInput").value="";
   $("pbArchPassRow").classList.add("hidden");
   $("pbInfoCard").classList.add("hidden");
@@ -4137,23 +4178,72 @@ function openPkgBuildModal(srcPath){
 $("pkgBuildOpenBtn").onclick=()=>openPkgBuildModal("");
 $("pbInspectBtn").onclick=inspectPbFolder;
 let lastPkgBuildOut="";
+const pbQueue=[];
+function pbCollectOpts(){
+  return {
+    source_dir:$("pbSrcInput").value.trim(),
+    output_path:$("pbOutInput").value.trim(),
+    content_id:$("pbCidInput").value.trim(),
+    title:$("pbTitleInput").value.trim(),
+    version:$("pbVerInput").value.trim(),
+    category:$("pbCategorySel")?$("pbCategorySel").value:"",
+    required_fw:$("pbReqFwInput")?$("pbReqFwInput").value.trim():"",
+    passcode:$("pbPassInput").value.trim(),
+    archive_password:$("pbArchPassInput").value,
+    auto_sign_elf:$("pbAutoSign").checked,
+    auto_keystone:$("pbAutoKeystone").checked,
+    auto_install:$("pbAutoInst").checked,
+    delete_after_install:$("pbDelAfter").checked
+  };
+}
+function pbRenderQueue(){
+  const el=$("pbQueueList");if(!el)return;
+  if($("pbQueueCount"))$("pbQueueCount").textContent="("+pbQueue.length+")";
+  if(!pbQueue.length){el.innerHTML='<div class="sub">Add multiple folders, images, or archives to build them sequentially.</div>';return;}
+  el.innerHTML="";
+  pbQueue.forEach((q,idx)=>{
+    const row=document.createElement("div");row.className="item";
+    const info=document.createElement("div");
+    info.innerHTML=`<div class="name">${escHtml(q.output_path.split("/").pop())}</div><div class="meta">${escHtml(q.source_dir)} • ${escHtml(q.category||"auto")} • ${escHtml(q.status||"queued")}</div>`;
+    const del=document.createElement("button");del.className="btn sec";del.style.cssText="padding:4px 8px;font-size:11px";del.textContent="✕";
+    del.onclick=()=>{pbQueue.splice(idx,1);pbRenderQueue();};
+    row.appendChild(info);row.appendChild(del);el.appendChild(row);
+  });
+}
+if($("pbAddQueueBtn"))$("pbAddQueueBtn").onclick=()=>{
+  const o=pbCollectOpts();
+  if(!o.source_dir||!o.output_path)return toast("Source and output .pkg path required");
+  pbQueue.push({...o,status:"queued"});pbRenderQueue();toast("Added to PKG build queue");
+};
+if($("pbQueueClearBtn"))$("pbQueueClearBtn").onclick=()=>{pbQueue.length=0;pbRenderQueue();};
+if($("pbQueueRunBtn"))$("pbQueueRunBtn").onclick=async()=>{
+  if(!pbQueue.length)return toast("Build queue is empty");
+  for(const q of pbQueue){
+    if(q.status==="done")continue;
+    q.status="building…";pbRenderQueue();
+    const r=await fetch("/api/pkgs/build",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(q)});
+    const d=await r.json();
+    if(!d.ok){q.status="failed: "+(d.message||"error");pbRenderQueue();return toast(q.status);}
+    lastPkgBuildOut=(q.auto_install&&q.delete_after_install)?"":q.output_path;
+    fmStartTaskPoll();
+    while(true){
+      await new Promise(rs=>setTimeout(rs,1500));
+      try{
+        const st=await(await fetch("/api/fs/task")).json();
+        if(!st.active){q.status=st.error?("failed: "+st.error):"done";break;}
+      }catch(_){break;}
+    }
+    pbRenderQueue();
+  }
+  toast("Batch PKG build queue finished!");
+};
 $("pbStartBtn").onclick=async()=>{
-  const source_dir=$("pbSrcInput").value.trim();
-  const output_path=$("pbOutInput").value.trim();
-  const content_id=$("pbCidInput").value.trim();
-  const title=$("pbTitleInput").value.trim();
-  const version=$("pbVerInput").value.trim();
-  const passcode=$("pbPassInput").value.trim();
-  const auto_sign_elf=$("pbAutoSign").checked;
-  const auto_keystone=$("pbAutoKeystone").checked;
-  const auto_install=$("pbAutoInst").checked;
-  const delete_after_install=$("pbDelAfter").checked;
-  const archive_password=$("pbArchPassInput").value;
-  if(!source_dir||!output_path)return toast("Source folder and output .pkg path required");
-  const r=await fetch("/api/pkgs/build",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_dir,output_path,content_id,title,version,passcode,archive_password,auto_sign_elf,auto_keystone,auto_install,delete_after_install})});
+  const o=pbCollectOpts();
+  if(!o.source_dir||!o.output_path)return toast("Source folder and output .pkg path required");
+  const r=await fetch("/api/pkgs/build",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)});
   const d=await r.json();
   if(!d.ok)return toast(d.message||"Build failed to start");
-  lastPkgBuildOut=(auto_install&&delete_after_install)?"":output_path;
+  lastPkgBuildOut=(o.auto_install&&o.delete_after_install)?"":o.output_path;
   toast("PKG build started!");
   fmStartTaskPoll();
 };

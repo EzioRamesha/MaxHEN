@@ -19,6 +19,8 @@ struct Ps5PkgBuildOptions {
   std::string content_id; // 36 chars (if empty, read from sce_sys/param.json)
   std::string title_override;
   std::string version_override;
+  std::string category_override;    // "", "gd" (Base), "gp" (Patch), "ac" (DLC)
+  std::string required_fw_override; // e.g. "04.00" or "0x04000000"
   std::string archive_password;
   std::string stage_dir = "/data/MaxHEN/tmp_pkg_build";
   std::string passcode = "00000000000000000000000000000000"; // 32 chars
@@ -54,6 +56,8 @@ struct Ps5PkgBuildResult {
   uint64_t package_size = 0;
   uint32_t inner_files = 0;
   uint32_t metadata_entries = 0;
+  bool verified = false;
+  std::string verify_summary;
   std::string error;
 };
 
@@ -77,5 +81,7 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
 Ps5PkgBuildResult build_ps5_fpkg_from_source(
     const Ps5PkgBuildOptions &opts, const Ps5ArchiveExtractFn &extract_archive,
     const Ps5PkgProgressCb &progress, std::atomic<bool> &cancel);
+
+bool verify_ps5_pkg_file(const std::string &pkg_path, std::string &summary_out);
 
 } // namespace max::daemon::ps5_pkg

@@ -2447,6 +2447,35 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
       cJSON_AddStringToObject(en, "titleName", opts.title_override.c_str());
       mutated = true;
     }
+    if (opts.category_override == "gd" || opts.category_override == "gp" ||
+        opts.category_override == "ac") {
+      const int cat_type = (opts.category_override == "gp")
+                               ? 1
+                               : (opts.category_override == "ac" ? 2 : 0);
+      cJSON_DeleteItemFromObjectCaseSensitive(root.get(),
+                                              "applicationCategoryType");
+      cJSON_AddNumberToObject(root.get(), "applicationCategoryType", cat_type);
+      mutated = true;
+    }
+    if (!opts.required_fw_override.empty()) {
+      std::string fw_hex = opts.required_fw_override;
+      if (fw_hex.rfind("0x", 0) != 0 && fw_hex.rfind("0X", 0) != 0) {
+        std::string digits;
+        for (char c : fw_hex) {
+          if (c >= '0' && c <= '9')
+            digits.push_back(c);
+        }
+        if (digits.size() >= 4)
+          fw_hex = "0x" + digits.substr(0, 4) + "0000";
+      }
+      if (fw_hex.rfind("0x", 0) == 0 || fw_hex.rfind("0X", 0) == 0) {
+        cJSON_DeleteItemFromObjectCaseSensitive(
+            root.get(), "requiredSystemSoftwareVersion");
+        cJSON_AddStringToObject(root.get(), "requiredSystemSoftwareVersion",
+                                fw_hex.c_str());
+        mutated = true;
+      }
+    }
     // Hardening from PSVIETHOA-FPKG-Builder ParamJsonPatch:
     // normalize applicationDrmType -> "standard", clear versionFileUri,
     // and strip unknown SDK keys (e.g. flexContent).
@@ -3504,7 +3533,46 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
   res.package_size = cnt_start + cnt_size + archive.size();
   res.inner_files = static_cast<uint32_t>(plan.files.size());
   res.metadata_entries = cnt_count;
+  res.verified = verify_ps5_pkg_file(opts.output_path, res.verify_summary);
   return res;
+}
+
+bool verify_ps5_pkg_file(const std::string &pkg_path, std::string &summary_out) {
+  summary_out.clear();
+  const int fd = ::open(pkg_path.c_str(), O_RDONLY);
+  if (fd < 0) {
+    summary_out = "Cannot open output PKG for verification";
+    return false;
+  }
+  struct stat st {};
+  if (::fstat(fd, &st) != 0 || st.st_size < static_cast<off_t>(kFihSize)) {
+    ::close(fd);
+    summary_out = "PKG file truncated (< header size)";
+    return false;
+  }
+  uint8_t hdr[0x100]{};
+  if (!read_exact_fd(fd, 0, hdr, sizeof(hdr))) {
+    ::close(fd);
+    summary_out = "Failed reading PKG header";
+    return false;
+  }
+  ::close(fd);
+  if (std::memcmp(hdr, "\x7F" "FIH", 4) != 0) {
+    summary_out = "Invalid PS5 FIH magic header";
+    return false;
+  }
+  const uint32_t meta_count = rd_be32(hdr + 0x10);
+  if (meta_count == 0) {
+    summary_out = "PKG metadata entry count is zero";
+    return false;
+  }
+  char msg[160]{};
+  std::snprintf(msg, sizeof(msg),
+                "Verified FIH PKG • %u metadata entries • %.2f MB",
+                static_cast<unsigned>(meta_count),
+                static_cast<double>(st.st_size) / (1024.0 * 1024.0));
+  summary_out = msg;
+  return true;
 }
 
 namespace {

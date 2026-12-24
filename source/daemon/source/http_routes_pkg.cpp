@@ -601,6 +601,8 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_string(rq.body, "content_id", opts.content_id);
     (void)extract_json_string(rq.body, "title", opts.title_override);
     (void)extract_json_string(rq.body, "version", opts.version_override);
+    (void)extract_json_string(rq.body, "category", opts.category_override);
+    (void)extract_json_string(rq.body, "required_fw", opts.required_fw_override);
     (void)extract_json_string(rq.body, "archive_password", opts.archive_password);
     std::string pc_tmp;
     if (extract_json_string(rq.body, "passcode", pc_tmp) && !pc_tmp.empty())
@@ -703,6 +705,20 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     }
     send_json(rq.fd, 200,
               "{\"ok\":true,\"message\":\"PS5 FPKG build started\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/pkgs/verify", [](const HttpRequest &rq) {
+    std::string pkg_path;
+    if (!extract_json_string(rq.body, "path", pkg_path) ||
+        !is_safe_abs_path(pkg_path)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid PKG path\"}");
+      return;
+    }
+    std::string summary;
+    const bool ok = max::daemon::ps5_pkg::verify_ps5_pkg_file(pkg_path, summary);
+    send_json(rq.fd, ok ? 200 : 400,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"summary\":\"" + json_escape(summary) + "\"}");
     return;
   });
   (void)api.register_route("POST", "/api/pkgs/install_dir", [](const HttpRequest &rq) {
