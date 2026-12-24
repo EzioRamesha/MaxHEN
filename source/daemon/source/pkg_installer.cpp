@@ -565,9 +565,11 @@ PkgHeaderInfo PkgInstaller::inspect_pkg_header(const std::string &path) {
   }
   ::close(fd);
 
+  bool is_ps5_wrapped = false;
   if (got == static_cast<ssize_t>(sizeof(hdr)) &&
       (std::memcmp(hdr, "\x7f" "FIH", 4) == 0 ||
        std::memcmp(hdr, "\x7f" "LIH", 4) == 0)) {
+    is_ps5_wrapped = true;
     const size_t off_pos =
         (hdr[1] == 'F') ? 0x58u : 0x30u;
     uint64_t cont_off = 0;
@@ -590,12 +592,14 @@ PkgHeaderInfo PkgInstaller::inspect_pkg_header(const std::string &path) {
     return info;
   }
 
-  uint64_t declared = 0;
-  for (unsigned i = 0x430; i < 0x438; ++i)
-    declared = (declared << 8) | hdr[i];
-  if (declared > 0 && declared != static_cast<uint64_t>(st.st_size)) {
-    info.truncated = true;
-    return info;
+  if (!is_ps5_wrapped) {
+    uint64_t declared = 0;
+    for (unsigned i = 0x430; i < 0x438; ++i)
+      declared = (declared << 8) | hdr[i];
+    if (declared > 0 && declared != static_cast<uint64_t>(st.st_size)) {
+      info.truncated = true;
+      return info;
+    }
   }
   info.pkg_size = static_cast<uint64_t>(st.st_size);
 
