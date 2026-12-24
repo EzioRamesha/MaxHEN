@@ -898,6 +898,12 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
             <input id="pbReqFwInput" aria-label="Minimum firmware override" autocomplete="off" spellcheck="false" type="text" placeholder="Auto (e.g. 04.00)" style="font-family:monospace;font-size:12px">
           </div>
         </div>
+        <div class="row" style="gap:8px">
+          <div style="flex:1;min-width:190px;display:flex;flex-direction:column;gap:4px">
+            <label class="sub">Target Content ID (for Update Patch gp)</label>
+            <input id="pbTargetCidInput" aria-label="Target Content ID" autocomplete="off" spellcheck="false" type="text" placeholder="Base game Content ID (e.g. UP9000-PPSA01342_00-...)" style="font-family:monospace;font-size:12px">
+          </div>
+        </div>
         <div style="display:flex;flex-direction:column;gap:7px;margin-top:4px;font-size:12px">
           <label class="row" style="justify-content:space-between;cursor:pointer">
             <span>🔏 Auto-sign raw ELFs to PS5 FSELF (recommended)</span>
@@ -2101,6 +2107,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     <div id="pkgPrevEntries" class="list" style="max-height:150px;margin-bottom:12px"></div>
     <div class="row" style="justify-content:flex-end">
       <button class="btn sec" onclick="$('pkgModal').classList.add('hidden')">Close</button>
+      <button class="btn sec" id="pkgPrevExtractBtn">📂 Extract Metadata</button>
       <button class="btn sec hidden" id="pkgPrevMountBtn">💿 Mount (ps4mount)</button>
       <button class="btn" id="pkgPrevInstallBtn">📦 Install on PS5</button>
     </div>
@@ -4163,6 +4170,7 @@ function openPkgBuildModal(srcPath){
   $("pbVerInput").value="";
   if($("pbCategorySel"))$("pbCategorySel").value="";
   if($("pbReqFwInput"))$("pbReqFwInput").value="";
+  if($("pbTargetCidInput"))$("pbTargetCidInput").value="";
   $("pbArchPassInput").value="";
   $("pbArchPassRow").classList.add("hidden");
   $("pbInfoCard").classList.add("hidden");
@@ -4188,6 +4196,7 @@ function pbCollectOpts(){
     version:$("pbVerInput").value.trim(),
     category:$("pbCategorySel")?$("pbCategorySel").value:"",
     required_fw:$("pbReqFwInput")?$("pbReqFwInput").value.trim():"",
+    target_content_id:$("pbTargetCidInput")?$("pbTargetCidInput").value.trim():"",
     passcode:$("pbPassInput").value.trim(),
     archive_password:$("pbArchPassInput").value,
     auto_sign_elf:$("pbAutoSign").checked,
@@ -4259,6 +4268,21 @@ async function pkgPreview(p){
   $("pkgPrevMountBtn").classList.toggle("hidden",!window._ps4mActive||!d.title_id);
   $("pkgPrevMountBtn").onclick=async()=>{const rr=await fetch("/api/ps4mount/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({endpoint:"/api/mount?title_id="+encodeURIComponent(d.title_id)})});const dd=await rr.json();toast(dd.msg||dd.message||"Mount requested via ps4mount");};
   $("pkgPrevInstallBtn").onclick=()=>{$("pkgModal").classList.add("hidden");installPkg(p);};
+  if($("pkgPrevExtractBtn")){
+    $("pkgPrevExtractBtn").onclick=async()=>{
+      const btn=$("pkgPrevExtractBtn");
+      const base=p.split("/").pop().replace(/\.pkg$/i,"")||"pkg";
+      const dest="/data/MaxHEN/extracted/"+base;
+      btn.disabled=true;btn.textContent="Extracting...";
+      try{
+        const rr=await fetch("/api/pkgs/extract",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:p,dest_dir:dest})});
+        const dd=await rr.json();
+        if(!rr.ok||!dd.ok){toast("Extract failed: "+(dd.error||"unknown"),true);return;}
+        toast(`Extracted ${dd.extracted||0} sce_sys files to ${dd.dest_dir||dest}`);
+      }catch(e){toast("Extract error: "+e.message,true);}
+      finally{btn.disabled=false;btn.textContent="📂 Extract Metadata";}
+    };
+  }
   const el=$("pkgPrevEntries");el.innerHTML="";
   for(const en of (d.entries||[])){
     const row=document.createElement("div");row.className="item";row.style.padding="6px 10px";

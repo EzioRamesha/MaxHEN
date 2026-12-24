@@ -602,6 +602,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_string(rq.body, "title", opts.title_override);
     (void)extract_json_string(rq.body, "version", opts.version_override);
     (void)extract_json_string(rq.body, "category", opts.category_override);
+    (void)extract_json_string(rq.body, "target_content_id", opts.target_content_id);
     (void)extract_json_string(rq.body, "required_fw", opts.required_fw_override);
     (void)extract_json_string(rq.body, "archive_password", opts.archive_password);
     std::string pc_tmp;
@@ -719,6 +720,26 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     send_json(rq.fd, ok ? 200 : 400,
               std::string("{\"ok\":") + (ok ? "true" : "false") +
                   ",\"summary\":\"" + json_escape(summary) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/pkgs/extract", [](const HttpRequest &rq) {
+    std::string pkg_path;
+    std::string dest_dir;
+    if (!extract_json_string(rq.body, "path", pkg_path) ||
+        !extract_json_string(rq.body, "dest_dir", dest_dir) ||
+        !is_safe_abs_path(pkg_path) || !is_safe_abs_path(dest_dir) ||
+        is_protected_resolved_path(dest_dir)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid path or destination\"}");
+      return;
+    }
+    uint32_t count = 0;
+    std::string err;
+    const bool ok = max::daemon::ps5_pkg::extract_ps5_pkg_metadata(
+        pkg_path, dest_dir, count, err);
+    send_json(rq.fd, ok ? 200 : 500,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"extracted\":" + std::to_string(count) +
+                  ",\"message\":\"" + json_escape(ok ? ("Extracted " + std::to_string(count) + " sce_sys files") : err) + "\"}");
     return;
   });
   (void)api.register_route("POST", "/api/pkgs/install_dir", [](const HttpRequest &rq) {

@@ -2457,6 +2457,12 @@ Ps5PkgBuildResult build_ps5_fpkg(const Ps5PkgBuildOptions &opts,
       cJSON_AddNumberToObject(root.get(), "applicationCategoryType", cat_type);
       mutated = true;
     }
+    if (!opts.target_content_id.empty()) {
+      cJSON_DeleteItemFromObjectCaseSensitive(root.get(), "targetContentId");
+      cJSON_AddStringToObject(root.get(), "targetContentId",
+                              opts.target_content_id.c_str());
+      mutated = true;
+    }
     if (!opts.required_fw_override.empty()) {
       std::string fw_hex = opts.required_fw_override;
       if (fw_hex.rfind("0x", 0) != 0 && fw_hex.rfind("0X", 0) != 0) {
@@ -3575,6 +3581,79 @@ bool verify_ps5_pkg_file(const std::string &pkg_path, std::string &summary_out) 
   return true;
 }
 
+bool extract_ps5_pkg_metadata(const std::string &pkg_path,
+                              const std::string &dest_dir,
+                              uint32_t &extracted_out,
+                              std::string &err_out) {
+  extracted_out = 0;
+  err_out.clear();
+  const int fd = ::open(pkg_path.c_str(), O_RDONLY);
+  if (fd < 0) {
+    err_out = "Cannot open PKG file";
+    return false;
+  }
+  struct stat st {};
+  if (::fstat(fd, &st) != 0 || st.st_size < static_cast<off_t>(kFihSize)) {
+    ::close(fd);
+    err_out = "Invalid or truncated PKG";
+    return false;
+  }
+  uint8_t hdr[0x100]{};
+  if (!read_exact_fd(fd, 0, hdr, sizeof(hdr)) ||
+      std::memcmp(hdr, "\x7F" "FIH", 4) != 0) {
+    ::close(fd);
+    err_out = "Not a PS5 FIH PKG";
+    return false;
+  }
+  const uint32_t meta_count = rd_be32(hdr + 0x10);
+  const uint32_t tbl_off = rd_be32(hdr + 0x18);
+  if (meta_count == 0 || meta_count > 4096 ||
+      static_cast<uint64_t>(tbl_off) + static_cast<uint64_t>(meta_count) * 32ULL >
+          static_cast<uint64_t>(st.st_size)) {
+    ::close(fd);
+    err_out = "Invalid PKG entry table";
+    return false;
+  }
+  std::vector<uint8_t> tbl(static_cast<size_t>(meta_count) * 32u);
+  if (!read_exact_fd(fd, tbl_off, tbl.data(), tbl.size())) {
+    ::close(fd);
+    err_out = "Failed reading PKG entry table";
+    return false;
+  }
+  const std::string sce_dir = dest_dir + "/sce_sys";
+  (void)::mkdir(dest_dir.c_str(), 0777);
+  (void)::mkdir(sce_dir.c_str(), 0777);
+  for (uint32_t i = 0; i < meta_count; ++i) {
+    const uint8_t *row = tbl.data() + i * 32u;
+    const uint32_t id = rd_be32(row);
+    const uint32_t flags1 = rd_be32(row + 8);
+    const uint32_t off = rd_be32(row + 16);
+    const uint32_t sz = rd_be32(row + 20);
+    if ((flags1 & kFlags1Protected) != 0 || sz == 0 ||
+        static_cast<uint64_t>(off) + sz > static_cast<uint64_t>(st.st_size))
+      continue;
+    const std::string name = entry_name_of(id);
+    if (name.empty() || name.find('/') != std::string::npos || name[0] == '.')
+      continue;
+    std::vector<uint8_t> buf(sz);
+    if (!read_exact_fd(fd, off, buf.data(), sz))
+      continue;
+    const std::string outp = sce_dir + "/" + name;
+    const int ofd = ::open(outp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (ofd >= 0) {
+      if (write_exact_fd(ofd, 0, buf.data(), buf.size()))
+        ++extracted_out;
+      ::close(ofd);
+    }
+  }
+  ::close(fd);
+  if (extracted_out == 0) {
+    err_out = "No unencrypted sce_sys metadata entries found";
+    return false;
+  }
+  return true;
+}
+
 namespace {
 
 bool is_archive_file_path(const std::string &path) {
@@ -3735,7 +3814,17 @@ Ps5BuildInspectResult inspect_ps5_build_source(const std::string &src_path,
                            res.temp_free_bytes - 16ULL * 1024 * 1024 >= res.bytes);
       return res;
     }
-    res.error = "Unsupported file (expected .exfat, .ffpkg, .ffpfs, .ffpfsc, or archive)";
+    if (src_path.size() > 4 &&
+        ::strcasecmp(src_path.c_str() + src_path.size() - 4, ".gp5") == 0) {
+      const size_t sl = src_path.find_last_of('/');
+      const std::string parent =
+          (sl == std::string::npos || sl == 0) ? "." : src_path.substr(0, sl);
+      auto sub = inspect_ps5_build_source(parent, out_path, stage_root);
+      if (sub.ok)
+        sub.format = "gp5";
+      return sub;
+    }
+    res.error = "Unsupported file (expected .exfat, .ffpkg, .ffpfs, .ffpfsc, .gp5, or archive)";
     return res;
   }
 
@@ -3812,6 +3901,35 @@ Ps5PkgBuildResult build_ps5_fpkg_from_source(
     return res;
   }
 
+  if (insp.format == "gp5") {
+    Ps5PkgBuildOptions sub = opts;
+    const size_t sl = opts.source_dir.find_last_of('/');
+    sub.source_dir = (sl == std::string::npos || sl == 0)
+                         ? "."
+                         : opts.source_dir.substr(0, sl);
+    std::vector<uint8_t> gp5_bytes;
+    if (read_file_all(opts.source_dir, gp5_bytes)) {
+      const std::string xml(reinterpret_cast<const char *>(gp5_bytes.data()),
+                            gp5_bytes.size());
+      auto grab_attr = [&](const char *attr) -> std::string {
+        const std::string k = std::string(attr) + "=\"";
+        const size_t p = xml.find(k);
+        if (p == std::string::npos)
+          return {};
+        const size_t q = xml.find('"', p + k.size());
+        return (q == std::string::npos) ? std::string{}
+                                        : xml.substr(p + k.size(), q - (p + k.size()));
+      };
+      if (sub.content_id.empty())
+        sub.content_id = grab_attr("content_id");
+      if (sub.passcode == "00000000000000000000000000000000") {
+        const std::string pc = grab_attr("passcode");
+        if (pc.size() == 32)
+          sub.passcode = pc;
+      }
+    }
+    return build_ps5_fpkg(sub, progress, cancel);
+  }
   if (insp.format != "archive")
     return build_ps5_fpkg(opts, progress, cancel);
 
