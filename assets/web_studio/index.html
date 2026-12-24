@@ -2983,6 +2983,7 @@ function fmRender(p){
           const d=await r.json();toast(d.message||(d.ok?"Installing PKG from NTFS…":"Install failed"));
         }});
       }else{
+        items.push({label:"⚡ Create Backport Micro-Overlay",fn:()=>openBackportModal(full)});
         items.push({label:"📦 Install PKG",fn:()=>installPkg(full)});
       }
     }
@@ -4378,8 +4379,8 @@ async function openBackportModal(dirPath){
   $("bpRunBtn").disabled=true;
   $("bpModal").classList.remove("hidden");
   loadBackportOverlays();
-  if(/\.(exfat|ffpkg|ffpfs|ffpfsc)$/i.test(bpCurrentDir)){
-    $("bpInspectBox").textContent="PS5 image selected — click ⚡ Create Micro-Overlay to extract & patch only eboot.bin/.prx/param.json.";
+  if(/\.(exfat|ffpkg|ffpfs|ffpfsc|pkg)$/i.test(bpCurrentDir)){
+    $("bpInspectBox").textContent="PS5 image / PKG selected — click ⚡ Create Micro-Overlay to extract & patch only eboot.bin/.prx/param.json.";
     return;
   }
   try{

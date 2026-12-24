@@ -1996,6 +1996,20 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
       return rd->read_range(frags, sz, off, dst, len);
     }
   };
+  class SubRangeSource final : public ByteSource {
+  public:
+    SubRangeSource(ByteSource *p, uint64_t base, uint64_t sz)
+        : parent(p), base_off(base), total_sz(sz) {}
+    uint64_t size() const override { return total_sz; }
+    bool read(uint64_t off, uint8_t *dst, size_t len) override {
+      if (off > total_sz || len > total_sz - off)
+        return false;
+      return parent->read(base_off + off, dst, len);
+    }
+    ByteSource *parent;
+    uint64_t base_off;
+    uint64_t total_sz;
+  };
 
   const int fd = ::open(path.c_str(), O_RDONLY);
   if (fd < 0) {
@@ -2017,6 +2031,36 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
 
   for (int depth = 0; depth < 4; ++depth) {
     const Ps5ImageFormat fmt = detect_from_source(*cur);
+    if (fmt == Ps5ImageFormat::Unknown && depth == 0) {
+      const PkgContainerInfo pkg = inspect_pkg_container(path);
+      if (pkg.valid) {
+        uint64_t pfs_off = 0, pfs_sz = 0;
+        for (const auto &pe : pkg.entries) {
+          if (pe.id == 0x2000u || pe.name == "sce_sys/param.json" ||
+              pe.name == "param.json") {
+            const uint64_t po = pe.offset;
+            const uint64_t ps = pe.size;
+            sess->items.push_back(
+                {"sce_sys/param.json", ps, false,
+                 [fd, po, ps](uint64_t off, uint8_t *dst, size_t len) {
+                   if (off > ps || len > ps - off)
+                     return false;
+                   return read_exact_fd(fd, po + off, dst, len);
+                 }});
+          } else if (pe.id == 0x0400u || pe.name == "pfs_image.dat") {
+            pfs_off = pe.offset;
+            pfs_sz = pe.size;
+          }
+        }
+        if (pfs_sz > 0) {
+          auto next_src =
+              std::make_unique<SubRangeSource>(cur, pfs_off, pfs_sz);
+          cur = next_src.get();
+          sess->owned_sources.push_back(std::move(next_src));
+          continue;
+        }
+      }
+    }
     if (fmt == Ps5ImageFormat::Exfat) {
       auto ex = std::make_unique<ExfatReader>(*cur);
       if (!ex->init(err_out))
