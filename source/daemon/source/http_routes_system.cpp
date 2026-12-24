@@ -3029,13 +3029,13 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
         }
       }
     }
-    // Inject <base href="...">, Brave cosmetic CSS, and postMessage link bridge
+    // Inject <base href="...">, Brave cosmetic CSS, and postMessage link/form bridge
     const std::string shield_css =
         shields
             ? "<style>[id*=\"ad-\"],[class*=\"ad-banner\"],[class*=\"adsbox\"],.adsbygoogle,iframe[src*=\"ads\"]{display:none!important;}</style>"
             : "";
     const std::string nav_bridge =
-        "<script>(function(){document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.href||'';if(!/^https?:/i.test(h))return;e.preventDefault();parent.postMessage({type:'mh_nav',url:h},'*');},true);window.open=function(u){if(u&&/^https?:/i.test(u))parent.postMessage({type:'mh_popup',url:u},'*');return null;};})();</script>";
+        "<script>(function(){document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.href||'';if(!/^https?:/i.test(h))return;e.preventDefault();parent.postMessage({type:'mh_nav',url:h},'*');},true);document.addEventListener('submit',function(e){var f=e.target;if(!f||f.tagName!=='FORM')return;var act=f.action||location.href;if(!/^https?:/i.test(act))return;if((f.method||'get').toLowerCase()==='get'){e.preventDefault();var u=new URL(act);var fd=new FormData(f);fd.forEach(function(v,k){u.searchParams.set(k,String(v));});parent.postMessage({type:'mh_nav',url:u.toString()},'*');}},true);window.open=function(u){if(u&&/^https?:/i.test(u))parent.postMessage({type:'mh_popup',url:u},'*');return null;};})();</script>";
     const size_t hp = html.find("<head>");
     const std::string base_tag = "<base href=\"" + url + "\">" + shield_css + nav_bridge;
     if (hp != std::string::npos) html.insert(hp + 6, base_tag);

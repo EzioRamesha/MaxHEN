@@ -6723,7 +6723,16 @@ async function brDlRefresh(){
       }
       if(it.status==="done"&&it.dest&&/\.pkg$/i.test(it.dest)){
         const inBtn=document.createElement("button");inBtn.className="btn";inBtn.style.cssText="padding:3px 9px;font-size:11px";inBtn.textContent="⚡ Install";
-        inBtn.onclick=async()=>{await fetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:it.dest})});toast("Installing "+it.name);};
+        inBtn.onclick=async()=>{
+          const ir=await fetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:it.dest})});
+          const id=await ir.json().catch(()=>({}));
+          if(id.already_installed&&confirm(it.name+" is already installed. Force reinstall?")){
+            const ir2=await fetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:it.dest,force:true})});
+            const id2=await ir2.json().catch(()=>({}));
+            return toast(id2.ok?("Installing "+it.name):(id2.message||"Install failed"));
+          }
+          toast(id.ok?("Installing "+it.name):(id.message||"Install failed"));
+        };
         acts.appendChild(inBtn);
       }
       if(it.status==="done"&&it.dest){
