@@ -504,7 +504,7 @@ pt_syscall(pid_t pid, int sysno, ...) {
   }
 
   /* Single-step until the syscall stub's final `ret` raises rsp past entry. */
-  enum { kMaxSyscallSteps = 64 };
+  enum { kMaxSyscallSteps = 128 };
   int steps = 0;
   while((uintptr_t)jmp_reg.r_rsp <= entry_rsp) {
     if(++steps > kMaxSyscallSteps || pt_step(pid) || pt_getregs(pid, &jmp_reg) ||
