@@ -93,9 +93,12 @@ CrashDecision CrashDetectionEngine::evaluate(const CrashSignals &in) {
     return out;
   }
 
-  // Tier 3B: Corroborated GPU hardware hang (requires render stall + VFS stall).
+  // Tier 3B: Corroborated GPU hardware hang (requires render/UI stall + VFS stall).
+  const bool gpu_stall_corroborated =
+      in.big_app_running ? (gm_stall >= kSubsystemStallMs)
+                         : (ui_stall >= kSubsystemStallMs);
   if (in.klog.gpu_hang && !in.game_render_live && gpu_hang_ticks_ >= 3 &&
-      in.vfs_inflight_ms >= 5000) {
+      in.vfs_inflight_ms >= 5000 && gpu_stall_corroborated) {
     critical_fired_ = true;
     out.tier = CrashTier::CriticalDeadlock;
     out.confidence = 95;
@@ -108,11 +111,12 @@ CrashDecision CrashDetectionEngine::evaluate(const CrashSignals &in) {
   }
 
   // Tier 3C: Corroborated VFS / storage deadlock (never fire on raw VFS stall
-  // alone or while a game is actively rendering).
-  const bool vfs_corroborated =
-      in.klog.unmount_deadlock || ui_stall >= kSubsystemStallMs ||
-      gm_stall >= kSubsystemStallMs || sc_stall >= 5000;
-  if (in.vfs_inflight_ms >= kVfsCorroboratedMs && vfs_corroborated &&
+  // alone, on cutscene/idle + 25s I/O alone, or while a game is actively rendering).
+  const bool vfs_hard_corroborated =
+      in.klog.unmount_deadlock || sc_stall >= 10000 ||
+      (in.vfs_inflight_ms >= kVfsHardDeadlockMs &&
+       (ui_stall >= kSubsystemStallMs || gm_stall >= kSubsystemStallMs));
+  if (in.vfs_inflight_ms >= kVfsCorroboratedMs && vfs_hard_corroborated &&
       !(in.big_app_running && in.game_render_live)) {
     critical_fired_ = true;
     out.tier = CrashTier::CriticalDeadlock;

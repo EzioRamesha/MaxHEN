@@ -166,7 +166,8 @@ KlogAction KlogRingAnalyzer::ingest(std::string_view chunk, std::time_t now) {
     }
   }
   if (um_hits > 0) {
-    if (unmount_win_ts_ == 0 || (now - unmount_win_ts_ > 5)) {
+    if (unmount_win_ts_ == 0 || now < unmount_win_ts_ ||
+        (now - unmount_win_ts_ > 5)) {
       unmount_win_ts_ = now;
       unmount_win_hits_ = um_hits;
     } else {
@@ -190,11 +191,13 @@ KlogAction KlogRingAnalyzer::ingest(std::string_view chunk, std::time_t now) {
   if (!crash_reason.empty()) {
     last_crash_reason_ = crash_reason;
     act.crash_reason = crash_reason;
-    if (last_crash_ts_ == 0 || (now - last_crash_ts_ >= 30)) {
+    if (last_crash_ts_ == 0 || now < last_crash_ts_ ||
+        (now - last_crash_ts_ >= 30)) {
       last_crash_ts_ = now;
       act.write_snapshot = true;
     }
-    if (last_backup_ts_ == 0 || (now - last_backup_ts_ >= 60)) {
+    if (last_backup_ts_ == 0 || now < last_backup_ts_ ||
+        (now - last_backup_ts_ >= 60)) {
       last_backup_ts_ = now;
       act.trigger_emergency_backup = true;
     }

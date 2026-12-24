@@ -276,6 +276,35 @@ int test_crash_engine_false_positive_vs_real_deadlock(void) {
   const CrashDecision d_sv = eng.evaluate(slow_vfs);
   TEST_ASSERT_TRUE(d_sv.tier != CrashTier::CriticalDeadlock);
   TEST_ASSERT_TRUE(!d_sv.trigger_poweroff);
+
+  // 12. 25s VFS + cutscene pause (gm_stall >= 20s) without kernel/unmount fault
+  //     must NOT poweroff.
+  eng.reset();
+  CrashSignals cut_io{};
+  cut_io.now_ms = 1000;
+  cut_io.big_app_running = true;
+  cut_io.game_render_live = true;
+  TEST_ASSERT_TRUE(eng.evaluate(cut_io).tier == CrashTier::Healthy);
+  cut_io.now_ms = 2000;
+  cut_io.game_render_live = false;
+  TEST_ASSERT_TRUE(eng.evaluate(cut_io).tier == CrashTier::Healthy);
+  cut_io.now_ms = 28000;
+  cut_io.vfs_inflight_ms = 25000;
+  TEST_ASSERT_TRUE(!eng.evaluate(cut_io).trigger_poweroff);
+
+  // 13. GPU hang log + 5s VFS while ShellUI is healthy (ui_stall == 0)
+  //     must NOT trigger GPU hang poweroff.
+  eng.reset();
+  CrashSignals gpu_ok{};
+  gpu_ok.now_ms = 1000;
+  gpu_ok.shellui_hb_mono_ms = 1000;
+  gpu_ok.vfs_inflight_ms = 6000;
+  gpu_ok.klog.gpu_hang = true;
+  for (int i = 0; i < 4; ++i) {
+    gpu_ok.now_ms += 1000;
+    gpu_ok.shellui_hb_mono_ms = gpu_ok.now_ms;
+    TEST_ASSERT_TRUE(!eng.evaluate(gpu_ok).trigger_poweroff);
+  }
   return 0;
 }
 

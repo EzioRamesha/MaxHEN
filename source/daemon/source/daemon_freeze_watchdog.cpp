@@ -135,10 +135,12 @@ uint64_t mono_ms() noexcept {
          static_cast<uint64_t>(ts.tv_nsec) / 1000000ull;
 }
 
-void run_vfs_probe_once() noexcept {
+void run_vfs_probe_once(uint64_t now_ms) noexcept {
+  if (g_vfs_probe_inflight.load(std::memory_order_acquire))
+    return;
+  g_vfs_probe_start_ms.store(now_ms, std::memory_order_release);
   if (g_vfs_probe_inflight.exchange(true, std::memory_order_acq_rel))
     return;
-  g_vfs_probe_start_ms.store(mono_ms(), std::memory_order_release);
   const bool spawned = max::daemon::spawn_detached_with_stack(
       []() {
         (void)::mkdir("/data/MaxHEN", 0777);
@@ -185,9 +187,9 @@ void *watchdog_worker(void *) {
       }
     }
     const uint64_t now = mono_ms();
-    if (now - last_probe_ms >= 5000) {
+    if (now >= last_probe_ms && (now - last_probe_ms) >= 5000) {
       last_probe_ms = now;
-      run_vfs_probe_once();
+      run_vfs_probe_once(now);
     }
 
     const bool big_app = (get_running_bigapp_id_fast() > 0);
@@ -207,9 +209,12 @@ void *watchdog_worker(void *) {
     if (have_hb)
       g_armed.store(true, std::memory_order_release);
 
+    const uint64_t vfs_start =
+        g_vfs_probe_start_ms.load(std::memory_order_acquire);
     const uint64_t raw_vfs_inflight =
-        g_vfs_probe_inflight.load(std::memory_order_acquire)
-            ? (now - g_vfs_probe_start_ms.load(std::memory_order_acquire))
+        (g_vfs_probe_inflight.load(std::memory_order_acquire) &&
+         vfs_start > 0 && now > vfs_start)
+            ? (now - vfs_start)
             : 0;
 
     crash_engine::CrashSignals sig{};
@@ -327,9 +332,12 @@ WatchdogStatus status() noexcept {
   st.armed = g_armed.load(std::memory_order_acquire);
   st.unclean_shutdown = g_unclean_shutdown.load(std::memory_order_acquire);
   st.shellui_stall_ms = g_last_shellui_stall_ms.load(std::memory_order_acquire);
+  const uint64_t cur_ms = mono_ms();
+  const uint64_t st_ms = g_vfs_probe_start_ms.load(std::memory_order_acquire);
   st.vfs_inflight_ms =
-      g_vfs_probe_inflight.load(std::memory_order_acquire)
-          ? (mono_ms() - g_vfs_probe_start_ms.load(std::memory_order_acquire))
+      (g_vfs_probe_inflight.load(std::memory_order_acquire) &&
+       st_ms > 0 && cur_ms > st_ms)
+          ? (cur_ms - st_ms)
           : 0;
   return st;
 }
