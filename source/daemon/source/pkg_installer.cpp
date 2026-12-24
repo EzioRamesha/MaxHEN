@@ -297,6 +297,24 @@ bool daemon_ps5_bgft_install(const Ps5BgftInstallReq &req) {
   return true;
 }
 
+std::string url_encode_component(const std::string &s) {
+  static constexpr char kHex[] = "0123456789ABCDEF";
+  std::string out;
+  out.reserve(s.size() + 16);
+  for (unsigned char c : s) {
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+        (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
+        c == '~' || c == '/') {
+      out.push_back(static_cast<char>(c));
+    } else {
+      out.push_back('%');
+      out.push_back(kHex[(c >> 4) & 0xF]);
+      out.push_back(kHex[c & 0xF]);
+    }
+  }
+  return out;
+}
+
 class Ps5AppInstBgftAdapter final : public PkgInstallBackend {
 public:
   bool install(const std::string &uri, const std::string &content_id,
@@ -310,10 +328,14 @@ public:
                         meta.is_patch_or_dlc, req.pkg_size);
   }
 
+  const std::string &last_error() const { return last_error_; }
+
 private:
+  std::string last_error_;
   bool install_impl(const std::string &uri, const std::string &content_id,
                     const std::string &title_id, bool is_patch,
                     uint64_t pkg_size) {
+    last_error_.clear();
     struct MetaInfo {
       const char *uri;
       const char *ex_uri;
@@ -422,7 +444,8 @@ private:
         AppInstallPkgInfo pkg_info{};
         std::string icon_url;
         if (!PkgInstaller::is_http_uri(uri)) {
-          icon_url = "http://127.0.0.1:9080/api/pkgs/icon?path=" + uri;
+          icon_url = "http://127.0.0.1:9080/api/pkgs/icon?path=" +
+                     url_encode_component(uri);
         }
         MetaInfo meta{uri.c_str(), "", "", content_id.c_str(), disp.c_str(),
                       icon_url.c_str()};
@@ -435,16 +458,34 @@ private:
           LOG_INFO("[daemon-pkg] Install started: %s", uri.c_str());
           appinst_ok = true;
         } else {
-          LOG_WARN("[daemon-pkg] sceAppInstUtilInstallByPackage(%s) failed rc=0x%x",
-                   uri.c_str(), static_cast<unsigned>(rc));
+          char hex[32]{};
+          std::snprintf(hex, sizeof(hex), "0x%x", static_cast<unsigned>(rc));
+          last_error_ = std::string("AppInstUtil failed (rc=") + hex + ")";
+          LOG_WARN("[daemon-pkg] sceAppInstUtilInstallByPackage(%s) failed rc=%s",
+                   uri.c_str(), hex);
         }
       }
     }
     if (appinst_ok)
       return true;
     if (PkgInstaller::is_http_uri(uri)) {
-      return daemon_ps5_bgft_install(
-          {uri, disp, content_id, tid, is_patch, pkg_size, true});
+      if (daemon_ps5_bgft_install(
+              {uri, disp, content_id, tid, is_patch, pkg_size, true})) {
+        return true;
+      }
+      if (last_error_.empty())
+        last_error_ = "BGFT HTTP register/start failed";
+      return false;
+    }
+    // Loopback HTTP fallback (matches web-file-mgr/websrv behavior when
+    // SceShellCore cannot access a local/USB path directly).
+    const std::string loopback_url =
+        "http://127.0.0.1:9080/api/fs/download?path=" +
+        url_encode_component(uri);
+    if (daemon_ps5_bgft_install(
+            {loopback_url, disp, content_id, tid, is_patch, pkg_size, true})) {
+      LOG_INFO("[daemon-pkg] Loopback BGFT install started: %s", uri.c_str());
+      return true;
     }
     return false;
   }
@@ -751,6 +792,12 @@ PkgInstallResult PkgInstaller::install(const PkgInstallRequest &req) const {
   } else {
     res.status = PkgInstallStatus::BackendFailed;
     res.message = "Package install backend failed";
+#if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
+    if (auto *ps5 = dynamic_cast<Ps5AppInstBgftAdapter *>(primary_)) {
+      if (!ps5->last_error().empty())
+        res.message = ps5->last_error();
+    }
+#endif
   }
   return res;
 }

@@ -2710,7 +2710,12 @@ $("hushToggleBtn").onclick=async()=>{
 
 async function installPkg(path){
   try{
-    const d=await apiFetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
+    const r=await fetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
+    let d=await r.json().catch(()=>({}));
+    if(r.status===409&&d.already_installed&&confirm((d.tid||path)+" is already installed. Force reinstall?")){
+      const r2=await fetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path,force:true})});
+      d=await r2.json().catch(()=>({}));
+    }
     toast(d.message||(d.ok?"Install started":"Install failed"));
     if(d.ok && $("pkgAutoDel") && $("pkgAutoDel").checked && path.startsWith("/data/MaxHEN/pkgs/")){
       setTimeout(async()=>{try{await apiFetch("/api/pkgs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});}catch{}refresh();},1500);
