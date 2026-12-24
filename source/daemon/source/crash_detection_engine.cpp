@@ -107,15 +107,16 @@ CrashDecision CrashDetectionEngine::evaluate(const CrashSignals &in) {
     return out;
   }
 
-  // Tier 3C: Hard VFS / storage deadlock (requires >=25s + corroboration, or >=45s raw).
+  // Tier 3C: Corroborated VFS / storage deadlock (never fire on raw VFS stall
+  // alone or while a game is actively rendering).
   const bool vfs_corroborated =
       in.klog.unmount_deadlock || ui_stall >= kSubsystemStallMs ||
-      gm_stall >= kSubsystemStallMs || !in.ipc_alive || sc_stall >= 5000;
-  if (in.vfs_inflight_ms >= kVfsHardDeadlockMs ||
-      (in.vfs_inflight_ms >= kVfsCorroboratedMs && vfs_corroborated)) {
+      gm_stall >= kSubsystemStallMs || sc_stall >= 5000;
+  if (in.vfs_inflight_ms >= kVfsCorroboratedMs && vfs_corroborated &&
+      !(in.big_app_running && in.game_render_live)) {
     critical_fired_ = true;
     out.tier = CrashTier::CriticalDeadlock;
-    out.confidence = (in.vfs_inflight_ms >= kVfsHardDeadlockMs) ? 92 : 96;
+    out.confidence = 96;
     out.write_blackbox = true;
     out.trigger_local_backup = false; // VFS is deadlocked; avoid hanging on save writes
     out.trigger_poweroff = in.auto_poweroff;

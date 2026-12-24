@@ -148,12 +148,11 @@ void run_vfs_probe_once() noexcept {
         if (fd >= 0) {
           const char b = '1';
           (void)::write(fd, &b, 1);
-          (void)::fsync(fd);
           ::close(fd);
         }
         g_vfs_probe_inflight.store(false, std::memory_order_release);
       },
-      64u * 1024u);
+      256u * 1024u);
   if (!spawned)
     g_vfs_probe_inflight.store(false, std::memory_order_release);
 }
@@ -246,8 +245,14 @@ void *watchdog_worker(void *) {
           g_cb(dec.reason.c_str(), false);
       }
     } else if (dec.tier == crash_engine::CrashTier::CriticalDeadlock) {
-      LOG_ERROR("[crash-engine] Tier 3 critical deadlock (conf=%d%%): %s",
-                dec.confidence, dec.reason.c_str());
+      LOG_ERROR("[crash-engine] Tier 3 critical deadlock (conf=%d%%): %s "
+                "[vfs=%llu ui=%llu gm=%llu big=%d live=%d ipc=%d]",
+                dec.confidence, dec.reason.c_str(),
+                static_cast<unsigned long long>(raw_vfs_inflight),
+                static_cast<unsigned long long>(engine.shellui_stall_ms(now)),
+                static_cast<unsigned long long>(engine.game_stall_ms(now)),
+                big_app ? 1 : 0, sig.game_render_live ? 1 : 0,
+                sig.ipc_alive ? 1 : 0);
       (void)max::daemon::klog::capture_crash_snapshot(dec.reason);
       if (dec.trigger_poweroff && g_cb) {
         g_cb(dec.reason.c_str(), true);

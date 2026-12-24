@@ -264,6 +264,18 @@ int test_crash_engine_false_positive_vs_real_deadlock(void) {
     vlc.now_ms += 1000;
     TEST_ASSERT_TRUE(!eng.evaluate(vlc).trigger_poweroff);
   }
+
+  // 11. Slow VFS probe (>= 45s) alone without UI/game/unmount corroboration
+  //     must NEVER trigger CriticalDeadlock or poweroff.
+  eng.reset();
+  CrashSignals slow_vfs{};
+  slow_vfs.now_ms = 60000;
+  slow_vfs.vfs_inflight_ms = 60000;
+  slow_vfs.big_app_running = true;
+  slow_vfs.game_render_live = true;
+  const CrashDecision d_sv = eng.evaluate(slow_vfs);
+  TEST_ASSERT_TRUE(d_sv.tier != CrashTier::CriticalDeadlock);
+  TEST_ASSERT_TRUE(!d_sv.trigger_poweroff);
   return 0;
 }
 

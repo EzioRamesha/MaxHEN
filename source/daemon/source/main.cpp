@@ -434,7 +434,7 @@ int main() {
 }
 
 namespace {
-std::atomic<bool> g_auto_poweroff_on_freeze{true};
+std::atomic<bool> g_auto_poweroff_on_freeze{false};
 } // namespace
 
 void set_auto_poweroff_on_freeze(bool enabled) noexcept {
