@@ -2155,6 +2155,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     </label>
     <div class="row" style="justify-content:flex-end">
       <button class="btn sec" onclick="$('bpModal').classList.add('hidden')">Close</button>
+      <button class="btn sec" id="bpRestoreBtn">↩️ Restore .bak</button>
       <button class="btn" id="bpRunBtn">🧬 Backport Now</button>
     </div>
   </div>
@@ -4370,6 +4371,22 @@ if($("bpRunBtn")){
       openBackportModal(bpCurrentDir);
     }catch(e){toast("Backport error: "+e.message,true);}
     finally{btn.disabled=false;btn.textContent="🧬 Backport Now";}
+  };
+}
+if($("bpRestoreBtn")){
+  $("bpRestoreBtn").onclick=async()=>{
+    if(!bpCurrentDir)return;
+    if(!confirm("Restore all .bak backups in "+bpCurrentDir+"?"))return;
+    const btn=$("bpRestoreBtn");
+    btn.disabled=true;btn.textContent="Restoring...";
+    try{
+      const r=await fetch("/api/backport/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:bpCurrentDir})});
+      const d=await r.json();
+      if(!r.ok||!d.ok){toast("Restore failed: "+(d.message||"error"),true);return;}
+      toast(d.message||"Restored backups");
+      openBackportModal(bpCurrentDir);
+    }catch(e){toast("Restore error: "+e.message,true);}
+    finally{btn.disabled=false;btn.textContent="↩️ Restore .bak";}
   };
 }
 </script>

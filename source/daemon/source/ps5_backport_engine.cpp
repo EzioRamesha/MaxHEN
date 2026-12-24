@@ -318,10 +318,17 @@ bool inspect_or_patch_impl(uint8_t *buf, size_t len,
       continue;
     }
 
-    if (p_type == kPtSceProcParam)
+    if (p_type == kPtSceProcParam) {
+      const uint32_t mg = rd_le32(buf + mapped + 0x08);
+      if (mg != 0 && mg != 0x4942524Fu) // 'ORBI'
+        continue;
       info.has_proc_param = true;
-    else
+    } else {
+      const uint32_t mg = rd_le32(buf + mapped + 0x08);
+      if (mg != 0 && mg != 0x3C13F4BFu)
+        continue;
       info.has_module_param = true;
+    }
 
     const uint32_t ps4_sdk = rd_le32(buf + mapped + 0x10);
     const uint32_t ps5_sdk = rd_le32(buf + mapped + 0x14);
@@ -721,6 +728,175 @@ BackportRunResult backport_game_folder(const BackportRunOptions &opts) {
 
   res.ok = true;
   return res;
+}
+
+static void collect_bak_files(const std::string &dir, int depth,
+                              std::vector<std::string> &out) {
+  if (depth > 4)
+    return;
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return;
+  while (struct dirent *ent = ::readdir(d)) {
+    if (ent->d_name[0] == '.')
+      continue;
+    const std::string full = dir + "/" + ent->d_name;
+    struct stat st {};
+    if (::stat(full.c_str(), &st) != 0)
+      continue;
+    if (S_ISDIR(st.st_mode))
+      collect_bak_files(full, depth + 1, out);
+    else if (S_ISREG(st.st_mode) && ends_with_ci(ent->d_name, ".bak"))
+      out.push_back(full);
+  }
+  ::closedir(d);
+}
+
+bool restore_game_backport(const std::string &game_dir, uint32_t &restored_out,
+                           std::string &err_out) {
+  restored_out = 0;
+  if (!dir_exists(game_dir)) {
+    err_out = "Game folder not found";
+    return false;
+  }
+  std::vector<std::string> baks;
+  collect_bak_files(game_dir, 0, baks);
+  for (const auto &bak : baks) {
+    if (bak.size() <= 4)
+      continue;
+    const std::string orig = bak.substr(0, bak.size() - 4);
+    std::vector<uint8_t> data;
+    if (!read_file_all(bak, data) ||
+        !atomic_write_file(orig, data.data(), data.size())) {
+      err_out = "Failed restoring " + orig;
+      return false;
+    }
+    (void)::unlink(bak.c_str());
+    ++restored_out;
+  }
+  return true;
+}
+
+static uint32_t bps_crc32(const uint8_t *d, size_t len) {
+  uint32_t c = 0xFFFFFFFFu;
+  for (size_t i = 0; i < len; ++i) {
+    c ^= d[i];
+    for (int b = 0; b < 8; ++b)
+      c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
+  }
+  return ~c;
+}
+
+bool apply_bps_patch(const std::vector<uint8_t> &src,
+                     const std::vector<uint8_t> &patch,
+                     std::vector<uint8_t> &dst_out,
+                     std::string &err_out) {
+  if (patch.size() < 16 || std::memcmp(patch.data(), "BPS1", 4) != 0) {
+    err_out = "Invalid BPS1 header";
+    return false;
+  }
+  const size_t footer_off = patch.size() - 12;
+  const uint32_t want_patch_crc = rd_le32(patch.data() + footer_off + 8);
+  if (bps_crc32(patch.data(), patch.size() - 4) != want_patch_crc) {
+    err_out = "BPS patch CRC32 mismatch";
+    return false;
+  }
+  const uint32_t want_src_crc = rd_le32(patch.data() + footer_off);
+  const uint32_t want_dst_crc = rd_le32(patch.data() + footer_off + 4);
+  if (bps_crc32(src.data(), src.size()) != want_src_crc) {
+    err_out = "Source file CRC32 does not match BPS patch";
+    return false;
+  }
+
+  size_t off = 4;
+  auto read_vlq = [&](uint64_t &v) -> bool {
+    v = 0;
+    uint64_t shift = 1;
+    while (off < footer_off) {
+      const uint8_t x = patch[off++];
+      v += static_cast<uint64_t>(x & 0x7Fu) * shift;
+      if (x & 0x80u)
+        return true;
+      shift <<= 7;
+      v += shift;
+    }
+    return false;
+  };
+
+  uint64_t src_sz = 0, dst_sz = 0, meta_sz = 0;
+  if (!read_vlq(src_sz) || !read_vlq(dst_sz) || !read_vlq(meta_sz) ||
+      src_sz != src.size() || dst_sz > 256ULL * 1024 * 1024 ||
+      off + meta_sz > footer_off) {
+    err_out = "Invalid BPS size/metadata";
+    return false;
+  }
+  off += static_cast<size_t>(meta_sz);
+
+  dst_out.assign(static_cast<size_t>(dst_sz), 0);
+  size_t out_off = 0;
+  int64_t src_rel = 0, dst_rel = 0;
+  while (off < footer_off) {
+    uint64_t data = 0;
+    if (!read_vlq(data)) {
+      err_out = "Truncated BPS stream";
+      return false;
+    }
+    const uint64_t mode = data & 3ULL;
+    const size_t len = static_cast<size_t>((data >> 2) + 1ULL);
+    if (out_off + len > dst_out.size()) {
+      err_out = "BPS output overflow";
+      return false;
+    }
+    if (mode == 0) { // SourceRead
+      if (out_off + len > src.size()) {
+        err_out = "BPS SourceRead out of range";
+        return false;
+      }
+      std::memcpy(dst_out.data() + out_off, src.data() + out_off, len);
+      out_off += len;
+    } else if (mode == 1) { // TargetRead
+      if (off + len > footer_off) {
+        err_out = "BPS TargetRead out of range";
+        return false;
+      }
+      std::memcpy(dst_out.data() + out_off, patch.data() + off, len);
+      off += len;
+      out_off += len;
+    } else {
+      uint64_t delta_raw = 0;
+      if (!read_vlq(delta_raw)) {
+        err_out = "Truncated BPS copy offset";
+        return false;
+      }
+      const int64_t sdelta = ((delta_raw & 1ULL) ? -1LL : 1LL) *
+                             static_cast<int64_t>(delta_raw >> 1);
+      if (mode == 2) { // SourceCopy
+        src_rel += sdelta;
+        if (src_rel < 0 || static_cast<size_t>(src_rel) + len > src.size()) {
+          err_out = "BPS SourceCopy out of range";
+          return false;
+        }
+        std::memcpy(dst_out.data() + out_off, src.data() + src_rel, len);
+        src_rel += static_cast<int64_t>(len);
+        out_off += len;
+      } else { // TargetCopy
+        dst_rel += sdelta;
+        if (dst_rel < 0 || static_cast<size_t>(dst_rel) >= out_off) {
+          err_out = "BPS TargetCopy out of range";
+          return false;
+        }
+        for (size_t i = 0; i < len; ++i) {
+          dst_out[out_off++] = dst_out[static_cast<size_t>(dst_rel++)];
+        }
+      }
+    }
+  }
+
+  if (bps_crc32(dst_out.data(), dst_out.size()) != want_dst_crc) {
+    err_out = "BPS target CRC32 mismatch";
+    return false;
+  }
+  return true;
 }
 
 } // namespace max::daemon::backport

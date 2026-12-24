@@ -93,6 +93,14 @@ BackportInspectResult inspect_game_backport(const std::string &game_dir);
 
 BackportRunResult backport_game_folder(const BackportRunOptions &opts);
 
+bool restore_game_backport(const std::string &game_dir, uint32_t &restored_out,
+                           std::string &err_out);
+
+bool apply_bps_patch(const std::vector<uint8_t> &src,
+                     const std::vector<uint8_t> &patch,
+                     std::vector<uint8_t> &dst_out,
+                     std::string &err_out);
+
 std::string format_sdk_hex(uint32_t v);
 
 } // namespace max::daemon::backport

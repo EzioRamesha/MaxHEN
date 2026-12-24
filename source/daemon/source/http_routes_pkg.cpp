@@ -832,6 +832,77 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     send_json(rq.fd, 200, j);
     return;
   });
+  (void)api.register_route("POST", "/api/backport/restore", [](const HttpRequest &rq) {
+    std::string dir_path;
+    if (!extract_json_string(rq.body, "path", dir_path) ||
+        !is_safe_abs_path(dir_path) ||
+        is_protected_resolved_path(dir_path)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid or protected folder path\"}");
+      return;
+    }
+    uint32_t restored = 0;
+    std::string err;
+    const bool ok = max::daemon::backport::restore_game_backport(
+        dir_path, restored, err);
+    send_json(rq.fd, ok ? 200 : 500,
+              std::string("{\"ok\":") + (ok ? "true" : "false") +
+                  ",\"restored\":" + std::to_string(restored) +
+                  ",\"message\":\"" + json_escape(ok ? ("Restored " + std::to_string(restored) + " .bak file(s)") : err) + "\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/backport/bps", [](const HttpRequest &rq) {
+    std::string src_path, bps_path, out_path;
+    if (!extract_json_string(rq.body, "src_path", src_path) ||
+        !extract_json_string(rq.body, "bps_path", bps_path) ||
+        !is_safe_abs_path(src_path) || !is_safe_abs_path(bps_path) ||
+        is_protected_resolved_path(src_path)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid src_path or bps_path\"}");
+      return;
+    }
+    (void)extract_json_string(rq.body, "out_path", out_path);
+    if (out_path.empty())
+      out_path = src_path;
+    if (!is_safe_abs_path(out_path) || is_protected_resolved_path(out_path)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid out_path\"}");
+      return;
+    }
+    auto rd_all = [](const std::string &p, std::vector<uint8_t> &v) -> bool {
+      const int fd = ::open(p.c_str(), O_RDONLY);
+      if (fd < 0) return false;
+      struct stat st {};
+      if (::fstat(fd, &st) != 0 || st.st_size < 0 || st.st_size > 256LL * 1024 * 1024) {
+        ::close(fd); return false;
+      }
+      v.resize(static_cast<size_t>(st.st_size));
+      size_t off = 0;
+      while (off < v.size()) {
+        const ssize_t n = ::read(fd, v.data() + off, v.size() - off);
+        if (n <= 0) { ::close(fd); return false; }
+        off += static_cast<size_t>(n);
+      }
+      ::close(fd);
+      return true;
+    };
+    std::vector<uint8_t> src, patch, dst;
+    if (!rd_all(src_path, src) || !rd_all(bps_path, patch)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Failed reading source or .bps file\"}");
+      return;
+    }
+    std::string err;
+    if (!max::daemon::backport::apply_bps_patch(src, patch, dst, err)) {
+      send_json(rq.fd, 400,
+                "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
+      return;
+    }
+    if (!max::daemon::atomic_write_file(out_path, dst.data(), dst.size())) {
+      send_json(rq.fd, 500, "{\"ok\":false,\"message\":\"Failed writing patched output\"}");
+      return;
+    }
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"bytes\":" + std::to_string(dst.size()) +
+                  ",\"message\":\"BPS patch applied\"}");
+    return;
+  });
   (void)api.register_route("POST", "/api/pkgs/install_dir", [](const HttpRequest &rq) {
     std::string dir_path;
     if (!extract_json_string(rq.body, "path", dir_path) ||
