@@ -1,4 +1,5 @@
 #include "http_routes_internal.hpp"
+#include "atomic_fs.hpp"
 #include "max_thread.hpp"
 
 #include "archive_manager.hpp"
