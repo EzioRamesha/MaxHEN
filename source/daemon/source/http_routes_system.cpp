@@ -2970,13 +2970,27 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     (void)::mkdir("/data/MaxHEN/tmp", 0777);
     const std::string tmp_p = "/data/MaxHEN/tmp/browser_page.html";
     std::string err;
-    if (!download_http_pkg(url, tmp_p, err, false)) {
+    bool fetched_ok = false;
+    if (auto *hc = max::daemon::gdrive::default_curl_http_client()) {
+      max::daemon::gdrive::HttpResponse hresp;
+      fetched_ok = hc->download_to_file(url, "", tmp_p, hresp) &&
+                   hresp.status >= 200 && hresp.status < 400;
+      if (!fetched_ok) {
+        err = !hresp.error.empty()
+                  ? hresp.error
+                  : ("HTTP status " + std::to_string(hresp.status));
+      }
+    } else {
+      fetched_ok = download_http_pkg(url, tmp_p, err, false);
+    }
+    if (!fetched_ok) {
+      (void)::unlink(tmp_p.c_str());
       send_json(fd, 502, "{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}");
       return;
     }
     std::string html;
     struct stat st {};
-    if (::stat(tmp_p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= 1024 * 1024) {
+    if (::stat(tmp_p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= 4 * 1024 * 1024) {
       const int hfd = ::open(tmp_p.c_str(), O_RDONLY);
       if (hfd >= 0) {
         html.resize(static_cast<size_t>(st.st_size));

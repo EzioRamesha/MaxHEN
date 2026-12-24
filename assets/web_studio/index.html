@@ -1229,17 +1229,17 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       html body.br-fullscreen .wrap,html body.br-fullscreen .studio-shell,html body.br-fullscreen .studio-main,html body.br-fullscreen #tab-browser{display:block!important;max-width:none!important;width:100vw!important;height:100vh!important;margin:0!important;padding:0!important;transform:none!important;filter:none!important;backdrop-filter:none!important}
       .br-modal-bg{position:fixed;inset:0;z-index:100000;background:rgba(2,6,23,.78);display:flex;align-items:center;justify-content:center;padding:16px}
       .br-modal{width:100%;max-width:540px;background:#0f172a;border:1px solid rgba(148,163,184,.25);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;color:#e2e8f0}
-      .br-tabbar{display:flex;align-items:center;gap:6px;overflow-x:auto;padding-bottom:4px;border-bottom:1px solid var(--border)}
+      .br-tabbar{display:flex;align-items:center;gap:6px;overflow-x:auto;padding-bottom:4px;border-bottom:1px solid var(--border);flex-shrink:0}
       .br-tab{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:9px;font-size:12px;cursor:pointer;border:1px solid var(--border);background:var(--panel2);color:var(--text);white-space:nowrap;transition:background .15s}
       .br-tab.active{background:var(--accent);color:#fff;border-color:transparent;font-weight:600}
       .br-tab .br-x{opacity:.7;font-size:11px;padding:0 3px;border-radius:4px}
       .br-tab .br-x:hover{opacity:1;background:rgba(0,0,0,.25)}
-      .br-navbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+      .br-navbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0}
       .br-omni{display:flex;align-items:center;flex:1;min-width:220px;background:var(--panel2);border:1px solid var(--border);border-radius:999px;padding:2px 10px;gap:6px}
       .br-omni input{flex:1;border:none;background:transparent;color:var(--text);font-size:12.5px;padding:5px 2px;outline:none}
-      .br-drawer{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
-      .br-frame{width:100%;height:calc(100vh - 280px);min-height:480px;border:1px solid var(--border);border-radius:10px;background:#0b1120}
-      .br-shell.br-fs .br-frame{height:calc(100vh - 155px)}
+      .br-drawer{background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;flex-shrink:0}
+      .br-frame{width:100%;height:calc(100vh - 280px);min-height:480px;border:1px solid var(--border);border-radius:10px;background:#fff}
+      .br-shell.br-fs .br-frame{flex:1;min-height:0;height:auto}
       .br-dl-row{display:flex;flex-direction:column;gap:5px;padding:9px 10px;border-radius:9px;background:var(--panel);border:1px solid var(--border);font-size:12px}
       .br-pbar{height:5px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
       .br-pbar>span{display:block;height:100%;background:var(--accent);transition:width .25s ease}
@@ -1341,7 +1341,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <div class="grid two" style="gap:10px;font-size:12px">
           <label>Search Engine
             <select id="brSetSearch" style="width:100%;margin-top:4px;padding:6px;border-radius:8px">
-              <option value="https://duckduckgo.com/?q=">DuckDuckGo (Privacy)</option>
+              <option value="https://html.duckduckgo.com/html/?q=">DuckDuckGo (Privacy)</option>
               <option value="https://www.google.com/search?q=">Google</option>
               <option value="https://www.startpage.com/sp/search?query=">Startpage</option>
             </select>
@@ -6585,7 +6585,7 @@ let brTabs=[{id:1,title:"New Tab",url:"about:home",history:["about:home"],idx:0,
 const brDefBm=[{name:"MaxHEN Studio",url:"http://127.0.0.1:9080/"},{name:"YouTube 4K (Ad-Free)",url:"https://www.youtube.com/watch?v=aqz-KE-bpKQ"},{name:"Local Share :8000",url:"http://192.168.1.2:8000/"}];
 let brBookmarks=JSON.parse(localStorage.getItem("mh_bookmarks")||JSON.stringify(brDefBm));
 let brHistory=JSON.parse(localStorage.getItem("mh_br_hist")||"[]");
-let brCfg=Object.assign({search:"https://duckduckgo.com/?q=",dest:"/data/MaxHEN/pkgs",shields:true,popups:true,autoInst:true,autoExt:false,customAds:""},JSON.parse(localStorage.getItem("mh_br_cfg")||"{}"));
+let brCfg=Object.assign({search:"https://html.duckduckgo.com/html/?q=",dest:"/data/MaxHEN/pkgs",shields:true,popups:true,autoInst:true,autoExt:false,customAds:""},JSON.parse(localStorage.getItem("mh_br_cfg")||"{}"));
 function brSyncProfile(){fetch("/api/browser/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({bookmarks:brBookmarks,cfg:brCfg,history:brHistory.slice(0,50)})}).catch(()=>{});}
 function brSaveBm(){localStorage.setItem("mh_bookmarks",JSON.stringify(brBookmarks));brSyncProfile();}
 function brSaveCfg(){localStorage.setItem("mh_br_cfg",JSON.stringify(brCfg));brSyncProfile();}
@@ -6660,7 +6660,7 @@ async function brNavigate(raw,pushHist=true){
   if(!url||url==="about:home"){const t=brCurTab();t.url="about:home";t.title="New Tab";t.html="";t.embedUrl="";brRender();return;}
   if(!/^https?:\/\//i.test(url)){
     if(/^[\w.-]+\.[a-z]{2,}(\/|$|:)/i.test(url)||/^localhost(:\d+)?/i.test(url)||/^\d+\.\d+\.\d+\.\d+(:\d+)?/.test(url))url="http://"+url;
-    else url=(brCfg.search||"https://duckduckgo.com/?q=")+encodeURIComponent(url);
+    else url=(brCfg.search==="https://duckduckgo.com/?q="?"https://html.duckduckgo.com/html/?q=":(brCfg.search||"https://html.duckduckgo.com/html/?q="))+encodeURIComponent(url);
   }
   if(/\.(pkg|elf|bin|zip|tar|gz|7z|rar)$/i.test(url.split("?")[0])){
     brOpenIdmGrab(url);return;
