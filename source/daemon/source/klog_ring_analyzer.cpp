@@ -170,6 +170,7 @@ KlogAction KlogRingAnalyzer::ingest(std::string_view chunk, std::time_t now) {
         (now - unmount_win_ts_ > 5)) {
       unmount_win_ts_ = now;
       unmount_win_hits_ = um_hits;
+      unmount_deadlock_ = false;
     } else {
       unmount_win_hits_ += um_hits;
     }
@@ -245,7 +246,7 @@ KlogRingAnalyzer::fault_snapshot(std::time_t now) const {
   };
   snap.kernel_panic = fresh(last_panic_ts_, 15);
   snap.gpu_hang = fresh(last_gpu_hang_ts_, 15);
-  snap.shellcore_frozen = fresh(last_shellcore_freeze_ts_, 12);
+  snap.shellcore_frozen = fresh(last_shellcore_freeze_ts_, 3);
   snap.app_crash = fresh(last_app_crash_ts_, 15);
   snap.usb_cam_error = fresh(last_usb_cam_ts_, 15);
   snap.unmount_deadlock = unmount_deadlock_ && fresh(unmount_win_ts_, 10);

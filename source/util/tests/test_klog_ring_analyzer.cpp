@@ -90,6 +90,12 @@ int test_pfs_unmount_sliding_window(void) {
   std::string big_burst = burst + burst + burst;
   const KlogAction a3 = klog.ingest(big_burst, 2005);
   TEST_ASSERT_TRUE(a3.severe_freeze);
+
+  // After >5s window expires, a single normal unmount must reset unmount_deadlock_
+  const KlogAction a4 = klog.ingest("ppr_pfs_unmount()\n", 2015);
+  TEST_ASSERT_TRUE(!a4.severe_freeze);
+  TEST_ASSERT_TRUE(!klog.unmount_deadlock());
+  TEST_ASSERT_TRUE(!klog.fault_snapshot(2015).unmount_deadlock);
   return 0;
 }
 
