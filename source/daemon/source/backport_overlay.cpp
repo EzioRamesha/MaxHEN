@@ -1,0 +1,589 @@
+/* Copyright (C) 2026 MaxHEN
+ *
+ * Micro-Overlay Backport Manager & Runtime unionfs Overlay implementation.
+ */
+#include "backport_overlay.hpp"
+
+#include "atomic_fs.hpp"
+#include "max_cjson.hpp"
+#include "max_thread.hpp"
+#include "ps5_backport_engine.hpp"
+#include "ps5_image_reader.hpp"
+
+#ifndef MAX_HOST_TEST
+#include <max/log.h>
+#include <sys/mount.h>
+#include <sys/uio.h>
+#endif
+
+#include <atomic>
+#include <cctype>
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <mutex>
+#include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#if !defined(MAX_HOST_TEST)
+extern "C" int nmount(struct iovec *iov, unsigned int niov, int flags);
+#endif
+
+namespace max::daemon::backport_overlay {
+namespace {
+
+std::string to_lower_ascii(std::string s) {
+  for (char &c : s) {
+    if (c >= 'A' && c <= 'Z')
+      c = static_cast<char>(c + 32);
+  }
+  return s;
+}
+
+bool ends_with_ci(const std::string &s, const char *sfx) {
+  const size_t sl = std::strlen(sfx);
+  if (s.size() < sl)
+    return false;
+  return to_lower_ascii(s.substr(s.size() - sl)) == sfx;
+}
+
+bool is_valid_tid(const std::string &tid) {
+  if (tid.size() != 9)
+    return false;
+  if (tid.rfind("PPSA", 0) != 0 && tid.rfind("CUSA", 0) != 0)
+    return false;
+  for (size_t i = 4; i < 9; ++i) {
+    if (tid[i] < '0' || tid[i] > '9')
+      return false;
+  }
+  return true;
+}
+
+bool is_overlay_asset_rel(const std::string &rel_raw) {
+  std::string rel = to_lower_ascii(rel_raw);
+  while (!rel.empty() && rel.front() == '/')
+    rel.erase(rel.begin());
+  if (rel == "sce_sys/param.json" || rel == "eboot.bin")
+    return true;
+  if (rel.rfind("fakelib/", 0) == 0 || rel.rfind("fakelib2/", 0) == 0)
+    return true;
+  return ends_with_ci(rel, ".prx") || ends_with_ci(rel, ".sprx") ||
+         ends_with_ci(rel, ".elf") || ends_with_ci(rel, ".self");
+}
+
+bool mkdir_p(const std::string &path) {
+  if (path.empty())
+    return false;
+  std::string cur;
+  for (size_t i = 0; i < path.size(); ++i) {
+    cur.push_back(path[i]);
+    if ((path[i] == '/' && i > 0) || i + 1 == path.size()) {
+      (void)::mkdir(cur.c_str(), 0777);
+    }
+  }
+  struct stat st {};
+  return ::stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+bool copy_file_exact(const std::string &src, const std::string &dst,
+                     uint64_t &bytes_out) {
+  const int in_fd = ::open(src.c_str(), O_RDONLY);
+  if (in_fd < 0)
+    return false;
+  const size_t slash = dst.rfind('/');
+  if (slash != std::string::npos)
+    (void)mkdir_p(dst.substr(0, slash));
+  const int out_fd = ::open(dst.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (out_fd < 0) {
+    ::close(in_fd);
+    return false;
+  }
+  char buf[65536];
+  bytes_out = 0;
+  for (;;) {
+    const ssize_t n = ::read(in_fd, buf, sizeof(buf));
+    if (n == 0)
+      break;
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      ::close(in_fd);
+      ::close(out_fd);
+      return false;
+    }
+    size_t off = 0;
+    while (off < static_cast<size_t>(n)) {
+      const ssize_t w = ::write(out_fd, buf + off, static_cast<size_t>(n) - off);
+      if (w <= 0) {
+        ::close(in_fd);
+        ::close(out_fd);
+        return false;
+      }
+      off += static_cast<size_t>(w);
+    }
+    bytes_out += static_cast<uint64_t>(n);
+  }
+  ::close(in_fd);
+  ::close(out_fd);
+  return true;
+}
+
+void copy_overlay_dir_recursive(const std::string &src_dir,
+                                const std::string &dst_dir,
+                                const std::string &rel_prefix, int depth,
+                                uint64_t &total_bytes) {
+  if (depth > 4)
+    return;
+  DIR *d = ::opendir(src_dir.c_str());
+  if (!d)
+    return;
+  while (struct dirent *ent = ::readdir(d)) {
+    if (ent->d_name[0] == '.')
+      continue;
+    const std::string sfull = src_dir + "/" + ent->d_name;
+    const std::string rel =
+        rel_prefix.empty() ? std::string(ent->d_name)
+                           : (rel_prefix + "/" + ent->d_name);
+    struct stat st {};
+    if (::stat(sfull.c_str(), &st) != 0)
+      continue;
+    if (S_ISDIR(st.st_mode)) {
+      copy_overlay_dir_recursive(sfull, dst_dir, rel, depth + 1, total_bytes);
+    } else if (S_ISREG(st.st_mode) && is_overlay_asset_rel(rel)) {
+      uint64_t n = 0;
+      if (copy_file_exact(sfull, dst_dir + "/" + rel, n))
+        total_bytes += n;
+    }
+  }
+  ::closedir(d);
+}
+
+void remove_dir_recursive(const std::string &dir) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return;
+  while (struct dirent *ent = ::readdir(d)) {
+    if (std::strcmp(ent->d_name, ".") == 0 ||
+        std::strcmp(ent->d_name, "..") == 0)
+      continue;
+    const std::string full = dir + "/" + ent->d_name;
+    struct stat st {};
+    if (::lstat(full.c_str(), &st) != 0)
+      continue;
+    if (S_ISDIR(st.st_mode))
+      remove_dir_recursive(full);
+    else
+      (void)::unlink(full.c_str());
+  }
+  ::closedir(d);
+  (void)::rmdir(dir.c_str());
+}
+
+bool read_text_file(const std::string &path, std::string &out) {
+  const int fd = ::open(path.c_str(), O_RDONLY);
+  if (fd < 0)
+    return false;
+  struct stat st {};
+  if (::fstat(fd, &st) != 0 || st.st_size <= 0 || st.st_size > 1024 * 1024) {
+    ::close(fd);
+    return false;
+  }
+  out.resize(static_cast<size_t>(st.st_size));
+  const ssize_t n = ::read(fd, out.data(), out.size());
+  ::close(fd);
+  if (n != static_cast<ssize_t>(out.size())) {
+    out.clear();
+    return false;
+  }
+  return true;
+}
+
+bool write_overlay_meta(const std::string &dir, const OverlayEntry &e) {
+  cJSON *root = cJSON_CreateObject();
+  if (!root)
+    return false;
+  cJSON_AddStringToObject(root, "title_id", e.title_id.c_str());
+  cJSON_AddStringToObject(root, "target_fw", e.target_fw.c_str());
+  cJSON_AddStringToObject(root, "source_path", e.source_path.c_str());
+  cJSON_AddBoolToObject(root, "enabled", e.enabled);
+  cJSON_AddBoolToObject(root, "has_fakelib", e.has_fakelib);
+  cJSON_AddNumberToObject(root, "binaries_patched",
+                          static_cast<double>(e.binaries_patched));
+  cJSON_AddNumberToObject(root, "total_bytes",
+                          static_cast<double>(e.total_bytes));
+  char *s = cJSON_PrintUnformatted(root);
+  cJSON_Delete(root);
+  if (!s)
+    return false;
+  const bool ok =
+      atomic_write_file(dir + "/.overlay.json", s, std::strlen(s));
+  std::free(s);
+  return ok;
+}
+
+bool read_overlay_meta(const std::string &dir, OverlayEntry &e) {
+  std::string raw;
+  if (!read_text_file(dir + "/.overlay.json", raw))
+    return false;
+  cJSON *root = cJSON_Parse(raw.c_str());
+  if (!root || !cJSON_IsObject(root)) {
+    if (root)
+      cJSON_Delete(root);
+    return false;
+  }
+  if (const char *v = max_cjson::string_item(root, "title_id"))
+    e.title_id = v;
+  if (const char *v = max_cjson::string_item(root, "target_fw"))
+    e.target_fw = v;
+  if (const char *v = max_cjson::string_item(root, "source_path"))
+    e.source_path = v;
+  if (cJSON *b = cJSON_GetObjectItemCaseSensitive(root, "enabled");
+      b && cJSON_IsBool(b))
+    e.enabled = cJSON_IsTrue(b);
+  if (cJSON *b = cJSON_GetObjectItemCaseSensitive(root, "has_fakelib");
+      b && cJSON_IsBool(b))
+    e.has_fakelib = cJSON_IsTrue(b);
+  if (cJSON *n = cJSON_GetObjectItemCaseSensitive(root, "binaries_patched");
+      n && cJSON_IsNumber(n))
+    e.binaries_patched = static_cast<uint32_t>(n->valuedouble);
+  if (cJSON *n = cJSON_GetObjectItemCaseSensitive(root, "total_bytes");
+      n && cJSON_IsNumber(n))
+    e.total_bytes = static_cast<uint64_t>(n->valuedouble);
+  cJSON_Delete(root);
+  return is_valid_tid(e.title_id);
+}
+
+std::string extract_tid_from_param_json(const std::string &raw) {
+  std::string tid;
+  if (cJSON *root = cJSON_Parse(raw.c_str())) {
+    if (const char *t = max_cjson::string_item(root, "titleId"))
+      tid = t;
+    cJSON_Delete(root);
+  }
+  return tid;
+}
+
+#ifndef MAX_HOST_TEST
+struct ActiveMount {
+  std::string title_id;
+  std::string mountpoint;
+};
+
+std::mutex g_mu;
+std::vector<ActiveMount> g_active_mounts;
+std::atomic<bool> g_running{false};
+pthread_t g_thread{};
+bool g_thread_started = false;
+
+bool unionfs_mount(const char *from_dir, const char *fspath) noexcept {
+  struct iovec iov[6]{};
+  auto set_iov = [&](int idx, const char *s) {
+    iov[idx].iov_base = const_cast<char *>(s);
+    iov[idx].iov_len = std::strlen(s) + 1;
+  };
+  set_iov(0, "fstype");
+  set_iov(1, "unionfs");
+  set_iov(2, "from");
+  set_iov(3, from_dir);
+  set_iov(4, "fspath");
+  set_iov(5, fspath);
+  if (nmount(iov, 6, 0) == 0)
+    return true;
+  LOG_WARN("[backport-overlay] unionfs mount %s -> %s failed errno=%d (%s)",
+           from_dir, fspath, errno, std::strerror(errno));
+  return false;
+}
+
+bool is_mounted_already(const std::string &mp) {
+  for (const auto &m : g_active_mounts) {
+    if (m.mountpoint == mp)
+      return true;
+  }
+  return false;
+}
+
+void try_mount_overlay_for_tid(const std::string &tid) noexcept {
+  if (!is_valid_tid(tid))
+    return;
+  const std::string ov_dir = std::string(kOverlaysRoot) + "/" + tid;
+  OverlayEntry meta{};
+  if (!read_overlay_meta(ov_dir, meta) || !meta.enabled)
+    return;
+
+  std::lock_guard<std::mutex> lock(g_mu);
+  // 1. Mount micro-overlay over pfsmnt/<TID>-app0-patch0-union (or -app0)
+  for (const char *sfx : {"-app0-patch0-union", "-app0"}) {
+    const std::string target = std::string("/mnt/sandbox/pfsmnt/") + tid + sfx;
+    struct stat st {};
+    if (::stat(target.c_str(), &st) == 0 && S_ISDIR(st.st_mode) &&
+        !is_mounted_already(target)) {
+      if (unionfs_mount(ov_dir.c_str(), target.c_str())) {
+        g_active_mounts.push_back({tid, target});
+        LOG_INFO("[backport-overlay] Mounted %s -> %s", ov_dir.c_str(),
+                 target.c_str());
+      }
+      break;
+    }
+  }
+
+  // 2. If fakelib/ exists, mount over sandbox/<TID>_XXX/<rnd>/common/lib
+  const std::string fl_dir = ov_dir + "/fakelib";
+  struct stat fl_st {};
+  if (::stat(fl_dir.c_str(), &fl_st) == 0 && S_ISDIR(fl_st.st_mode)) {
+    for (int slot = 0; slot <= 50; ++slot) {
+      char sdir[96]{};
+      std::snprintf(sdir, sizeof(sdir), "/mnt/sandbox/%s_%03d", tid.c_str(), slot);
+      DIR *d = ::opendir(sdir);
+      if (!d)
+        continue;
+      while (struct dirent *ent = ::readdir(d)) {
+        if (ent->d_name[0] == '.')
+          continue;
+        const std::string clib =
+            std::string(sdir) + "/" + ent->d_name + "/common/lib";
+        struct stat cst {};
+        if (::stat(clib.c_str(), &cst) == 0 && S_ISDIR(cst.st_mode) &&
+            !is_mounted_already(clib)) {
+          if (unionfs_mount(fl_dir.c_str(), clib.c_str())) {
+            g_active_mounts.push_back({tid, clib});
+            LOG_INFO("[backport-overlay] Mounted fakelib %s -> %s",
+                     fl_dir.c_str(), clib.c_str());
+          }
+        }
+      }
+      ::closedir(d);
+    }
+  }
+}
+
+void unmount_for_tid(const std::string &tid) noexcept {
+  std::lock_guard<std::mutex> lock(g_mu);
+  for (size_t i = 0; i < g_active_mounts.size();) {
+    if (tid.empty() || g_active_mounts[i].title_id == tid) {
+      if (::unmount(g_active_mounts[i].mountpoint.c_str(), MNT_FORCE) == 0) {
+        LOG_INFO("[backport-overlay] Unmounted %s",
+                 g_active_mounts[i].mountpoint.c_str());
+      }
+      g_active_mounts.erase(g_active_mounts.begin() +
+                            static_cast<ptrdiff_t>(i));
+    } else {
+      ++i;
+    }
+  }
+}
+
+void *overlay_worker(void *) {
+  while (g_running.load(std::memory_order_acquire)) {
+    const auto overlays = list_backport_overlays();
+    for (const auto &ov : overlays) {
+      if (ov.enabled)
+        try_mount_overlay_for_tid(ov.title_id);
+    }
+    ::usleep(100 * 1000);
+  }
+  return nullptr;
+}
+#endif
+
+} // namespace
+
+OverlayCreateResult create_backport_overlay(const OverlayCreateOptions &opts) {
+  OverlayCreateResult res{};
+  struct stat st {};
+  if (::stat(opts.source_path.c_str(), &st) != 0) {
+    res.error = "Source path not found";
+    return res;
+  }
+
+  std::string tid = opts.title_id;
+  if (!tid.empty() && !is_valid_tid(tid)) {
+    res.error = "Invalid Title ID";
+    return res;
+  }
+
+  std::string temp_stage =
+      std::string(kOverlaysRoot) + "/.staging_" +
+      std::to_string(static_cast<long>(::getpid()));
+  remove_dir_recursive(temp_stage);
+  if (!mkdir_p(temp_stage)) {
+    res.error = "Failed creating staging directory";
+    return res;
+  }
+
+  uint64_t total_bytes = 0;
+  if (S_ISDIR(st.st_mode)) {
+    if (tid.empty()) {
+      std::string pj;
+      if (read_text_file(opts.source_path + "/sce_sys/param.json", pj))
+        tid = extract_tid_from_param_json(pj);
+    }
+    copy_overlay_dir_recursive(opts.source_path, temp_stage, "", 0, total_bytes);
+  } else {
+    std::string img_err;
+    auto sess = max::daemon::ps5_pkg::open_ps5_image_session(opts.source_path,
+                                                              img_err);
+    if (!sess) {
+      remove_dir_recursive(temp_stage);
+      res.error = img_err.empty() ? "Unsupported image/file format" : img_err;
+      return res;
+    }
+    for (const auto &en : sess->entries()) {
+      if (en.is_dir || !is_overlay_asset_rel(en.rel_path) ||
+          en.size > 256ULL * 1024 * 1024) {
+        continue;
+      }
+      std::vector<uint8_t> buf(static_cast<size_t>(en.size));
+      if (en.size > 0 && (!en.read_at || !en.read_at(0, buf.data(), buf.size())))
+        continue;
+      if (tid.empty() && to_lower_ascii(en.rel_path) == "sce_sys/param.json") {
+        std::string pj(reinterpret_cast<const char *>(buf.data()), buf.size());
+        tid = extract_tid_from_param_json(pj);
+      }
+      const std::string outp = temp_stage + "/" + en.rel_path;
+      const size_t sl = outp.rfind('/');
+      if (sl != std::string::npos)
+        (void)mkdir_p(outp.substr(0, sl));
+      if (atomic_write_file(outp, buf.data(), buf.size()))
+        total_bytes += buf.size();
+    }
+  }
+
+  if (!is_valid_tid(tid)) {
+    remove_dir_recursive(temp_stage);
+    res.error = "Could not detect Title ID (provide TID or sce_sys/param.json)";
+    return res;
+  }
+
+  const std::string final_dir = std::string(kOverlaysRoot) + "/" + tid;
+  remove_dir_recursive(final_dir);
+  if (::rename(temp_stage.c_str(), final_dir.c_str()) != 0) {
+    remove_dir_recursive(temp_stage);
+    res.error = "Failed moving overlay into place";
+    return res;
+  }
+
+  max::daemon::backport::BackportRunOptions bp_opts{};
+  bp_opts.game_dir = final_dir;
+  bp_opts.target_fw = opts.target_fw.empty() ? "auto" : opts.target_fw;
+  bp_opts.host_fw_ver = opts.host_fw_ver;
+  bp_opts.create_backups = false;
+  bp_opts.patch_param_json = true;
+  const auto bp_res = max::daemon::backport::backport_game_folder(bp_opts);
+  if (!bp_res.ok) {
+    res.error = bp_res.error;
+    return res;
+  }
+
+  struct stat fl_st {};
+  OverlayEntry entry{};
+  entry.title_id = tid;
+  entry.target_fw = bp_res.target_label;
+  entry.source_path = opts.source_path;
+  entry.enabled = true;
+  entry.has_fakelib =
+      (::stat((final_dir + "/fakelib").c_str(), &fl_st) == 0 &&
+       S_ISDIR(fl_st.st_mode));
+  entry.binaries_patched = bp_res.binaries_patched;
+  entry.total_bytes = total_bytes;
+  (void)write_overlay_meta(final_dir, entry);
+
+  res.ok = true;
+  res.entry = entry;
+  return res;
+}
+
+std::vector<OverlayEntry> list_backport_overlays() {
+  std::vector<OverlayEntry> out;
+  DIR *d = ::opendir(kOverlaysRoot);
+  if (!d)
+    return out;
+  while (struct dirent *ent = ::readdir(d)) {
+    if (ent->d_name[0] == '.')
+      continue;
+    OverlayEntry e{};
+    if (read_overlay_meta(std::string(kOverlaysRoot) + "/" + ent->d_name, e))
+      out.push_back(std::move(e));
+  }
+  ::closedir(d);
+  return out;
+}
+
+bool set_backport_overlay_enabled(const std::string &title_id, bool enabled) {
+  if (!is_valid_tid(title_id))
+    return false;
+  const std::string dir = std::string(kOverlaysRoot) + "/" + title_id;
+  OverlayEntry e{};
+  if (!read_overlay_meta(dir, e))
+    return false;
+  e.enabled = enabled;
+  return write_overlay_meta(dir, e);
+}
+
+bool delete_backport_overlay(const std::string &title_id) {
+  if (!is_valid_tid(title_id))
+    return false;
+#ifndef MAX_HOST_TEST
+  unmount_for_tid(title_id);
+#endif
+  remove_dir_recursive(std::string(kOverlaysRoot) + "/" + title_id);
+  return true;
+}
+
+bool start() noexcept {
+#ifdef MAX_HOST_TEST
+  return true;
+#else
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (g_running.load(std::memory_order_acquire))
+    return true;
+  g_running.store(true, std::memory_order_release);
+  if (max::daemon::pthread_create_with_stack(&g_thread, overlay_worker,
+                                             nullptr) != 0) {
+    g_running.store(false, std::memory_order_release);
+    return false;
+  }
+  g_thread_started = true;
+  return true;
+#endif
+}
+
+void stop() noexcept {
+#ifndef MAX_HOST_TEST
+  pthread_t th{};
+  bool join = false;
+  {
+    std::lock_guard<std::mutex> lock(g_mu);
+    g_running.store(false, std::memory_order_release);
+    if (g_thread_started) {
+      th = g_thread;
+      g_thread_started = false;
+      join = true;
+    }
+  }
+  if (join)
+    (void)pthread_join(th, nullptr);
+  unmount_for_tid("");
+#endif
+}
+
+void notify_app_launching(const std::string &title_id) noexcept {
+#ifdef MAX_HOST_TEST
+  (void)title_id;
+#else
+  try_mount_overlay_for_tid(title_id);
+#endif
+}
+
+void notify_app_exited(const std::string &title_id) noexcept {
+#ifdef MAX_HOST_TEST
+  (void)title_id;
+#else
+  unmount_for_tid(title_id);
+#endif
+}
+
+} // namespace max::daemon::backport_overlay

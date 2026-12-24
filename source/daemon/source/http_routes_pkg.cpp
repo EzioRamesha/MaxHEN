@@ -17,6 +17,7 @@
 #include "miniz.h"
 #include "pkg_meta_reader.hpp"
 #include "ps5_backport_engine.hpp"
+#include "backport_overlay.hpp"
 #include "ps5_image_reader.hpp"
 #include "ps5_pkg_builder.hpp"
 
@@ -902,6 +903,79 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     send_json(rq.fd, 200,
               "{\"ok\":true,\"bytes\":" + std::to_string(dst.size()) +
                   ",\"message\":\"BPS patch applied\"}");
+    return;
+  });
+  (void)api.register_route("GET", "/api/backport/overlays", [](const HttpRequest &rq) {
+    const auto list = max::daemon::backport_overlay::list_backport_overlays();
+    std::string j = "{\"ok\":true,\"overlays\":[";
+    for (size_t i = 0; i < list.size(); ++i) {
+      if (i > 0) j += ",";
+      const auto &o = list[i];
+      j += "{\"title_id\":\"" + json_escape(o.title_id) + "\"";
+      j += ",\"target_fw\":\"" + json_escape(o.target_fw) + "\"";
+      j += ",\"source_path\":\"" + json_escape(o.source_path) + "\"";
+      j += std::string(",\"enabled\":") + (o.enabled ? "true" : "false");
+      j += std::string(",\"has_fakelib\":") + (o.has_fakelib ? "true" : "false");
+      j += ",\"binaries_patched\":" + std::to_string(o.binaries_patched);
+      j += ",\"total_bytes\":" + std::to_string(o.total_bytes) + "}";
+    }
+    j += "]}";
+    send_json(rq.fd, 200, j);
+    return;
+  });
+  (void)api.register_route("POST", "/api/backport/overlay/create", [](const HttpRequest &rq) {
+    max::daemon::backport_overlay::OverlayCreateOptions opts{};
+    if (!extract_json_string(rq.body, "source_path", opts.source_path) ||
+        !is_safe_abs_path(opts.source_path)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid source_path\"}");
+      return;
+    }
+    (void)extract_json_string(rq.body, "title_id", opts.title_id);
+    (void)extract_json_string(rq.body, "target_fw", opts.target_fw);
+    if (opts.target_fw.empty())
+      opts.target_fw = "auto";
+#if !defined(__ORBIS__) && !defined(PS4) && !defined(MAX_HOST_TEST)
+    struct SwV { uint64_t pad; uint32_t ver; uint8_t pad2[20]; } sv{};
+    if (sceKernelGetProsperoSystemSwVersion &&
+        sceKernelGetProsperoSystemSwVersion(reinterpret_cast<OrbisKernelSwVersion *>(&sv)) == 0) {
+      opts.host_fw_ver = (sv.ver >> 16);
+    }
+#endif
+    const auto res = max::daemon::backport_overlay::create_backport_overlay(opts);
+    if (!res.ok) {
+      send_json(rq.fd, 400,
+                "{\"ok\":false,\"message\":\"" + json_escape(res.error) + "\"}");
+      return;
+    }
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"title_id\":\"" + json_escape(res.entry.title_id) +
+                  "\",\"binaries_patched\":" + std::to_string(res.entry.binaries_patched) +
+                  ",\"message\":\"Micro-overlay ready for " + json_escape(res.entry.title_id) +
+                  " (FW " + json_escape(res.entry.target_fw) + ")\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/backport/overlay/toggle", [](const HttpRequest &rq) {
+    std::string tid;
+    bool en = true;
+    if (!extract_json_string(rq.body, "title_id", tid)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Missing title_id\"}");
+      return;
+    }
+    (void)extract_json_bool(rq.body, "enabled", en);
+    const bool ok = max::daemon::backport_overlay::set_backport_overlay_enabled(tid, en);
+    send_json(rq.fd, ok ? 200 : 404,
+              ok ? "{\"ok\":true}" : "{\"ok\":false,\"message\":\"Overlay not found\"}");
+    return;
+  });
+  (void)api.register_route("POST", "/api/backport/overlay/delete", [](const HttpRequest &rq) {
+    std::string tid;
+    if (!extract_json_string(rq.body, "title_id", tid)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Missing title_id\"}");
+      return;
+    }
+    const bool ok = max::daemon::backport_overlay::delete_backport_overlay(tid);
+    send_json(rq.fd, ok ? 200 : 400,
+              ok ? "{\"ok\":true,\"message\":\"Overlay removed\"}" : "{\"ok\":false,\"message\":\"Invalid title_id\"}");
     return;
   });
   (void)api.register_route("POST", "/api/pkgs/install_dir", [](const HttpRequest &rq) {

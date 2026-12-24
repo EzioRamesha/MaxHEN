@@ -22,6 +22,7 @@ along with this program; see the file COPYING. If not, see
 #include <max/proc_query.h>
 #include <max/platform.h>
 #include "daemon_auto_updater.hpp"
+#include "backport_overlay.hpp"
 #include "daemon_freeze_watchdog.hpp"
 #include "daemon_ftp.hpp"
 #include "daemon_pbs.hpp"
@@ -247,6 +248,9 @@ bool start_daemon_services() {
   if (!max::daemon::freeze_watchdog::start(on_emergency_freeze_event))
     LOG_WARN("[daemon] freeze watchdog failed to start");
 
+  if (!max::daemon::backport_overlay::start())
+    LOG_WARN("[daemon] backport overlay worker failed to start");
+
   max::daemon::services::sync();
 
   if (!max::daemon::headset::start())
@@ -424,6 +428,7 @@ int main() {
   daemon_wait_for_stack_shutdown();
   max::daemon::ftp::stop();
   max::daemon::pbs::stop();
+  max::daemon::backport_overlay::stop();
   max::daemon::freeze_watchdog::stop();
   max::daemon::remote_pkg_http::quiesce_active_writers(1500);
   max::daemon::ntfs_mgr::unmount_all();

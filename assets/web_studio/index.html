@@ -2153,10 +2153,15 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <span>💾 Create .bak backup before patching</span>
       <input type="checkbox" id="bpBackupChk" checked>
     </label>
-    <div class="row" style="justify-content:flex-end">
+    <div class="row" style="justify-content:flex-end;flex-wrap:wrap;gap:6px;margin-bottom:12px">
       <button class="btn sec" onclick="$('bpModal').classList.add('hidden')">Close</button>
       <button class="btn sec" id="bpRestoreBtn">↩️ Restore .bak</button>
-      <button class="btn" id="bpRunBtn">🧬 Backport Now</button>
+      <button class="btn sec" id="bpOverlayBtn">⚡ Create Micro-Overlay</button>
+      <button class="btn" id="bpRunBtn">🧬 Backport In-Place</button>
+    </div>
+    <div style="border-top:1px solid var(--border);padding-top:10px">
+      <div class="sub" style="margin-bottom:6px;font-weight:600">Active Micro-Overlays (/data/MaxHEN/backports)</div>
+      <div id="bpOverlaysList" class="list" style="max-height:130px;font-size:12px"></div>
     </div>
   </div>
 </div>
@@ -3006,6 +3011,7 @@ function fmRender(p){
     }
     if(!e.dir&&/\.(exfat|ffpkg|ffpfs|ffpfsc)$/i.test(e.name)&&!isNtfsPath(full)){
       items.push({label:"🛠️ Open in PKG Maker",fn:()=>openPkgBuildModal(full)});
+      items.push({label:"⚡ Create Backport Micro-Overlay",fn:()=>openBackportModal(full)});
     }
     if(e.dir&&!isNtfsPath(full)){
       items.push({label:"🛠️ Open in PKG Maker",fn:()=>openPkgBuildModal(full)});
@@ -4343,6 +4349,27 @@ async function pkgPreview(p){
   }
   $("pkgModal").classList.remove("hidden");
 }
+async function loadBackportOverlays(){
+  const el=$("bpOverlaysList");if(!el)return;
+  try{
+    const r=await fetch("/api/backport/overlays");
+    const d=await r.json();
+    const arr=(d&&d.overlays)||[];
+    if(!arr.length){el.innerHTML='<div class="sub">No micro-overlays yet.</div>';return;}
+    el.innerHTML="";
+    for(const o of arr){
+      const row=document.createElement("div");row.className="item";row.style.padding="6px 10px";
+      row.innerHTML=`<div class="meta"><b>${escHtml(o.title_id)}</b> → FW ${escHtml(o.target_fw)} (${o.binaries_patched} bins, ${fmtBytes(o.total_bytes||0)}${o.has_fakelib?" + fakelib":""})</div>`;
+      const acts=document.createElement("div");acts.className="row";acts.style.gap="6px";
+      const tb=document.createElement("button");tb.className="btn sec";tb.style.cssText="padding:3px 8px;font-size:11px";
+      tb.textContent=o.enabled?"On":"Off";
+      tb.onclick=async()=>{await fetch("/api/backport/overlay/toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title_id:o.title_id,enabled:!o.enabled})});loadBackportOverlays();};
+      const db=document.createElement("button");db.className="btn sec";db.style.cssText="padding:3px 8px;font-size:11px";db.textContent="🗑️";
+      db.onclick=async()=>{await fetch("/api/backport/overlay/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title_id:o.title_id})});loadBackportOverlays();};
+      acts.appendChild(tb);acts.appendChild(db);row.appendChild(acts);el.appendChild(row);
+    }
+  }catch(_){el.innerHTML='<div class="sub">Failed loading overlays</div>';}
+}
 let bpCurrentDir="";
 async function openBackportModal(dirPath){
   bpCurrentDir=dirPath||"";
@@ -4350,6 +4377,11 @@ async function openBackportModal(dirPath){
   $("bpInspectBox").textContent="Scanning eboot.bin, .prx/.sprx, and param.json...";
   $("bpRunBtn").disabled=true;
   $("bpModal").classList.remove("hidden");
+  loadBackportOverlays();
+  if(/\.(exfat|ffpkg|ffpfs|ffpfsc)$/i.test(bpCurrentDir)){
+    $("bpInspectBox").textContent="PS5 image selected — click ⚡ Create Micro-Overlay to extract & patch only eboot.bin/.prx/param.json.";
+    return;
+  }
   try{
     const r=await fetch("/api/backport/inspect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:bpCurrentDir})});
     const d=await r.json();
@@ -4357,6 +4389,21 @@ async function openBackportModal(dirPath){
     $("bpInspectBox").innerHTML=`<b>Title ID:</b> ${escHtml(d.title_id||"--")} • <b>eboot:</b> ${escHtml(d.eboot_format||"--")}<br><b>param.json Req FW:</b> ${escHtml(d.param_req_fw||"--")} • <b>Max PS5 SDK:</b> ${escHtml(d.max_ps5_sdk||"--")}<br><b>Binaries:</b> ${d.total_binaries||0} total • ${d.patchable_binaries||0} patchable • ${d.encrypted_binaries||0} encrypted SELF${d.has_fakelib?" • <b>fakelib/ present</b>":""}`;
     $("bpRunBtn").disabled=false;
   }catch(e){$("bpInspectBox").textContent="Inspect error: "+e.message;}
+}
+if($("bpOverlayBtn")){
+  $("bpOverlayBtn").onclick=async()=>{
+    if(!bpCurrentDir)return;
+    const btn=$("bpOverlayBtn");
+    btn.disabled=true;btn.textContent="Creating...";
+    try{
+      const r=await fetch("/api/backport/overlay/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source_path:bpCurrentDir,target_fw:$("bpTargetFwSel").value})});
+      const d=await r.json();
+      if(!r.ok||!d.ok){toast("Overlay failed: "+(d.message||"error"),true);return;}
+      toast(d.message||"Micro-overlay created");
+      loadBackportOverlays();
+    }catch(e){toast("Overlay error: "+e.message,true);}
+    finally{btn.disabled=false;btn.textContent="⚡ Create Micro-Overlay";}
+  };
 }
 if($("bpRunBtn")){
   $("bpRunBtn").onclick=async()=>{
