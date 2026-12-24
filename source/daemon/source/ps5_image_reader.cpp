@@ -2052,6 +2052,17 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
             pfs_sz = pe.size;
           }
         }
+        // PS5 \x7FFIH FPKGs place the outer PFS superblock at 0x2000 (not in cnt entries).
+        if (pfs_sz == 0 && cur->size() > 0x12000ULL) {
+          uint8_t fih_hdr[16]{};
+          uint8_t pfs_hdr[16]{};
+          if (cur->read(0, fih_hdr, 16) && rd_le32(fih_hdr) == 0x4849467Fu &&
+              cur->read(0x2000ULL, pfs_hdr, 16) &&
+              rd_le64(pfs_hdr + 8) == 20130315ULL) {
+            pfs_off = 0x2000ULL;
+            pfs_sz = cur->size() - 0x2000ULL;
+          }
+        }
         if (pfs_sz > 0) {
           auto next_src =
               std::make_unique<SubRangeSource>(cur, pfs_off, pfs_sz);
