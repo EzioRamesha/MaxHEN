@@ -1194,9 +1194,12 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
                                uint64_t cur_sz = it.bytes_done;
                                struct stat st {};
                                const std::string part_p = it.dest + ".part";
-                               if (::stat(it.dest.c_str(), &st) == 0 && st.st_size > 0)
+                               if (it.status == http::DlStatus::Done &&
+                                   ::stat(it.dest.c_str(), &st) == 0 && st.st_size > 0)
                                  cur_sz = static_cast<uint64_t>(st.st_size);
-                               else if (::stat(part_p.c_str(), &st) == 0 && st.st_size > 0)
+                               else if (cur_sz == 0 &&
+                                        it.status != http::DlStatus::Downloading &&
+                                        ::stat(part_p.c_str(), &st) == 0 && st.st_size > 0)
                                  cur_sz = static_cast<uint64_t>(st.st_size);
                                j += "{\"id\":" + std::to_string(it.id) +
                                     ",\"name\":\"" + json_escape(it.name) +
