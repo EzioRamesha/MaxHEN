@@ -141,10 +141,12 @@ bool DlQueue::remove(uint64_t id) {
   std::lock_guard<std::mutex> lock(mu_);
   for (auto it = items_.begin(); it != items_.end(); ++it) {
     if (it->id == id) {
-      if (it->status == DlStatus::Downloading)
+      if (it->status == DlStatus::Downloading) {
         it->cancel_requested = true;
-      else
+        it->remove_on_cancel = true;
+      } else {
         items_.erase(it);
+      }
       return true;
     }
   }
@@ -225,17 +227,28 @@ bool DlQueue::process_next_sync() {
 
   bool was_cancelled = false;
   bool was_paused = false;
+  bool remove_after = false;
   (void)update_item(cur.id, [&](const DlQueueItem &it) {
     was_cancelled = it.cancel_requested;
     was_paused = it.pause_requested;
+    remove_after = it.remove_on_cancel;
   });
   if (was_cancelled) {
     (void)::unlink(part_path.c_str());
     (void)::unlink(cur.dest.c_str());
-    (void)update_item(cur.id, [](DlQueueItem &it) {
-      it.status = DlStatus::Cancelled;
-      it.speed_bps = 0;
-    });
+    if (remove_after) {
+      std::lock_guard<std::mutex> lock(mu_);
+      items_.erase(std::remove_if(items_.begin(), items_.end(),
+                                  [id = cur.id](const DlQueueItem &it) {
+                                    return it.id == id;
+                                  }),
+                   items_.end());
+    } else {
+      (void)update_item(cur.id, [](DlQueueItem &it) {
+        it.status = DlStatus::Cancelled;
+        it.speed_bps = 0;
+      });
+    }
     return true;
   }
   if (was_paused) {

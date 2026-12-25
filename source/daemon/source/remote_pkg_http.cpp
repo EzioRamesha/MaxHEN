@@ -1583,7 +1583,7 @@ DlQueue &dl_queue() {
           return false;
         }
         max::daemon::gdrive::HttpResponse hresp;
-        if (!hc->download_to_file(u, "", part_path, hresp) ||
+        if (!hc->download_to_file_ex(u, "", part_path, should_stop, on_prog, hresp) ||
             hresp.status < 200 || hresp.status >= 300) {
           e = !hresp.error.empty()
                   ? hresp.error

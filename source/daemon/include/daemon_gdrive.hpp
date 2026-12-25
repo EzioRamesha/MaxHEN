@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <string>
 
 namespace max::daemon {
@@ -37,6 +39,16 @@ public:
                                 const std::string &bearer,
                                 const std::string &dest_path,
                                 HttpResponse &out) = 0;
+  virtual bool download_to_file_ex(
+      const std::string &url, const std::string &bearer,
+      const std::string &dest_path,
+      const std::function<bool()> &should_stop,
+      const std::function<void(uint64_t, uint64_t)> &on_prog,
+      HttpResponse &out) {
+    (void)should_stop;
+    (void)on_prog;
+    return download_to_file(url, bearer, dest_path, out);
+  }
   virtual bool upload_resumable(const std::string &method,
                                 const std::string &init_url,
                                 const std::string &bearer,

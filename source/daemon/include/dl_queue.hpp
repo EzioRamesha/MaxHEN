@@ -32,6 +32,7 @@ struct DlQueueItem {
   bool delete_after = false;
   bool cancel_requested = false;
   bool pause_requested = false;
+  bool remove_on_cancel = false;
   uint8_t connections = 8;
   uint64_t bytes_done = 0;
   uint64_t total_bytes = 0;
