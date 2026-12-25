@@ -119,7 +119,8 @@ bool http_download_to_file(const std::string &url, const std::string &bearer,
   return ok;
 }
 
-bool http_upload_resumable(const std::string &init_url,
+bool http_upload_resumable(const std::string &method,
+                           const std::string &init_url,
                            const std::string &bearer,
                            const std::string &metadata_json,
                            const std::string &file_content_type,
@@ -133,8 +134,9 @@ bool http_upload_resumable(const std::string &init_url,
     return false;
   }
   HttpResponse res;
-  const bool ok = client->upload_resumable(init_url, bearer, metadata_json,
-                                           file_content_type, file_path, res);
+  const bool ok = client->upload_resumable(method, init_url, bearer,
+                                           metadata_json, file_content_type,
+                                           file_path, res);
   out_code = res.status;
   out_resp = std::move(res.body);
   out_err = std::move(res.error);
@@ -756,6 +758,46 @@ bool list_backups_json(std::string &out_json, std::string &out_err) {
   return true;
 }
 
+std::string escape_drive_query_literal(const std::string &s) {
+  std::string out;
+  out.reserve(s.size());
+  for (char c : s) {
+    if (c == '\\' || c == '\'')
+      out.push_back('\\');
+    out.push_back(c);
+  }
+  return out;
+}
+
+std::string find_existing_file_id(const std::string &token,
+                                  const std::string &folder_id,
+                                  const std::string &archive_name) {
+  const std::string query =
+      "name='" + escape_drive_query_literal(archive_name) + "' and '" +
+      escape_drive_query_literal(folder_id) +
+      "' in parents and trashed=false";
+  const std::string search_url =
+      "https://www.googleapis.com/drive/v3/files?q=" + http::url_encode(query) +
+      "&fields=files(id,name)&pageSize=1&orderBy=modifiedTime%20desc";
+  long code = 0;
+  std::string resp;
+  std::string err;
+  if (!http_request("GET", search_url, token, "", "", code, resp, err) ||
+      code != 200) {
+    return "";
+  }
+  cJSON *root = cJSON_Parse(resp.c_str());
+  cJSON *files =
+      root ? cJSON_GetObjectItemCaseSensitive(root, "files") : nullptr;
+  cJSON *first = (cJSON_IsArray(files) && cJSON_GetArraySize(files) > 0)
+                     ? cJSON_GetArrayItem(files, 0)
+                     : nullptr;
+  const std::string fid = first ? max_cjson::string_item(first, "id", "") : "";
+  if (root)
+    cJSON_Delete(root);
+  return fid;
+}
+
 bool backup_dir(const std::string &src_dir, const std::string &archive_name,
                 std::string &out_msg) {
   struct stat st {};
@@ -794,15 +836,28 @@ bool backup_dir(const std::string &src_dir, const std::string &archive_name,
       tar_size = static_cast<uint64_t>(tst.st_size);
   }
 
-  const std::string meta = "{\"name\":\"" + http::json_escape(archive_name) +
-                           "\",\"parents\":[\"" + http::json_escape(folder_id) +
-                           "\"]}";
+  const std::string existing_id =
+      find_existing_file_id(token, folder_id, archive_name);
+  const bool is_update = !existing_id.empty();
+  const std::string method = is_update ? "PATCH" : "POST";
+  const std::string init_url =
+      is_update
+          ? ("https://www.googleapis.com/upload/drive/v3/files/" +
+             http::url_encode(existing_id) +
+             "?uploadType=resumable&fields=id,name,size")
+          : "https://www.googleapis.com/upload/drive/v3/"
+            "files?uploadType=resumable&fields=id,name,size";
+  const std::string meta =
+      is_update ? ("{\"name\":\"" + http::json_escape(archive_name) + "\"}")
+                : ("{\"name\":\"" + http::json_escape(archive_name) +
+                   "\",\"parents\":[\"" + http::json_escape(folder_id) +
+                   "\"]}");
 
   long code = 0;
   std::string resp;
   const bool req_ok = http_upload_resumable(
-      "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size",
-      token, meta, "application/x-tar", tmp_tar, code, resp, out_msg);
+      method, init_url, token, meta, "application/x-tar", tmp_tar, code, resp,
+      out_msg);
   (void)::unlink(tmp_tar.c_str());
   if (!req_ok) {
     LOG_ERROR("[gdrive] upload %s failed: %s", archive_name.c_str(),

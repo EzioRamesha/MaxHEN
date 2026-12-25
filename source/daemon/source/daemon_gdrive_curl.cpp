@@ -174,7 +174,8 @@ public:
     return ok;
   }
 
-  bool upload_resumable(const std::string &init_url, const std::string &bearer,
+  bool upload_resumable(const std::string &method, const std::string &init_url,
+                        const std::string &bearer,
                         const std::string &metadata_json,
                         const std::string &file_content_type,
                         const std::string &file_path,
@@ -194,6 +195,8 @@ public:
       if (!curl)
         return false;
       curl_easy_setopt(curl, CURLOPT_POST, 1L);
+      if (!method.empty() && method != "POST")
+        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
       curl_easy_setopt(curl, CURLOPT_POSTFIELDS, metadata_json.data());
       curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE,
                        static_cast<curl_off_t>(metadata_json.size()));

@@ -37,7 +37,8 @@ public:
                                 const std::string &bearer,
                                 const std::string &dest_path,
                                 HttpResponse &out) = 0;
-  virtual bool upload_resumable(const std::string &init_url,
+  virtual bool upload_resumable(const std::string &method,
+                                const std::string &init_url,
                                 const std::string &bearer,
                                 const std::string &metadata_json,
                                 const std::string &file_content_type,

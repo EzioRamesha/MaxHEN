@@ -20,6 +20,10 @@ using namespace max::daemon::gdrive;
 class FakeHttpClient final : public HttpClient {
 public:
   std::string uploaded_tar;
+  std::string last_upload_method;
+  std::string last_upload_url;
+  std::string last_upload_meta;
+  bool simulate_existing_file = false;
   int token_refresh_calls = 0;
   int folder_create_calls = 0;
   int upload_calls = 0;
@@ -35,6 +39,14 @@ public:
       ++token_refresh_calls;
       out.status = 200;
       out.body = "{\"access_token\":\"tok_fresh\",\"expires_in\":3600}";
+      return true;
+    }
+    if (method == "GET" &&
+        url.find("pageSize=1&orderBy=modifiedTime") != std::string::npos) {
+      out.status = 200;
+      out.body = simulate_existing_file
+                     ? "{\"files\":[{\"id\":\"f1\",\"name\":\"save.tar\"}]}"
+                     : "{\"files\":[]}";
       return true;
     }
     if (method == "GET" &&
@@ -96,15 +108,17 @@ public:
     return true;
   }
 
-  bool upload_resumable(const std::string &init_url, const std::string &bearer,
+  bool upload_resumable(const std::string &method, const std::string &init_url,
+                        const std::string &bearer,
                         const std::string &metadata_json,
                         const std::string &file_content_type,
                         const std::string &file_path,
                         HttpResponse &out) override {
-    (void)init_url;
     (void)bearer;
-    (void)metadata_json;
     (void)file_content_type;
+    last_upload_method = method;
+    last_upload_url = init_url;
+    last_upload_meta = metadata_json;
     out = {};
     ++upload_calls;
     FILE *f = std::fopen(file_path.c_str(), "rb");
@@ -170,21 +184,28 @@ static int test_gdrive_oauth_backup_and_restore(void) {
 
   max::daemon::SaveDataStore store(home_root, vault_root);
 
-  // Delta-sync pass 1: refreshes token, creates folder, uploads 1 save.
+  // Delta-sync pass 1: refreshes token, creates folder, uploads 1 save (POST).
   TEST_ASSERT_EQ_INT(1, run_delta_sync_pass(store));
   TEST_ASSERT_EQ_INT(1, fake.token_refresh_calls);
   TEST_ASSERT_EQ_INT(1, fake.folder_create_calls);
   TEST_ASSERT_EQ_INT(1, fake.upload_calls);
+  TEST_ASSERT_STREQ("POST", fake.last_upload_method.c_str());
+  TEST_ASSERT_TRUE(fake.last_upload_meta.find("\"parents\"") != std::string::npos);
   TEST_ASSERT_TRUE(!fake.uploaded_tar.empty());
 
   // Delta-sync pass 2 (unchanged): skips upload!
   TEST_ASSERT_EQ_INT(0, run_delta_sync_pass(store));
   TEST_ASSERT_EQ_INT(1, fake.upload_calls);
 
-  // Mutate save (different size so fingerprint changes deterministically) -> pass 3 uploads again.
+  // Mutate save (different size so fingerprint changes deterministically) -> pass 3 overwrites existing file via PATCH.
+  fake.simulate_existing_file = true;
   TEST_ASSERT_TRUE(write_file_atomic(save_file.c_str(), "SAVE_DATA_9999", 14));
   TEST_ASSERT_EQ_INT(1, run_delta_sync_pass(store));
   TEST_ASSERT_EQ_INT(2, fake.upload_calls);
+  TEST_ASSERT_STREQ("PATCH", fake.last_upload_method.c_str());
+  TEST_ASSERT_TRUE(fake.last_upload_url.find("/upload/drive/v3/files/f1?") != std::string::npos);
+  TEST_ASSERT_TRUE(fake.last_upload_meta.find("\"parents\"") == std::string::npos);
+  fake.simulate_existing_file = false;
 
   // List backups reuses cached folder + fresh token.
   std::string list_json;

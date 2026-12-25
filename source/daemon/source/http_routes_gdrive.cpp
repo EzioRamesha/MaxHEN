@@ -182,8 +182,7 @@ void register_gdrive_routes(HttpRouter &api) {
     const std::string src_dir = is_dir(p_prospero)
                                     ? p_prospero
                                     : (is_dir(p_prospero_meta) ? p_prospero_meta : p_ps4);
-    const std::string archive =
-        tid + "_" + uid + "_" + std::to_string(static_cast<long long>(std::time(nullptr))) + ".tar";
+    const std::string archive = tid + "_" + uid + "_auto.tar";
     const bool ok = max::daemon::gdrive::backup_dir(src_dir, archive, msg);
     send_json(fd, ok ? 200 : 400,
               std::string("{\"ok\":") + (ok ? "true" : "false") +
