@@ -6669,7 +6669,7 @@ async function brNavigate(raw,pushHist=true){
     if(/^[\w.-]+\.[a-z]{2,}(\/|$|:)/i.test(url)||/^localhost(:\d+)?/i.test(url)||/^\d+\.\d+\.\d+\.\d+(:\d+)?/.test(url))url="http://"+url;
     else url=(brCfg.search||"https://www.google.com/search?gbv=1&q=")+encodeURIComponent(url);
   }
-  if(/\.(pkg|elf|bin|zip|tar|gz|7z|rar)$/i.test(url.split("?")[0])&&!/\/\/(?:www\.)?(vikingfile\.com\/d\/|mediafire\.com\/file\/|pixeldrain\.com\/u\/|gofile\.io\/d\/|akirabox\.com\/)/i.test(url)){
+  if((/\.(pkg|elf|bin|zip|tar|gz|7z|rar|exfat|iso|img|nsp|xci|rvz|chd|pup)(?:\.\d+)?$/i.test(url.split("?")[0])||/\/\/(?:www\.)?akirabox\.com\/download\//i.test(url))&&!/\/\/(?:www\.)?(vikingfile\.com\/d\/|mediafire\.com\/file\/|pixeldrain\.com\/u\/|gofile\.io\/d\/|akirabox\.com\/(?!download\/))/i.test(url)){
     brOpenIdmGrab(url);return;
   }
   const t=brCurTab();t.url=url;t.title=url.replace(/^https?:\/\//,"").split("/")[0];t.embedUrl="";
@@ -6682,16 +6682,22 @@ async function brNavigate(raw,pushHist=true){
   }
   if(brNavCtrl)brNavCtrl.abort();
   brNavCtrl=new AbortController();
-  const timer=setTimeout(()=>brNavCtrl?.abort(),20000);
+  let timedOut=false;
+  const timer=setTimeout(()=>{timedOut=true;brNavCtrl?.abort();},20000);
   $("brFrame").removeAttribute("src");
   $("brFrame").srcdoc='<body style="font-family:system-ui;background:#0b1120;color:#94a3b8;padding:24px">Loading '+escHtml(url)+'...</body>';
   try{
     const r=await fetch("/api/browser/fetch",{method:"POST",signal:brNavCtrl.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify({url,shields:brCfg.shields,block_popups:brCfg.popups,custom_rules:brCfg.customAds})});
     const d=await r.json();
+    if(d.is_download){brOpenIdmGrab(d.download_url||url);return;}
     if(!d.ok){const msg=String(d.message||"Error");t.html='<body style="font-family:system-ui;background:#0b1120;color:#f87171;padding:24px"><h3>Failed to load</h3><p>'+escHtml(msg)+'</p>'+(msg.includes("403")?'<p style="color:#94a3b8;font-size:13px">This site blocked proxy access (Cloudflare/WAF). You can open it directly in your browser:</p><a href="'+escHtml(url)+'" target="_blank" rel="noopener" style="display:inline-block;padding:8px 14px;background:#3b82f6;color:#fff;border-radius:8px;text-decoration:none;font-size:13px">Open Directly in New Tab ↗</a>':'')+'</body>';brRender();return;}
     brBlockedTotal+=(d.blocked_count||0);t.html=d.html||"";brRender();
   }catch(e){
-    if(e.name!=="AbortError"){t.html='<body style="font-family:system-ui;background:#0b1120;color:#f87171;padding:24px"><h3>Request failed or timed out</h3><p>'+escHtml(e.message||"Network error")+'</p></body>';brRender();}
+    if(e.name!=="AbortError"||timedOut){
+      const msg=timedOut?"Request timed out after 20s (this URL may be a direct file download or blocked).":(e.message||"Network error");
+      t.html='<body style="font-family:system-ui;background:#0b1120;color:#f87171;padding:24px"><h3>Request failed or timed out</h3><p>'+escHtml(msg)+'</p><div style="display:flex;gap:10px;margin-top:12px"><button onclick="parent.brOpenIdmGrab('+JSON.stringify(url)+')" style="padding:8px 14px;background:#e11d48;color:#fff;border:0;border-radius:8px;cursor:pointer;font-size:13px">⬇ Send to IDM Download Manager</button><a href="'+escHtml(url)+'" target="_blank" rel="noopener" style="display:inline-block;padding:8px 14px;background:#3b82f6;color:#fff;border-radius:8px;text-decoration:none;font-size:13px">Open Directly in New Tab ↗</a></div></body>';
+      brRender();
+    }
   }finally{clearTimeout(timer);}
 }
 async function brDlRefresh(){

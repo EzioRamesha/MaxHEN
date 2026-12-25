@@ -2990,7 +2990,14 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     }
     std::string html;
     struct stat st {};
-    if (::stat(tmp_p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= 4 * 1024 * 1024) {
+    if (::stat(tmp_p.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+      if (st.st_size > 4 * 1024 * 1024) {
+        (void)::unlink(tmp_p.c_str());
+        send_json(fd, 200,
+                  "{\"ok\":true,\"is_download\":true,\"download_url\":\"" +
+                      json_escape(url) + "\"}");
+        return;
+      }
       const int hfd = ::open(tmp_p.c_str(), O_RDONLY);
       if (hfd >= 0) {
         html.resize(static_cast<size_t>(st.st_size));
