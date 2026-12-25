@@ -1262,6 +1262,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
           <button class="btn sec" style="padding:3px 9px;font-size:11px;border-radius:999px" id="brBmAddBtn" title="Bookmark">⭐</button>
         </div>
         <button class="btn" style="padding:6px 13px;font-size:12px" id="brGoBtn">Go</button>
+        <button class="btn sec" style="padding:6px 9px;font-size:12px" id="brExtTabBtn" title="Open current URL directly in Brave/Chrome (needed for Cloudflare/CAPTCHA pages)">↗</button>
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brShieldBtn" title="Brave Shields Ad &amp; Tracker Blocker">🛡️ <span id="brAdsBlocked">0</span></button>
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brGrabBtn" title="IDM Grab All Download Links from Page">🕸️ Grab</button>
         <button class="btn sec" style="padding:6px 10px;font-size:12px" id="brDlBtn" title="IDM / ADM Downloads Manager">⬇️ <span id="brDlBadge">0</span></button>
@@ -6668,7 +6669,7 @@ async function brNavigate(raw,pushHist=true){
     if(/^[\w.-]+\.[a-z]{2,}(\/|$|:)/i.test(url)||/^localhost(:\d+)?/i.test(url)||/^\d+\.\d+\.\d+\.\d+(:\d+)?/.test(url))url="http://"+url;
     else url=(brCfg.search||"https://www.google.com/search?gbv=1&q=")+encodeURIComponent(url);
   }
-  if(/\.(pkg|elf|bin|zip|tar|gz|7z|rar)$/i.test(url.split("?")[0])){
+  if(/\.(pkg|elf|bin|zip|tar|gz|7z|rar)$/i.test(url.split("?")[0])&&!/\/\/(?:www\.)?(vikingfile\.com\/d\/|mediafire\.com\/file\/|pixeldrain\.com\/u\/|gofile\.io\/d\/|akirabox\.com\/)/i.test(url)){
     brOpenIdmGrab(url);return;
   }
   const t=brCurTab();t.url=url;t.title=url.replace(/^https?:\/\//,"").split("/")[0];t.embedUrl="";
@@ -6708,7 +6709,7 @@ async function brDlRefresh(){
       const top=document.createElement("div");top.className="row";top.style.justifyContent="space-between";
       top.innerHTML=`<span><b>${escHtml(it.name)}</b> <span style="opacity:.7">(${escHtml(it.status)}${it.connections?" • "+it.connections+"x":""}${spd})</span></span><span>${pct}% • ${brFmtBytes(it.bytes)}${it.total_bytes?" / "+brFmtBytes(it.total_bytes):""}</span>`;
       row.appendChild(top);
-      const destL=document.createElement("div");destL.style.cssText="font-size:11px;opacity:.65";destL.textContent="Saved to: "+(it.dest||brGetDest());row.appendChild(destL);
+      const destL=document.createElement("div");destL.style.cssText="font-size:11px;opacity:.75";destL.textContent=(it.status==="error"&&it.error)?("Error: "+it.error+" • "+it.dest):("Saved to: "+(it.dest||brGetDest()));row.appendChild(destL);
       const pb=document.createElement("div");pb.className="br-pbar";pb.innerHTML=`<span style="width:${pct}%"></span>`;row.appendChild(pb);
       const acts=document.createElement("div");acts.className="row";acts.style.gap="6px";
       if(it.status==="downloading"||it.status==="queued"){
@@ -6758,6 +6759,7 @@ window.addEventListener("message",ev=>{
   if(d.type==="mh_popup"){if(brCfg.popups){brBlockedTotal++;brRender();toast("🛡️ Blocked popup");}else if(d.url)brNavigate(d.url);}
 });
 $("brGoBtn").onclick=()=>brNavigate($("brUrlInput").value);
+$("brExtTabBtn").onclick=()=>{const u=$("brUrlInput").value.trim()||brCurTab().url;if(!u||u==="about:home")return toast("Enter a URL first");window.open(u.startsWith("http")?u:("https://"+u),"_blank","noopener");};
 $("brUrlInput").onkeydown=e=>{if(e.key==="Enter")brNavigate($("brUrlInput").value);};
 $("brHomeBtn").onclick=()=>brNavigate("about:home");
 $("brReloadBtn").onclick=()=>brNavigate(brCurTab().url,false);

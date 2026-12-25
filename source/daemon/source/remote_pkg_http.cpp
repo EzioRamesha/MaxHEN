@@ -1592,9 +1592,22 @@ DlQueue &dl_queue() {
           return false;
         }
         struct stat st {};
-        if (::stat(part_path.c_str(), &st) == 0 && st.st_size > 0)
+        if (::stat(part_path.c_str(), &st) == 0 && st.st_size > 0) {
+          if (st.st_size < 65536) {
+            int pfd = ::open(part_path.c_str(), O_RDONLY);
+            if (pfd >= 0) {
+              char head[64]{};
+              const ssize_t hn = ::read(pfd, head, sizeof(head) - 1);
+              ::close(pfd);
+              if (hn > 0 && (std::strstr(head, "<html") || std::strstr(head, "<!DOCTYPE") || std::strstr(head, "<HTML"))) {
+                e = "URL returned an HTML webpage, not a binary file";
+                return false;
+              }
+            }
+          }
           on_prog(static_cast<uint64_t>(st.st_size),
                   static_cast<uint64_t>(st.st_size));
+        }
         return true;
       }
       if (u.rfind("http://", 0) != 0) {
