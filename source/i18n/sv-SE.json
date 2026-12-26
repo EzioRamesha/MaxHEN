@@ -441,7 +441,9 @@
         "overlay.offset_x": "Horizontal Offset",
         "overlay.offset_x.sub": "Shift the overlay bar left or right (fine-tune in Web UI :9080)",
         "overlay.offset_y": "Vertical Offset",
-        "overlay.offset_y.sub": "Shift the overlay bar up or down (fine-tune in Web UI :9080)"
+        "overlay.offset_y.sub": "Shift the overlay bar up or down (fine-tune in Web UI :9080)",
+        "display.usbc_dp": "USB-C DisplayPort Output",
+        "display.usbc_dp.sub": "Route video output over front USB-C DisplayPort with HDMI auto-recovery · Credit: Los-Santos-Online"
     },
     "notifications": {
         "notify.payload.config_invalid": "Ange ett heltal från 0 till %d.",
