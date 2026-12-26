@@ -896,6 +896,10 @@ void append_toolbox_game_group(ps5ui::Group& g) {
       .toggle("id_force_120hz", toolbox_i18n::tr("display.force_120hz"),
               toolbox_on("id_force_120hz"),
               toolbox_i18n::tr("display.force_120hz.sub"), std::nullopt,
+              kIconGame)
+      .toggle("id_usbc_dp", toolbox_i18n::tr("display.usbc_dp"),
+              toolbox_on("id_usbc_dp"),
+              toolbox_i18n::tr("display.usbc_dp.sub"), std::nullopt,
               kIconGame);
 }
 
@@ -1384,6 +1388,9 @@ void generate_quick_menu_xml(std::string& new_xml) {
       .toggle("id_force_120hz", toolbox_i18n::tr("display.force_120hz"),
               toolbox_on("id_force_120hz"),
               "Force 120Hz output when supported")
+      .toggle("id_usbc_dp", toolbox_i18n::tr("display.usbc_dp"),
+              toolbox_on("id_usbc_dp"),
+              "Route video over front USB-C DisplayPort (auto-recovers to HDMI)")
       .link("id_cheats", toolbox_i18n::tr("cheats.link"), "cheats.xml",
             "Browse and toggle cheats for the running game", kIconGame)
       .link("id_music_focus", "Music Focus Mode", "music_focus.xml",

@@ -105,6 +105,8 @@ const ExactValueEntry kExactValues[] = {
      +[]() -> std::string { return bool_str(shellui_settings().unlock_hfr_vrr); }},
     {"id_force_120hz",
      +[]() -> std::string { return bool_str(shellui_settings().force_120hz); }},
+    {"id_usbc_dp",
+     +[]() -> std::string { return bool_str(shellui_settings().usbc_dp_enabled); }},
     {"id_overlay_change_pos",
      +[]() -> std::string { return int_str(shellui_settings().overlay_pos); }},
     {"id_overlay_align",

@@ -8,6 +8,7 @@
 #include "daemon_services.hpp"
 #include "daemon_ops.hpp"
 #include "force_120hz.hpp"
+#include "usbc_dp_service.hpp"
 #include "globalconf.hpp"
 #include "ipc.hpp"
 #include <max/app_jailbreak_policy.hpp>
@@ -67,6 +68,7 @@ void apply_daemon_settings_locked(const max::Settings &previous,
     app_jailbreak_set_enabled(s.app_jailbreak_enabled);
   }
   (void)max::daemon::force_120hz::sync_settings(s.unlock_hfr_vrr);
+  max::daemon::usbc_dp::sync_settings(s.usbc_dp_enabled);
 
   if (sync_fan_hardware) {
     if (s.enable_fan_speed) {

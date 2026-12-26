@@ -380,6 +380,7 @@ struct Settings {
   bool maxhen_game_opts = true;
   bool unlock_hfr_vrr = false;
   bool force_120hz = false;
+  bool usbc_dp_enabled = false;
 
   // [cooling]
   bool enable_fan_speed = false;

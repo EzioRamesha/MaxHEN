@@ -1985,6 +1985,26 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   <div id="tab-screen" class="grid hidden">
     <div class="card">
       <h2>
+        <span>🖥️ USB-C DisplayPort Output <span class="sub">Front USB-C Alt-Mode · HDMI Auto-Recovery</span></span>
+        <span class="row" style="gap:8px">
+          <span class="pill" id="usbcDpPill">Off</span>
+          <label class="switch" title="Enable/Disable USB-C DisplayPort Output"><input type="checkbox" id="usbcDpToggle"><span></span></label>
+        </span>
+      </h2>
+      <div class="sub" id="usbcDpStat" style="margin-bottom:8px">Route PS5 video output over the front USB-C port. Automatically switches back to HDMI if disconnected.</div>
+      <details style="margin-top:6px">
+        <summary class="sub" style="cursor:pointer">Adapter VID:PID Allowlist (<code style="font-size:11px">/data/ps5-usbc-dp.conf</code>)</summary>
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px">
+          <textarea id="usbcDpConf" rows="3" style="width:100%;font-family:monospace;font-size:12px;padding:8px;border-radius:8px;background:rgba(0,0,0,.35);color:var(--text);border:1px solid var(--border)" placeholder="057e:2003  # onn 7-port adapter"></textarea>
+          <div class="row" style="justify-content:space-between">
+            <span class="sub" style="font-size:11px">Format: <code>VID:PID</code> per line (max 5). Built-in default: <code>057e:2003</code>.</span>
+            <button class="btn sec" style="padding:5px 12px;font-size:12px" id="usbcDpSaveConfBtn">Save Adapter List</button>
+          </div>
+        </div>
+      </details>
+    </div>
+    <div class="card">
+      <h2>
         <span>📡 Live Broadcast Stream <span class="sub">Hardware H.264 + 48kHz PCM (PBS)</span></span>
         <span class="row">
           <select id="pbsProfSel" style="padding:5px 8px;border-radius:8px;font-size:12px">
@@ -2424,6 +2444,38 @@ $("pbsCopyObsBtn").onclick=async()=>{
   const u=$("pbsCopyObsBtn").dataset.url||("http://"+(location.hostname||"127.0.0.1")+":7520/video.h264");
   try{await navigator.clipboard.writeText(u);toast("Copied: "+u);}catch{prompt("OBS / VLC / ffmpeg URL:",u);}
 };
+async function loadUsbcDpStatus(){
+  if(!$("usbcDpToggle"))return;
+  try{
+    const d=await apiFetch("/api/usbc_dp/status");
+    if(!d||!d.ok)return;
+    $("usbcDpToggle").checked=!!d.enabled;
+    const st=String(d.state||"off"), rt=String(d.route||"hdmi");
+    const labels={off:"Off",starting:"Starting…",waiting_adapter:"Waiting for adapter…",waiting_display:"Waiting for DP link…",active_usbc:`USB-C Active (${d.lanes||0}L)`,hdmi_recovered:"HDMI (Recovered)",error:"Error"};
+    $("usbcDpPill").textContent=labels[st]||st;
+    $("usbcDpStat").textContent=d.error?(`Route: ${rt.toUpperCase()} • ${d.error}`):(`Active Route: ${rt.toUpperCase()} • Auto-recovers to HDMI on disconnect`);
+    if(d.conf!==undefined&&document.activeElement!==$("usbcDpConf"))$("usbcDpConf").value=d.conf;
+  }catch(_){}
+}
+if($("usbcDpToggle")){
+  $("usbcDpToggle").onchange=async()=>{
+    const en=$("usbcDpToggle").checked;
+    try{
+      await apiFetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({usbc_dp_enabled:en})});
+      toast(en?"USB-C DisplayPort Output enabled":"USB-C DisplayPort Output disabled (restoring HDMI)");
+      setTimeout(loadUsbcDpStatus,500);
+    }catch(e){toast(e.message||"Failed");$("usbcDpToggle").checked=!en;}
+  };
+  $("usbcDpSaveConfBtn").onclick=async()=>{
+    try{
+      const d=await apiFetch("/api/usbc_dp/conf",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({conf:$("usbcDpConf").value})});
+      if(!d.ok)return toast(d.message||"Invalid adapter config");
+      toast("Saved USB-C adapter list");
+      loadUsbcDpStatus();
+    }catch(e){toast(e.message||"Save failed");}
+  };
+  loadUsbcDpStatus();
+}
 $("screenRefreshBtn").onclick=screenLoad;
 $("screenRateSel").onchange=()=>{
   if(screenTm){clearInterval(screenTm);screenTm=null;}
@@ -2434,7 +2486,7 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
   ["pkg","pkgmaker","fm","bridge","games","saves","media","music","cheats","tools","logs","cfg","ui","screen","browser"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
   if(btn.dataset.tab==="pkgmaker")renderPbDriveBtns();
-  if(btn.dataset.tab==="screen")screenLoad();
+  if(btn.dataset.tab==="screen"){screenLoad();loadUsbcDpStatus();}
   if(btn.dataset.tab==="saves")savesPageLoad();
   if(btn.dataset.tab==="browser")brRender();
   if(btn.dataset.tab==="bridge")brgPageInit();

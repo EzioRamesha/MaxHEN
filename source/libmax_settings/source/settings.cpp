@@ -869,6 +869,8 @@ void apply_doc_fields(const IniDoc *parser, Settings *out) {
                                    out->unlock_hfr_vrr);
   out->force_120hz =
       parse_bool(ini_get(parser, "display.force_120hz"), out->force_120hz);
+  out->usbc_dp_enabled = parse_bool(ini_get(parser, "display.usbc_dp_enabled"),
+                                    out->usbc_dp_enabled);
   out->rest_mode_delay_seconds = static_cast<uint64_t>(parse_int_range(
       ini_get(parser, "rest_mode.resume_reinject_delay_seconds"),
       static_cast<int>(out->rest_mode_delay_seconds), kRestModeDelayMinSeconds,
@@ -1029,6 +1031,7 @@ bool is_known_settings_key(std::string_view k) {
       "game_menu.show_maxhen_options",
       "display.unlock_hfr_vrr",
       "display.force_120hz",
+      "display.usbc_dp_enabled",
       "rest_mode.resume_reinject_delay_seconds",
       "cheats.mirror",
       "app_jailbreak.enabled",
@@ -1241,6 +1244,10 @@ std::string settings_serialize(const Settings &in) {
   b += "# Based on ps-patch-system by illusionyy.\n";
   b += "# Available values: true, false\n";
   b += "force_120hz=" + bool_text(in.force_120hz) + "\n";
+  b += "# usbc_dp_enabled routes video over front USB-C DisplayPort with HDMI auto-recovery.\n";
+  b += "# Credit: Los-Santos-Online/PS5-USB-C-to-DP\n";
+  b += "# Available values: true, false\n";
+  b += "usbc_dp_enabled=" + bool_text(in.usbc_dp_enabled) + "\n";
   b += "\n";
   b += "[rest_mode]\n";
   b += "# resume_reinject_delay_seconds waits after trophy SPRX are ready,\n";
@@ -1513,6 +1520,8 @@ std::vector<SettingsKeyValue> settings_diff_kv(const Settings &before,
     push("display.unlock_hfr_vrr", bool_text(after.unlock_hfr_vrr));
   if (before.force_120hz != after.force_120hz)
     push("display.force_120hz", bool_text(after.force_120hz));
+  if (before.usbc_dp_enabled != after.usbc_dp_enabled)
+    push("display.usbc_dp_enabled", bool_text(after.usbc_dp_enabled));
   if (before.rest_mode_delay_seconds != after.rest_mode_delay_seconds)
     push("rest_mode.resume_reinject_delay_seconds",
          std::to_string(

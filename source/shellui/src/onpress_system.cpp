@@ -170,6 +170,16 @@ static OnPressResult id_force_120hz(OnPressContext &ctx) {
   return OnPressResult::Handled;
 }
 
+static OnPressResult id_usbc_dp(OnPressContext &ctx) {
+  const bool enabled = value_as_int(ctx);
+  if (enabled == ctx.pending.usbc_dp_enabled) {
+    return OnPressResult::EarlyReturn;
+  }
+  ctx.pending.usbc_dp_enabled = enabled;
+  LOG_INFO("USB-C DisplayPort Output: %s", enabled ? "enabled" : "disabled");
+  return OnPressResult::Handled;
+}
+
 static OnPressResult id_ui_lang(OnPressContext &ctx) {
   int v = atoi(ctx.value.c_str());
   if (v < max::kUiLanguageSystem || v > max::kUiLanguageMax)
@@ -338,6 +348,7 @@ static const OnPressExactEntry kExact[] = {
     {"id_custom_game_opts", id_custom_game_opts},
     {"id_unlock_hfr_vrr", id_unlock_hfr_vrr},
     {"id_force_120hz", id_force_120hz},
+    {"id_usbc_dp", id_usbc_dp},
     {"id_ui_lang", id_ui_lang},
     {"id_rest_1", id_rest_1},
     {"id_enable_fan_speed", id_enable_fan_speed},

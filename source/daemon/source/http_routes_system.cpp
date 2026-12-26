@@ -12,6 +12,7 @@
 #include "daemon_ops.hpp"
 #include "daemon_pbs.hpp"
 #include "daemon_system_tweaks.hpp"
+#include "usbc_dp_service.hpp"
 #include "miniz.h"
 #include "daemon_pkg_installer.hpp"
 #include "elfldr_remote.h"
@@ -309,6 +310,19 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
   (void)api.register_route("GET", "/api/config/raw", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
     handle_fs_read(fd, "/data/MaxHEN/config.ini");
+    return;
+  });
+  (void)api.register_route("GET", "/api/usbc_dp/status", [](const HttpRequest &rq) {
+    send_json(rq.fd, 200, max::daemon::usbc_dp::status_json());
+    return;
+  });
+  (void)api.register_route("POST", "/api/usbc_dp/conf", [](const HttpRequest &rq) {
+    std::string conf, err;
+    (void)extract_json_string(rq.body, "conf", conf);
+    const bool ok = max::daemon::usbc_dp::save_adapters_conf(conf, err);
+    send_json(rq.fd, ok ? 200 : 400,
+              ok ? max::daemon::usbc_dp::status_json()
+                 : ("{\"ok\":false,\"message\":\"" + json_escape(err) + "\"}"));
     return;
   });
   (void)api.register_route("GET", "/api/logs/list", [](const HttpRequest &rq) {
@@ -1079,6 +1093,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     bool b = false;
     if (extract_json_bool(body, "force_120hz", b))
       kvs.push_back({"display.force_120hz", b ? "1" : "0"});
+    if (extract_json_bool(body, "usbc_dp_enabled", b))
+      kvs.push_back({"display.usbc_dp_enabled", b ? "1" : "0"});
     if (extract_json_bool(body, "unlock_hfr_vrr", b))
       kvs.push_back({"display.unlock_hfr_vrr", b ? "1" : "0"});
     if (extract_json_bool(body, "display_tids", b))
