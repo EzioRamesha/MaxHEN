@@ -56,6 +56,12 @@ struct DriveState {
   int auto_sync_min = 10;
   int64_t last_sync_at = 0;
   bool sync_thread_started = false;
+  bool syncing = false;
+  int sync_done = 0;
+  int sync_total = 0;
+  std::string sync_current;
+  int last_sync_uploaded = 0;
+  int last_sync_failed = 0;
   std::map<std::string, uint64_t> last_dir_sig;
 } g_drive;
 
@@ -504,14 +510,40 @@ int run_delta_sync_pass(const SaveDataStore &store) {
     }
   }
 
+  {
+    std::lock_guard<std::mutex> lk(g_drive.mu);
+    g_drive.syncing = !todo.empty();
+    g_drive.sync_done = 0;
+    g_drive.sync_total = static_cast<int>(todo.size());
+    g_drive.sync_current.clear();
+  }
   int uploaded = 0;
+  int failed = 0;
   for (const auto &[src, name, key, fp] : todo) {
+    {
+      std::lock_guard<std::mutex> lk(g_drive.mu);
+      g_drive.sync_current = name;
+    }
     std::string msg;
     if (backup_dir(src, name, msg)) {
       std::lock_guard<std::mutex> lk(g_drive.mu);
       g_drive.last_dir_sig[key] = fp;
       g_drive.last_sync_at = static_cast<int64_t>(std::time(nullptr));
       ++uploaded;
+    } else {
+      ++failed;
+    }
+    std::lock_guard<std::mutex> lk(g_drive.mu);
+    ++g_drive.sync_done;
+  }
+  {
+    std::lock_guard<std::mutex> lk(g_drive.mu);
+    g_drive.syncing = false;
+    g_drive.sync_current.clear();
+    if (!todo.empty()) {
+      g_drive.last_sync_uploaded = uploaded;
+      g_drive.last_sync_failed = failed;
+      g_drive.last_sync_at = static_cast<int64_t>(std::time(nullptr));
     }
   }
   return uploaded;
@@ -535,6 +567,12 @@ std::string status_json() {
          ",\"auto_sync_min\":" + std::to_string(g_drive.auto_sync_min) +
          ",\"last_sync_at\":" +
          std::to_string(static_cast<long long>(g_drive.last_sync_at)) +
+         ",\"syncing\":" + (g_drive.syncing ? "true" : "false") +
+         ",\"sync_done\":" + std::to_string(g_drive.sync_done) +
+         ",\"sync_total\":" + std::to_string(g_drive.sync_total) +
+         ",\"sync_current\":\"" + http::json_escape(g_drive.sync_current) +
+         "\",\"last_sync_uploaded\":" + std::to_string(g_drive.last_sync_uploaded) +
+         ",\"last_sync_failed\":" + std::to_string(g_drive.last_sync_failed) +
          ",\"polling\":" + (g_drive.polling ? "true" : "false") +
          ",\"client_id\":\"" + http::json_escape(g_drive.client_id) +
          "\",\"user_code\":\"" + http::json_escape(g_drive.user_code) +

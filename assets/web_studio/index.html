@@ -1430,6 +1430,13 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         </label>
         <button class="btn danger hidden" style="padding:7px 13px;font-size:12px" id="gdDisconnectBtn">Sign out</button>
       </div>
+      <div id="gdSyncStatusWrap" class="hidden" style="margin-bottom:10px;padding:9px 11px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
+        <div class="row" style="justify-content:space-between;gap:8px;font-size:12px">
+          <span id="gdSyncText" style="font-weight:600">Idle</span>
+          <span id="gdSyncMeta" class="sub" style="font-size:11px">Last synced: Never</span>
+        </div>
+        <div id="gdSyncBarWrap" class="br-pbar hidden" style="margin-top:6px"><span id="gdSyncBar" style="width:0%"></span></div>
+      </div>
       <div id="gdCloudHeader" class="hidden" style="font-size:12px;font-weight:600;margin-bottom:6px;color:var(--accent)">Google Drive backups — select Restore on any archive to write it back to the console</div>
       <details id="gdSetupDetails" style="margin-bottom:10px;font-size:12px;color:var(--muted)">
         <summary style="cursor:pointer;color:var(--accent);font-weight:600">OAuth credentials (optional custom Google Cloud app)</summary>
@@ -6429,14 +6436,32 @@ async function savesPageLoad(){
   }catch{}
   gdLoadStatus();
 }
-let gdPollTimer=null;
+let gdPollTimer=null,gdSyncPollTimer=null,gdManualUploading=false;
+function gdFormatTime(ts){
+  if(!ts||ts<=0)return "Never";
+  return new Date(ts*1000).toLocaleString();
+}
+function gdSetProgress(showBar,pct,text,meta,color){
+  const wrap=$("gdSyncStatusWrap"),barWrap=$("gdSyncBarWrap"),bar=$("gdSyncBar");
+  if(!wrap)return;
+  wrap.classList.remove("hidden");
+  $("gdSyncText").textContent=text||"";
+  $("gdSyncText").style.color=color||"";
+  if(meta!==undefined)$("gdSyncMeta").textContent=meta;
+  if(showBar){
+    barWrap.classList.remove("hidden");
+    bar.style.width=Math.max(0,Math.min(100,Math.round(pct)))+"%";
+  }else{
+    barWrap.classList.add("hidden");
+  }
+}
 async function gdLoadStatus(){
   try{
     const r=await fetch("/api/gdrive/status");const d=await r.json();
     if(d.client_id&&!$("gdClientId").value)$("gdClientId").value=d.client_id;
     const pill=$("gdStatePill");
     if(d.connected){
-      pill.textContent="Connected";pill.style.color="var(--good)";
+      pill.textContent=d.syncing?"Syncing...":"Connected";pill.style.color=d.syncing?"var(--warn)":"var(--good)";
       $("gdConnectBtn").classList.add("hidden");
       $("gdDisconnectBtn").classList.remove("hidden");
       $("gdBackupAllBtn").classList.remove("hidden");
@@ -6446,6 +6471,20 @@ async function gdLoadStatus(){
       $("gdAutoSyncChk").checked=!!d.auto_sync;
       $("gdAuthBox").classList.add("hidden");
       if(gdPollTimer){clearTimeout(gdPollTimer);gdPollTimer=null;}
+      if(!gdManualUploading){
+        if(d.syncing){
+          const tot=Math.max(1,d.sync_total||1),done=d.sync_done||0,pct=(done/tot)*100;
+          gdSetProgress(true,pct,`Auto-syncing ${d.sync_current||"saves"} (${done}/${tot})...`,"In progress","var(--warn)");
+          if(!gdSyncPollTimer)gdSyncPollTimer=setTimeout(()=>{gdSyncPollTimer=null;gdLoadStatus();},1500);
+        }else{
+          if(gdSyncPollTimer){clearTimeout(gdSyncPollTimer);gdSyncPollTimer=null;}
+          const meta="Last synced: "+gdFormatTime(d.last_sync_at);
+          if(d.error)gdSetProgress(false,0,"Last sync error: "+d.error,meta,"var(--bad)");
+          else if(d.last_sync_at>0&&d.last_sync_failed>0)gdSetProgress(false,100,`⚠️ Synced ${d.last_sync_uploaded} save(s), ${d.last_sync_failed} failed`,meta,"var(--warn)");
+          else if(d.last_sync_at>0)gdSetProgress(false,100,"✅ All saves synced to Google Drive",meta,"var(--good)");
+          else gdSetProgress(false,0,"Ready to sync",meta,"");
+        }
+      }
       gdLoadFiles();
     }else if(d.polling){
       pill.textContent="Waiting for Google Approval...";pill.style.color="var(--warn)";
@@ -6469,6 +6508,7 @@ async function gdLoadStatus(){
       $("gdAutoSyncLbl").classList.add("hidden");
       $("gdCloudHeader").classList.add("hidden");
       $("gdAuthBox").classList.add("hidden");
+      if($("gdSyncStatusWrap"))$("gdSyncStatusWrap").classList.add("hidden");
       if(gdPollTimer){clearTimeout(gdPollTimer);gdPollTimer=null;}
       $("gdFilesList").innerHTML=d.error?(`<div class="sub">${escHtml(d.error)}</div>`):'<div class="sub">Connect your Google Drive to view and restore cloud save backups.</div>';
     }
@@ -6539,13 +6579,25 @@ $("gdDisconnectBtn").onclick=async()=>{
 };
 $("gdBackupAllBtn").onclick=async()=>{
   if(!savLiveCache.length)return toast("No live saves found");
-  toast("Backing up "+savLiveCache.length+" save(s) to Google Drive...");
+  gdManualUploading=true;
+  $("gdBackupAllBtn").disabled=true;
+  const total=savLiveCache.length;
   let okCount=0,lastErr="";
-  for(const s of savLiveCache){
-    const r=await fetch("/api/gdrive/backup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:s.uid,tid:s.tid})});
-    const d=await r.json();if(d.ok)okCount++;else if(d.message)lastErr=d.message;
+  gdSetProgress(true,2,`Preparing ${total} save(s) for Google Drive...`,`0 / ${total}`,"var(--warn)");
+  for(let i=0;i<total;i++){
+    const s=savLiveCache[i];
+    gdSetProgress(true,Math.round((i/total)*100),`Uploading ${s.tid} (${s.uid})...`,`${i} / ${total}`,"var(--warn)");
+    try{
+      const r=await fetch("/api/gdrive/backup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:s.uid,tid:s.tid})});
+      const d=await r.json();
+      if(d.ok)okCount++;else if(d.message)lastErr=d.message;
+    }catch(e){lastErr=e.message||"Network error";}
   }
-  toast("Uploaded "+okCount+"/"+savLiveCache.length+" save(s) to Google Drive"+(lastErr?" ("+lastErr+")":""));
+  gdManualUploading=false;
+  $("gdBackupAllBtn").disabled=false;
+  const doneMsg=okCount===total?`✅ Backup complete: ${okCount}/${total} save(s) synced`:`⚠️ Uploaded ${okCount}/${total} save(s)`+(lastErr?` (${lastErr})`:"");
+  gdSetProgress(true,100,doneMsg,"Last synced: "+new Date().toLocaleString(),okCount===total?"var(--good)":"var(--warn)");
+  toast(doneMsg);
   gdLoadFiles();
 };
 function savRenderLive(){
