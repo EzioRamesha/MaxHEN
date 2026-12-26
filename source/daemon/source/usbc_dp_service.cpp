@@ -437,10 +437,10 @@ bool configure_usbc_controller(const SupportedDevices &devices,
     if (::ioctl(ctrl, kSetPortMode, &normal_req) != 0)
       (void)::ioctl(ctrl, kSetPortMode, &normal_req);
     out_timeout_s = 30;
-    max_notify_text("Keep USB-C adapter connected. Waiting for DisplayPort...");
+    max_notify(1, "%s", "Keep USB-C adapter connected. Waiting for DisplayPort...");
   } else {
     out_timeout_s = 180;
-    max_notify_text("Connect your USB-C DisplayPort adapter now.");
+    max_notify(1, "%s", "Connect your USB-C DisplayPort adapter now.");
   }
 
   ::close(av);
@@ -453,8 +453,8 @@ void restore_hdmi(const VideoOutApi &api, const char *reason) {
   const bool ok = wait_for_route(DisplayRoute::Hdmi);
   LOG_INFO("[usbc-dp] Restored HDMI (%s, verified=%d)", reason, ok ? 1 : 0);
   set_status("hdmi_recovered", "hdmi", ok ? reason : "HDMI recovery unconfirmed");
-  max_notify_text(ok ? "Switched video output back to HDMI."
-                     : "HDMI recovery unconfirmed.");
+  max_notify(1, "%s", ok ? "Switched video output back to HDMI."
+                        : "HDMI recovery unconfirmed.");
 }
 
 void worker_main() {
@@ -524,7 +524,7 @@ void worker_main() {
       return;
     }
     set_status("active_usbc", "usbc", "", rx.lanes, rx.rate);
-    max_notify_text("USB-C DisplayPort active. Auto-recovery monitoring enabled.");
+    max_notify(1, "%s", "USB-C DisplayPort active. Auto-recovery monitoring enabled.");
   } else {
     set_status("active_usbc", "usbc", "");
   }
