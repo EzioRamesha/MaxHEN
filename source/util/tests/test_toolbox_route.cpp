@@ -171,6 +171,11 @@ static int test_overlay_metric_page(void) {
   TEST_ASSERT_TRUE(parse_overlay_metric_resource(cfg_res("overlay_memory.xml"),
                                                  &id));
   TEST_ASSERT_STREQ("memory", id.c_str());
+  TEST_ASSERT_TRUE(parse_overlay_metric_resource(cfg_res("overlay_time.xml"),
+                                                 &id));
+  TEST_ASSERT_STREQ("time", id.c_str());
+  TEST_ASSERT_TRUE(resolve_resource(make_in(cfg_res("overlay_time.xml"))).page ==
+                   Page::OverlayMetricConfig);
   TEST_ASSERT_TRUE(
       resolve_resource(make_in(cfg_res("overlay_ram.xml"))).page == Page::None);
   TEST_ASSERT_TRUE(
