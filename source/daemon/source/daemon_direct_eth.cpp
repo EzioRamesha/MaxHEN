@@ -21,9 +21,17 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#if defined(__ORBIS__) || defined(__PROSPERO__) || defined(__FreeBSD__)
+#if defined(__PROSPERO__) || defined(__FreeBSD__)
 #include <netinet/in_var.h>
 #include <sys/sockio.h>
+#elif defined(__ORBIS__)
+#include <sys/sockio.h>
+struct in_aliasreq {
+  char ifra_name[IFNAMSIZ];
+  struct sockaddr_in ifra_addr;
+  struct sockaddr_in ifra_broadaddr;
+  struct sockaddr_in ifra_mask;
+};
 #endif
 
 namespace max::daemon::direct_eth {
