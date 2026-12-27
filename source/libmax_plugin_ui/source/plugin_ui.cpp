@@ -557,6 +557,10 @@ Status Registry::apply_action(Handle handle, std::string_view node_id,
   const Node *page = page_for_node(*it->document, *existing);
   if (!page) return Status::InvalidDocument;
 
+  const ValueType out_value_type = existing->value_type;
+  const std::string out_page_id = page->id;
+  const std::string out_node_id = existing->id;
+
   if (existing->kind == NodeKind::Action) {
     if (!value.empty()) return Status::InvalidArgument;
   } else {
@@ -582,10 +586,10 @@ Status Registry::apply_action(Handle handle, std::string_view node_id,
 
   out.owner = it->owner;
   out.handle = handle;
-  out.value_type = existing->value_type;
+  out.value_type = out_value_type;
   out.contribution_id = it->document->contribution_id;
-  out.page_id = page->id;
-  out.node_id = existing->id;
+  out.page_id = out_page_id;
+  out.node_id = out_node_id;
   out.value.assign(value);
   return Status::Ok;
 }

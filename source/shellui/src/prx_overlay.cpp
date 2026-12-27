@@ -711,21 +711,6 @@ void OnRender_Hook(MonoObject *instance) {
               now - static_cast<std::time_t>(tz.tz_minuteswest) * 60;
           have_tm = (::gmtime_r(&local_sec, &tm_now) != nullptr);
         }
-        if ((!have_tm || tm_now.tm_gmtoff == 0) &&
-            sceKernelConvertUtcToLocaltime) {
-          std::time_t local_sec = 0;
-          struct {
-            int tz_minuteswest;
-            int tz_dsttime;
-            int pad[14];
-          } k_tz{};
-          int k_dst[4]{};
-          if (sceKernelConvertUtcToLocaltime(now, &local_sec, &k_tz, k_dst) ==
-                  0 &&
-              local_sec > 0) {
-            have_tm = (::gmtime_r(&local_sec, &tm_now) != nullptr);
-          }
-        }
         if (have_tm) {
           const int h12 =
               (tm_now.tm_hour % 12 == 0) ? 12 : (tm_now.tm_hour % 12);
