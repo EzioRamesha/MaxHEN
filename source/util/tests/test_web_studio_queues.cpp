@@ -1,5 +1,6 @@
 #include "daemon_pkg_installer.hpp"
 #include "dl_queue.hpp"
+#include "url_resolver.hpp"
 #include "fs_task_queue.hpp"
 #include "game_profiles.hpp"
 #include "http_router.hpp"
@@ -232,6 +233,31 @@ int test_fs_task_queue_custom_and_hooks(void) {
   return 0;
 }
 
+static int test_url_resolver(void) {
+  std::string out;
+  TEST_ASSERT_TRUE(rewrite_hoster_url("https://pixeldrain.com/u/abc123", out));
+  TEST_ASSERT_STREQ("https://pixeldrain.com/api/file/abc123?download", out.c_str());
+
+  TEST_ASSERT_TRUE(rewrite_hoster_url(
+      "https://drive.google.com/file/d/1AbCdEfG/view?usp=sharing", out));
+  TEST_ASSERT_STREQ(
+      "https://drive.usercontent.google.com/download?id=1AbCdEfG&export=download&confirm=t",
+      out.c_str());
+
+  TEST_ASSERT_TRUE(rewrite_hoster_url(
+      "https://www.dropbox.com/s/xyz/game.pkg?dl=0&foo=bar", out));
+  TEST_ASSERT_STREQ("https://www.dropbox.com/s/xyz/game.pkg?foo=bar&dl=1",
+                    out.c_str());
+
+  TEST_ASSERT_TRUE(rewrite_hoster_url(
+      "https://github.com/user/repo/blob/main/file.pkg", out));
+  TEST_ASSERT_STREQ("https://github.com/user/repo/raw/main/file.pkg",
+                    out.c_str());
+
+  TEST_ASSERT_TRUE(!rewrite_hoster_url("https://example.com/direct.pkg", out));
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_web_studio_queues_suite(void) {
@@ -245,5 +271,6 @@ extern "C" int test_web_studio_queues_suite(void) {
   failures += max_test_run("dl_queue_lifecycle", test_dl_queue_lifecycle);
   failures += max_test_run("http_router_exact_prefix_and_headers",
                            test_http_router_exact_prefix_and_headers);
+  failures += max_test_run("url_resolver", test_url_resolver);
   return failures;
 }

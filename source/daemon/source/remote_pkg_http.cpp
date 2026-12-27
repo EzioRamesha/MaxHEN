@@ -18,6 +18,7 @@ extern "C" int _fstatfs(int, struct statfs *);
 #include "daemon_ntfs.hpp"
 #include "daemon_pbs.hpp"
 #include "daemon_system_tweaks.hpp"
+#include "url_resolver.hpp"
 #include "fs_store.hpp"
 #include "game_profiles.hpp"
 #include "daemon_ops.hpp"
@@ -1572,10 +1573,11 @@ DlQueue &dl_queue() {
     h.stage_dir = kPkgStageDir;
     h.download = [](const std::string &u, const std::string &d,
                     std::string &e) { return download_http_pkg(u, d, e, false); };
-    h.download_ex = [](const std::string &u, const std::string &part_path,
+    h.download_ex = [](const std::string &raw_u, const std::string &part_path,
                        const std::function<bool()> &should_stop,
                        const std::function<void(uint64_t, uint64_t)> &on_prog,
                        std::string &e) -> bool {
+      const std::string u = http::resolve_direct_download_url(raw_u);
       if (u.rfind("https://", 0) == 0) {
         auto *hc = max::daemon::gdrive::default_curl_http_client();
         if (!hc) {

@@ -6773,7 +6773,7 @@ async function brNavigate(raw,pushHist=true){
     if(/^[\w.-]+\.[a-z]{2,}(\/|$|:)/i.test(url)||/^localhost(:\d+)?/i.test(url)||/^\d+\.\d+\.\d+\.\d+(:\d+)?/.test(url))url="http://"+url;
     else url=(brCfg.search||"https://www.google.com/search?gbv=1&q=")+encodeURIComponent(url);
   }
-  if((/\.(pkg|elf|bin|zip|tar|gz|7z|rar|exfat|iso|img|nsp|xci|rvz|chd|pup)(?:\.\d+)?$/i.test(url.split("?")[0])||/\/\/(?:www\.)?akirabox\.com\/download\//i.test(url))&&!/\/\/(?:www\.)?(vikingfile\.com\/d\/|mediafire\.com\/file\/|pixeldrain\.com\/u\/|gofile\.io\/d\/|akirabox\.com\/(?!download\/))/i.test(url)){
+  if((/\.(pkg|elf|bin|zip|tar|gz|7z|rar|exfat|iso|img|nsp|xci|rvz|chd|pup)(?:\.\d+)?$/i.test(url.split("?")[0])||/\/\/(?:www\.)?(akirabox\.com\/download\/|pixeldrain\.com\/u\/|mediafire\.com\/file\/|drive\.google\.com\/file\/|dropbox\.com\/s\/)/i.test(url))&&!/\/\/(?:www\.)?(vikingfile\.com\/d\/|gofile\.io\/d\/|akirabox\.com\/(?!download\/))/i.test(url)){
     brOpenIdmGrab(url);return;
   }
   const t=brCurTab();t.url=url;t.title=url.replace(/^https?:\/\//,"").split("/")[0];t.embedUrl="";

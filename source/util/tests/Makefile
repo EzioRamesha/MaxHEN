@@ -212,6 +212,7 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/fs_task_queue.cpp \
 	$(REPO_ROOT)/source/daemon/source/pkg_stream.cpp \
 	$(REPO_ROOT)/source/daemon/source/dl_queue.cpp \
+	$(REPO_ROOT)/source/daemon/source/url_resolver.cpp \
 	$(REPO_ROOT)/source/daemon/source/fs_store.cpp \
 	$(REPO_ROOT)/source/daemon/source/ps5_pkg_crypto.cpp \
 	$(REPO_ROOT)/source/daemon/source/ps5_dds_encoder.cpp \
