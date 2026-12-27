@@ -378,12 +378,10 @@ void generate_overlay_metric_xml(std::string& xml_buffer,
       .list(
           row->order_id, toolbox_i18n::tr("overlay.item.order"),
           [](ps5ui::ListBuilder& L) {
-            L.item("id_overlay_order_1", "1", "1")
-                .item("id_overlay_order_2", "2", "2")
-                .item("id_overlay_order_3", "3", "3")
-                .item("id_overlay_order_4", "4", "4")
-                .item("id_overlay_order_5", "5", "5")
-                .item("id_overlay_order_6", "6", "6");
+            for (int pos = 1; pos <= max::kOverlayMetricCount; ++pos) {
+              const std::string pos_str = std::to_string(pos);
+              L.item("id_overlay_order_" + pos_str, pos_str, pos_str);
+            }
           },
           toolbox_i18n::tr("overlay.item.order.sub"),
           std::to_string(
