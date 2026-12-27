@@ -18,8 +18,10 @@ along with this program; see the file COPYING. If not, see
 #include "auth_dat.h"
 #include "config_dat.h"
 #include "external_symbols.hpp"
+#include <max/ipc_client.hpp>
 #include <max/reg_entity.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -260,11 +262,35 @@ void patch_cfg_str(unsigned char *buf, int offset, const char *str,
 
 bool write_blob_file(const char *path, const unsigned char *data, size_t len) {
   const int fd = ::open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-  if (fd < 0)
+  if (fd >= 0) {
+    const ssize_t w = ::write(fd, data, len);
+    ::close(fd);
+    if (w == static_cast<ssize_t>(len))
+      return true;
+  }
+  const int direct_err = errno;
+  constexpr const char *kShelluiStage = "/user/data/MaxHEN/.np_stage.bin";
+  constexpr const char *kDaemonStage = "/data/MaxHEN/.np_stage.bin";
+  const int sfd = ::open(kShelluiStage, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (sfd < 0) {
+    LOG_ERROR("[Activator] Direct open(%s) failed (%d: %s) and stage open(%s) failed (%d)",
+              path, direct_err, std::strerror(direct_err), kShelluiStage, errno);
     return false;
-  const ssize_t w = ::write(fd, data, len);
-  ::close(fd);
-  return w == static_cast<ssize_t>(len);
+  }
+  const ssize_t sw = ::write(sfd, data, len);
+  ::close(sfd);
+  if (sw != static_cast<ssize_t>(len)) {
+    (void)::unlink(kShelluiStage);
+    return false;
+  }
+  const IPC_Ret ret = IPC_Client::get_instance(false).copy_file(kDaemonStage, path);
+  (void)::unlink(kShelluiStage);
+  if (ret != IPC_Ret::NO_ERROR) {
+    LOG_ERROR("[Activator] IPC copy_file(%s -> %s) failed (ret=%d)",
+              kDaemonStage, path, static_cast<int>(ret));
+    return false;
+  }
+  return true;
 }
 
 int write_np_registry_slot(const unsigned char *cfg, uint32_t off) {
