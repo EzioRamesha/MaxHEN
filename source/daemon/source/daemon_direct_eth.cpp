@@ -6,7 +6,7 @@
 #include "daemon_direct_eth.hpp"
 
 #include "daemon_housekeeping.hpp"
-#include "daemon_settings.hpp"
+#include "globalconf.hpp"
 #include <max/log.h>
 
 #include <arpa/inet.h>
@@ -44,7 +44,7 @@ void fill_inet(struct sockaddr_in *sin, const char *addr) noexcept {
 }
 
 void on_direct_eth_timer(uintptr_t, void *) noexcept {
-  const max::Settings cfg = daemon_settings_snapshot();
+  const max::Settings cfg = g_settings.snapshot();
   if (!cfg.direct_eth_enabled) {
     g_last_up.store(false, std::memory_order_release);
     return;
@@ -67,7 +67,7 @@ void on_direct_eth_timer(uintptr_t, void *) noexcept {
 }
 
 void schedule_or_cancel(max::lifecycle::KqueueReactor &reactor) noexcept {
-  const max::Settings cfg = daemon_settings_snapshot();
+  const max::Settings cfg = g_settings.snapshot();
   if (cfg.direct_eth_enabled) {
     on_direct_eth_timer(0, nullptr);
     (void)reactor.set_periodic_timer(
@@ -134,7 +134,7 @@ bool ensure_link_up() noexcept {
 }
 
 std::string status_json() {
-  const max::Settings cfg = daemon_settings_snapshot();
+  const max::Settings cfg = g_settings.snapshot();
   const bool up = link_ok();
   std::string out = "{\"ok\":true,\"enabled\":";
   out += cfg.direct_eth_enabled ? "true" : "false";

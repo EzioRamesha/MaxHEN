@@ -25,7 +25,3 @@ bool ensure_link_up() noexcept;
 std::string status_json();
 
 } // namespace max::daemon::direct_eth
-
-void direct_eth_attach(max::lifecycle::KqueueReactor &reactor) noexcept;
-void direct_eth_detach(max::lifecycle::KqueueReactor &reactor) noexcept;
-void direct_eth_notify_config_changed() noexcept;
