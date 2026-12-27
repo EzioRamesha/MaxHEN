@@ -25,6 +25,7 @@ along with this program; see the file COPYING. If not, see
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 
 Activator::Activator(bool skip_userservice_init) : currentUser{}
@@ -326,15 +327,15 @@ int write_np_registry_slot(const unsigned char *cfg, uint32_t off) {
 
 bool Activator::IsFakeSignedIn()
 {
-  if (!Valid() || currentUser.accountID == 0)
+  if (!Valid() || currentUser.accountID == 0 || currentUser.account_number < 1)
     return false;
   const uint32_t slot_off =
       static_cast<uint32_t>(currentUser.account_number - 1) * kRegSlotStride;
-  int32_t signin_flag = 0;
+  int signin_flag = 0;
   char online_id[17] = {};
-  if (sceRegMgrGetInt(static_cast<int>(kRegKeySigninFlag + slot_off),
-                      &signin_flag) != 0) {
-    sceRegMgrGetInt(kRegKeySigninFlag, &signin_flag);
+  if (sceRegMgrGetInt_hook(static_cast<long>(kRegKeySigninFlag + slot_off),
+                           &signin_flag) != 0) {
+    sceRegMgrGetInt_hook(kRegKeySigninFlag, &signin_flag);
   }
   if (sceRegMgrGetStr(static_cast<int>(kRegKeyOnlineId + slot_off), online_id,
                       sizeof(online_id)) != 0 ||
@@ -394,24 +395,23 @@ bool Activator::FakeSignIn()
     }
   }
 
-  unsigned char cfg[sizeof(config_dat)];
-  std::memcpy(cfg, config_dat, sizeof(config_dat));
-  patch_cfg_str(cfg, 0x1BE, region.country, 3);
-  patch_cfg_str(cfg, 0x1C1, region.lang, 6);
-  patch_cfg_str(cfg, 0x1C7, region.locale, 36);
+  std::vector<unsigned char> cfg(config_dat, config_dat + sizeof(config_dat));
+  patch_cfg_str(cfg.data(), 0x1BE, region.country, 3);
+  patch_cfg_str(cfg.data(), 0x1C1, region.lang, 6);
+  patch_cfg_str(cfg.data(), 0x1C7, region.locale, 36);
 
   const char *uname = currentUser.Username.empty()
                           ? "MaxHENUser"
                           : currentUser.Username.c_str();
-  patch_cfg_str(cfg, 0x04, uname, 17);
-  std::memcpy(cfg + 0x100, &currentUser.accountID, 8);
-  patch_cfg_str(cfg, 0x1AD, uname, 17);
+  patch_cfg_str(cfg.data(), 0x04, uname, 17);
+  std::memcpy(cfg.data() + 0x100, &currentUser.accountID, 8);
+  patch_cfg_str(cfg.data(), 0x1AD, uname, 17);
 
   char np_email[65] = {};
   std::snprintf(np_email, sizeof(np_email), "%.16s@a8.%.2s.np.playstation.net",
                 uname, region.country);
-  patch_cfg_str(cfg, 0x108, np_email, 65);
-  patch_cfg_str(cfg, 0x1100, np_email, 65);
+  patch_cfg_str(cfg.data(), 0x108, np_email, 65);
+  patch_cfg_str(cfg.data(), 0x1100, np_email, 65);
 
   char path[256] = {};
   const unsigned uid = static_cast<unsigned>(currentUser.user_id);
@@ -423,16 +423,16 @@ bool Activator::FakeSignIn()
     return false;
   }
   std::snprintf(path, sizeof(path), "/system_data/priv/home/%x/config.dat", uid);
-  if (!write_blob_file(path, cfg, sizeof(cfg))) {
+  if (!write_blob_file(path, cfg.data(), cfg.size())) {
     LOG_ERROR("[Activator] Failed writing %s", path);
     return false;
   }
 
-  int rc = write_np_registry_slot(cfg, 0);
+  int rc = write_np_registry_slot(cfg.data(), 0);
   if (currentUser.account_number > 1) {
     rc |= write_np_registry_slot(
-        cfg, static_cast<uint32_t>(currentUser.account_number - 1) *
-                 kRegSlotStride);
+        cfg.data(), static_cast<uint32_t>(currentUser.account_number - 1) *
+                        kRegSlotStride);
   }
   if (rc != 0) {
     LOG_ERROR("[Activator] NP registry update failed (rc=%d)", rc);
