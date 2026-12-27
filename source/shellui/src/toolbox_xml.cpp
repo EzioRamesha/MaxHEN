@@ -239,7 +239,7 @@ void generate_account_xml(std::string& xml_buffer) {
                  ps5ui::Style::Center)
           .button("id_fake_signin", "NP Fake Sign-In",
                   "Write offline NP auth/config + registry (Credit: Epinorr / np-fake-signin)",
-                  std::nullopt, std::nullopt, ps5ui::Style::Center,
+                  std::nullopt, std::nullopt, ps5ui::Style::None,
                   "Apply NP Fake Sign-In for the active user?", "Apply");
     }
   } else {
@@ -250,7 +250,7 @@ void generate_account_xml(std::string& xml_buffer) {
                ps5ui::Style::Center)
         .button("id_activate_account", toolbox_i18n::tr("account.activate"),
                 toolbox_i18n::tr("account.activate.sub"), std::nullopt,
-                std::nullopt, ps5ui::Style::Center,
+                std::nullopt, ps5ui::Style::None,
                 toolbox_i18n::tr("account.activate.confirm"),
                 toolbox_i18n::tr("account.activate.confirm_phrase"));
   }
