@@ -231,6 +231,17 @@ void generate_account_xml(std::string& xml_buffer) {
                ps5ui::Style::Center)
         .label("id_account_id", toolbox_i18n::format("account.id_fmt", id_hex),
                ps5ui::Style::Center);
+    if (activator.IsFakeSignedIn()) {
+      page.label("id_np_signin_status", "NP Fake Sign-In: Signed In",
+                 ps5ui::Style::Center);
+    } else {
+      page.label("id_np_signin_status", "NP Fake Sign-In: Not Signed In",
+                 ps5ui::Style::Center)
+          .button("id_fake_signin", "NP Fake Sign-In",
+                  "Write offline NP auth/config + registry (Credit: Epinorr / np-fake-signin)",
+                  std::nullopt, std::nullopt, ps5ui::Style::Center,
+                  "Apply NP Fake Sign-In for the active user?", "Apply");
+    }
   } else {
     page.label("id_account_status",
                toolbox_i18n::tr("account.status.not_activated"),

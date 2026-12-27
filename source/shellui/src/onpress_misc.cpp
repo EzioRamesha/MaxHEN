@@ -51,14 +51,41 @@ static OnPressResult id_activate_account(OnPressContext &ctx) {
     return OnPressResult::Consumed;
   }
   if (!activator.IsNotActivated()) {
-    notify("notify.account.already");
+    if (!activator.IsFakeSignedIn() && activator.FakeSignIn()) {
+      notify("Already activated; NP Fake Sign-In applied (reboot recommended)");
+    } else {
+      notify("notify.account.already");
+    }
     return OnPressResult::Consumed;
   }
   if (!activator.Activate()) {
     notify("notify.account.failed");
     return OnPressResult::Consumed;
   }
-  notify("notify.account.activated");
+  if (activator.FakeSignIn()) {
+    notify("Account activated + NP Fake Signed In (reboot recommended)");
+  } else {
+    notify("notify.account.activated");
+  }
+  return OnPressResult::Consumed;
+}
+
+static OnPressResult id_fake_signin(OnPressContext &ctx) {
+  ctx.dirty = false;
+  Activator activator(true);
+  if (!activator.Valid() || activator.IsNotActivated()) {
+    notify("notify.account.invalid");
+    return OnPressResult::Consumed;
+  }
+  if (activator.IsFakeSignedIn()) {
+    notify("NP Fake Sign-In is already active");
+    return OnPressResult::Consumed;
+  }
+  if (!activator.FakeSignIn()) {
+    notify("NP Fake Sign-In failed");
+    return OnPressResult::Consumed;
+  }
+  notify("NP Fake Sign-In applied (reboot recommended)");
   return OnPressResult::Consumed;
 }
 
@@ -81,6 +108,7 @@ const OnPressExactEntry *onpress_misc_root_exact(size_t *count) {
 
 static const OnPressExactEntry kAccountExact[] = {
     {"id_activate_account", id_activate_account},
+    {"id_fake_signin", id_fake_signin},
 };
 
 const OnPressExactEntry *onpress_account_exact(size_t *count) {

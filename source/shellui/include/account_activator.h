@@ -51,6 +51,7 @@ extern "C" int sceRegMgrSetStr(int, const char*, size_t);
 struct User
 {
     std::string Username;
+    int32_t user_id = -1;
     int32_t account_number;
     uint64_t accountID;
     char AccountType[ACCOUNT_TYPE_MAX];
@@ -62,6 +63,8 @@ class Activator
 public:
     Activator(bool skip_userservice_init = false);
     bool Activate();
+    bool IsFakeSignedIn();
+    bool FakeSignIn();
 
     inline bool Valid() const {
         return currentUser.account_number >= 1 && currentUser.account_number <= 16;
