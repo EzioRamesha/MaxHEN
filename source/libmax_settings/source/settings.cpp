@@ -1001,6 +1001,8 @@ void apply_doc_fields(const IniDoc *parser, Settings *out) {
       parse_bool(ini_get(parser, "services.rpcsrv"), out->svc_rpcsrv);
   out->svc_pbs =
       parse_bool(ini_get(parser, "services.pbs"), out->svc_pbs);
+  out->direct_eth_enabled =
+      parse_bool(ini_get(parser, "services.direct_eth"), out->direct_eth_enabled);
   out->cheats_shortcut_opt =
       parse_cheats_shortcut(ini_get(parser, "shortcuts.cheats_menu"),
                             out->cheats_shortcut_opt);
@@ -1083,6 +1085,7 @@ bool is_known_settings_key(std::string_view k) {
       "services.gdbsrv",
       "services.rpcsrv",
       "services.pbs",
+      "services.direct_eth",
       "shortcuts.cheats_menu",
       "shortcuts.toolbox",
       "shortcuts.quick_menu",
@@ -1373,6 +1376,7 @@ std::string settings_serialize(const Settings &in) {
   b += "gdbsrv=" + bool_text(in.svc_gdbsrv) + "\n";
   b += "rpcsrv=" + bool_text(in.svc_rpcsrv) + "\n";
   b += "pbs=" + bool_text(in.svc_pbs) + "\n";
+  b += "direct_eth=" + bool_text(in.direct_eth_enabled) + "\n";
   b += "\n";
   b += "[shortcuts]\n";
   b += "# cheats_menu controls the shortcut that opens the cheats menu.\n";
@@ -1654,6 +1658,8 @@ std::vector<SettingsKeyValue> settings_diff_kv(const Settings &before,
     push("services.rpcsrv", bool_text(after.svc_rpcsrv));
   if (before.svc_pbs != after.svc_pbs)
     push("services.pbs", bool_text(after.svc_pbs));
+  if (before.direct_eth_enabled != after.direct_eth_enabled)
+    push("services.direct_eth", bool_text(after.direct_eth_enabled));
   if (before.cheats_shortcut_opt != after.cheats_shortcut_opt)
     push("shortcuts.cheats_menu",
          cheats_shortcut_name(after.cheats_shortcut_opt));

@@ -1330,7 +1330,10 @@ void generate_toolbox_xml(std::string& new_xml) {
                         "Start or stop the gdbsrv.elf debugger")
                 .toggle("id_svc_rpcsrv", "RPC Server (rpcsrv :733)",
                         toolbox_on("id_svc_rpcsrv"),
-                        "Start or stop the rpcsrv.elf RPC server");
+                        "Start or stop the rpcsrv.elf RPC server")
+                .toggle("id_direct_eth", toolbox_i18n::tr("network.direct_eth"),
+                        toolbox_on("id_direct_eth"),
+                        toolbox_i18n::tr("network.direct_eth.sub"));
           },
           "Manage background payload servers and ports", kIconNetwork,
           "id_svc_ftpsrv")

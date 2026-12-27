@@ -445,6 +445,7 @@ struct Settings {
   bool svc_gdbsrv = false;
   bool svc_rpcsrv = false;
   bool svc_pbs = false;
+  bool direct_eth_enabled = false;
 
   // [shortcuts]
   int cheats_shortcut_opt = 0;

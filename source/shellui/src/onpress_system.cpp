@@ -180,6 +180,17 @@ static OnPressResult id_usbc_dp(OnPressContext &ctx) {
   return OnPressResult::Handled;
 }
 
+static OnPressResult id_direct_eth(OnPressContext &ctx) {
+  const bool enabled = value_as_int(ctx);
+  if (enabled == ctx.pending.direct_eth_enabled) {
+    return OnPressResult::EarlyReturn;
+  }
+  ctx.pending.direct_eth_enabled = enabled;
+  LOG_INFO("Direct Ethernet (eth0 10.55.0.2/30): %s",
+           enabled ? "enabled" : "disabled");
+  return OnPressResult::Handled;
+}
+
 static OnPressResult id_ui_lang(OnPressContext &ctx) {
   int v = atoi(ctx.value.c_str());
   if (v < max::kUiLanguageSystem || v > max::kUiLanguageMax)
@@ -349,6 +360,7 @@ static const OnPressExactEntry kExact[] = {
     {"id_unlock_hfr_vrr", id_unlock_hfr_vrr},
     {"id_force_120hz", id_force_120hz},
     {"id_usbc_dp", id_usbc_dp},
+    {"id_direct_eth", id_direct_eth},
     {"id_ui_lang", id_ui_lang},
     {"id_rest_1", id_rest_1},
     {"id_enable_fan_speed", id_enable_fan_speed},

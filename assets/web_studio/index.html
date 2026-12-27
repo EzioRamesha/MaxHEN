@@ -1869,6 +1869,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:6px;font-size:12px">
           <label><input type="checkbox" id="cfgSvcBin"> binsrv (:9090)</label>
           <label><input type="checkbox" id="cfgSvcFtp"> ftpsrv (:2121)</label>
+          <label><input type="checkbox" id="cfgDirectEth"> Direct Ethernet (10.55.0.2/30)</label>
           <label><input type="checkbox" id="cfgSvcSh"> shsrv (:2323)</label>
           <label><input type="checkbox" id="cfgSvcGdb"> gdbsrv (:2159)</label>
           <label><input type="checkbox" id="cfgSvcRpc"> rpcsrv (:733)</label>
@@ -2729,6 +2730,7 @@ $("saveCfgBtn").onclick=async()=>{
     browser_fullscreen:$("cfgBrowserFs").checked,
     svc_binsrv:$("cfgSvcBin").checked,
     svc_ftpsrv:$("cfgSvcFtp").checked,
+    direct_eth_enabled:$("cfgDirectEth").checked,
     svc_shsrv:$("cfgSvcSh").checked,
     svc_gdbsrv:$("cfgSvcGdb").checked,
     svc_rpcsrv:$("cfgSvcRpc").checked,
@@ -2869,6 +2871,7 @@ async function refresh(){
     }).catch(()=>{});
     $("cfgSvcBin").checked=d.cfg.svc_binsrv!==false;
     $("cfgSvcFtp").checked=d.cfg.svc_ftpsrv!==false;
+    $("cfgDirectEth").checked=!!d.cfg.direct_eth_enabled;
     $("cfgSvcSh").checked=!!d.cfg.svc_shsrv;
     $("cfgSvcGdb").checked=!!d.cfg.svc_gdbsrv;
     $("cfgSvcRpc").checked=!!d.cfg.svc_rpcsrv;

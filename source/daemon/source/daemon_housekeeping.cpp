@@ -115,6 +115,7 @@ bool start() noexcept {
 
   control_tcp_attach(r);
   fan_maintenance_attach(r);
+  direct_eth_attach(r);
   resume_recovery_attach(r);
   runtime_supervisor_attach(r);
 
@@ -135,6 +136,7 @@ void stop() noexcept {
   auto &r = shared_reactor();
   runtime_supervisor_detach(r);
   resume_recovery_detach(r);
+  direct_eth_detach(r);
   fan_maintenance_detach(r);
   control_tcp_detach(r);
   r.cancel_timer(kTimerAutoTimeSync);

@@ -78,6 +78,7 @@ void apply_daemon_settings_locked(const max::Settings &previous,
     }
   }
   fan_maintenance_notify_config_changed();
+  direct_eth_notify_config_changed();
   fps_sampler_notify_state_changed();
   max::daemon::services::sync();
 

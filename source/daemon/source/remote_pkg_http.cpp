@@ -9,6 +9,7 @@
 extern "C" int _fstatfs(int, struct statfs *);
 #endif
 #include "archive_manager.hpp"
+#include "buffered_fd_writer.hpp"
 #include "daemon_freeze_watchdog.hpp"
 #include "http_routes_internal.hpp"
 
@@ -876,6 +877,8 @@ void handle_info(int fd) {
   json += "\"ntp_auto_sync\":" + std::string(cfg.ntp_auto_sync ? "true" : "false") + ",";
   json += "\"svc_binsrv\":" + std::string(cfg.svc_binsrv ? "true" : "false") + ",";
   json += "\"svc_ftpsrv\":" + std::string(cfg.svc_ftpsrv ? "true" : "false") + ",";
+  json += "\"direct_eth_enabled\":" +
+          std::string(cfg.direct_eth_enabled ? "true" : "false") + ",";
   json += "\"svc_shsrv\":" + std::string(cfg.svc_shsrv ? "true" : "false") + ",";
   json += "\"svc_gdbsrv\":" + std::string(cfg.svc_gdbsrv ? "true" : "false") + ",";
   json += "\"svc_rpcsrv\":" + std::string(cfg.svc_rpcsrv ? "true" : "false") + ",";
@@ -1462,28 +1465,33 @@ bool stream_upload_to_file(int fd, const std::string &req, size_t body_off,
     return false;
   uint64_t written = 0;
   bool ok = true;
-  if (req.size() > body_off) {
-    const size_t avail = req.size() - body_off;
-    const size_t take = content_len > 0 ? std::min<uint64_t>(avail, content_len) : avail;
-    ok = FsTaskQueue::write_all_fd(out_fd, req.data() + body_off, take);
-    written += take;
-  }
-  std::vector<char> io_buf(kIoBufBytes);
-  while (ok && (content_len == 0 || written < content_len)) {
-    const size_t want = content_len > 0
-                            ? static_cast<size_t>(std::min<uint64_t>(io_buf.size(), content_len - written))
-                            : io_buf.size();
-    const ssize_t n = recv(fd, io_buf.data(), want, 0);
-    if (n == 0)
-      break;
-    if (n < 0) {
-      if (errno == EINTR)
-        continue;
-      ok = false;
-      break;
+  {
+    max::daemon::BufferedFdWriter writer(out_fd);
+    if (req.size() > body_off) {
+      const size_t avail = req.size() - body_off;
+      const size_t take = content_len > 0 ? std::min<uint64_t>(avail, content_len) : avail;
+      ok = writer.write(req.data() + body_off, take);
+      written += take;
     }
-    ok = FsTaskQueue::write_all_fd(out_fd, io_buf.data(), static_cast<size_t>(n));
-    written += static_cast<size_t>(n);
+    std::vector<char> io_buf(kIoBufBytes);
+    while (ok && (content_len == 0 || written < content_len)) {
+      const size_t want = content_len > 0
+                              ? static_cast<size_t>(std::min<uint64_t>(io_buf.size(), content_len - written))
+                              : io_buf.size();
+      const ssize_t n = recv(fd, io_buf.data(), want, 0);
+      if (n == 0)
+        break;
+      if (n < 0) {
+        if (errno == EINTR)
+          continue;
+        ok = false;
+        break;
+      }
+      ok = writer.write(io_buf.data(), static_cast<size_t>(n));
+      written += static_cast<size_t>(n);
+    }
+    if (!writer.flush())
+      ok = false;
   }
   if (ok && ::fsync(out_fd) != 0)
     ok = false;

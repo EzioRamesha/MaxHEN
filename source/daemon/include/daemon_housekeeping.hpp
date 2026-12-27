@@ -22,6 +22,7 @@ enum TimerId : uintptr_t {
   kTimerPluginDirFallback = 11,
   kTimerConfigDirDebounce = 12,
   kTimerAutoTimeSync = 13,
+  kTimerDirectEth = 14,
 };
 
 enum VnodeWatchId : uintptr_t {
@@ -55,3 +56,7 @@ void fan_maintenance_notify_config_changed() noexcept;
 
 void control_tcp_attach(max::lifecycle::KqueueReactor &reactor) noexcept;
 void control_tcp_detach(max::lifecycle::KqueueReactor &reactor) noexcept;
+
+void direct_eth_attach(max::lifecycle::KqueueReactor &reactor) noexcept;
+void direct_eth_detach(max::lifecycle::KqueueReactor &reactor) noexcept;
+void direct_eth_notify_config_changed() noexcept;

@@ -13,6 +13,7 @@
 #include "daemon_pbs.hpp"
 #include "daemon_system_tweaks.hpp"
 #include "usbc_dp_service.hpp"
+#include "daemon_direct_eth.hpp"
 #include "miniz.h"
 #include "daemon_pkg_installer.hpp"
 #include "elfldr_remote.h"
@@ -314,6 +315,10 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
   });
   (void)api.register_route("GET", "/api/usbc_dp/status", [](const HttpRequest &rq) {
     send_json(rq.fd, 200, max::daemon::usbc_dp::status_json());
+    return;
+  });
+  (void)api.register_route("GET", "/api/direct_eth/status", [](const HttpRequest &rq) {
+    send_json(rq.fd, 200, max::daemon::direct_eth::status_json());
     return;
   });
   (void)api.register_route("POST", "/api/usbc_dp/conf", [](const HttpRequest &rq) {
@@ -1185,6 +1190,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       kvs.push_back({"services.binsrv", b ? "1" : "0"});
     if (extract_json_bool(body, "svc_ftpsrv", b))
       kvs.push_back({"services.ftpsrv", b ? "1" : "0"});
+    if (extract_json_bool(body, "direct_eth_enabled", b))
+      kvs.push_back({"services.direct_eth", b ? "1" : "0"});
     if (extract_json_bool(body, "svc_shsrv", b))
       kvs.push_back({"services.shsrv", b ? "1" : "0"});
     if (extract_json_bool(body, "svc_gdbsrv", b))

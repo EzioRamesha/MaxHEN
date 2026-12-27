@@ -1,5 +1,6 @@
 #include "http_routes_internal.hpp"
 #include "archive_manager.hpp"
+#include "buffered_fd_writer.hpp"
 #include <sys/statvfs.h>
 
 #include "daemon_gdrive.hpp"
@@ -279,26 +280,35 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
     uint64_t got = 0;
-    if (req.size() > body_off) {
-      const size_t avail = std::min<size_t>(req.size() - body_off, content_len);
-      if (!FsTaskQueue::write_all_fd(ufd, req.data() + body_off, avail)) {
-        ::close(ufd);
-        send_json(fd, 500, "{\"ok\":false,\"message\":\"Write failed\"}");
-        return;
+    bool chunk_ok = true;
+    {
+      max::daemon::BufferedFdWriter writer(ufd);
+      if (req.size() > body_off) {
+        const size_t avail = std::min<size_t>(req.size() - body_off, content_len);
+        chunk_ok = writer.write(req.data() + body_off, avail);
+        got += avail;
       }
-      got += avail;
+      std::vector<char> buf(kIoBufBytes);
+      while (chunk_ok && got < content_len) {
+        const size_t want = static_cast<size_t>(
+            std::min<uint64_t>(buf.size(), content_len - got));
+        const ssize_t n = recv(fd, buf.data(), want, 0);
+        if (n <= 0) {
+          if (n < 0 && errno == EINTR)
+            continue;
+          chunk_ok = false;
+          break;
+        }
+        chunk_ok = writer.write(buf.data(), static_cast<size_t>(n));
+        got += static_cast<uint64_t>(n);
+      }
+      if (!writer.flush())
+        chunk_ok = false;
     }
-    std::vector<char> buf(kIoBufBytes);
-    while (got < content_len) {
-      const size_t want = static_cast<size_t>(
-          std::min<uint64_t>(buf.size(), content_len - got));
-      const ssize_t n = recv(fd, buf.data(), want, 0);
-      if (n <= 0 || !FsTaskQueue::write_all_fd(ufd, buf.data(), static_cast<size_t>(n))) {
-        ::close(ufd);
-        send_json(fd, 500, "{\"ok\":false,\"message\":\"Chunk stream failed\"}");
-        return;
-      }
-      got += static_cast<uint64_t>(n);
+    if (!chunk_ok) {
+      ::close(ufd);
+      send_json(fd, 500, "{\"ok\":false,\"message\":\"Chunk stream failed\"}");
+      return;
     }
     const bool is_final_chunk = (total > 0 && offset + got >= total);
     if (is_final_chunk)

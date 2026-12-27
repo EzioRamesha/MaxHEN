@@ -443,7 +443,9 @@
         "overlay.offset_y": "Vertical Offset",
         "overlay.offset_y.sub": "Shift the overlay bar up or down (fine-tune in Web UI :9080)",
         "display.usbc_dp": "USB-C DisplayPort Output",
-        "display.usbc_dp.sub": "Route video output over front USB-C DisplayPort with HDMI auto-recovery · Credit: Los-Santos-Online"
+        "display.usbc_dp.sub": "Route video output over front USB-C DisplayPort with HDMI auto-recovery · Credit: Los-Santos-Online",
+        "network.direct_eth": "Direct Ethernet (10.55.0.2/30)",
+        "network.direct_eth.sub": "Bring up eth0 at 10.55.0.2 for direct PC cable transfers while staying on Wi-Fi"
     },
     "notifications": {
         "notify.payload.config_invalid": "Adjon meg egy egész számot 0 és %d között.",
