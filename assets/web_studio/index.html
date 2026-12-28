@@ -4772,7 +4772,7 @@ async function openBackportModal(dirPath){
       const pr=await fetch("/api/pkg/preview?path="+encodeURIComponent(bpCurrentDir));
       const pd=await pr.json();
       if(pr.ok&&pd.ok){
-        $("bpInspectBox").innerHTML=`<b>PKG Title ID:</b> ${escHtml(pd.title_id||"--")} • <b>Version:</b> ${escHtml(pd.version||"--")}<br><b>Req FW:</b> ${escHtml(pd.required_fw||"--")} • <b>SDK:</b> ${escHtml(pd.sdk_version||"--")}<br><span class="sub">Install &amp; launch this .pkg first, then click ⚡ Create Micro-Overlay to capture &amp; backport from sandbox (or select an extracted folder / .exfat / .ffpkg / .ffpfsc image).</span>`;
+        $("bpInspectBox").innerHTML=`<div><b>PKG Title ID:</b> ${escHtml(pd.title_id||"--")} • <b>Version:</b> ${escHtml(pd.version||"--")}<br><b>Req FW:</b> ${escHtml(pd.required_fw||"--")} • <b>SDK:</b> ${escHtml(pd.sdk_version||"--")}<br><span class="sub">Install &amp; launch this .pkg first, then click ⚡ Create Micro-Overlay to capture &amp; backport from sandbox (or select an extracted folder / .exfat / .ffpkg / .ffpfsc image).</span></div>`;
       }else{
         $("bpInspectBox").textContent="PS5 .pkg selected — install & launch the game first, then click ⚡ Create Micro-Overlay (or select an extracted folder / .exfat / .ffpkg / .ffpfsc image).";
       }

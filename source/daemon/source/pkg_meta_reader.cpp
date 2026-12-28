@@ -37,6 +37,20 @@ std::string format_ps_fw_hex(uint32_t ver) {
   return std::string(buf);
 }
 
+std::string format_ps_fw_str(const std::string &s) {
+  if (s.rfind("0x", 0) != 0 && s.rfind("0X", 0) != 0)
+    return s;
+  const uint64_t v = std::strtoull(s.c_str(), nullptr, 16);
+  if (v == 0)
+    return s;
+  // PS5 param.json uses 64-bit hex (e.g. 0x1300000000000000 -> 13.00) or 32-bit (0x04500000 -> 4.50).
+  const uint32_t hi = (v > 0xFFFFFFFFULL)
+                          ? static_cast<uint32_t>(v >> 32)
+                          : static_cast<uint32_t>(v);
+  const std::string formatted = format_ps_fw_hex(hi);
+  return formatted.empty() ? s : formatted;
+}
+
 } // namespace
 
 SfoMetadata parse_sfo_bytes(const uint8_t *data, size_t len) {
@@ -251,14 +265,8 @@ SfoMetadata parse_param_json_bytes(const uint8_t *data, size_t len) {
   if (meta.version.empty())
     meta.version = get_str("masterVersion");
   meta.category = get_str("applicationCategoryType");
-  meta.sdk_version = get_str("sdkVersion");
-  meta.required_fw = get_str("requiredSystemSoftwareVersion");
-  if (meta.required_fw.rfind("0x", 0) == 0 || meta.required_fw.rfind("0X", 0) == 0) {
-    const std::string formatted = format_ps_fw_hex(
-        static_cast<uint32_t>(std::strtoul(meta.required_fw.c_str(), nullptr, 16)));
-    if (!formatted.empty())
-      meta.required_fw = formatted;
-  }
+  meta.sdk_version = format_ps_fw_str(get_str("sdkVersion"));
+  meta.required_fw = format_ps_fw_str(get_str("requiredSystemSoftwareVersion"));
   cJSON *loc = cJSON_GetObjectItemCaseSensitive(root.get(), "localizedParameters");
   if (loc && cJSON_IsObject(loc)) {
     cJSON *en = cJSON_GetObjectItemCaseSensitive(loc, "en-US");

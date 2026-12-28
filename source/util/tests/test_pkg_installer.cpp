@@ -267,6 +267,16 @@ int test_rejects_truncated_pkg_and_addon_filename(void) {
   TEST_ASSERT_STREQ("05.00.00.00", pmeta.sdk_version.c_str());
   TEST_ASSERT_STREQ("4.50", pmeta.required_fw.c_str());
 
+  static constexpr const char kParamJson64[] =
+      "{\"titleId\":\"PPSA04021\",\"sdkVersion\":\"0x1300000000000000\","
+      "\"requiredSystemSoftwareVersion\":\"0x1300000000000000\"}";
+  const auto pmeta64 = max::daemon::parse_param_json_bytes(
+      reinterpret_cast<const uint8_t *>(kParamJson64),
+      sizeof(kParamJson64) - 1);
+  TEST_ASSERT_TRUE(pmeta64.valid);
+  TEST_ASSERT_STREQ("13.00", pmeta64.sdk_version.c_str());
+  TEST_ASSERT_STREQ("13.00", pmeta64.required_fw.c_str());
+
   const std::string game_dir = root + "/PPSA01234";
   const std::string sce_dir = game_dir + "/sce_sys";
   (void)::mkdir(game_dir.c_str(), 0755);
