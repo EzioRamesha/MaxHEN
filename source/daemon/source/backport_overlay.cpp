@@ -12,6 +12,7 @@
 #include "ps5_image_reader.hpp"
 
 #ifndef MAX_HOST_TEST
+#include "daemon_power_state.hpp"
 #include <max/log.h>
 #include <sys/mount.h>
 #include <sys/uio.h>
@@ -28,7 +29,9 @@
 #include <mutex>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
+#include <unordered_map>
 
 #if !defined(MAX_HOST_TEST)
 extern "C" int nmount(struct iovec *iov, unsigned int niov, int flags);
@@ -163,23 +166,6 @@ void copy_overlay_dir_recursive(const std::string &src_dir,
   ::closedir(d);
 }
 
-void remove_empty_dirs_recursive(const std::string &dir) {
-  DIR *d = ::opendir(dir.c_str());
-  if (!d)
-    return;
-  while (struct dirent *ent = ::readdir(d)) {
-    if (std::strcmp(ent->d_name, ".") == 0 ||
-        std::strcmp(ent->d_name, "..") == 0)
-      continue;
-    const std::string full = dir + "/" + ent->d_name;
-    struct stat st {};
-    if (::lstat(full.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
-      remove_empty_dirs_recursive(full);
-  }
-  ::closedir(d);
-  (void)::rmdir(dir.c_str());
-}
-
 void remove_dir_recursive(const std::string &dir) {
   DIR *d = ::opendir(dir.c_str());
   if (!d)
@@ -286,17 +272,45 @@ std::string extract_tid_from_param_json(const std::string &raw) {
 }
 
 #ifndef MAX_HOST_TEST
+void remove_empty_dirs_recursive(const std::string &dir) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return;
+  while (struct dirent *ent = ::readdir(d)) {
+    if (std::strcmp(ent->d_name, ".") == 0 ||
+        std::strcmp(ent->d_name, "..") == 0)
+      continue;
+    const std::string full = dir + "/" + ent->d_name;
+    struct stat st {};
+    if (::lstat(full.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
+      remove_empty_dirs_recursive(full);
+  }
+  ::closedir(d);
+  (void)::rmdir(dir.c_str());
+}
+
 struct ActiveMount {
   std::string title_id;
   std::string mountpoint;
   std::string sandbox_dir;
 };
 
+constexpr uint64_t kExitMountSuppressMs = 8000;
+
 std::mutex g_mu;
 std::vector<ActiveMount> g_active_mounts;
+std::unordered_map<std::string, uint64_t> g_exiting_until_ms;
 std::atomic<bool> g_running{false};
 pthread_t g_thread{};
 bool g_thread_started = false;
+
+uint64_t mono_ms_now() noexcept {
+  struct timespec ts {};
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+    return 0;
+  return static_cast<uint64_t>(ts.tv_sec) * 1000ull +
+         static_cast<uint64_t>(ts.tv_nsec) / 1000000ull;
+}
 
 bool unionfs_mount(const char *from_dir, const char *fspath) noexcept {
   struct iovec iov[6]{};
@@ -327,34 +341,87 @@ bool is_mounted_already(const std::string &mp) {
 
 std::string find_highest_sandbox_dir(const std::string &tid) {
   std::string highest;
-  for (int slot = 0; slot < 1000; ++slot) {
-    char sdir[96]{};
-    std::snprintf(sdir, sizeof(sdir), "/mnt/sandbox/%s_%03d", tid.c_str(), slot);
+  int best_slot = -1;
+  DIR *d = ::opendir("/mnt/sandbox");
+  if (!d)
+    return highest;
+  const std::string prefix = tid + "_";
+  while (struct dirent *ent = ::readdir(d)) {
+    const char *name = ent->d_name;
+    if (std::strncmp(name, prefix.c_str(), prefix.size()) != 0)
+      continue;
+    const char *num = name + prefix.size();
+    if (!num[0])
+      continue;
+    bool digits_only = true;
+    for (const char *p = num; *p; ++p) {
+      if (*p < '0' || *p > '9') {
+        digits_only = false;
+        break;
+      }
+    }
+    if (!digits_only)
+      continue;
+    const int slot = std::atoi(num);
+    const std::string cand = std::string("/mnt/sandbox/") + name;
     struct stat st {};
-    if (::stat(sdir, &st) == 0 && S_ISDIR(st.st_mode))
-      highest = sdir;
-    else
-      break;
+    if (slot > best_slot && ::stat(cand.c_str(), &st) == 0 &&
+        S_ISDIR(st.st_mode)) {
+      best_slot = slot;
+      highest = cand;
+    }
   }
+  ::closedir(d);
   return highest;
 }
 
+bool dir_has_sprx(const std::string &dir) {
+  DIR *d = ::opendir(dir.c_str());
+  if (!d)
+    return false;
+  bool found = false;
+  while (struct dirent *ent = ::readdir(d)) {
+    if (ent->d_name[0] == '.')
+      continue;
+    if (ends_with_ci(ent->d_name, ".sprx") ||
+        ends_with_ci(ent->d_name, ".prx")) {
+      found = true;
+      break;
+    }
+  }
+  ::closedir(d);
+  return found;
+}
+
 void try_mount_overlay_for_tid(const std::string &tid) noexcept {
-  if (!is_valid_tid(tid))
+  if (!is_valid_tid(tid) || !g_running.load(std::memory_order_acquire) ||
+      daemon_power_state_is_sleeping())
     return;
   const std::string ov_dir = std::string(kOverlaysRoot) + "/" + tid;
   OverlayEntry meta{};
   const bool has_overlay = read_overlay_meta(ov_dir, meta) && meta.enabled;
 
   std::lock_guard<std::mutex> lock(g_mu);
+  const auto exit_it = g_exiting_until_ms.find(tid);
+  if (exit_it != g_exiting_until_ms.end()) {
+    if (mono_ms_now() < exit_it->second)
+      return;
+    g_exiting_until_ms.erase(exit_it);
+  }
+  // Wait until the sandbox directory exists before mounting pfsmnt so we don't
+  // race SceSysCore while it is still creating -app0 -> -app0-patch0-union.
+  const std::string sdir = find_highest_sandbox_dir(tid);
+  if (sdir.empty())
+    return;
+
   // 1. Mount micro-overlay over pfsmnt/<TID>-app0-patch0-union (or -app0)
   if (has_overlay) {
     for (const char *sfx : {"-app0-patch0-union", "-app0-union", "-app0"}) {
       const std::string target = std::string("/mnt/sandbox/pfsmnt/") + tid + sfx;
       struct stat st {};
-      if (::stat(target.c_str(), &st) == 0 && S_ISDIR(st.st_mode) &&
-          !is_mounted_already(target)) {
-        if (unionfs_mount(ov_dir.c_str(), target.c_str())) {
+      if (::stat(target.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+        if (!is_mounted_already(target) &&
+            unionfs_mount(ov_dir.c_str(), target.c_str())) {
           g_active_mounts.push_back({tid, target, ""});
           LOG_INFO("[backport-overlay] Mounted %s -> %s", ov_dir.c_str(),
                    target.c_str());
@@ -365,18 +432,26 @@ void try_mount_overlay_for_tid(const std::string &tid) noexcept {
   }
 
   // 2. BackPork-style fakelib mount: highest /mnt/sandbox/<TID>_NNN/<rnd>/common/lib
-  const std::string sdir = find_highest_sandbox_dir(tid);
-  if (sdir.empty())
-    return;
 
   std::string fl_dir;
   struct stat fl_st {};
   if (has_overlay && ::stat((ov_dir + "/fakelib").c_str(), &fl_st) == 0 &&
-      S_ISDIR(fl_st.st_mode)) {
+      S_ISDIR(fl_st.st_mode) && dir_has_sprx(ov_dir + "/fakelib")) {
     fl_dir = ov_dir + "/fakelib";
+  } else if (has_overlay &&
+             ::stat((ov_dir + "/fakelib2").c_str(), &fl_st) == 0 &&
+             S_ISDIR(fl_st.st_mode) && dir_has_sprx(ov_dir + "/fakelib2")) {
+    fl_dir = ov_dir + "/fakelib2";
   } else if (::stat((sdir + "/app0/fakelib").c_str(), &fl_st) == 0 &&
-             S_ISDIR(fl_st.st_mode)) {
+             S_ISDIR(fl_st.st_mode) && dir_has_sprx(sdir + "/app0/fakelib")) {
     fl_dir = sdir + "/app0/fakelib";
+  } else if (::stat((sdir + "/app0/fakelib2").c_str(), &fl_st) == 0 &&
+             S_ISDIR(fl_st.st_mode) && dir_has_sprx(sdir + "/app0/fakelib2")) {
+    fl_dir = sdir + "/app0/fakelib2";
+  } else if (has_overlay &&
+             ::stat("/data/MaxHEN/fakelib", &fl_st) == 0 &&
+             S_ISDIR(fl_st.st_mode) && dir_has_sprx("/data/MaxHEN/fakelib")) {
+    fl_dir = "/data/MaxHEN/fakelib";
   }
   if (fl_dir.empty())
     return;
@@ -416,16 +491,16 @@ void unmount_for_tid(const std::string &tid) noexcept {
       }
     }
   }
-  for (const auto &m : to_clean) {
-    if (!m.sandbox_dir.empty()) {
-      const std::string app0 = m.sandbox_dir + "/app0";
-      struct stat st {};
-      for (int w = 0; w < 10 && ::stat(app0.c_str(), &st) == 0; ++w)
-        ::usleep(200 * 1000);
-    }
+  // Unmount in reverse order (sandbox common/lib before pfsmnt) immediately so
+  // SceSysCore's ppr_pfs_unmount() never blocks on a pinned unionfs mount.
+  for (auto it = to_clean.rbegin(); it != to_clean.rend(); ++it) {
+    const auto &m = *it;
     if (::unmount(m.mountpoint.c_str(), 0) == 0 ||
         ::unmount(m.mountpoint.c_str(), MNT_FORCE) == 0) {
       LOG_INFO("[backport-overlay] Unmounted %s", m.mountpoint.c_str());
+    } else if (errno != ENOENT && errno != EINVAL) {
+      LOG_WARN("[backport-overlay] Unmount %s failed errno=%d (%s)",
+               m.mountpoint.c_str(), errno, std::strerror(errno));
     }
     if (!m.sandbox_dir.empty())
       remove_empty_dirs_recursive(m.sandbox_dir);
@@ -434,8 +509,14 @@ void unmount_for_tid(const std::string &tid) noexcept {
 
 void *overlay_worker(void *) {
   while (g_running.load(std::memory_order_acquire)) {
+    if (daemon_power_state_is_sleeping()) {
+      ::usleep(500 * 1000);
+      continue;
+    }
     const auto overlays = list_backport_overlays();
     for (const auto &ov : overlays) {
+      if (!g_running.load(std::memory_order_acquire))
+        break;
       if (ov.enabled)
         try_mount_overlay_for_tid(ov.title_id);
     }
@@ -461,9 +542,12 @@ OverlayCreateResult create_backport_overlay(const OverlayCreateOptions &opts) {
     return res;
   }
 
+  static std::atomic<uint64_t> g_stage_seq{0};
+  const uint64_t seq = g_stage_seq.fetch_add(1, std::memory_order_relaxed);
   std::string temp_stage =
       std::string(kOverlaysRoot) + "/.staging_" +
-      std::to_string(static_cast<long>(::getpid()));
+      std::to_string(static_cast<long>(::getpid())) + "_" +
+      std::to_string(seq);
   remove_dir_recursive(temp_stage);
   if (!mkdir_p(temp_stage)) {
     res.error = "Failed creating staging directory";
@@ -636,7 +720,13 @@ bool set_backport_overlay_enabled(const std::string &title_id, bool enabled) {
   if (!read_overlay_meta(dir, e))
     return false;
   e.enabled = enabled;
-  return write_overlay_meta(dir, e);
+  if (!write_overlay_meta(dir, e))
+    return false;
+#ifndef MAX_HOST_TEST
+  if (!enabled)
+    unmount_for_tid(title_id);
+#endif
+  return true;
 }
 
 bool delete_backport_overlay(const std::string &title_id) {
@@ -690,6 +780,10 @@ void notify_app_launching(const std::string &title_id) noexcept {
 #ifdef MAX_HOST_TEST
   (void)title_id;
 #else
+  {
+    std::lock_guard<std::mutex> lock(g_mu);
+    g_exiting_until_ms.erase(title_id);
+  }
   try_mount_overlay_for_tid(title_id);
 #endif
 }
@@ -698,6 +792,10 @@ void notify_app_exited(const std::string &title_id) noexcept {
 #ifdef MAX_HOST_TEST
   (void)title_id;
 #else
+  if (!title_id.empty()) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    g_exiting_until_ms[title_id] = mono_ms_now() + kExitMountSuppressMs;
+  }
   unmount_for_tid(title_id);
 #endif
 }

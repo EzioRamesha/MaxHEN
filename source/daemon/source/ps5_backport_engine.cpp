@@ -388,8 +388,9 @@ bool inspect_or_patch_impl(uint8_t *buf, size_t len,
     static constexpr NidRemapRule kNidRules[] = {
         {0x0761u, "4h6F1LLbTiw#A#B", "IWIBBdTHit4#A#B"},
     };
+    const uint32_t target_fw_hi = (target->fw_packed >> 16) & 0xFFFFu;
     for (const auto &rule : kNidRules) {
-      if (target->fw_packed > rule.max_fw)
+      if (target_fw_hi > rule.max_fw)
         continue;
       const size_t nlen = std::strlen(rule.from);
       if (nlen == 0 || nlen != std::strlen(rule.to) || len < nlen)

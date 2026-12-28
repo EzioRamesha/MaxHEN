@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 MaxHEN / LightningMods */
 
 #include "app_lifecycle_runtime.hpp"
+#include "backport_overlay.hpp"
 #include "daemon_ops.hpp"
 #include "force_120hz.hpp"
 #include "sprx_plugin_manager_runtime.hpp"
@@ -86,11 +87,13 @@ public:
           sceKernelGetProcessName(event.app.pid, proc_name) == 0) {
         id.process_name = proc_name;
       }
+      max::daemon::backport_overlay::notify_app_launching(id.title_id);
       coordinator_.on_big_app_started(std::move(id));
       fps_sampler_notify_state_changed();
       break;
     }
     case max::lifecycle::EventType::BigAppExited:
+      max::daemon::backport_overlay::notify_app_exited(event.app.title_id);
       coordinator_.on_big_app_exited(event.app.pid, event.app.app_id,
                                      event.app.title_id);
       fps_sampler_notify_state_changed();

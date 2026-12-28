@@ -462,6 +462,7 @@ void perform_clean_poweroff() noexcept {
   });
   max::daemon::ftp::stop();
   max::daemon::pbs::stop();
+  max::daemon::backport_overlay::stop();
   // Quiesce active file/PKG/download writers first so no partial files remain.
   max::daemon::remote_pkg_http::quiesce_active_writers(1500);
   // Flush and cleanly unmount any raw-block NTFS volumes first.
