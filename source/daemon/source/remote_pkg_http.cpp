@@ -1234,54 +1234,10 @@ void handle_fs_download(int fd, const std::string &file_path, bool inline_view,
     return;
   }
 
-  bool use_sendfile = false;
-  off_t sf_off = static_cast<off_t>(is_range ? r_start : 0);
-#if !defined(MAX_HOST_TEST)
-  {
-    struct statfs sfs {};
-    if (_fstatfs(in_fd, &sfs) == 0 && sfs.f_fstypename[0] != '\0') {
-      static const char *const kUnsafeFs[] = {
-          "exfatfs", "exfat", "msdosfs", "nullfs", "pfsmnt", "pfs"};
-      use_sendfile = true;
-      for (const char *u : kUnsafeFs) {
-        if (std::strncmp(sfs.f_fstypename, u, sizeof(sfs.f_fstypename)) == 0) {
-          use_sendfile = false;
-          break;
-        }
-      }
-    }
-  }
-#endif
-
+  // PS5 FreeBSD sendfile() sends zero-filled pages on /user/av_contents (and
+  // several non-standard mounts) without returning an error. Always stream via
+  // read()+send() so media previews and downloads get the real file bytes.
   uint64_t rem = send_len;
-  while (rem > 0 && use_sendfile) {
-#if !defined(MAX_HOST_TEST)
-    const size_t chunk =
-        rem > (1024u * 1024u) ? (1024u * 1024u) : static_cast<size_t>(rem);
-    off_t sbytes = 0;
-    const int rc = ::sendfile(in_fd, fd, sf_off, chunk, nullptr, &sbytes, 0);
-    if (sbytes > 0) {
-      sf_off += sbytes;
-      rem -= static_cast<uint64_t>(sbytes);
-    }
-    if (rc != 0) {
-      if (errno == EINTR || errno == EAGAIN)
-        continue;
-      if (errno == EPIPE || errno == ECONNRESET || errno == ENOTCONN ||
-          errno == ESHUTDOWN || errno == ETIMEDOUT) {
-        ::close(in_fd);
-        return;
-      }
-      // Any file/FS-side sendfile error (e.g. EACCES/EPERM/ENOTSUP on /user)
-      // must fall back to pread/read+send instead of truncating the response.
-      (void)::lseek(in_fd, sf_off, SEEK_SET);
-      use_sendfile = false;
-      break;
-    }
-    if (sbytes == 0)
-      break;
-#endif
-  }
 
   std::vector<char> buf(rem > 0 ? kIoBufBytes : 0);
   while (rem > 0) {
