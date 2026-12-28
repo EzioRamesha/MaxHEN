@@ -905,6 +905,8 @@ void apply_doc_fields(const IniDoc *parser, Settings *out) {
                       kFanThresholdMaxCelsius);
   out->fan_curve_enabled = parse_bool(ini_get(parser, "cooling.fan_curve_enabled"),
                                       out->fan_curve_enabled);
+  out->fan_night_mode = parse_bool(ini_get(parser, "cooling.night_mode"),
+                                   out->fan_night_mode);
   if (const char *fc = ini_get(parser, "cooling.fan_curve")) {
     if (fc[0] != '\0') {
       snprintf(out->fan_curve.data(), out->fan_curve.size(), "%s", fc);
@@ -1043,6 +1045,7 @@ bool is_known_settings_key(std::string_view k) {
       "cooling.fan_control",
       "cooling.temperature_threshold_celsius",
       "cooling.fan_curve_enabled",
+      "cooling.night_mode",
       "cooling.fan_curve",
       "overlay.enabled",
       "overlay.background",
@@ -1298,6 +1301,7 @@ std::string settings_serialize(const Settings &in) {
   b += "# Available values: 0 through 100\n";
   b += "temperature_threshold_celsius=" + std::to_string(in.fan_threshold) + "\n";
   b += "fan_curve_enabled=" + bool_text(in.fan_curve_enabled) + "\n";
+  b += "night_mode=" + bool_text(in.fan_night_mode) + "\n";
   b += "fan_curve=" + std::string(in.fan_curve.data()) + "\n";
   b += "\n";
   b += "[overlay]\n";
@@ -1563,6 +1567,8 @@ std::vector<SettingsKeyValue> settings_diff_kv(const Settings &before,
          std::to_string(clamp_fan_threshold(after.fan_threshold)));
   if (before.fan_curve_enabled != after.fan_curve_enabled)
     push("cooling.fan_curve_enabled", bool_text(after.fan_curve_enabled));
+  if (before.fan_night_mode != after.fan_night_mode)
+    push("cooling.night_mode", bool_text(after.fan_night_mode));
   if (std::strcmp(before.fan_curve.data(), after.fan_curve.data()) != 0)
     push("cooling.fan_curve", after.fan_curve.data());
   if (before.klog_server_enabled != after.klog_server_enabled)

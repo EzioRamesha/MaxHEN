@@ -50,6 +50,10 @@ int get_shellui_pid();
 int get_game_pid();
 void force_kill_proc(int pid);
 bool set_fan_threshold(int temp);
+void start_fan_selftest() noexcept;
+bool fan_guard_active() noexcept;
+bool fan_night_active() noexcept;
+bool fan_selftest_active() noexcept;
 /** Write the stock 77 C threshold used when manual control is turned off. */
 bool restore_automatic_fan();
 /** Sync system wall-clock time via NTP and update settimeofday(). */

@@ -1808,6 +1808,15 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div class="row" style="margin-bottom:8px">
         <input id="cfgFanCurve" type="text" placeholder="55:75,65:68,75:60,82:52" style="font-family:monospace;font-size:12px">
       </div>
+      <div class="switch">
+        <span>Quiet Night Mode (+4°C target 23:00–07:00)</span>
+        <input type="checkbox" id="cfgFanNight">
+      </div>
+      <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
+        <button class="btn sec" style="padding:5px 10px;font-size:12px" id="fanSelftestBtn" onclick="runFanSelftest()">🌀 Fan Self-Test (4s)</button>
+        <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="refreshCoolingTelemetry()">📊 Refresh Clocks &amp; VM</button>
+      </div>
+      <div id="coolingTelemetryBox" class="sub" style="font-family:monospace;font-size:11px;margin-bottom:8px"></div>
       <div class="switch"><span>In-Game Quick Menu (L1+R1+Options)</span><input type="checkbox" id="cfgQuickMenu"></div>
       <div class="switch"><span>Force 120Hz Output</span><input type="checkbox" id="cfg120"></div>
       <div class="switch"><span>Unlock HFR / VRR Attributes</span><input type="checkbox" id="cfgHfrVrr"></div>
@@ -2744,6 +2753,7 @@ $("saveCfgBtn").onclick=async()=>{
     svc_pbs:$("cfgSvcPbs").checked,
     app_jailbreak_enabled:$("cfgAppJb").checked,
     fan_curve_enabled:$("cfgFanCurveEn").checked,
+    fan_night_mode:$("cfgFanNight").checked,
     fan_curve:$("cfgFanCurve").value.trim(),
     quick_menu_shortcut_opt:$("cfgQuickMenu").checked?1:0
   };
@@ -2809,6 +2819,28 @@ function renderTempSpark(){
   svg.innerHTML=`<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${pts}"/>`;
 }
 
+async function runFanSelftest(){
+  try{
+    const r=await apiFetch("/api/fan/selftest",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+    const d=await r.json();toast(d.message||"Fan self-test started");refreshCoolingTelemetry();
+  }catch(e){toast("Fan self-test failed",true);}
+}
+async function refreshCoolingTelemetry(){
+  try{
+    const r=await fetch("/api/cooling/telemetry");const d=await r.json();
+    const box=$("coolingTelemetryBox");if(!box||!d.ok)return;
+    const clk=d.clocks&&d.clocks.valid?`CPU ${d.clocks.cpu_mhz.join("/")} MHz • GFX ${d.clocks.gfx_mhz} • FCLK ${d.clocks.fclk_mhz} • UCLK ${d.clocks.uclk_mhz} (${d.clocks.pcie_gen})`:`Clocks: waiting for power-state change`;
+    const vm=d.vm&&d.vm.valid?` • RSS ${d.vm.rss_mb} MB / Kernel ${d.vm.kernel_mb} MB / PT CPU ${d.vm.pt_cpu_used}/${d.vm.pt_cpu_total}`:"";
+    const flags=`[Guard:${d.guard_active?"ON":"ok"} Night:${d.night_active?"ON":"off"} Test:${d.selftest_active?"RUN":"idle"}]`;
+    box.textContent=`${flags} ${clk}${vm}`;
+  }catch(_){}
+}
+async function usbEject(mountPath){
+  try{
+    const r=await apiFetch("/api/fs/usb_eject",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:mountPath})});
+    const d=await r.json();toast(d.message||(d.ok?"Ejected":"Eject failed"),!d.ok);
+  }catch(e){toast("USB eject failed",true);}
+}
 async function refresh(){
   try{
     const res=await fetch("/api/info");const d=await res.json();
@@ -2847,6 +2879,7 @@ async function refresh(){
     $("cfgOvY").value=d.cfg.overlay_offset_y||0;$("ovYVal").textContent=$("cfgOvY").value;
     $("cfgAppJb").checked=!!d.cfg.app_jailbreak_enabled;
     $("cfgFanCurveEn").checked=!!d.cfg.fan_curve_enabled;
+    $("cfgFanNight").checked=!!d.cfg.fan_night_mode;
     if(!$("cfgFanCurve").matches(":focus"))$("cfgFanCurve").value=d.cfg.fan_curve||"55:75,65:68,75:60,82:52";
     $("cfgQuickMenu").checked=!!d.cfg.quick_menu_shortcut_opt;
     $("cfgOvFps").checked=!!d.cfg.overlay_fps;

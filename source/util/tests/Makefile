@@ -203,6 +203,7 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/http_router.cpp \
 	$(REPO_ROOT)/source/daemon/source/pkg_meta_reader.cpp \
 	$(REPO_ROOT)/source/daemon/source/klog_ring_analyzer.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_sys_telemetry.cpp \
 	$(REPO_ROOT)/source/daemon/source/aob_pattern.cpp \
 	$(REPO_ROOT)/source/daemon/source/force_120hz_planner.cpp \
 	$(REPO_ROOT)/source/daemon/source/mem_scanner.cpp \

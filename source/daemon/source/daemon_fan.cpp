@@ -7,6 +7,7 @@
 
 #include "daemon_housekeeping.hpp"
 #include "daemon_ops.hpp"
+#include "daemon_sys_telemetry.hpp"
 #include "globalconf.hpp"
 
 #include <max/log.h>
@@ -17,10 +18,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/ioctl.h>
@@ -264,39 +267,95 @@ int compute_ps4_adaptive_threshold(const max::Settings &cfg,
 }
 #endif
 
+std::atomic<uint64_t> g_selftest_until_ms{0};
+std::atomic<bool> g_guard_active{false};
+std::atomic<bool> g_night_active{false};
+int g_hot_streak = 0;
+
+uint64_t fan_mono_ms() noexcept {
+  const auto now = std::chrono::steady_clock::now().time_since_epoch();
+  return static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+}
+
+bool is_night_hours() noexcept {
+  const std::time_t now = std::time(nullptr);
+  struct tm tm_now {};
+  if (!::localtime_r(&now, &tm_now))
+    return false;
+  return tm_now.tm_hour >= 23 || tm_now.tm_hour < 7;
+}
+
 int compute_target_threshold(const max::Settings &cfg, FanMaintainer *self) {
-  const int live_temp = read_console_temp_c();
-  if (live_temp >= 88) {
-    // Hard thermal safety ceiling (>88 C): force maximum cooling regardless of curve.
-    return max::clamp_fan_threshold(60);
+  int cpu_c = 0;
+  int soc_c = 0;
+  (void)sceKernelGetCpuTemperature(&cpu_c);
+  (void)sceKernelGetSocSensorTemperature(0, &soc_c);
+  const int live_temp = std::max(cpu_c, soc_c);
+  max::daemon::telemetry::record_thermal_sample("", cpu_c, soc_c);
+
+  const uint64_t now_ms = fan_mono_ms();
+  const uint64_t st_until = g_selftest_until_ms.load(std::memory_order_acquire);
+  if (st_until > now_ms) {
+    g_night_active.store(false, std::memory_order_release);
+    return max::clamp_fan_threshold(45);
   }
+  if (st_until != 0)
+    g_selftest_until_ms.store(0, std::memory_order_release);
+
+  // Over-temperature safety guard with 3-tick (6s) debounce and 78C hysteresis.
+  if (live_temp >= 85) {
+    if (++g_hot_streak >= 3 &&
+        !g_guard_active.exchange(true, std::memory_order_acq_rel)) {
+      LOG_WARN("[fan-guard] high temp %d C sustained; forcing emergency cooling",
+               live_temp);
+    }
+  } else {
+    g_hot_streak = 0;
+    if (live_temp > 0 && live_temp < 78 &&
+        g_guard_active.exchange(false, std::memory_order_acq_rel)) {
+      LOG_INFO("[fan-guard] temp recovered (%d C); resuming configured curve",
+               live_temp);
+    }
+  }
+  if (g_guard_active.load(std::memory_order_acquire)) {
+    g_night_active.store(false, std::memory_order_release);
+    return max::clamp_fan_threshold(45);
+  }
+
   const int prev_threshold = self ? self->held_threshold : -1;
+  int chosen = cfg.fan_threshold;
   if (!cfg.fan_curve_enabled) {
 #if defined(__ORBIS__) || defined(PS4)
     if (self)
-      return compute_ps4_adaptive_threshold(cfg, self->ps4_adaptive);
+      chosen = compute_ps4_adaptive_threshold(cfg, self->ps4_adaptive);
 #endif
-    return cfg.fan_threshold;
-  }
-  const auto pts = parse_fan_curve(cfg.fan_curve.data());
-  if (pts.empty()) {
+  } else {
+    const auto pts = parse_fan_curve(cfg.fan_curve.data());
+    if (pts.empty()) {
 #if defined(__ORBIS__) || defined(PS4)
-    if (self)
-      return compute_ps4_adaptive_threshold(cfg, self->ps4_adaptive);
+      if (self)
+        chosen = compute_ps4_adaptive_threshold(cfg, self->ps4_adaptive);
 #endif
-    return cfg.fan_threshold;
-  }
-  const int temp = read_console_temp_c();
-  if (temp < 0)
-    return cfg.fan_threshold;
-  int chosen = pts.front().target_threshold;
-  for (const auto &pt : pts) {
-    const int enter_temp = pt.soc_temp;
-    const int exit_temp = pt.soc_temp - 2; // 2C hysteresis to avoid hunting
-    if (temp >= enter_temp ||
-        (prev_threshold > 0 && prev_threshold <= pt.target_threshold && temp >= exit_temp)) {
-      chosen = pt.target_threshold;
+    } else if (live_temp > 0) {
+      chosen = pts.front().target_threshold;
+      for (const auto &pt : pts) {
+        const int enter_temp = pt.soc_temp;
+        const int exit_temp = pt.soc_temp - 2; // 2C hysteresis to avoid hunting
+        if (live_temp >= enter_temp ||
+            (prev_threshold > 0 && prev_threshold <= pt.target_threshold &&
+             live_temp >= exit_temp)) {
+          chosen = pt.target_threshold;
+        }
+      }
     }
+  }
+
+  const bool night_ok =
+      cfg.fan_night_mode && is_night_hours() && live_temp > 0 && live_temp < 76;
+  g_night_active.store(night_ok, std::memory_order_release);
+  if (night_ok) {
+    chosen = std::min(78, max::clamp_fan_threshold(chosen + 4));
   }
   return chosen;
 }
@@ -438,4 +497,22 @@ void fan_maintenance_notify_config_changed() noexcept {
   if (reactor && reactor->is_running()) {
     (void)reactor->post(on_fan_config_changed_task, &g_fan);
   }
+}
+
+void start_fan_selftest() noexcept {
+  g_selftest_until_ms.store(fan_mono_ms() + 4000ull, std::memory_order_release);
+  fan_maintenance_notify_config_changed();
+}
+
+bool fan_guard_active() noexcept {
+  return g_guard_active.load(std::memory_order_acquire);
+}
+
+bool fan_night_active() noexcept {
+  return g_night_active.load(std::memory_order_acquire);
+}
+
+bool fan_selftest_active() noexcept {
+  const uint64_t until = g_selftest_until_ms.load(std::memory_order_acquire);
+  return until > 0 && until > fan_mono_ms();
 }

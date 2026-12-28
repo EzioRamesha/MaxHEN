@@ -14,6 +14,7 @@
 #include "daemon_system_tweaks.hpp"
 #include "usbc_dp_service.hpp"
 #include "daemon_direct_eth.hpp"
+#include "daemon_sys_telemetry.hpp"
 #include "miniz.h"
 #include "daemon_pkg_installer.hpp"
 #include "elfldr_remote.h"
@@ -319,6 +320,22 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
   });
   (void)api.register_route("GET", "/api/direct_eth/status", [](const HttpRequest &rq) {
     send_json(rq.fd, 200, max::daemon::direct_eth::status_json());
+    return;
+  });
+  (void)api.register_route("GET", "/api/cooling/telemetry", [](const HttpRequest &rq) {
+    int cpu = 0, soc = 0;
+    const int fan = read_fan_duty_pct();
+    (void)read_console_temps(cpu, soc);
+    send_json(rq.fd, 200,
+              max::daemon::telemetry::telemetry_json(
+                  cpu, soc, fan, fan_guard_active(), fan_night_active(),
+                  fan_selftest_active()));
+    return;
+  });
+  (void)api.register_route("POST", "/api/fan/selftest", [](const HttpRequest &rq) {
+    start_fan_selftest();
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"message\":\"Fan self-test started (4s spin-up)\"}");
     return;
   });
   (void)api.register_route("POST", "/api/usbc_dp/conf", [](const HttpRequest &rq) {
@@ -1115,6 +1132,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       kvs.push_back({"app_jailbreak.enabled", b ? "1" : "0"});
     if (extract_json_bool(body, "fan_curve_enabled", b))
       kvs.push_back({"cooling.fan_curve_enabled", b ? "1" : "0"});
+    if (extract_json_bool(body, "fan_night_mode", b))
+      kvs.push_back({"cooling.night_mode", b ? "1" : "0"});
     std::string sv;
     if (extract_json_string(body, "fan_curve", sv) && !sv.empty())
       kvs.push_back({"cooling.fan_curve", sv});

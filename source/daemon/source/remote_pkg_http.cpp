@@ -833,6 +833,8 @@ void handle_info(int fd) {
   json += "\"fan_threshold\":" + std::to_string(cfg.fan_threshold) + ",";
   json += "\"fan_curve_enabled\":" +
           std::string(cfg.fan_curve_enabled ? "true" : "false") + ",";
+  json += "\"fan_night_mode\":" +
+          std::string(cfg.fan_night_mode ? "true" : "false") + ",";
   json += "\"fan_curve\":\"" + json_escape(cfg.fan_curve.data()) + "\",";
   json += "\"klog_server_enabled\":" +
           std::string(cfg.klog_server_enabled ? "true" : "false") + ",";

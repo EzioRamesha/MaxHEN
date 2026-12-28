@@ -5,6 +5,7 @@
 #include "crash_detection_engine.hpp"
 #include "daemon_freeze_watchdog.hpp"
 #include "klog_ring_analyzer.hpp"
+#include "daemon_sys_telemetry.hpp"
 
 #include <cstdio>
 #include <string>
@@ -314,6 +315,43 @@ int test_crash_engine_false_positive_vs_real_deadlock(void) {
   return 0;
 }
 
+static int test_sys_telemetry_bapm_vm_and_thermal_peaks(void) {
+  const std::string chunk =
+      "<118>CPU                                     HLT GC     GFX  F    U   ID       FAN BAPM\n"
+      "<118>  800  800  800  800 3200 3200 3200 3200   1   gen2  900 1200 875 00840f80   0 on\n"
+      "<118>VM Stats: RSS 1341.5 0.0, kernel 427.9 0.0, wire count 517.5 0.0, swap out 0.0, page table CPU 5077/8192 GPU 158/8192\n"
+      "<118>Power Mode Change: Normal\n";
+  // Feed in two split chunks to verify carry-over buffer handles partial lines.
+  max::daemon::telemetry::ingest_klog_chunk(std::string_view(chunk).substr(0, 64));
+  max::daemon::telemetry::ingest_klog_chunk(std::string_view(chunk).substr(64));
+
+  const auto clk = max::daemon::telemetry::clocks_snapshot();
+  TEST_ASSERT_TRUE(clk.valid);
+  TEST_ASSERT_EQ_INT(800, clk.cpu_mhz[0]);
+  TEST_ASSERT_EQ_INT(3200, clk.cpu_mhz[7]);
+  TEST_ASSERT_EQ_INT(900, clk.gfx_mhz);
+  TEST_ASSERT_EQ_INT(1200, clk.fclk_mhz);
+  TEST_ASSERT_EQ_INT(875, clk.uclk_mhz);
+  TEST_ASSERT_STREQ("gen2", clk.pcie_gen);
+  TEST_ASSERT_TRUE(clk.bapm_on);
+
+  const auto vm = max::daemon::telemetry::vm_snapshot();
+  TEST_ASSERT_TRUE(vm.valid);
+  TEST_ASSERT_EQ_INT(5077, vm.pt_cpu_used);
+  TEST_ASSERT_EQ_INT(8192, vm.pt_cpu_total);
+  TEST_ASSERT_EQ_INT(158, vm.pt_gpu_used);
+  TEST_ASSERT_STREQ("Normal", vm.power_mode);
+
+  max::daemon::telemetry::record_thermal_sample("PPSA01417", 81, 77);
+  const auto pk = max::daemon::telemetry::thermal_peak_snapshot();
+  TEST_ASSERT_TRUE(pk.valid);
+  TEST_ASSERT_STREQ("PPSA01417", pk.tid);
+  TEST_ASSERT_EQ_INT(81, pk.peak_cpu_c);
+  TEST_ASSERT_EQ_INT(58, pk.suggested_threshold_c);
+  TEST_ASSERT_STREQ("Performance", pk.suggestion_label);
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_klog_ring_analyzer_suite(void) {
@@ -330,5 +368,7 @@ extern "C" int test_klog_ring_analyzer_suite(void) {
                         test_atomic_write_file_roundtrip);
   fails += max_test_run("klog_ring_analyzer.crash_engine_false_positive_vs_real_deadlock",
                         test_crash_engine_false_positive_vs_real_deadlock);
+  fails += max_test_run("sys_telemetry.bapm_vm_and_thermal_peaks",
+                        test_sys_telemetry_bapm_vm_and_thermal_peaks);
   return fails;
 }

@@ -386,6 +386,7 @@ struct Settings {
   bool enable_fan_speed = false;
   int fan_threshold = kFanAutomaticThresholdCelsius;
   bool fan_curve_enabled = false;
+  bool fan_night_mode = false;
   std::array<char, 64> fan_curve = {"55:75,65:68,75:60,82:52"};
 
   // [overlay]

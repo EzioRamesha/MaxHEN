@@ -1315,6 +1315,48 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     (void)http::stream_tar_to_fd(roots, rq.fd);
   });
+
+  (void)api.register_route("POST", "/api/fs/usb_eject", [](const HttpRequest &rq) {
+    std::string mount;
+    (void)extract_json_string(rq.body, "path", mount);
+    while (mount.size() > 1 && mount.back() == '/')
+      mount.pop_back();
+    const bool valid_usb =
+        (mount.rfind("/mnt/usb", 0) == 0 && mount.size() == 9 &&
+         mount[8] >= '0' && mount[8] <= '7') ||
+        (mount.rfind("/mnt/ext", 0) == 0 && mount.size() == 9 &&
+         (mount[8] == '0' || mount[8] == '1'));
+    if (!valid_usb) {
+      send_json(rq.fd, 400,
+                "{\"ok\":false,\"message\":\"Path must be /mnt/usb0..7 or /mnt/ext0..1\"}");
+      return;
+    }
+    for (const auto &it : dl_queue().list()) {
+      if ((it.status == http::DlStatus::Downloading ||
+           it.status == http::DlStatus::Installing) &&
+          it.dest.rfind(mount, 0) == 0) {
+        send_json(rq.fd, 409,
+                  "{\"ok\":false,\"message\":\"Active download or install is using this USB drive\"}");
+        return;
+      }
+    }
+    ::sync();
+#if defined(__ORBIS__) || defined(__PROSPERO__) || defined(__FreeBSD__)
+    extern "C" int unmount(const char *, int);
+    int rc = ::unmount(mount.c_str(), 0);
+    if (rc != 0)
+      rc = ::unmount(mount.c_str(), 0x80000 /* MNT_FORCE */);
+    if (rc != 0) {
+      send_json(rq.fd, 500,
+                "{\"ok\":false,\"message\":\"USB unmount failed: " +
+                    json_escape(std::strerror(errno)) + "\"}");
+      return;
+    }
+#endif
+    send_json(rq.fd, 200,
+              "{\"ok\":true,\"message\":\"Safely ejected " +
+                  json_escape(mount) + "\"}");
+  });
 }
 
 } // namespace max::daemon::remote_pkg_http::detail

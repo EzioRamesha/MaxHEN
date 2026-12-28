@@ -1,4 +1,5 @@
 #include "daemon_klog.hpp"
+#include "daemon_sys_telemetry.hpp"
 
 #include "globalconf.hpp"
 #include "klog_ring_analyzer.hpp"
@@ -207,6 +208,8 @@ void *klog_worker(void *) {
             const std::time_t now = std::time(nullptr);
             act = g_analyzer.ingest(
                 std::string_view(buf, static_cast<size_t>(n)), now);
+            max::daemon::telemetry::ingest_klog_chunk(
+                std::string_view(buf, static_cast<size_t>(n)));
             if (g_analyzer.unmount_deadlock())
               g_unmount_deadlock.store(true, std::memory_order_release);
             if (act.write_snapshot) {
