@@ -179,7 +179,7 @@ std::vector<FanCurvePoint> parse_fan_curve(const char *spec) {
   return pts;
 }
 
-int read_console_temp_c() {
+[[maybe_unused]] int read_console_temp_c() {
   for (int sensor = 0; sensor < 4; ++sensor) {
     int soc = 0;
     if (sceKernelGetSocSensorTemperature(sensor, &soc) == 0 && soc > 0 &&
@@ -497,6 +497,13 @@ void fan_maintenance_notify_config_changed() noexcept {
   if (reactor && reactor->is_running()) {
     (void)reactor->post(on_fan_config_changed_task, &g_fan);
   }
+}
+
+void read_console_temps(int &cpu_c, int &soc_c) noexcept {
+  cpu_c = 0;
+  soc_c = 0;
+  (void)sceKernelGetCpuTemperature(&cpu_c);
+  (void)sceKernelGetSocSensorTemperature(0, &soc_c);
 }
 
 void start_fan_selftest() noexcept {

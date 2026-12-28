@@ -324,11 +324,10 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
   });
   (void)api.register_route("GET", "/api/cooling/telemetry", [](const HttpRequest &rq) {
     int cpu = 0, soc = 0;
-    const int fan = read_fan_duty_pct();
-    (void)read_console_temps(cpu, soc);
+    read_console_temps(cpu, soc);
     send_json(rq.fd, 200,
               max::daemon::telemetry::telemetry_json(
-                  cpu, soc, fan, fan_guard_active(), fan_night_active(),
+                  cpu, soc, 0, fan_guard_active(), fan_night_active(),
                   fan_selftest_active()));
     return;
   });

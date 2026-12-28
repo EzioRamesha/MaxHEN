@@ -1,6 +1,9 @@
 #include "http_routes_internal.hpp"
 #include "archive_manager.hpp"
 #include "buffered_fd_writer.hpp"
+#if defined(__ORBIS__) || defined(__PROSPERO__) || defined(__FreeBSD__)
+extern "C" int unmount(const char *, int);
+#endif
 #include <sys/statvfs.h>
 
 #include "daemon_gdrive.hpp"
@@ -1342,7 +1345,6 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     }
     ::sync();
 #if defined(__ORBIS__) || defined(__PROSPERO__) || defined(__FreeBSD__)
-    extern "C" int unmount(const char *, int);
     int rc = ::unmount(mount.c_str(), 0);
     if (rc != 0)
       rc = ::unmount(mount.c_str(), 0x80000 /* MNT_FORCE */);
