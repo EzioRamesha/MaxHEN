@@ -373,11 +373,22 @@ private:
                                        : std::string());
     // Prefer PS5 BGFT background queue first for local PKGs so huge installs
     // run in the background without blocking Toolbox / WebUI callers.
-    if (!PkgInstaller::is_http_uri(uri) && !content_id.empty() && pkg_size > 0 &&
-        daemon_ps5_bgft_install(
-            {uri, disp, content_id, tid, is_patch, pkg_size, false})) {
-      LOG_INFO("[daemon-pkg] BGFT background install started: %s", uri.c_str());
-      return true;
+    // If local storage registration fails (e.g. /mnt/usb0 exFAT), immediately
+    // try loopback HTTP BGFT (web-file-mgr method) BEFORE synchronous AppInstUtil.
+    if (!PkgInstaller::is_http_uri(uri) && !content_id.empty() && pkg_size > 0) {
+      if (daemon_ps5_bgft_install(
+              {uri, disp, content_id, tid, is_patch, pkg_size, false})) {
+        LOG_INFO("[daemon-pkg] BGFT background install started: %s", uri.c_str());
+        return true;
+      }
+      const std::string loopback_url =
+          "http://127.0.0.1:9080/api/fs/download?path=" +
+          url_encode_component(uri);
+      if (daemon_ps5_bgft_install(
+              {loopback_url, disp, content_id, tid, is_patch, pkg_size, true})) {
+        LOG_INFO("[daemon-pkg] Loopback BGFT install started: %s", uri.c_str());
+        return true;
+      }
     }
 
     static std::mutex s_appinst_mu;
@@ -476,16 +487,6 @@ private:
       if (last_error_.empty())
         last_error_ = "BGFT HTTP register/start failed";
       return false;
-    }
-    // Loopback HTTP fallback (matches web-file-mgr/websrv behavior when
-    // SceShellCore cannot access a local/USB path directly).
-    const std::string loopback_url =
-        "http://127.0.0.1:9080/api/fs/download?path=" +
-        url_encode_component(uri);
-    if (daemon_ps5_bgft_install(
-            {loopback_url, disp, content_id, tid, is_patch, pkg_size, true})) {
-      LOG_INFO("[daemon-pkg] Loopback BGFT install started: %s", uri.c_str());
-      return true;
     }
     return false;
   }

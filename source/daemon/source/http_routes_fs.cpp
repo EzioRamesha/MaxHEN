@@ -168,23 +168,26 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     handle_fs_list(fd, query_param(query, "path"));
     return;
   });
-  (void)api.register_route("GET", "/api/fs/download", [](const HttpRequest &rq) {
-  [[maybe_unused]] const int fd = rq.fd;
-  [[maybe_unused]] const std::string_view path = rq.path;
-  [[maybe_unused]] const std::string_view query = rq.query;
-  [[maybe_unused]] const std::string_view hdr_view = rq.headers;
+  auto serve_fs_download = [](const HttpRequest &rq, bool head_only) {
     std::string range_hdr;
-    size_t rp = hdr_view.find("\r\nRange:");
-    if (rp == std::string_view::npos) rp = hdr_view.find("\r\nrange:");
+    size_t rp = rq.headers.find("\r\nRange:");
+    if (rp == std::string_view::npos) rp = rq.headers.find("\r\nrange:");
     if (rp != std::string_view::npos) {
       size_t vs = rp + 8;
-      while (vs < hdr_view.size() && hdr_view[vs] == ' ') ++vs;
-      const size_t ve = hdr_view.find("\r\n", vs);
+      while (vs < rq.headers.size() && rq.headers[vs] == ' ') ++vs;
+      const size_t ve = rq.headers.find("\r\n", vs);
       if (ve != std::string_view::npos)
-        range_hdr.assign(hdr_view.data() + vs, ve - vs);
+        range_hdr.assign(rq.headers.data() + vs, ve - vs);
     }
-    handle_fs_download(fd, query_param(query, "path"), query_param(query, "inline") == "1", range_hdr);
-    return;
+    handle_fs_download(rq.fd, query_param(rq.query, "path"),
+                       query_param(rq.query, "inline") == "1", range_hdr,
+                       head_only);
+  };
+  (void)api.register_route("GET", "/api/fs/download", [serve_fs_download](const HttpRequest &rq) {
+    serve_fs_download(rq, false);
+  });
+  (void)api.register_route("HEAD", "/api/fs/download", [serve_fs_download](const HttpRequest &rq) {
+    serve_fs_download(rq, true);
   });
   (void)api.register_route("GET", "/api/fs/read", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;

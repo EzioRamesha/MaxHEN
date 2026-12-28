@@ -1152,7 +1152,7 @@ const char *guess_mime(const std::string &p) {
 }
 
 void handle_fs_download(int fd, const std::string &file_path, bool inline_view,
-                        const std::string &range_hdr) {
+                        const std::string &range_hdr, bool head_only) {
   if (!is_safe_abs_path(file_path)) {
     send_json(fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
     return;
@@ -1226,6 +1226,10 @@ void handle_fs_download(int fd, const std::string &file_path, bool inline_view,
         static_cast<unsigned long long>(send_len), fname.c_str());
   }
   if (hn > 0 && !FsTaskQueue::write_all_fd(fd, hdr, static_cast<size_t>(hn))) {
+    ::close(in_fd);
+    return;
+  }
+  if (head_only) {
     ::close(in_fd);
     return;
   }

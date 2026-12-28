@@ -53,7 +53,8 @@ void mkdirs_for_parent(const std::string &file_path);
 void handle_fs_list(int fd, std::string dir_path);
 void handle_fs_download(int fd, const std::string &file_path,
                         bool inline_view = false,
-                        const std::string &range_hdr = "");
+                        const std::string &range_hdr = "",
+                        bool head_only = false);
 void handle_pkg_preview(int fd, const std::string &file_path);
 void handle_pkg_icon(int fd, const std::string &file_path);
 void handle_pkg_entry(int fd, const std::string &file_path,
