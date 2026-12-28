@@ -225,7 +225,7 @@ bool find_pfs_superblock_offset(ByteSource &src, uint64_t &out_off) {
   // Scan backwards in 64 KiB steps for data-first .ffpfsc/.ffpfs images.
   constexpr uint64_t kStep = 0x10000ULL;
   uint64_t pos = (sz >= kStep) ? ((sz - kStep) & ~(kStep - 1ULL)) : 0;
-  for (int probe = 0; probe < 256 && pos >= kStep; ++probe, pos -= kStep) {
+  for (int probe = 0; probe < 4096 && pos >= kStep; ++probe, pos -= kStep) {
     if (src.read(pos, hdr, 16) && rd_le64(hdr) == 2ULL &&
         rd_le64(hdr + 8) == 20130315ULL) {
       out_off = pos;
@@ -2097,6 +2097,17 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
                 ++cl;
               cid.assign(cp, cl);
             }
+            if (op_off > 0 && op_sz >= 0x20000ULL &&
+                op_off + op_sz <= cur->size() &&
+                std::memcmp(cnt.data() + 0x4A0, "PPRPLAIN-NOAUTH!", 16) == 0) {
+              auto plain_src =
+                  std::make_unique<SubRangeSource>(cur, op_off, op_sz);
+              if (detect_from_source(*plain_src) != Ps5ImageFormat::Unknown) {
+                cur = plain_src.get();
+                sess->owned_sources.push_back(std::move(plain_src));
+                continue;
+              }
+            }
             if (!cid.empty() && op_off > 0 && op_sz >= 0x20000ULL &&
                 op_off + op_sz <= cur->size()) {
               class DecryptFpkgPfsSource final : public ByteSource {
@@ -2203,6 +2214,7 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
             if (pfs->read_inode_range(e.ino, e.size, 0, head, 16) &&
                 (ends_with_icase(e.path, ".exfat") ||
                  ends_with_icase(e.path, ".ffpfsc") ||
+                 ends_with_icase(e.path, "pfs_image.dat") ||
                  rd_le64(head + 8) == 20130315ULL)) {
               wrapped = &e;
               break;
