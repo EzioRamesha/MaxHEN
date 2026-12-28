@@ -563,8 +563,9 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
     const bool ok = (inst_res.status == max::daemon::PkgInstallStatus::Started);
-    if (ok && g_settings.snapshot().pkg_delete_after) {
-      max::daemon::schedule_post_install_cleanup(inst_res, true);
+    if (ok) {
+      max::daemon::schedule_post_install_cleanup(
+          inst_res, g_settings.snapshot().pkg_delete_after);
     }
     send_json(fd, ok ? 200 : 500,
               ok ? "{\"ok\":true,\"message\":\"Install started\"}"

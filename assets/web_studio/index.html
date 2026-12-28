@@ -1065,6 +1065,8 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmTouch0" title="Create new empty file">📄+ File</button>
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmUpFile0" title="Upload files from PC/phone">📤 Upload</button>
             <input id="fmFileInput0" type="file" multiple class="hidden">
+            <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmUpDir0" title="Upload folder from PC">📁 Upload Folder</button>
+            <input id="fmDirInput0" type="file" webkitdirectory multiple class="hidden">
           </div>
           <div class="row" style="margin-bottom:8px;justify-content:space-between">
             <input id="fmSearch0" aria-label="Filter current folder" autocomplete="off" spellcheck="false" type="text" placeholder="🔍 Filter files in folder…" style="flex:1">
@@ -1083,6 +1085,8 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmTouch1" title="Create new empty file">📄+ File</button>
             <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmUpFile1" title="Upload files from PC/phone">📤 Upload</button>
             <input id="fmFileInput1" type="file" multiple class="hidden">
+            <button class="btn sec" style="padding:7px 10px;font-size:12px" id="fmUpDir1" title="Upload folder from PC">📁 Upload Folder</button>
+            <input id="fmDirInput1" type="file" webkitdirectory multiple class="hidden">
           </div>
           <div class="row" style="margin-bottom:8px;justify-content:space-between">
             <input id="fmSearch1" aria-label="Filter second pane folder" autocomplete="off" spellcheck="false" type="text" placeholder="🔍 Filter files in folder…" style="flex:1">
@@ -2855,6 +2859,38 @@ $("hushToggleBtn").onclick=async()=>{
   try{const d=await apiFetch("/api/system/hush",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:en})});$("hushToggleBtn").dataset.active=en?"1":"";toast(d.message||"Updated");refresh();}catch(e){toast(e.message||"Failed");}
 };
 
+let pkgStatusPollTimer=null;
+function pollPkgInstallStatus(targetPath){
+  if(pkgStatusPollTimer)clearInterval(pkgStatusPollTimer);
+  let ticks=0;
+  const run=async()=>{
+    ticks++;
+    try{
+      const r=await fetch("/api/pkgs/status");
+      const d=await r.json();
+      const items=d.items||[];
+      const item=items.find(x=>x.path===targetPath)||items[items.length-1];
+      if(item){
+        $("fmTaskCard").classList.remove("hidden");
+        $("fmTaskInstallBtn").classList.add("hidden");
+        $("fmTaskTitle").textContent="PKG INSTALL" + (item.title_id?" ("+item.title_id+")":"");
+        const st=String(item.state||"started").toLowerCase();
+        const pct=(st==="installed"||st==="playable")?"100%":(st==="started"?"15%":"55%");
+        $("fmTaskBar").style.width=pct;
+        $("fmTaskStat").textContent=`Status: ${item.state||"started"} • ${item.path||targetPath}`;
+        if(st==="installed"||st==="playable"||st==="error"){
+          clearInterval(pkgStatusPollTimer);pkgStatusPollTimer=null;
+          toast(st==="error"?"PKG install error":"PKG "+st+(item.title_id?" ("+item.title_id+")":""));
+          setTimeout(()=>{$("fmTaskCard").classList.add("hidden");refresh();},2500);
+          return;
+        }
+      }
+    }catch{}
+    if(ticks>=120){clearInterval(pkgStatusPollTimer);pkgStatusPollTimer=null;}
+  };
+  run();
+  pkgStatusPollTimer=setInterval(run,1500);
+}
 async function installPkg(path){
   try{
     const r=await fetch("/api/pkgs/install",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
@@ -2864,8 +2900,11 @@ async function installPkg(path){
       d=await r2.json().catch(()=>({}));
     }
     toast(d.message||(d.ok?"Install started":"Install failed"));
-    if(d.ok && $("pkgAutoDel") && $("pkgAutoDel").checked && path.startsWith("/data/MaxHEN/pkgs/")){
-      setTimeout(async()=>{try{await apiFetch("/api/pkgs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});}catch{}refresh();},1500);
+    if(d.ok){
+      pollPkgInstallStatus(path);
+      if($("pkgAutoDel") && $("pkgAutoDel").checked && path.startsWith("/data/MaxHEN/pkgs/")){
+        setTimeout(async()=>{try{await apiFetch("/api/pkgs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});}catch{}refresh();},1500);
+      }
     }
   }catch(e){toast("Install failed: "+(e.message||"error"));}
 }
@@ -3835,73 +3874,86 @@ for(const p of [0,1]){
     if(d.ok){await fmLoad(p,fmPanes[p].cur);fmOpenEdit(fp);}
   };
   $("fmUpFile"+p).onclick=()=>{fmSetActive(p);$("fmFileInput"+p).click();};
-  const doUpload=async(files)=>{
-    $("fmTaskCard").classList.remove("hidden");
-  $("fmTaskInstallBtn").classList.add("hidden");
-    bgTransferStart();
-    const CHUNK=4*1024*1024;
-    for(let idx=0;idx<files.length;idx++){
-      const f=files[idx];
-      const rel=f.webkitRelativePath||f.name;
-      if(f.size>CHUNK){
-        let off=0;
-        try{
-          const sr=await fetch("/api/fs/stat_size?dir="+encodeURIComponent(fmPanes[p].cur)+"&rel="+encodeURIComponent(rel));
-          const sd=await sr.json();
-          if(sd.ok&&sd.size>0&&sd.size<f.size)off=sd.size;
-        }catch{}
-        const t0=Date.now(),startOff=off;
-        let failed=false;
-        while(off<f.size){
-          const end=Math.min(f.size,off+CHUNK);
-          const blob=f.slice(off,end);
-          let ok=false,errMsg="";
-          for(let att=0;att<3&&!ok;att++){
-            try{
-              const r=await fetch("/api/fs/upload_chunk?dir="+encodeURIComponent(fmPanes[p].cur)+"&rel="+encodeURIComponent(rel)+"&offset="+off+"&total="+f.size,{method:"POST",body:blob});
-              const d=await r.json();
-              if(r.status===400||r.status===507){errMsg=d.message||"Insufficient space";att=99;break;}
-              ok=!!d.ok;if(!ok)errMsg=d.message||"Chunk failed";
-            }catch{errMsg="Connection lost";}
-            if(!ok&&att<2)await new Promise(r=>setTimeout(r,800));
-          }
-          if(!ok){toast(errMsg||"Upload failed");failed=true;break;}
-          off=end;
-          const elapsed=Math.max(.1,(Date.now()-t0)/1000);
-          const bps=(off-startOff)/elapsed;
-          const eta=bps>0?Math.max(0,Math.round((f.size-off)/bps)):0;
-          const pct=(off*100/f.size).toFixed(1);
-          $("fmTaskTitle").textContent="UPLOAD ("+(idx+1)+"/"+files.length+")";
-          $("fmTaskBar").style.width=pct+"%";
-          $("fmTaskStat").textContent=`${pct}% • ${fmtBytes(off)} / ${fmtBytes(f.size)} • ${fmtBytes(bps)}/s • ETA ${eta}s • ${rel}`;
-        }
-        if(failed)break;
-        continue;
-      }
-      await new Promise((resolve)=>{
-        const xhr=new XMLHttpRequest();fmActiveXhr=xhr;const t0=Date.now();
-        xhr.open("POST","/api/fs/upload?dir="+encodeURIComponent(fmPanes[p].cur)+"&name="+encodeURIComponent(rel));
-        xhr.upload.onprogress=e=>{
-          if(e.lengthComputable){
-            const pct=(e.loaded*100/e.total).toFixed(1);
-            const bps=e.loaded/Math.max(.1,(Date.now()-t0)/1000);
-            const eta=bps>0?Math.max(0,Math.round((e.total-e.loaded)/bps)):0;
-            $("fmTaskTitle").textContent="UPLOAD ("+(idx+1)+"/"+files.length+")";
+  if($("fmUpDir"+p))$("fmUpDir"+p).onclick=()=>{fmSetActive(p);$("fmDirInput"+p).click();};
+  window.fmUploadQueue=window.fmUploadQueue||Promise.resolve();
+  const doUpload=(files)=>{
+    const list=Array.from(files||[]);
+    if(!list.length)return;
+    const targetDir=fmPanes[p].cur;
+    window.fmUploadQueue=window.fmUploadQueue.then(async()=>{
+      $("fmTaskCard").classList.remove("hidden");
+      $("fmTaskInstallBtn").classList.add("hidden");
+      bgTransferStart();
+      const CHUNK=4*1024*1024;
+      const totalBytes=list.reduce((s,f)=>s+(f.size||0),0);
+      let doneBytes=0;
+      const batchT0=Date.now();
+      for(let idx=0;idx<list.length;idx++){
+        const f=list[idx];
+        const rel=f.webkitRelativePath||f.name;
+        if(f.size>CHUNK){
+          let off=0;
+          try{
+            const sr=await fetch("/api/fs/stat_size?dir="+encodeURIComponent(targetDir)+"&rel="+encodeURIComponent(rel));
+            const sd=await sr.json();
+            if(sd.ok&&sd.size>0&&sd.size<f.size)off=sd.size;
+          }catch{}
+          let failed=false;
+          while(off<f.size){
+            const end=Math.min(f.size,off+CHUNK);
+            const blob=f.slice(off,end);
+            let ok=false,errMsg="";
+            for(let att=0;att<3&&!ok;att++){
+              try{
+                const r=await fetch("/api/fs/upload_chunk?dir="+encodeURIComponent(targetDir)+"&rel="+encodeURIComponent(rel)+"&offset="+off+"&total="+f.size,{method:"POST",body:blob});
+                const d=await r.json();
+                if(r.status===400||r.status===507){errMsg=d.message||"Insufficient space";att=99;break;}
+                ok=!!d.ok;if(!ok)errMsg=d.message||"Chunk failed";
+              }catch{errMsg="Connection lost";}
+              if(!ok&&att<2)await new Promise(r=>setTimeout(r,800));
+            }
+            if(!ok){toast(errMsg||"Upload failed");failed=true;break;}
+            off=end;
+            const curTotal=doneBytes+off;
+            const elapsed=Math.max(.1,(Date.now()-batchT0)/1000);
+            const bps=curTotal/elapsed;
+            const eta=bps>0?Math.max(0,Math.round((totalBytes-curTotal)/bps)):0;
+            const pct=totalBytes>0?(curTotal*100/totalBytes).toFixed(1):"100.0";
+            $("fmTaskTitle").textContent="UPLOAD ("+(idx+1)+"/"+list.length+")";
             $("fmTaskBar").style.width=pct+"%";
-            $("fmTaskStat").textContent=`${pct}% • ${fmtBytes(e.loaded)} / ${fmtBytes(e.total)} • ${fmtBytes(bps)}/s • ETA ${eta}s • ${rel}`;
+            $("fmTaskStat").textContent=`${pct}% • ${fmtBytes(curTotal)} / ${fmtBytes(totalBytes)} • ${fmtBytes(bps)}/s • ETA ${eta}s • ${rel}`;
           }
-        };
-        xhr.onload=()=>{fmActiveXhr=null;resolve();};
-        xhr.onerror=()=>{fmActiveXhr=null;resolve();};
-        xhr.onabort=()=>{fmActiveXhr=null;resolve();};
-        xhr.send(f);
-      });
-    }
-    bgTransferStop();
-    $("fmTaskCard").classList.add("hidden");
-    toast("Upload complete");fmLoad(p,fmPanes[p].cur);
+          if(failed)break;
+          doneBytes+=f.size;
+          continue;
+        }
+        await new Promise((resolve)=>{
+          const xhr=new XMLHttpRequest();fmActiveXhr=xhr;
+          xhr.open("POST","/api/fs/upload?dir="+encodeURIComponent(targetDir)+"&name="+encodeURIComponent(rel));
+          xhr.upload.onprogress=e=>{
+            if(e.lengthComputable){
+              const curTotal=doneBytes+e.loaded;
+              const pct=totalBytes>0?(curTotal*100/totalBytes).toFixed(1):"100.0";
+              const bps=curTotal/Math.max(.1,(Date.now()-batchT0)/1000);
+              const eta=bps>0?Math.max(0,Math.round((totalBytes-curTotal)/bps)):0;
+              $("fmTaskTitle").textContent="UPLOAD ("+(idx+1)+"/"+list.length+")";
+              $("fmTaskBar").style.width=pct+"%";
+              $("fmTaskStat").textContent=`${pct}% • ${fmtBytes(curTotal)} / ${fmtBytes(totalBytes)} • ${fmtBytes(bps)}/s • ETA ${eta}s • ${rel}`;
+            }
+          };
+          xhr.onload=()=>{doneBytes+=f.size;fmActiveXhr=null;resolve();};
+          xhr.onerror=()=>{fmActiveXhr=null;resolve();};
+          xhr.onabort=()=>{fmActiveXhr=null;resolve();};
+          xhr.send(f);
+        });
+      }
+      bgTransferStop();
+      $("fmTaskCard").classList.add("hidden");
+      toast("Upload complete");fmLoad(p,targetDir);
+    });
   };
-  $("fmFileInput"+p).onchange=e=>doUpload(e.target.files);
+  $("fmFileInput"+p).onchange=e=>{doUpload(e.target.files);e.target.value="";};
+  if($("fmDirInput"+p))$("fmDirInput"+p).onchange=e=>{doUpload(e.target.files);e.target.value="";};
   pane.ondragover=e=>{e.preventDefault();pane.classList.add("dropover");};
   pane.ondragleave=()=>pane.classList.remove("dropover");
   pane.ondrop=async e=>{

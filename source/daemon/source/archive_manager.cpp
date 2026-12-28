@@ -830,13 +830,59 @@ bool extract_zip_single(const std::string &zip_path, const std::string &dest_dir
     if (tq)
       tq.set_current_file(rel);
     arch_mkdirs_for_parent(full);
-    if (!mz_zip_reader_extract_to_file(&za, i, full.c_str(), 0)) {
-      err = "Extract failed (encrypted or corrupt): " + rel;
+    struct ZipExtractCtx {
+      int fd = -1;
+      const TaskQueueAdapter *tq = nullptr;
+      bool write_err = false;
+      bool cancelled = false;
+    };
+    ZipExtractCtx ctx{};
+    ctx.fd = ::open(full.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    ctx.tq = &tq;
+    if (ctx.fd < 0) {
+      err = "Failed creating output file: " + rel;
+      ok = false;
+      break;
+    }
+    auto zip_cb = [](void *opaque, mz_uint64 /*file_ofs*/, const void *pBuf,
+                     size_t n) -> size_t {
+      auto *c = static_cast<ZipExtractCtx *>(opaque);
+      if (c->tq && *c->tq && c->tq->is_cancelled()) {
+        c->cancelled = true;
+        return 0;
+      }
+      const uint8_t *ptr = static_cast<const uint8_t *>(pBuf);
+      size_t left = n;
+      while (left > 0) {
+        const ssize_t w = ::write(c->fd, ptr, left);
+        if (w <= 0) {
+          if (w < 0 && errno == EINTR)
+            continue;
+          c->write_err = true;
+          return 0;
+        }
+        ptr += static_cast<size_t>(w);
+        left -= static_cast<size_t>(w);
+      }
+      if (c->tq && *c->tq && n > 0)
+        c->tq->add_progress(static_cast<uint64_t>(n), 0);
+      return n;
+    };
+    const mz_bool xok = mz_zip_reader_extract_to_callback(&za, i, +zip_cb, &ctx, 0);
+    ::close(ctx.fd);
+    if (!xok) {
+      (void)::unlink(full.c_str());
+      if (ctx.cancelled)
+        err = "Cancelled";
+      else if (ctx.write_err)
+        err = "Write failed: " + rel;
+      else
+        err = "Extract failed (encrypted or corrupt): " + rel;
       ok = false;
       break;
     }
     if (tq)
-      tq.add_progress(st.m_uncomp_size, 1);
+      tq.add_progress(0, 1);
     ++out_files;
   }
   mz_zip_reader_end(&za);

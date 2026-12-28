@@ -977,9 +977,6 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
     return;
   update_pkg_tracked_status(res.normalized_path, res.content_id, res.title_id,
                             "started");
-  if (!delete_after || !PkgInstaller::is_staged_pkg_path(res.normalized_path)) {
-    return;
-  }
 #if !defined(MAX_HOST_TEST) && !defined(__ORBIS__) && !defined(PS4)
   if (res.content_id.empty()) {
     return;
@@ -987,7 +984,9 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
   const std::string cid = res.content_id;
   const std::string tid = res.title_id;
   const std::string path = res.normalized_path;
-  (void)max::daemon::spawn_detached_with_stack([cid, tid, path]() {
+  const bool should_unlink =
+      delete_after && PkgInstaller::is_staged_pkg_path(res.normalized_path);
+  (void)max::daemon::spawn_detached_with_stack([cid, tid, path, should_unlink]() {
     struct alignas(16) StatusBuf {
       uint8_t bytes[4096];
     };
@@ -1012,21 +1011,28 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
       update_pkg_tracked_status(path, cid, tid, st_str);
       if (std::strcmp(st_str, "playable") == 0 ||
           std::strcmp(st_str, "installed") == 0) {
-        (void)::unlink(path.c_str());
-        LOG_INFO("[daemon-pkg] Deleted staged PKG after install: %s",
-                 path.c_str());
+        if (should_unlink) {
+          (void)::unlink(path.c_str());
+          LOG_INFO("[daemon-pkg] Deleted staged PKG after install: %s",
+                   path.c_str());
+        }
         break;
       }
       if (std::strcmp(st_str, "failed") == 0 ||
           std::strcmp(st_str, "error") == 0 ||
           std::strcmp(st_str, "cancelled") == 0) {
-        LOG_WARN("[daemon-pkg] Keeping staged PKG after install status=%s: %s",
-                 st_str, path.c_str());
+        if (should_unlink) {
+          LOG_WARN("[daemon-pkg] Keeping staged PKG after install status=%s: %s",
+                   st_str, path.c_str());
+        }
         break;
       }
     }
   });
 #elif !defined(MAX_HOST_TEST) && (defined(__ORBIS__) || defined(PS4))
+  if (!delete_after || !PkgInstaller::is_staged_pkg_path(res.normalized_path)) {
+    return;
+  }
   if (res.task_id < 0)
     return;
   const int task_id = res.task_id;
@@ -1054,6 +1060,8 @@ void schedule_post_install_cleanup(const PkgInstallResult &res,
       break;
     }
   });
+#else
+  (void)delete_after;
 #endif
 }
 
