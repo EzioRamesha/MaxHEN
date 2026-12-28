@@ -89,6 +89,12 @@ Most console HENs force you to choose between a lightweight payload with almost 
 | **ShellUI Toolbox & In-Game Quick Menu (`L1+R1+Options`)** | ✅ | ✅ |
 | **PRX / SPRX Plugin Manager & User Payload Loader** | ✅ | ✅ |
 | **Forced 120Hz Output, HFR/VRR Unlock, Live Screen View & Offline Remote Play Pairing** | ✅ | ✅ (Rest Mode / JB) |
+| **Universal PS5 Backport Engine & PS5 FPKG Builder (`\x7FFIH`)** — ELF/FSELF SDK & `.sceversion` downgrade, `param.json` alignment, `.bps` patcher, Cross-Drive Smart Staging & Auto-Sign | ✅ | N/A |
+| **Cooling Center & BAPM Telemetry** — Custom Fan Curve SVG, Presets, Fan Guard, Night Mode & Self-Test | ✅ | ✅ (28-byte Adaptive) |
+| **Google Drive Cloud Save Backup** — Streaming `uploadType=resumable` for large PS5/PS4 saves | ✅ | ✅ |
+| **Direct Ethernet (`eth0` `10.55.0.2/30`), USB Safe Eject & Account Activation (NP Fake Sign-In)** | ✅ | ✅ |
+| **Media Capture Browser & ZIP Exporter** (`/user/av_contents` inline preview, bulk `.zip` & delete) | ✅ | ✅ |
+| **LZMA-Compressed PS4 Flat-BIN Payload (`MaxHEN-PS4.bin`)** — WebKit/Vue/BinLoader (`:9090`) ready | N/A | ✅ |
 
 # Shortcuts & Controls
 
@@ -160,6 +166,13 @@ MaxHEN.elf → bootstrapper → max_elfldr.elf (:9020) → util.elf → daemon.e
 - **Game Dumper & Profiles (`🕹️ Games` & Game Options Menu):** Dump running games to USB/local storage with live progress, view offline **Playtime**, and configure **Per-Game Auto Profiles** (FPS overlay, 120Hz/VRR, Fan temp) that apply on launch and restore on exit.
 - **Live `klog` & Crash Blackbox (`📜 Logs`):** Stream `/dev/klog` with severity filters (`Errors & Panics`, `kstuff`, `ShellCore/UI`); panics/faults auto-save 32 KB blackbox snapshots to `/data/MaxHEN/crashes/`.
 - **Storage Analyzer, Benchmark & Trophy Manager (`🔌 Payloads & Plugins` / `🕹️ Games`):** Inspect free space & orphan temp files, run a **16 MB sequential Read/Write Disk Benchmark**, install tools from the **🏪 Payload Store**, and backup/restore/remove local **🏆 Trophies**.
+
+### 9. Universal PS5 Backport Engine, FPKG Builder, Cooling Center & Cloud Backup
+- **Universal PS5 Backport Engine & PKG Builder (`📦 Remote PKG` / `🧰 PKG Builder`):** Inspect and downgrade `PT_SCE_PROCPARAM` / `PT_SCE_MODULE_PARAM` / `.sceversion` / `sce_sys/param.json` (plus `.bps` binary patching), and build streaming PS5 FPKGs (`\x7FFIH`) from folders, FPKGs, or plaintext images with cross-drive smart staging and `Auto-Sign ELF` / `Auto-Keystone`.
+- **Dedicated Cooling Center (`🌡️ Cooling`):** Interactive live fan curve SVG, presets, BAPM telemetry, fan guard, night mode, and self-test.
+- **Google Drive Cloud Save Backup (`💾 Saves`):** Stream full save backups (including large 80 MB+ PS5 saves) directly to Google Drive via resumable uploads (`uploadType=resumable`).
+- **Media Capture Browser (`🖼️ Media`) & Direct Ethernet (`10.55.0.2/30`):** Preview screenshots and `.webm`/`.mp4` captures inline, bulk-zip captures, safely eject USB drives, activate accounts offline (NP Fake Sign-In), and transfer over Direct Ethernet.
+- **Folder Upload & Live Progress (`📂 File Manager`):** Upload entire folders (`📁 Upload Folder`), serialize multi-file uploads without overlapping progress bars, watch live per-chunk `.zip` extraction progress with mid-file Cancel, and monitor live PKG install status.
 
 ### PS4 (`MaxHEN-PS4.elf`, FW 5.05–13.00)
 
