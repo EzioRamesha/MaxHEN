@@ -85,10 +85,10 @@ Most console HENs force you to choose between a lightweight payload with almost 
 | **Live `klog` Terminal + Crash Blackbox** — Severity Filters (`PANIC`, `kstuff`, `ShellCore`) & Auto-Captured Crash Snapshots | ✅ | ✅ |
 | **Storage Analyzer, Orphan Cleaner, Disk Benchmark & Trophy Manager** — 16 MB Read/Write Bench, Trophy Backup/Restore/Delete | ✅ | ✅ |
 | **Auto `kstuff-ng` Injector & Built-In Payload Store** — Auto-fetch latest `EchoStretch/kstuff-ng` & `ps5-payload-dev` tools | ✅ | N/A |
-| **Services & Servers Supervisor** (`ftpsrv`, `klogsrv`, `binsrv`, `shsrv`, `gdbsrv`, `rpcsrv`) | ✅ | ✅ |
+| **Services & Servers Supervisor** (`ftpsrv`, `klogsrv`, `binsrv`, `shsrv`, `gdbsrv`, `rpcsrv`, `pbs :7520`) | ✅ | ✅ |
 | **ShellUI Toolbox & In-Game Quick Menu (`L1+R1+Options`)** | ✅ | ✅ |
 | **PRX / SPRX Plugin Manager & User Payload Loader** | ✅ | ✅ |
-| **Forced 120Hz Output, HFR/VRR Unlock, Live Screen View & Offline Remote Play Pairing** | ✅ | ✅ (Rest Mode / JB) |
+| **Forced 120Hz Output, HFR/VRR Unlock, Live Screen Streaming (`PBS / Avcap2 :7520` + OBS `video.h264`), Screen Peek & Offline Remote Play Pairing** | ✅ | ✅ (Rest Mode / JB) |
 | **Universal PS5 Backport Engine & PS5 FPKG Builder (`\x7FFIH`)** — ELF/FSELF SDK & `.sceversion` downgrade, `param.json` alignment, `.bps` patcher, Cross-Drive Smart Staging & Auto-Sign | ✅ | N/A |
 | **Cooling Center & BAPM Telemetry** — Custom Fan Curve SVG, Presets, Fan Guard, Night Mode & Self-Test | ✅ | ✅ (28-byte Adaptive) |
 | **Google Drive Cloud Save Backup** — Streaming `uploadType=resumable` for large PS5/PS4 saves | ✅ | ✅ |
@@ -177,6 +177,7 @@ MaxHEN.elf → bootstrapper → max_elfldr.elf (:9020) → util.elf → daemon.e
 - **Dedicated Cooling Center (`🌡️ Cooling`):** Interactive live fan curve SVG, presets, BAPM telemetry, fan guard, night mode, and self-test.
 - **Google Drive Cloud Save Backup (`💾 Saves`):** Stream full save backups (including large 80 MB+ PS5 saves) directly to Google Drive via resumable uploads (`uploadType=resumable`).
 - **Media Capture Browser (`🖼️ Media`) & Direct Ethernet (`10.55.0.2/30`):** Preview screenshots and `.webm`/`.mp4` captures inline, bulk-zip captures, safely eject USB drives, activate accounts offline (NP Fake Sign-In), and transfer over Direct Ethernet.
+- **Live Screen & Streaming (`📺 Screen`):** Start/stop the built-in **PBS (`Avcap2`)** live video stream on port **`:7520`** (selectable profile such as `1080p`, embedded WebUI player, and 1-click **OBS `video.h264` URL** copy), plus live Screen Peek (`/api/screen/latest`).
 - **Folder Upload & Live Progress (`📂 File Manager`):** Upload entire folders (`📁 Upload Folder`), serialize multi-file uploads without overlapping progress bars, watch live per-chunk `.zip` extraction progress with mid-file Cancel, edit text/config files, inspect binary files in the Hex Viewer, and monitor live PKG install status.
 - **Auto-Updater, Freeze Watchdog & Console Tweaks (`⚙️ Console Settings` / `🎨 Themes & UI`):** Pull and apply GitHub releases in 1 click, monitor system health with the multi-signal crash/freeze watchdog, customize Home Folders / Top-Nav Profiles / custom DDS icons, toggle FW `99.99` Spoof, Hush Recording, Auto-Pause `kstuff`, Auto NTP Clock Sync, Disc QoL, Browser Fullscreen (`1920×1080`), USB-C/DP Service, and edit `config.ini` live.
 
