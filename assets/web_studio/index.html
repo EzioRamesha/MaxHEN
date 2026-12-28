@@ -4434,6 +4434,8 @@ async function inspectPbFolder(){
   else if(d.eboot_status==="missing")badges.push(b("⚠ no eboot.bin",false,true));
   badges.push(b(d.has_keystone?"✓ keystone":"🔑 auto-keystone",true,false));
   badges.push(b(d.has_dds?"✓ icon0.dds":(d.has_icon?"🎨 PNG→BC7 DDS":"⚠ no icon0"),d.has_dds||d.has_icon,false));
+  if(d.sdk_version)badges.push(b("SDK "+d.sdk_version,true,false));
+  if(d.required_fw)badges.push(b("Req FW "+d.required_fw,true,false));
   if(d.out_free_bytes>0){
     const enough=d.out_free_bytes>=d.bytes+8*1024*1024;
     badges.push(b((enough?"✓ ":"⚠ ")+"Out free: "+fmtBytes(d.out_free_bytes),enough,false));
@@ -4449,7 +4451,8 @@ async function inspectPbFolder(){
   }
   if(d.format==="archive"&&d.temp_free_bytes>0){
     const enoughT=d.temp_free_bytes>=d.bytes+16*1024*1024;
-    badges.push(b((enoughT?"✓ ":"⚠ ")+"Stage free: "+fmtBytes(d.temp_free_bytes),enoughT,false));
+    const stLabel=d.stage_dir?("Stage ("+d.stage_dir.split("/").slice(0,3).join("/")+"): "):"Stage free: ";
+    badges.push(b((enoughT?"✓ ":"⚠ ")+stLabel+fmtBytes(d.temp_free_bytes),enoughT,false));
   }
   $("pbChecklist").innerHTML=badges.join("");
   $("pbInfoCard").classList.remove("hidden");

@@ -1066,6 +1066,20 @@ int test_deep_modules_pkg_meta_builder_and_fs_store(void) {
       opts, stub_extract, nullptr, cancel);
   TEST_ASSERT_TRUE(bres.ok);
 
+  const auto insp_meta = max::daemon::ps5_pkg::inspect_ps5_build_source(
+      game_dir, root + "/out.pkg", "/data/MaxHEN");
+  TEST_ASSERT_TRUE(insp_meta.ok);
+  TEST_ASSERT_STREQ("05.00.00.00", insp_meta.sdk_version.c_str());
+  TEST_ASSERT_STREQ("4.50", insp_meta.required_fw.c_str());
+  TEST_ASSERT_STREQ("/tmp/custom_stage",
+                    max::daemon::ps5_pkg::select_cross_drive_stage_dir(
+                        game_dir, root + "/out.pkg", "/tmp/custom_stage", 0)
+                        .c_str());
+  TEST_ASSERT_TRUE(
+      !max::daemon::ps5_pkg::select_cross_drive_stage_dir(
+           game_dir, root + "/out.pkg", "", 0)
+           .empty());
+
   const auto cinfo = max::daemon::inspect_pkg_container(out_pkg);
   TEST_ASSERT_TRUE(cinfo.valid);
   TEST_ASSERT_STREQ("Archive Game", cinfo.title.c_str());

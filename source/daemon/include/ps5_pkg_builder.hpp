@@ -38,6 +38,9 @@ struct Ps5BuildInspectResult {
   std::string title_id;
   std::string content_id;
   std::string version;
+  std::string sdk_version;
+  std::string required_fw;
+  std::string recommended_stage_dir;
   std::string eboot_status; // fself, raw_elf, missing, other, image, archive
   bool has_icon = false;
   bool has_keystone = false;
@@ -71,6 +74,10 @@ using Ps5ArchiveExtractFn =
     std::function<bool(const std::string &archive_path,
                        const std::string &dest_dir,
                        const std::string &password, std::string &err)>;
+
+std::string select_cross_drive_stage_dir(
+    const std::string &src_path, const std::string &out_path,
+    const std::string &requested_stage_dir = "", uint64_t required_bytes = 0);
 
 Ps5BuildInspectResult inspect_ps5_build_source(
     const std::string &src_path, const std::string &out_path = "",

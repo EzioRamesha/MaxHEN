@@ -632,6 +632,9 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
             ",\"title_id\":\"" + json_escape(d.title_id) + "\""
             ",\"content_id\":\"" + json_escape(d.content_id) + "\""
             ",\"version\":\"" + json_escape(d.version) + "\""
+            ",\"sdk_version\":\"" + json_escape(d.sdk_version) + "\""
+            ",\"required_fw\":\"" + json_escape(d.required_fw) + "\""
+            ",\"stage_dir\":\"" + json_escape(d.recommended_stage_dir) + "\""
             ",\"has_icon\":" + std::string(d.has_icon ? "true" : "false") +
             ",\"eboot_status\":\"" + json_escape(d.eboot_status) + "\""
             ",\"has_keystone\":" + std::string(d.has_keystone ? "true" : "false") +
@@ -670,6 +673,14 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
       }
     }
     (void)extract_json_string(rq.body, "archive_password", opts.archive_password);
+    std::string stage_tmp;
+    if (extract_json_string(rq.body, "stage_dir", stage_tmp) && !stage_tmp.empty()) {
+      if (!is_safe_abs_path(stage_tmp) || is_protected_resolved_path(stage_tmp)) {
+        send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid stage_dir\"}");
+        return;
+      }
+      opts.stage_dir = stage_tmp;
+    }
     std::string pc_tmp;
     if (extract_json_string(rq.body, "passcode", pc_tmp) && !pc_tmp.empty())
       opts.passcode = pc_tmp;
@@ -683,7 +694,7 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_bool(rq.body, "auto_keystone", opts.auto_keystone);
 
     const auto pre = max::daemon::ps5_pkg::inspect_ps5_build_source(
-        opts.source_dir, opts.output_path, "/data/MaxHEN");
+        opts.source_dir, opts.output_path, opts.stage_dir);
     if (!pre.ok) {
       send_json(rq.fd, 400,
                 "{\"ok\":false,\"message\":\"" + json_escape(pre.error) + "\"}");

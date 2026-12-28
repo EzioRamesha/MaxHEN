@@ -3809,6 +3809,62 @@ std::string find_extracted_pkg_source(const std::string &dir, int depth) {
 
 } // namespace
 
+namespace {
+
+std::string mount_root_key(const std::string &path) {
+  if (path.rfind("/mnt/", 0) == 0) {
+    const size_t sl = path.find('/', 5);
+    return (sl == std::string::npos) ? path : path.substr(0, sl);
+  }
+  if (path.rfind("/data", 0) == 0 || path.rfind("/user", 0) == 0)
+    return "/data";
+  const size_t sl = path.find('/', 1);
+  return (sl == std::string::npos) ? path : path.substr(0, sl);
+}
+
+} // namespace
+
+std::string select_cross_drive_stage_dir(
+    const std::string &src_path, const std::string &out_path,
+    const std::string &requested_stage_dir, uint64_t required_bytes) {
+  if (!requested_stage_dir.empty() &&
+      requested_stage_dir != "/data/MaxHEN/tmp_pkg_build" &&
+      requested_stage_dir != "/data/MaxHEN") {
+    return requested_stage_dir;
+  }
+  const std::string src_key = mount_root_key(src_path);
+  const std::string out_key =
+      mount_root_key(out_path.empty() ? "/data/MaxHEN/pkgs" : out_path);
+  static constexpr const char *kStageRoots[] = {
+      "/data/MaxHEN", "/mnt/usb0", "/mnt/usb1", "/mnt/ext0", "/mnt/ext1"};
+  int best_score = -1;
+  uint64_t best_free = 0;
+  std::string best_dir = "/data/MaxHEN/tmp_pkg_build";
+  const uint64_t need = required_bytes + 16ULL * 1024 * 1024;
+  for (const char *root : kStageRoots) {
+    if (::access(root, W_OK | X_OK) != 0)
+      continue;
+    const uint64_t avail = query_free_bytes_for(root);
+    if (avail < need)
+      continue;
+    const std::string rkey = mount_root_key(root);
+    int score = 0;
+    if (rkey != out_key)
+      score += 2;
+    if (rkey != src_key)
+      score += 1;
+    if (score > best_score || (score == best_score && avail > best_free)) {
+      best_score = score;
+      best_free = avail;
+      best_dir = std::string(root) +
+                 (std::string(root) == "/data/MaxHEN"
+                      ? "/tmp_pkg_build"
+                      : "/.maxhen_tmp_pkg_build");
+    }
+  }
+  return best_dir;
+}
+
 Ps5BuildInspectResult inspect_ps5_build_source(const std::string &src_path,
                                                const std::string &out_path,
                                                const std::string &stage_root) {
@@ -3835,6 +3891,8 @@ Ps5BuildInspectResult inspect_ps5_build_source(const std::string &src_path,
       res.title_id = img.meta.title_id;
       res.content_id = img.meta.content_id;
       res.version = img.meta.version;
+      res.sdk_version = img.meta.sdk_version;
+      res.required_fw = img.meta.required_fw;
       res.has_icon = img.has_icon;
       res.eboot_status = "image";
       res.has_keystone = true;
@@ -3854,6 +3912,9 @@ Ps5BuildInspectResult inspect_ps5_build_source(const std::string &src_path,
       res.has_keystone = true;
       res.bytes = static_cast<uint64_t>(st.st_size);
       res.files = 1;
+      res.recommended_stage_dir = select_cross_drive_stage_dir(
+          src_path, out_path, stage_root, res.bytes);
+      res.temp_free_bytes = query_free_bytes_for(res.recommended_stage_dir);
       res.out_space_ok = (res.out_free_bytes >= 8ULL * 1024 * 1024 &&
                           res.out_free_bytes - 8ULL * 1024 * 1024 >= res.bytes);
       res.temp_space_ok = (res.temp_free_bytes >= 16ULL * 1024 * 1024 &&
@@ -3923,6 +3984,8 @@ Ps5BuildInspectResult inspect_ps5_build_source(const std::string &src_path,
   res.title_id = meta.title_id;
   res.content_id = meta.content_id;
   res.version = meta.version;
+  res.sdk_version = meta.sdk_version;
+  res.required_fw = meta.required_fw;
   res.out_space_ok = (res.out_free_bytes >= 8ULL * 1024 * 1024 &&
                       res.out_free_bytes - 8ULL * 1024 * 1024 >= res.bytes);
   return res;
@@ -3988,29 +4051,33 @@ Ps5PkgBuildResult build_ps5_fpkg_from_source(
   if (progress)
     progress("Extracting archive", 0, weighted_total, opts.source_dir);
 
-  remove_dir_tree(opts.stage_dir);
+  const std::string effective_stage =
+      insp.recommended_stage_dir.empty() ? opts.stage_dir
+                                         : insp.recommended_stage_dir;
+  remove_dir_tree(effective_stage);
   std::string ex_err;
-  if (!extract_archive(opts.source_dir, opts.stage_dir, opts.archive_password,
+  if (!extract_archive(opts.source_dir, effective_stage, opts.archive_password,
                        ex_err)) {
-    remove_dir_tree(opts.stage_dir);
+    remove_dir_tree(effective_stage);
     res.error = ex_err.empty() ? "Archive extraction failed" : ex_err;
     return res;
   }
   if (cancel.load(std::memory_order_acquire)) {
-    remove_dir_tree(opts.stage_dir);
+    remove_dir_tree(effective_stage);
     res.error = "Cancelled";
     return res;
   }
 
-  const std::string effective = find_extracted_pkg_source(opts.stage_dir, 0);
+  const std::string effective = find_extracted_pkg_source(effective_stage, 0);
   if (effective.empty()) {
-    remove_dir_tree(opts.stage_dir);
+    remove_dir_tree(effective_stage);
     res.error = "Extracted archive does not contain sce_sys/param.json or a PS5 image";
     return res;
   }
 
   Ps5PkgBuildOptions sub = opts;
   sub.source_dir = effective;
+  sub.stage_dir = effective_stage;
   auto wrapped_progress = [&](const std::string &stage, uint64_t done,
                               uint64_t total, const std::string &cur) {
     if (!progress)
@@ -4022,7 +4089,7 @@ Ps5PkgBuildResult build_ps5_fpkg_from_source(
     progress(stage, scaled, weighted_total, cur);
   };
   res = build_ps5_fpkg(sub, wrapped_progress, cancel);
-  remove_dir_tree(opts.stage_dir);
+  remove_dir_tree(effective_stage);
   return res;
 }
 
