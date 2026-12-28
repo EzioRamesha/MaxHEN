@@ -75,7 +75,8 @@ std::string KlogRingAnalyzer::extract_tid_from_chunk(std::string_view s) {
 int KlogRingAnalyzer::count_unmount_markers(std::string_view s) {
   int hits = 0;
   for (const char *pat :
-       {"ppr_pfs_unmount()", "skip unmount.", "sceSblPfsClearKey("}) {
+       {"ppr_pfs_unmount()", "skip unmount.", "sceSblPfsClearKey(",
+        "processUnmount: LNC_ISOK::0x80020010"}) {
     const size_t plen = std::strlen(pat);
     size_t pos = 0;
     while ((pos = s.find(pat, pos)) != std::string_view::npos) {
@@ -156,7 +157,8 @@ KlogAction KlogRingAnalyzer::ingest(std::string_view chunk, std::time_t now) {
   // markers that already ended inside carry_).
   int um_hits = 0;
   for (const char *pat :
-       {"ppr_pfs_unmount()", "skip unmount.", "sceSblPfsClearKey("}) {
+       {"ppr_pfs_unmount()", "skip unmount.", "sceSblPfsClearKey(",
+        "processUnmount: LNC_ISOK::0x80020010"}) {
     const size_t plen = std::strlen(pat);
     size_t pos = 0;
     while ((pos = scan_view.find(pat, pos)) != std::string_view::npos) {

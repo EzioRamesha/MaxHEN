@@ -431,22 +431,9 @@ void try_mount_overlay_for_tid(const std::string &tid) noexcept {
   if (clib.empty())
     return;
 
-  // 1. Mount micro-overlay over pfsmnt/<TID>-app0-patch0-union (or -app0)
-  if (has_overlay) {
-    for (const char *sfx : {"-app0-patch0-union", "-app0-union", "-app0"}) {
-      const std::string target = std::string("/mnt/sandbox/pfsmnt/") + tid + sfx;
-      struct stat st {};
-      if (::stat(target.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
-        if (!is_mounted_already(target) &&
-            unionfs_mount(ov_dir.c_str(), target.c_str())) {
-          g_active_mounts.push_back({tid, target, ""});
-          LOG_INFO("[backport-overlay] Mounted %s -> %s", ov_dir.c_str(),
-                   target.c_str());
-        }
-        break;
-      }
-    }
-  }
+  // Note: Do NOT mount unionfs onto /mnt/sandbox/pfsmnt/<TID>* — SceLncService
+  // owns pfsmnt and kernel unmount() deadlocks against EndAppMount/ppr_pfs_unmount.
+  // Only mount fakelib onto <sandbox>/<rnd>/common/lib, which unmounts cleanly.
 
   // 2. BackPork-style fakelib mount: highest /mnt/sandbox/<TID>_NNN/<rnd>/common/lib
 
