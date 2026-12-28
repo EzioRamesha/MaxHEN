@@ -1,4 +1,5 @@
 #include "daemon_klog.hpp"
+#include "backport_overlay.hpp"
 #include "daemon_sys_telemetry.hpp"
 
 #include "globalconf.hpp"
@@ -212,12 +213,44 @@ void *klog_worker(void *) {
                 std::string_view(buf, static_cast<size_t>(n)));
             if (g_analyzer.unmount_deadlock())
               g_unmount_deadlock.store(true, std::memory_order_release);
-            if (act.write_snapshot) {
+            {
+            const std::string_view chunk(buf, static_cast<size_t>(n));
+            for (const char *marker :
+                 {"LaunchFlowError.", "rmdir(\"/mnt/sandbox/"}) {
+              size_t pos = 0;
+              const size_t mlen = std::strlen(marker);
+              while ((pos = chunk.find(marker, pos)) != std::string_view::npos) {
+                pos += mlen;
+                if (pos + 9 <= chunk.size()) {
+                  const std::string tid(chunk.substr(pos, 9));
+                  if (tid.rfind("PPSA", 0) == 0 || tid.rfind("CUSA", 0) == 0)
+                    max::daemon::backport_overlay::notify_app_exited(tid);
+                }
+              }
+            }
+          }
+          if (act.write_snapshot) {
               g_last_crash_ts = now;
               snap_copy = g_analyzer.recent_snapshot();
             }
             if (act.trigger_emergency_backup && g_emergency_cb)
               cb = g_emergency_cb;
+          }
+          {
+            const std::string_view chunk(buf, static_cast<size_t>(n));
+            for (const char *marker :
+                 {"LaunchFlowError.", "rmdir(\"/mnt/sandbox/"}) {
+              size_t pos = 0;
+              const size_t mlen = std::strlen(marker);
+              while ((pos = chunk.find(marker, pos)) != std::string_view::npos) {
+                pos += mlen;
+                if (pos + 9 <= chunk.size()) {
+                  const std::string tid(chunk.substr(pos, 9));
+                  if (tid.rfind("PPSA", 0) == 0 || tid.rfind("CUSA", 0) == 0)
+                    max::daemon::backport_overlay::notify_app_exited(tid);
+                }
+              }
+            }
           }
           if (act.write_snapshot) {
             const std::string_view chunk(buf, static_cast<size_t>(n));

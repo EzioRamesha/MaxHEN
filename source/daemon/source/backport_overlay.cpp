@@ -408,10 +408,27 @@ void try_mount_overlay_for_tid(const std::string &tid) noexcept {
       return;
     g_exiting_until_ms.erase(exit_it);
   }
-  // Wait until the sandbox directory exists before mounting pfsmnt so we don't
-  // race SceSysCore while it is still creating -app0 -> -app0-patch0-union.
+  // Wait until <sandbox>/<rnd>/common/lib exists before mounting pfsmnt so we
+  // don't race SceSysCore while it is still creating -app0 -> -app0-patch0-union.
   const std::string sdir = find_highest_sandbox_dir(tid);
   if (sdir.empty())
+    return;
+
+  std::string clib;
+  if (DIR *d = ::opendir(sdir.c_str())) {
+    while (struct dirent *ent = ::readdir(d)) {
+      if (ent->d_name[0] == '.')
+        continue;
+      const std::string cand = sdir + "/" + ent->d_name + "/common/lib";
+      struct stat cst {};
+      if (::stat(cand.c_str(), &cst) == 0 && S_ISDIR(cst.st_mode)) {
+        clib = cand;
+        break;
+      }
+    }
+    ::closedir(d);
+  }
+  if (clib.empty())
     return;
 
   // 1. Mount micro-overlay over pfsmnt/<TID>-app0-patch0-union (or -app0)
@@ -456,25 +473,11 @@ void try_mount_overlay_for_tid(const std::string &tid) noexcept {
   if (fl_dir.empty())
     return;
 
-  DIR *d = ::opendir(sdir.c_str());
-  if (!d)
-    return;
-  while (struct dirent *ent = ::readdir(d)) {
-    if (ent->d_name[0] == '.')
-      continue;
-    const std::string clib = sdir + "/" + ent->d_name + "/common/lib";
-    struct stat cst {};
-    if (::stat(clib.c_str(), &cst) == 0 && S_ISDIR(cst.st_mode) &&
-        !is_mounted_already(clib)) {
-      if (unionfs_mount(fl_dir.c_str(), clib.c_str())) {
-        g_active_mounts.push_back({tid, clib, sdir});
-        LOG_INFO("[backport-overlay] Mounted fakelib %s -> %s",
-                 fl_dir.c_str(), clib.c_str());
-      }
-      break;
-    }
+  if (!is_mounted_already(clib) && unionfs_mount(fl_dir.c_str(), clib.c_str())) {
+    g_active_mounts.push_back({tid, clib, sdir});
+    LOG_INFO("[backport-overlay] Mounted fakelib %s -> %s", fl_dir.c_str(),
+             clib.c_str());
   }
-  ::closedir(d);
 }
 
 void unmount_for_tid(const std::string &tid) noexcept {
@@ -508,19 +511,47 @@ void unmount_for_tid(const std::string &tid) noexcept {
 }
 
 void *overlay_worker(void *) {
+  std::vector<OverlayEntry> cached_overlays;
+  uint64_t last_refresh_ms = 0;
   while (g_running.load(std::memory_order_acquire)) {
     if (daemon_power_state_is_sleeping()) {
       ::usleep(500 * 1000);
       continue;
     }
-    const auto overlays = list_backport_overlays();
-    for (const auto &ov : overlays) {
+
+    // Reap mounts whose sandbox app0 vanished (e.g. failed processSpawn before
+    // BigAppStarted/BigAppExited ever fired).
+    std::vector<std::string> stale_tids;
+    {
+      std::lock_guard<std::mutex> lock(g_mu);
+      for (const auto &m : g_active_mounts) {
+        if (!m.sandbox_dir.empty()) {
+          struct stat st {};
+          if (::stat((m.sandbox_dir + "/app0").c_str(), &st) != 0)
+            stale_tids.push_back(m.title_id);
+        }
+      }
+    }
+    for (const auto &tid : stale_tids)
+      notify_app_exited(tid);
+
+    const uint64_t now = mono_ms_now();
+    if (last_refresh_ms == 0 || now < last_refresh_ms ||
+        (now - last_refresh_ms) >= 250) {
+      cached_overlays = list_backport_overlays();
+      last_refresh_ms = now;
+    }
+
+    bool any_enabled = false;
+    for (const auto &ov : cached_overlays) {
       if (!g_running.load(std::memory_order_acquire))
         break;
-      if (ov.enabled)
+      if (ov.enabled) {
+        any_enabled = true;
         try_mount_overlay_for_tid(ov.title_id);
+      }
     }
-    ::usleep(100 * 1000);
+    ::usleep(any_enabled ? (5 * 1000) : (100 * 1000));
   }
   return nullptr;
 }
