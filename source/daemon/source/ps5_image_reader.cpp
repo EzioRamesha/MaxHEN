@@ -1345,17 +1345,19 @@ public:
     std::string dummy;
     if (!collect_blocks(ino, file_sz, blks, dummy))
       return false;
+    const bool abs_blocks = (sb_off_ > 0 && is_s32_);
     size_t done = 0;
     while (done < len) {
       const uint64_t cur = off + done;
       const size_t bi = static_cast<size_t>(cur / bsz_);
       const size_t bo = static_cast<size_t>(cur % bsz_);
       const size_t take = std::min<size_t>(len - done, bsz_ - bo);
-      if (bi >= blks.size() || blks[bi] == 0) {
+      if (bi >= blks.size() || (!abs_blocks && blks[bi] == 0)) {
         std::memset(dst + done, 0, take);
       } else {
         const uint64_t phys =
-            sb_off_ + static_cast<uint64_t>(blks[bi]) * bsz_ + bo;
+            (abs_blocks ? 0ULL : sb_off_) +
+            static_cast<uint64_t>(blks[bi]) * bsz_ + bo;
         if (phys + take > src_.size() || !src_.read(phys, dst + done, take))
           return false;
       }
@@ -1474,10 +1476,11 @@ private:
       return true;
     blks.reserve(need);
     const size_t dir_off = is_s32_ ? 0x8Cu : 0x64u;
+    const size_t dir_stride = is_s32_ ? 36u : 4u;
     const uint32_t flags = rd_le32(di.data() + 4);
     const bool contiguous_hint = (flags & 0x20u) != 0; // contiguous bit
     for (size_t i = 0; i < 12 && blks.size() < need; ++i) {
-      const uint32_t b = rd_le32(di.data() + dir_off + i * 4);
+      const uint32_t b = rd_le32(di.data() + dir_off + i * dir_stride);
       blks.push_back(b);
     }
     if (blks.size() < need) {
