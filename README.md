@@ -71,8 +71,8 @@ Most console HENs force you to choose between a lightweight payload with almost 
 | Feature | PS5 (`MaxHEN.elf`) | PS4 (`MaxHEN-PS4.elf`) |
 | --- | :---: | :---: |
 | **WebUI Studio (`:9080`) + Mobile PWA & QR Connect** — Installable App Mode & Hero QR | ✅ | ✅ |
-| **Remote PKG Installer + Background Download Queue** (Drag-and-drop, HTTP URL, Multi-URL Queue, Auto-Delete) | ✅ (AppInstUtil) | ✅ (Native BGFT) |
-| **All-in-One File Manager (`ps5upload`-style + NTFS R/W)** — 4 MB Resumable Chunked Upload, Free-Space Check, 3x Retry, Speed/ETA, Folder Upload, **NTFS Drive Read/Write & Direct `.pkg` Install** | ✅ | ✅ |
+| **Remote PKG Installer + Background Download Queue** (Drag-and-drop, Loopback HTTP `AppInstUtil`, Native BGFT, Live Status Polling, Redirect & `?.pkg` Support, Gofile/AkiraBox/VikingFile Resolvers, Speed Limit, Boot Auto-Resume, Auto-Delete) | ✅ (AppInstUtil) | ✅ (Native BGFT) |
+| **All-in-One File Manager (`ps5upload`-style + NTFS R/W)** — 4 MB Resumable Chunked Upload, Folder Upload, Serialized Multi-File Progress, Live `.zip`/`.7z`/`.rar`/`.tar` Progress & Cancel, Text Editor, Hex Viewer, **NTFS Drive R/W & Direct `.pkg` Install** | ✅ | ✅ |
 | **PS4 ↔ PS5 Console Bridge** — Auto-Scan LAN (`:9080`), Side-by-Side Internal & External Drive Explorer, Batch Push/Pull, Peer PKG Direct Install, Screen Peek | ✅ | ✅ |
 | **Save Data Manager & Auto Cloud-Style Save Vault** — Auto-backup on exit, Auto-restore on PKG/mount reinstall, **PS4 → PS5 Save Importer** (USB `/PS4/SAVEDATA` & `.zip`) | ✅ | ✅ |
 | **Live Memory Scanner, AOB Pattern Scan & Cheat Auto-Adopter** — Scalar + Wildcard AOB (`??`), Freeze, 1-Click Export & Cross-Version Offset Relocator | ✅ | ✅ |
@@ -95,6 +95,11 @@ Most console HENs force you to choose between a lightweight payload with almost 
 | **Direct Ethernet (`eth0` `10.55.0.2/30`), USB Safe Eject & Account Activation (NP Fake Sign-In)** | ✅ | ✅ |
 | **Media Capture Browser & ZIP Exporter** (`/user/av_contents` inline preview, bulk `.zip` & delete) | ✅ | ✅ |
 | **LZMA-Compressed PS4 Flat-BIN Payload (`MaxHEN-PS4.bin`)** — WebKit/Vue/BinLoader (`:9090`) ready | N/A | ✅ |
+| **GitHub Auto-Updater** — Boot release check & 1-click WebUI **Pull, Download & Apply Update** | ✅ | ✅ |
+| **Multi-Signal Crash & Freeze Watchdog** — Detects VFS/storage deadlocks, GPU hangs, ShellUI/game freezes, `ppr_pfs_unmount()` / `0x80020010` storms, auto-saves Vault & blackbox crash logs | ✅ | ✅ |
+| **Home Screen Folders, Title IDs, Top-Nav Profiles, PSN Tile Hiding & DDS Icon Encoder** | ✅ | ✅ |
+| **System Tweaks & QoL** — FW `99.99` Spoof, Hush Recording, Auto-Pause `kstuff`, Auto-Close/Eject Disc, Auto NTP Clock Sync, Turn Off Instead of Rest Mode, Disable Rest Mode, Fullscreen Web Browser (`1920×1080`), USB-C/DP Service, Live `config.ini` Raw Editor | ✅ | ✅ |
+| **Multi-Language Toolbox i18n** — Localized Toolbox UI & Notifications | ✅ | ✅ |
 
 # Shortcuts & Controls
 
@@ -133,7 +138,7 @@ MaxHEN.elf → bootstrapper → max_elfldr.elf (:9020) → util.elf → daemon.e
 
 ### 2. Remote PKG & Background Download Queue (`📦 Remote PKG`)
 - **Direct HTTP Streaming:** Drag & drop `.pkg` files or paste an `http://` LAN URL — MaxHEN streams directly via `AppInstUtil` (PS5) or `BGFT` (PS4).
-- **Multi-URL Download Queue:** Paste multiple `http://` links (one per line) into **📥 Background Download Queue**, check **Auto-Install PKGs**, and click **Add to Queue** to download and install sequentially in the background.
+- **Multi-URL Download Queue:** Paste multiple `http://` links (including **Gofile**, **AkiraBox**, and **VikingFile** links with automatic redirect & `?.pkg` resolution) into **📥 Background Download Queue**, set an optional speed limit, check **Auto-Install PKGs**, and click **Add to Queue** to download and install sequentially in the background (with automatic boot resume). Live PKG install status (`started`, `downloading`, `installing`, `playable`, `installed`, `error`) is polled in real time.
 
 ### 3. All-in-One File Manager (`📂 File Manager`) — `ps5upload` Resume + NTFS Support
 - **Resumable 4 MB Chunked Uploads:** Files `> 4 MB` automatically upload in 4 MB chunks with `statvfs` free-space pre-checks, 3x automatic retry on dropped connections, resume from partial size, live MB/s + ETA, and full **folder upload** support.
@@ -172,7 +177,8 @@ MaxHEN.elf → bootstrapper → max_elfldr.elf (:9020) → util.elf → daemon.e
 - **Dedicated Cooling Center (`🌡️ Cooling`):** Interactive live fan curve SVG, presets, BAPM telemetry, fan guard, night mode, and self-test.
 - **Google Drive Cloud Save Backup (`💾 Saves`):** Stream full save backups (including large 80 MB+ PS5 saves) directly to Google Drive via resumable uploads (`uploadType=resumable`).
 - **Media Capture Browser (`🖼️ Media`) & Direct Ethernet (`10.55.0.2/30`):** Preview screenshots and `.webm`/`.mp4` captures inline, bulk-zip captures, safely eject USB drives, activate accounts offline (NP Fake Sign-In), and transfer over Direct Ethernet.
-- **Folder Upload & Live Progress (`📂 File Manager`):** Upload entire folders (`📁 Upload Folder`), serialize multi-file uploads without overlapping progress bars, watch live per-chunk `.zip` extraction progress with mid-file Cancel, and monitor live PKG install status.
+- **Folder Upload & Live Progress (`📂 File Manager`):** Upload entire folders (`📁 Upload Folder`), serialize multi-file uploads without overlapping progress bars, watch live per-chunk `.zip` extraction progress with mid-file Cancel, edit text/config files, inspect binary files in the Hex Viewer, and monitor live PKG install status.
+- **Auto-Updater, Freeze Watchdog & Console Tweaks (`⚙️ Console Settings` / `🎨 Themes & UI`):** Pull and apply GitHub releases in 1 click, monitor system health with the multi-signal crash/freeze watchdog, customize Home Folders / Top-Nav Profiles / custom DDS icons, toggle FW `99.99` Spoof, Hush Recording, Auto-Pause `kstuff`, Auto NTP Clock Sync, Disc QoL, Browser Fullscreen (`1920×1080`), USB-C/DP Service, and edit `config.ini` live.
 
 ### PS4 (`MaxHEN-PS4.elf`, FW 5.05–13.00)
 
