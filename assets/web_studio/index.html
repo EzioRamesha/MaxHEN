@@ -4942,8 +4942,12 @@ function mediaOpenIdx(idx){
   };
   fmHideModalViews();
   if(m.type==="video"){
-    $("imgModalVid").classList.remove("hidden");
-    $("imgModalVid").src=url;$("imgModalVid").play().catch(()=>{});
+    const vid=$("imgModalVid");
+    vid.classList.remove("hidden");
+    vid.onerror=()=>{
+      toast("Browser cannot play "+m.name+" (PS5 4K/HDR .webm needs VLC/IINA, or switch PS5 Captures to MP4)",true);
+    };
+    vid.src=url;vid.play().catch(()=>{});
   }else{
     $("imgModalPic").classList.remove("hidden");$("imgModalPic").src=url;
   }

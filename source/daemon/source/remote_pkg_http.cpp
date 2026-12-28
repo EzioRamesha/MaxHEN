@@ -1263,13 +1263,16 @@ void handle_fs_download(int fd, const std::string &file_path, bool inline_view,
     if (rc != 0) {
       if (errno == EINTR || errno == EAGAIN)
         continue;
-      if (errno == ENOSYS || errno == EINVAL || errno == EOPNOTSUPP) {
-        (void)::lseek(in_fd, sf_off, SEEK_SET);
-        use_sendfile = false;
-        break;
+      if (errno == EPIPE || errno == ECONNRESET || errno == ENOTCONN ||
+          errno == ESHUTDOWN || errno == ETIMEDOUT) {
+        ::close(in_fd);
+        return;
       }
-      ::close(in_fd);
-      return;
+      // Any file/FS-side sendfile error (e.g. EACCES/EPERM/ENOTSUP on /user)
+      // must fall back to pread/read+send instead of truncating the response.
+      (void)::lseek(in_fd, sf_off, SEEK_SET);
+      use_sendfile = false;
+      break;
     }
     if (sbytes == 0)
       break;
