@@ -758,6 +758,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     <button class="tab" data-tab="cheats">Cheats &amp; Patches</button>
     <button class="tab" data-tab="tools">Payloads &amp; Plugins</button>
     <button class="tab" data-tab="logs">Logs</button>
+    <button class="tab" data-tab="cooling">Cooling Center</button>
     <button class="tab" data-tab="cfg">Console Settings</button>
     <button class="tab" data-tab="ui">Themes &amp; UI</button>
     <button class="tab" data-tab="screen">Screen</button>
@@ -1786,16 +1787,54 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     </div>
   </div>
 
-  <div id="tab-cfg" class="grid hidden">
+  <div id="tab-cooling" class="grid hidden">
+    <div class="card span2">
+      <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+        <div>
+          <h2 style="margin:0">❄️ PS5 Cooling Center &amp; Thermal Telemetry</h2>
+          <div class="sub">Real-time CPU/SoC thermals, dynamic fan curve, BAPM clocks, VM stats &amp; safety guard</div>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn sec" id="fanSelftestBtn" onclick="runFanSelftest()">🌀 Fan Self-Test (4s)</button>
+          <button type="button" class="btn sec" onclick="refreshCoolingTelemetry()">📊 Refresh Telemetry</button>
+          <button type="button" class="btn" onclick="saveCfg()">💾 Save Cooling Config</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">
+        <div style="padding:12px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
+          <div class="sub">CPU Temperature</div>
+          <div id="coolCpuVal" style="font-size:26px;font-weight:800;margin-top:4px">--°C</div>
+          <div id="coolCpuNote" class="sub" style="margin-top:2px">Sensor ready</div>
+        </div>
+        <div style="padding:12px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
+          <div class="sub">SoC Temperature</div>
+          <div id="coolSocVal" style="font-size:26px;font-weight:800;margin-top:4px">--°C</div>
+          <div id="coolSocNote" class="sub" style="margin-top:2px">APU die</div>
+        </div>
+        <div style="padding:12px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
+          <div class="sub">Cooling Mode</div>
+          <div id="coolModeVal" style="font-size:22px;font-weight:800;margin-top:4px">Stock</div>
+          <div id="coolModeNote" class="sub" style="margin-top:2px">Target: 65°C</div>
+        </div>
+        <div style="padding:12px;border-radius:10px;background:var(--panel2);border:1px solid var(--border)">
+          <div class="sub">Protection &amp; Guard</div>
+          <div id="coolGuardVal" style="font-size:20px;font-weight:800;margin-top:4px;color:#4ade80">Healthy</div>
+          <div id="coolGuardNote" class="sub" style="margin-top:2px">Night: off • Test: idle</div>
+        </div>
+      </div>
+    </div>
+
     <div class="card">
-      <h2>Live MaxHEN Settings (config.ini)</h2>
+      <h2>🎛️ Fan Control &amp; Thermal Presets</h2>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px">
+        <button type="button" class="btn sec" style="padding:5px 10px;font-size:12px" onclick="applyCoolingPreset(72,'55:80,68:75,75:68,82:58','Silent')">🤫 Silent (72°C)</button>
+        <button type="button" class="btn sec" style="padding:5px 10px;font-size:12px" onclick="applyCoolingPreset(65,'55:75,65:68,75:60,82:52','Balanced')">⚖️ Balanced (65°C)</button>
+        <button type="button" class="btn sec" style="padding:5px 10px;font-size:12px" onclick="applyCoolingPreset(58,'48:66,58:58,68:50,76:44','Performance')">🚀 Performance (58°C)</button>
+        <button type="button" class="btn sec" style="padding:5px 10px;font-size:12px" onclick="applyCoolingPreset(50,'45:56,52:50,62:45,70:42','Max Cool')">🧊 Max Cool (50°C)</button>
+      </div>
       <div class="switch">
         <span>Manual Fan Control</span>
         <input type="checkbox" id="cfgFanEn">
-      </div>
-      <div class="switch">
-        <span>Auto Clean Power Off on Freeze</span>
-        <input type="checkbox" id="cfgAutoPoweroffFreeze">
       </div>
       <div class="switch">
         <span>Fan Target Temp: <b id="fanVal">65</b>&deg;C</span>
@@ -1806,17 +1845,45 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <input type="checkbox" id="cfgFanCurveEn">
       </div>
       <div class="row" style="margin-bottom:8px">
-        <input id="cfgFanCurve" type="text" placeholder="55:75,65:68,75:60,82:52" style="font-family:monospace;font-size:12px">
+        <input id="cfgFanCurve" type="text" placeholder="55:75,65:68,75:60,82:52" style="font-family:monospace;font-size:12px" oninput="renderCoolingCurveSvg()">
       </div>
+      <div class="sub" style="margin-bottom:10px">Format: <code>ambient_or_cpu:target_temp</code> pairs (lower target = higher fan RPM).</div>
       <div class="switch">
         <span>Quiet Night Mode (+4°C target 23:00–07:00)</span>
         <input type="checkbox" id="cfgFanNight">
       </div>
-      <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
-        <button class="btn sec" style="padding:5px 10px;font-size:12px" id="fanSelftestBtn" onclick="runFanSelftest()">🌀 Fan Self-Test (4s)</button>
-        <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="refreshCoolingTelemetry()">📊 Refresh Clocks &amp; VM</button>
+    </div>
+
+    <div class="card">
+      <h2>📈 Live Thermal History &amp; Curve Profile</h2>
+      <div style="margin-bottom:10px">
+        <div class="sub" style="margin-bottom:4px">Live CPU &amp; SoC Temp (last 30 samples)</div>
+        <svg id="coolingLiveSvg" viewBox="0 0 360 96" style="width:100%;height:96px;background:var(--panel2);border:1px solid var(--border);border-radius:8px"></svg>
       </div>
-      <div id="coolingTelemetryBox" class="sub" style="font-family:monospace;font-size:11px;margin-bottom:8px"></div>
+      <div>
+        <div class="sub" style="margin-bottom:4px">Configured Curve Response (40°C → 90°C)</div>
+        <svg id="coolingCurveSvg" viewBox="0 0 360 96" style="width:100%;height:96px;background:var(--panel2);border:1px solid var(--border);border-radius:8px"></svg>
+      </div>
+    </div>
+
+    <div class="card span2">
+      <h2>⚡ BAPM Clocks &amp; Kernel VM Stats</h2>
+      <div id="coolingClockGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px"></div>
+      <div id="coolingTelemetryBox" class="sub" style="font-family:monospace;font-size:11px">Waiting for telemetry...</div>
+    </div>
+  </div>
+
+  <div id="tab-cfg" class="grid hidden">
+    <div class="card">
+      <h2>Live MaxHEN Settings (config.ini)</h2>
+      <div class="row" style="justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:8px;border-radius:8px;background:var(--panel2);border:1px solid var(--border)">
+        <span class="sub">❄️ Fan Curve, Target Temp, Night Mode &amp; Clocks moved to <b>Cooling Center</b></span>
+        <button type="button" class="btn sec" style="padding:4px 10px;font-size:12px" onclick="document.querySelector('.tab[data-tab=cooling]').click()">Open Cooling Center</button>
+      </div>
+      <div class="switch">
+        <span>Auto Clean Power Off on Freeze</span>
+        <input type="checkbox" id="cfgAutoPoweroffFreeze">
+      </div>
       <div class="switch"><span>In-Game Quick Menu (L1+R1+Options)</span><input type="checkbox" id="cfgQuickMenu"></div>
       <div class="switch"><span>Force 120Hz Output</span><input type="checkbox" id="cfg120"></div>
       <div class="switch"><span>Unlock HFR / VRR Attributes</span><input type="checkbox" id="cfgHfrVrr"></div>
@@ -2508,8 +2575,9 @@ $("screenRateSel").onchange=()=>{
 };
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
-  ["pkg","pkgmaker","fm","bridge","games","saves","media","music","cheats","tools","logs","cfg","ui","screen","browser"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
+  ["pkg","pkgmaker","fm","bridge","games","saves","media","music","cheats","tools","logs","cooling","cfg","ui","screen","browser"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
   if(btn.dataset.tab==="pkgmaker")renderPbDriveBtns();
+  if(btn.dataset.tab==="cooling"){refreshCoolingTelemetry();renderCoolingCurveSvg();updateCoolingCards();}
   if(btn.dataset.tab==="screen"){screenLoad();loadUsbcDpStatus();}
   if(btn.dataset.tab==="saves")savesPageLoad();
   if(btn.dataset.tab==="browser")brRender();
@@ -2828,12 +2896,84 @@ async function runFanSelftest(){
 async function refreshCoolingTelemetry(){
   try{
     const r=await fetch("/api/cooling/telemetry");const d=await r.json();
-    const box=$("coolingTelemetryBox");if(!box||!d.ok)return;
+    const box=$("coolingTelemetryBox");if(!d.ok)return;
     const clk=d.clocks&&d.clocks.valid?`CPU ${d.clocks.cpu_mhz.join("/")} MHz • GFX ${d.clocks.gfx_mhz} • FCLK ${d.clocks.fclk_mhz} • UCLK ${d.clocks.uclk_mhz} (${d.clocks.pcie_gen})`:`Clocks: waiting for power-state change`;
     const vm=d.vm&&d.vm.valid?` • RSS ${d.vm.rss_mb} MB / Kernel ${d.vm.kernel_mb} MB / PT CPU ${d.vm.pt_cpu_used}/${d.vm.pt_cpu_total}`:"";
     const flags=`[Guard:${d.guard_active?"ON":"ok"} Night:${d.night_active?"ON":"off"} Test:${d.selftest_active?"RUN":"idle"}]`;
-    box.textContent=`${flags} ${clk}${vm}`;
+    if(box)box.textContent=`${flags} ${clk}${vm}`;
+    const cg=$("coolingClockGrid");
+    if(cg){
+      const cells=[];
+      if(d.clocks&&d.clocks.valid){
+        cells.push(["CPU Clocks",d.clocks.cpu_mhz.join("/")+" MHz"]);
+        cells.push(["GFX / GPU",d.clocks.gfx_mhz+" MHz"]);
+        cells.push(["FCLK / UCLK",`${d.clocks.fclk_mhz} / ${d.clocks.uclk_mhz} MHz`]);
+        cells.push(["PCIe Link",d.clocks.pcie_gen||"--"]);
+      }else{
+        cells.push(["BAPM Clocks","Waiting for power-state change"]);
+      }
+      if(d.vm&&d.vm.valid){
+        cells.push(["Daemon RSS",d.vm.rss_mb+" MB"]);
+        cells.push(["Kernel / PT CPU",`${d.vm.kernel_mb} MB • ${d.vm.pt_cpu_used}/${d.vm.pt_cpu_total}`]);
+      }
+      cg.innerHTML=cells.map(([k,v])=>`<div style="padding:8px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border)"><div class="sub">${escHtml(k)}</div><div style="font-weight:700;font-size:13px;margin-top:2px">${escHtml(String(v))}</div></div>`).join("");
+    }
+    const gv=$("coolGuardVal"),gn=$("coolGuardNote");
+    if(gv){gv.textContent=d.guard_active?"GUARD ACTIVE":(d.selftest_active?"SELF-TEST":"Healthy");gv.style.color=d.guard_active?"#f87171":(d.selftest_active?"#facc15":"#4ade80");}
+    if(gn)gn.textContent=`Night: ${d.night_active?"ON":"off"} • Test: ${d.selftest_active?"running":"idle"}`;
+    updateCoolingCards(d.cpu_temp,d.soc_temp);
   }catch(_){}
+}
+const socHist=[];
+function tempColor(t){return !t?"var(--fg)":(t>=78?"#f87171":(t>=68?"#facc15":"#4ade80"));}
+function updateCoolingCards(cpu,soc){
+  const cVal=cpu||tempHist[tempHist.length-1]||0;
+  const sVal=soc||socHist[socHist.length-1]||0;
+  if($("coolCpuVal")){$("coolCpuVal").textContent=cVal?(cVal+"°C"):"--°C";$("coolCpuVal").style.color=tempColor(cVal);}
+  if($("coolSocVal")){$("coolSocVal").textContent=sVal?(sVal+"°C"):"--°C";$("coolSocVal").style.color=tempColor(sVal);}
+  if($("coolModeVal")&&$("cfgFanEn")){
+    const man=$("cfgFanEn").checked,crv=$("cfgFanCurveEn").checked,tgt=$("cfgFanTemp").value;
+    $("coolModeVal").textContent=!man?"Stock Auto":(crv?"Dynamic Curve":"Manual Target");
+    if($("coolModeNote"))$("coolModeNote").textContent=`Target: ${tgt}°C`+($("cfgFanNight")?.checked?" • Night +4°C":"");
+  }
+  renderCoolingLiveSvg();
+  renderCoolingCurveSvg();
+}
+function applyCoolingPreset(tgt,curve,label){
+  if($("cfgFanEn"))$("cfgFanEn").checked=true;
+  if($("cfgFanCurveEn"))$("cfgFanCurveEn").checked=true;
+  if($("cfgFanTemp"))$("cfgFanTemp").value=tgt;
+  if($("fanVal"))$("fanVal").textContent=tgt;
+  if($("cfgFanCurve"))$("cfgFanCurve").value=curve;
+  updateCoolingCards();
+  toast(`${label} preset applied — click Save Cooling Config to persist`);
+}
+function renderCoolingLiveSvg(){
+  const svg=$("coolingLiveSvg");if(!svg||tempHist.length<2)return;
+  const line=(arr)=>arr.map((v,i)=>{
+    const x=Math.round((i/Math.max(1,arr.length-1))*348)+6;
+    const y=Math.max(6,Math.min(88,88-Math.round(((v-35)/60)*80)));
+    return x+","+y;
+  }).join(" ");
+  let out=`<polyline fill="none" stroke="var(--accent)" stroke-width="2.2" points="${line(tempHist)}"/>`;
+  if(socHist.length>=2)out+=`<polyline fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="4 3" points="${line(socHist)}"/>`;
+  svg.innerHTML=out;
+}
+function renderCoolingCurveSvg(){
+  const svg=$("coolingCurveSvg");if(!svg||!$("cfgFanCurve"))return;
+  const pairs=$("cfgFanCurve").value.split(",").map(s=>s.split(":").map(Number)).filter(p=>p.length===2&&!isNaN(p[0])&&!isNaN(p[1])).sort((a,b)=>a[0]-b[0]);
+  if(pairs.length<2){svg.innerHTML="";return;}
+  const pts=pairs.map(([inT,tgtT])=>{
+    const x=Math.max(8,Math.min(352,Math.round(((inT-40)/50)*344)+8));
+    const y=Math.max(8,Math.min(88,88-Math.round(((tgtT-40)/50)*76)));
+    return x+","+y;
+  }).join(" ");
+  const dots=pairs.map(([inT,tgtT])=>{
+    const x=Math.max(8,Math.min(352,Math.round(((inT-40)/50)*344)+8));
+    const y=Math.max(8,Math.min(88,88-Math.round(((tgtT-40)/50)*76)));
+    return `<circle cx="${x}" cy="${y}" r="3.5" fill="var(--accent)"/><text x="${x}" y="${Math.max(12,y-6)}" font-size="9" fill="var(--muted)" text-anchor="middle">${inT}°→${tgtT}°</text>`;
+  }).join("");
+  svg.innerHTML=`<polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${pts}"/>`+dots;
 }
 async function usbEject(mountPath){
   try{
@@ -2850,6 +2990,8 @@ async function refresh(){
     $("procMetaLine").textContent=d.gameTid?`Active Game: ${d.gameTid} (PID ${d.gamePid})`:"Active Game: Home / None";
     $("tempState").textContent=(d.cpuTemp||d.socTemp)?`${d.cpuTemp}°C / ${d.socTemp}°C`:"--";
     if(d.cpuTemp){tempHist.push(d.cpuTemp);if(tempHist.length>30)tempHist.shift();renderTempSpark();}
+    if(d.socTemp){socHist.push(d.socTemp);if(socHist.length>30)socHist.shift();}
+    if($("tab-cooling")&&!$("tab-cooling").classList.contains("hidden")){updateCoolingCards(d.cpuTemp,d.socTemp);refreshCoolingTelemetry();}
     window._ps4mActive=!!d.ps4mountActive;
     $("ps4mPill").classList.toggle("hidden",!d.ps4mountActive);
     if(d.ps4mountActive)$("ps4mPill").href="http://"+location.hostname+":8770/";
@@ -6036,6 +6178,7 @@ function cmdRender(){
     {n:"🕹️ Go to Installed Games",fn:()=>document.querySelector('.tab[data-tab="games"]').click()},
     {n:"📸 Go to Media Gallery",fn:()=>document.querySelector('.tab[data-tab="media"]').click()},
     {n:"🔌 Go to Tools & Speedtest",fn:()=>document.querySelector('.tab[data-tab="tools"]').click()},
+    {n:"❄️ Go to Cooling Center",fn:()=>document.querySelector('.tab[data-tab="cooling"]').click()},
     {n:"⚡ Run LAN Speedtest",fn:()=>{document.querySelector('.tab[data-tab="tools"]').click();$("spdBtn").click();}},
     {n:"🐘 Find Files >100MB",fn:()=>{document.querySelector('.tab[data-tab="fm"]').click();$("fmBigFilesBtn").click();}},
     {n:"❄️ Fan Preset: Cool (62°C)",fn:()=>setFanPreset(62)},
