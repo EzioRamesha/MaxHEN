@@ -60,4 +60,8 @@ std::array<uint8_t, 32> pfs_gen_sign_key(const uint8_t ekpfs[32],
                                          const uint8_t seed[16],
                                          bool new_crypt);
 
+std::array<uint8_t, 32> compute_pkg_key(const std::string &cid,
+                                        const std::string &passcode,
+                                        uint32_t index);
+
 } // namespace max::daemon::ps5_pkg

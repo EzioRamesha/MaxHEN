@@ -338,22 +338,6 @@ bool is_system_media(uint32_t id) {
          (id >= 0x1200u && id <= 0x125Fu) || (id >= 0x1280u && id <= 0x12DFu);
 }
 
-std::array<uint8_t, 32> compute_pkg_key(const std::string &cid,
-                                        const std::string &passcode,
-                                        uint32_t index) {
-  uint8_t idx_be[4];
-  wr_be32(idx_be, index);
-  const auto h_idx = sha3_256(idx_be, 4);
-  uint8_t cid_pad[48]{};
-  std::memcpy(cid_pad, cid.data(), std::min<size_t>(cid.size(), 48));
-  const auto h_cid = sha3_256(cid_pad, sizeof(cid_pad));
-  uint8_t buf[96]{};
-  std::memcpy(buf, h_idx.data(), 32);
-  std::memcpy(buf + 32, h_cid.data(), 32);
-  std::memcpy(buf + 64, passcode.data(), std::min<size_t>(passcode.size(), 32));
-  return sha3_256(buf, sizeof(buf));
-}
-
 void fill_random_bytes(uint8_t *dst, size_t len, bool deterministic_zero) {
   if (deterministic_zero) {
     std::memset(dst, 0, len);

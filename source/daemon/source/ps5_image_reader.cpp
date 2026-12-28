@@ -4,6 +4,7 @@
  * .ffpfsc).
  */
 #include "ps5_image_reader.hpp"
+#include "ps5_pkg_crypto.hpp"
 
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz.h"
@@ -29,6 +30,13 @@ uint32_t rd_le32(const uint8_t *p) {
   return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
          (static_cast<uint32_t>(p[2]) << 16) |
          (static_cast<uint32_t>(p[3]) << 24);
+}
+
+uint64_t rd_be64(const uint8_t *p) {
+  uint64_t v = 0;
+  for (int i = 0; i < 8; ++i)
+    v = (v << 8) | static_cast<uint64_t>(p[i]);
+  return v;
 }
 uint64_t rd_le64(const uint8_t *p) {
   return static_cast<uint64_t>(rd_le32(p)) |
@@ -2069,6 +2077,74 @@ std::unique_ptr<Ps5ImageSession> open_ps5_image_session(const std::string &path,
           cur = next_src.get();
           sess->owned_sources.push_back(std::move(next_src));
           continue;
+        }
+        // PS5 \x7FFIH FPKG: AES-128-XTS outer PFS (zero passcode) at cnt+0x410.
+        uint8_t fih_hdr[0x60]{};
+        if (cur->read(0, fih_hdr, sizeof(fih_hdr)) &&
+            rd_le32(fih_hdr) == 0x4849467Fu) {
+          const uint64_t cnt_off = rd_le64(fih_hdr + 0x58);
+          std::vector<uint8_t> cnt(0x4C0);
+          if (cnt_off + cnt.size() <= cur->size() &&
+              cur->read(cnt_off, cnt.data(), cnt.size()) &&
+              rd_le32(cnt.data()) == 0x544E437Fu) {
+            const uint64_t op_off = rd_be64(cnt.data() + 0x410);
+            const uint64_t op_sz = rd_be64(cnt.data() + 0x418);
+            std::string cid = pkg.content_id;
+            if (cid.empty()) {
+              const char *cp = reinterpret_cast<const char *>(cnt.data() + 0x40);
+              size_t cl = 0;
+              while (cl < 36 && cp[cl] != '\0')
+                ++cl;
+              cid.assign(cp, cl);
+            }
+            if (!cid.empty() && op_off > 0 && op_sz >= 0x20000ULL &&
+                op_off + op_sz <= cur->size()) {
+              class DecryptFpkgPfsSource final : public ByteSource {
+              public:
+                DecryptFpkgPfsSource(ByteSource *p, uint64_t base, uint64_t sz,
+                                     const std::string &c, const uint8_t seed[16])
+                    : parent(p), base_off(base), total_sz(sz) {
+                  const auto ek = compute_pkg_key(
+                      c, "00000000000000000000000000000000", 1);
+                  uint8_t tk[16]{}, dk[16]{};
+                  pfs_gen_enc_key(ek.data(), seed, true, tk, dk);
+                  xts = std::make_unique<Aes128Xts>(dk, tk);
+                }
+                uint64_t size() const override { return total_sz; }
+                bool read(uint64_t off, uint8_t *dst, size_t len) override {
+                  if (off > total_sz || len > total_sz - off)
+                    return false;
+                  static constexpr uint64_t kBlk = 0x10000ULL;
+                  std::vector<uint8_t> blk(kBlk);
+                  size_t done = 0;
+                  while (done < len) {
+                    const uint64_t pos = off + done;
+                    const uint64_t bidx = pos / kBlk;
+                    const size_t boff = static_cast<size_t>(pos % kBlk);
+                    const size_t take =
+                        std::min<size_t>(len - done, kBlk - boff);
+                    if (!parent->read(base_off + bidx * kBlk, blk.data(), kBlk))
+                      return false;
+                    xts->decrypt_unit(blk.data(), kBlk, bidx);
+                    std::memcpy(dst + done, blk.data() + boff, take);
+                    done += take;
+                  }
+                  return true;
+                }
+                ByteSource *parent;
+                uint64_t base_off;
+                uint64_t total_sz;
+                std::unique_ptr<Aes128Xts> xts;
+              };
+              auto dec_src = std::make_unique<DecryptFpkgPfsSource>(
+                  cur, op_off, op_sz, cid, cnt.data() + 0x4A0);
+              if (detect_from_source(*dec_src) != Ps5ImageFormat::Unknown) {
+                cur = dec_src.get();
+                sess->owned_sources.push_back(std::move(dec_src));
+                continue;
+              }
+            }
+          }
         }
       }
     }

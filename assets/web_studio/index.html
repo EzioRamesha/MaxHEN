@@ -2374,7 +2374,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   <div class="card" style="max-width:540px;width:100%;animation:fadeSlideUp .18s ease">
     <h2><span>🧬 Universal PS5 Backport Engine</span><button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="$('bpModal').classList.add('hidden')" aria-label="Close modal">✕</button></h2>
     <div id="bpPathLabel" class="sub" style="font-family:monospace;margin-bottom:10px;word-break:break-all">--</div>
-    <div id="bpInspectBox" class="list" style="padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.6">Scanning game folder...</div>
+    <div id="bpInspectBox" style="display:block;padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.6;border-radius:10px;background:var(--panel2);border:1px solid var(--border);max-height:220px;overflow:auto">Scanning game folder...</div>
     <div class="row" style="gap:10px;margin-bottom:10px">
       <div style="flex:1;display:flex;flex-direction:column;gap:4px">
         <label class="sub">Target Firmware</label>
@@ -4772,7 +4772,7 @@ async function openBackportModal(dirPath){
       const pr=await fetch("/api/pkg/preview?path="+encodeURIComponent(bpCurrentDir));
       const pd=await pr.json();
       if(pr.ok&&pd.ok){
-        $("bpInspectBox").innerHTML=`<div><b>PKG Title ID:</b> ${escHtml(pd.title_id||"--")} • <b>Version:</b> ${escHtml(pd.version||"--")}<br><b>Req FW:</b> ${escHtml(pd.required_fw||"--")} • <b>SDK:</b> ${escHtml(pd.sdk_version||"--")}<br><span class="sub">Install &amp; launch this .pkg first, then click ⚡ Create Micro-Overlay to capture &amp; backport from sandbox (or select an extracted folder / .exfat / .ffpkg / .ffpfsc image).</span></div>`;
+        $("bpInspectBox").innerHTML=`<div><b>PKG Title ID:</b> ${escHtml(pd.title_id||"--")} • <b>Version:</b> ${escHtml(pd.version||"--")}<br><b>Req FW:</b> ${escHtml(pd.required_fw||"--")} • <b>SDK:</b> ${escHtml(pd.sdk_version||"--")}<br><span class="sub">Click ⚡ Create Micro-Overlay to extract &amp; backport FPKG binaries directly (or capture from mounted sandbox if already running).</span></div>`;
       }else{
         $("bpInspectBox").textContent="PS5 .pkg selected — install & launch the game first, then click ⚡ Create Micro-Overlay (or select an extracted folder / .exfat / .ffpkg / .ffpfsc image).";
       }
