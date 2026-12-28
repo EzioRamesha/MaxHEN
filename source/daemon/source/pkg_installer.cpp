@@ -473,6 +473,19 @@ private:
           AppInstAuthGuard auth;
           rc = s_install(&meta, &pkg_info, playgo.get());
         }
+        if (rc != 0 && !PkgInstaller::is_http_uri(uri)) {
+          const std::string loopback_url =
+              "http://127.0.0.1:9080/api/fs/download?path=" +
+              url_encode_component(uri);
+          MetaInfo http_meta{loopback_url.c_str(), "", "", "", disp.c_str(), ""};
+          AppInstallPkgInfo http_pkg_info{};
+          auto http_playgo = std::make_unique<PlayGoInfo>();
+          AppInstAuthGuard auth;
+          rc = s_install(&http_meta, &http_pkg_info, http_playgo.get());
+          if (rc == 0)
+            LOG_INFO("[daemon-pkg] Loopback AppInstUtil install started: %s",
+                     uri.c_str());
+        }
         if (rc == 0) {
           LOG_INFO("[daemon-pkg] Install started: %s", uri.c_str());
           appinst_ok = true;
