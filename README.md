@@ -99,6 +99,10 @@ Most console HENs force you to choose between a lightweight payload with almost 
 | **Multi-Signal Crash & Freeze Watchdog** — Detects VFS/storage deadlocks, GPU hangs, ShellUI/game freezes, `ppr_pfs_unmount()` / `0x80020010` storms, auto-saves Vault & blackbox crash logs | ✅ | ✅ |
 | **Home Screen Folders, Title IDs, Top-Nav Profiles, PSN Tile Hiding & DDS Icon Encoder** | ✅ | ✅ |
 | **System Tweaks & QoL** — FW `99.99` Spoof, Hush Recording, Auto-Pause `kstuff`, Auto-Close/Eject Disc, Auto NTP Clock Sync, Turn Off Instead of Rest Mode, Disable Rest Mode, Fullscreen Web Browser (`1920×1080`), USB-C/DP Service, Live `config.ini` Raw Editor | ✅ | ✅ |
+| **PKG Verifier, Extractor, Auto-Renamer, SDK/FW Inspector & Folder Installer** — Verify `.pkg` integrity, extract/preview contents, auto-rename by Title/Version, inspect PS5 SDK/FW requirements | ✅ | ✅ |
+| **PS4Mount Integration** — View and manage mounted PS4 PKGs directly from WebUI (`Games` / `PS4Mount`) | ✅ | N/A |
+| **System DB Backup/Restore, Save `param.sfo` Re-Signer & Custom Game Art (`DDS`)** — Backup/restore `app.db`, re-sign save `param.sfo` to another profile, upload custom game covers | ✅ | ✅ |
+| **Diagnostics Bundle, LAN Speedtest, Prometheus `/metrics` & Remote Controls** — 1-click Diag ZIP, LAN DL/UL speed test, Kill Game, Restart ShellUI, Custom Toast, Emergency Poweroff/Reboot, Auto-Power After Task | ✅ | ✅ |
 | **Multi-Language Toolbox i18n** — Localized Toolbox UI & Notifications | ✅ | ✅ |
 
 # Shortcuts & Controls
@@ -168,9 +172,9 @@ MaxHEN.elf → bootstrapper → max_elfldr.elf (:9020) → util.elf → daemon.e
 - Browse `http://` LAN/web pages in multiple tabs with **Speed-Dial Bookmarks** (`⭐`), **🛡️ Brave Shields** (blocks ad/tracker domains, ad `<script>`/`<iframe>` tags, and `window.open` popup hijacks with a live counter), and 1-click handoff of `.pkg`/`.elf`/`.zip` links to the Background Download Queue.
 
 ### 8. Game Dumper, Profiles, Playtime, Logs & Storage Tools
-- **Game Dumper & Profiles (`🕹️ Games` & Game Options Menu):** Dump running games to USB/local storage with live progress, view offline **Playtime**, and configure **Per-Game Auto Profiles** (FPS overlay, 120Hz/VRR, Fan temp) that apply on launch and restore on exit.
-- **Live `klog` & Crash Blackbox (`📜 Logs`):** Stream `/dev/klog` with severity filters (`Errors & Panics`, `kstuff`, `ShellCore/UI`); panics/faults auto-save 32 KB blackbox snapshots to `/data/MaxHEN/crashes/`.
-- **Storage Analyzer, Benchmark & Trophy Manager (`🔌 Payloads & Plugins` / `🕹️ Games`):** Inspect free space & orphan temp files, run a **16 MB sequential Read/Write Disk Benchmark**, install tools from the **🏪 Payload Store**, and backup/restore/remove local **🏆 Trophies**.
+- **Game Dumper, Profiles, Playtime & Custom Art (`🕹️ Games` & Game Options Menu):** Dump running games to USB/local storage with live progress, view offline **Playtime**, upload custom game cover art (auto-encoded to **DDS**), manage **PS4Mount** games, and configure **Per-Game Auto Profiles** (FPS overlay, 120Hz/VRR, Fan temp) that apply on launch and restore on exit.
+- **Live `klog`, Crash Blackbox & Diagnostics (`📜 Logs`):** Stream `/dev/klog` with severity filters (`Errors & Panics`, `kstuff`, `ShellCore/UI`); panics/faults auto-save 32 KB blackbox snapshots to `/data/MaxHEN/crashes/`, plus 1-click **Diagnostics ZIP** export and Prometheus `/metrics`.
+- **Storage, DB, PKG & Remote Console Tools (`🔌 Payloads & Plugins` / `⚙️ Console Settings`):** Inspect free space & orphan temp files, run a **16 MB Read/Write Disk Benchmark** and **LAN DL/UL Speedtest**, backup/restore **System DB (`app.db`)**, verify/extract/auto-rename/inspect **PKG SDK/FW**, re-sign save `param.sfo`, backup/restore/remove local **🏆 Trophies**, trigger **Kill Game**, **Restart ShellUI**, **Custom Toast**, **Emergency Reboot/Poweroff**, and **Auto-Power After Task**.
 
 ### 9. Universal PS5 Backport Engine, FPKG Builder, Cooling Center & Cloud Backup
 - **Universal PS5 Backport Engine & PKG Builder (`📦 Remote PKG` / `🧰 PKG Builder`):** Inspect and downgrade `PT_SCE_PROCPARAM` / `PT_SCE_MODULE_PARAM` / `.sceversion` / `sce_sys/param.json` (plus `.bps` binary patching), and build streaming PS5 FPKGs (`\x7FFIH`) from folders, FPKGs, or plaintext images with cross-drive smart staging and `Auto-Sign ELF` / `Auto-Keystone`.
