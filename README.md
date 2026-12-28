@@ -1,16 +1,26 @@
 <p align="center">
-  <img src="source/bootstrapper/assets/maxhen_sicon.png" alt="MaxHEN" height="128" width="128"/>
+  <img src="source/bootstrapper/assets/maxhen_sicon.png" alt="MaxHEN" height="140" width="140"/>
 </p>
 
+<h1 align="center">MaxHEN</h1>
+
 <p align="center">
-  <b>MaxHEN</b><br/>
-  An all-in-one HEN, Toolbox &amp; WebUI Studio for PlayStation 5 and PlayStation 4
+  <b>An all-in-one HEN, ShellUI Toolbox &amp; WebUI Studio for PlayStation 5 and PlayStation 4</b>
 </p>
 
 <p align="center">
   <a href="README_ZH.md">简体中文</a>
   ·
   <b>English</b>
+</p>
+
+<p align="center">
+  <a href="https://github.com/EzioRamesha/MaxHEN/releases/latest"><img src="https://img.shields.io/github/v/release/EzioRamesha/MaxHEN?color=e11d48&label=Release&style=flat-square" alt="Latest Release"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg?style=flat-square" alt="License"/></a>
+  <img src="https://img.shields.io/badge/Platform-PS5%20%26%20PS4-003791?style=flat-square&logo=playstation" alt="PlayStation 5 & 4"/>
+  <img src="https://img.shields.io/badge/WebUI%20Studio-%3A9080-7C3AED?style=flat-square" alt="WebUI Studio :9080"/>
+  <img src="https://img.shields.io/badge/C%2FC%2B%2B-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C/C++"/>
+  <img src="https://img.shields.io/badge/Build-CMake-064F8C?style=flat-square&logo=cmake" alt="CMake"/>
 </p>
 
 <p align="center">
@@ -22,20 +32,14 @@
   ·
   <b><a href="#run">Run</a></b>
   ·
+  <b><a href="#detailed-user-guide-maxhen-studio-9080--toolbox">User Guide</a></b>
+  ·
   <b><a href="#configuration">Configuration</a></b>
   ·
   <b><a href="#credits--references">Credits</a></b>
 </p>
 
 ---
-
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="license"/></a>
-  <img src="https://img.shields.io/badge/Platform-PlayStation%205%20%26%204-003791?style=flat&logo=playstation" alt="PlayStation 5 & 4"/>
-  <img src="https://img.shields.io/badge/WebUI%20Studio-%3A9080-7C3AED?style=flat" alt="WebUI Studio :9080"/>
-  <img src="https://img.shields.io/badge/C%2FC%2B%2B-00599C?style=flat&logo=cplusplus&logoColor=white" alt="C/C++"/>
-  <img src="https://img.shields.io/badge/Build-CMake-064F8C?style=flat&logo=cmake" alt="CMake"/>
-</p>
 
 <p align="center">
   <b>MaxHEN</b> (by <b>Ezio/Ramesh</b>) is a next-generation, unified homebrew stack for both <b>PS5</b> (<code>MaxHEN.elf</code>) and <b>PS4</b> (<code>MaxHEN-PS4.elf</code>).<br/>
@@ -68,42 +72,58 @@ Most console HENs force you to choose between a lightweight payload with almost 
 
 # Features
 
-| Feature | PS5 (`MaxHEN.elf`) | PS4 (`MaxHEN-PS4.elf`) |
+### 📦 Packages, Backporting & Downloads
+
+| Feature | PS5 (`MaxHEN.elf`) | PS4 (`MaxHEN-PS4.bin`) |
 | --- | :---: | :---: |
-| **WebUI Studio (`:9080`) + Mobile PWA & QR Connect** — Installable App Mode & Hero QR | ✅ | ✅ |
-| **Remote PKG Installer + Background Download Queue** (Drag-and-drop, Loopback HTTP `AppInstUtil`, Native BGFT, Live Status Polling, Redirect & `?.pkg` Support, Gofile/AkiraBox/VikingFile Resolvers, Speed Limit, Boot Auto-Resume, Auto-Delete) | ✅ (AppInstUtil) | ✅ (Native BGFT) |
-| **All-in-One File Manager (`ps5upload`-style + NTFS R/W)** — 4 MB Resumable Chunked Upload, Folder Upload, Serialized Multi-File Progress, Live `.zip`/`.7z`/`.rar`/`.tar` Progress & Cancel, Text Editor, Hex Viewer, **NTFS Drive R/W & Direct `.pkg` Install** | ✅ | ✅ |
-| **PS4 ↔ PS5 Console Bridge** — Auto-Scan LAN (`:9080`), Side-by-Side Internal & External Drive Explorer, Batch Push/Pull, Peer PKG Direct Install, Screen Peek | ✅ | ✅ |
-| **Save Data Manager & Auto Cloud-Style Save Vault** — Auto-backup on exit, Auto-restore on PKG/mount reinstall, **PS4 → PS5 Save Importer** (USB `/PS4/SAVEDATA` & `.zip`) | ✅ | ✅ |
-| **Live Memory Scanner, AOB Pattern Scan & Cheat Auto-Adopter** — Scalar + Wildcard AOB (`??`), Freeze, 1-Click Export & Cross-Version Offset Relocator | ✅ | ✅ |
-| **Built-In Brave-Style Ad-Blocking Browser (`🌐 Browser`)** — Multi-Tab, Speed-Dial Bookmarks, Ad/Tracker/Popup Blocker, PWA & Console Shortcut | ✅ | ✅ |
-| **Community Cheat & 60/120FPS XML Patch Repo Sync** — 1-Click GitHub Sync in Toolbox & WebUI | ✅ | ✅ (DB & UI) |
-| **Per-Game Auto Profiles, Playtime Tracker & Built-In Game Dumper** — Auto-apply FPS/Fan/120Hz per Title ID, Background USB/Local Dumper | ✅ | ✅ |
-| **Remote Music Player + 8-Channel Music Focus Mode** (`:9081` HDMI audio + BGM mute + Album Art) | ✅ | ✅ |
-| **Live Overlay Customization + Theme Engine** (RGB Label/Value/BG, Opacity, °C/°F, Font Size, Hero Accent Sync) | ✅ | ✅ |
-| **Fan Control** (Target Temp, Dynamic Fan Curve, PS4 Intelligent Auto-Adaptive Syscon Servo) | ✅ | ✅ (28-byte Adaptive) |
-| **Live `klog` Terminal + Crash Blackbox** — Severity Filters (`PANIC`, `kstuff`, `ShellCore`) & Auto-Captured Crash Snapshots | ✅ | ✅ |
-| **Storage Analyzer, Orphan Cleaner, Disk Benchmark & Trophy Manager** — 16 MB Read/Write Bench, Trophy Backup/Restore/Delete | ✅ | ✅ |
-| **Auto `kstuff-ng` Injector & Built-In Payload Store** — Auto-fetch latest `EchoStretch/kstuff-ng` & `ps5-payload-dev` tools | ✅ | N/A |
-| **Services & Servers Supervisor** (`ftpsrv`, `klogsrv`, `binsrv`, `shsrv`, `gdbsrv`, `rpcsrv`, `pbs :7520`) | ✅ | ✅ |
-| **ShellUI Toolbox & In-Game Quick Menu (`L1+R1+Options`)** | ✅ | ✅ |
-| **PRX / SPRX Plugin Manager & User Payload Loader** | ✅ | ✅ |
-| **Forced 120Hz Output, HFR/VRR Unlock, Live Screen Streaming (`PBS / Avcap2 :7520` + OBS `video.h264`), Screen Peek & Offline Remote Play Pairing** | ✅ | ✅ (Rest Mode / JB) |
-| **Universal PS5 Backport Engine & PS5 FPKG Builder (`\x7FFIH`)** — ELF/FSELF SDK & `.sceversion` downgrade, `param.json` alignment, `.bps` patcher, Cross-Drive Smart Staging & Auto-Sign | ✅ | N/A |
-| **Cooling Center & BAPM Telemetry** — Custom Fan Curve SVG, Presets, Fan Guard, Night Mode & Self-Test | ✅ | ✅ (28-byte Adaptive) |
-| **Google Drive Cloud Save Backup** — Streaming `uploadType=resumable` for large PS5/PS4 saves | ✅ | ✅ |
-| **Direct Ethernet (`eth0` `10.55.0.2/30`), USB Safe Eject & Account Activation (NP Fake Sign-In)** | ✅ | ✅ |
-| **Media Capture Browser & ZIP Exporter** (`/user/av_contents` inline preview, bulk `.zip` & delete) | ✅ | ✅ |
-| **LZMA-Compressed PS4 Flat-BIN Payload (`MaxHEN-PS4.bin`)** — WebKit/Vue/BinLoader (`:9090`) ready | N/A | ✅ |
-| **GitHub Auto-Updater** — Boot release check & 1-click WebUI **Pull, Download & Apply Update** | ✅ | ✅ |
-| **Multi-Signal Crash & Freeze Watchdog** — Detects VFS/storage deadlocks, GPU hangs, ShellUI/game freezes, `ppr_pfs_unmount()` / `0x80020010` storms, auto-saves Vault & blackbox crash logs | ✅ | ✅ |
-| **Home Screen Folders, Title IDs, Top-Nav Profiles, PSN Tile Hiding & DDS Icon Encoder** | ✅ | ✅ |
-| **System Tweaks & QoL** — FW `99.99` Spoof, Hush Recording, Auto-Pause `kstuff`, Auto-Close/Eject Disc, Auto NTP Clock Sync, Turn Off Instead of Rest Mode, Disable Rest Mode, Fullscreen Web Browser (`1920×1080`), USB-C/DP Service, Live `config.ini` Raw Editor | ✅ | ✅ |
-| **PKG Verifier, Extractor, Auto-Renamer, SDK/FW Inspector & Folder Installer** — Verify `.pkg` integrity, extract/preview contents, auto-rename by Title/Version, inspect PS5 SDK/FW requirements | ✅ | ✅ |
-| **PS4Mount Integration** — View and manage mounted PS4 PKGs directly from WebUI (`Games` / `PS4Mount`) | ✅ | N/A |
-| **System DB Backup/Restore, Save `param.sfo` Re-Signer & Custom Game Art (`DDS`)** — Backup/restore `app.db`, re-sign save `param.sfo` to another profile, upload custom game covers | ✅ | ✅ |
-| **Diagnostics Bundle, LAN Speedtest, Prometheus `/metrics` & Remote Controls** — 1-click Diag ZIP, LAN DL/UL speed test, Kill Game, Restart ShellUI, Custom Toast, Emergency Poweroff/Reboot, Auto-Power After Task | ✅ | ✅ |
-| **Multi-Language Toolbox i18n** — Localized Toolbox UI & Notifications | ✅ | ✅ |
+| **Remote PKG Installer** — Drag-and-drop, Loopback HTTP `AppInstUtil`, Native BGFT, Live Status Polling, Redirect & `?.pkg` URL Support, Auto-Delete | ✅ (AppInstUtil) | ✅ (Native BGFT) |
+| **Background Download Queue** — Multi-URL Queue, **Gofile / AkiraBox / VikingFile** Resolvers, Speed Limit, Boot Auto-Resume & Auto-Install | ✅ | ✅ |
+| **PKG Tools** — Verifier, Extractor, Content Preview, Auto-Renamer (Title/Version), SDK/FW Inspector & Folder Installer | ✅ | ✅ |
+| **Universal PS5 Backport Engine** — ELF/FSELF `PT_SCE_PROCPARAM` / `PT_SCE_MODULE_PARAM` / `.sceversion` & `param.json` Downgrade + `.bps` Patcher | ✅ | N/A |
+| **PS5 FPKG Builder (`\x7FFIH`)** — Streaming Builder from Folders/FPKGs/Images, Cross-Drive Smart Staging, `Auto-Sign ELF` & `Auto-Keystone` | ✅ | N/A |
+
+### 📂 File Manager, Storage & Console Bridge
+
+| Feature | PS5 (`MaxHEN.elf`) | PS4 (`MaxHEN-PS4.bin`) |
+| --- | :---: | :---: |
+| **All-in-One File Manager (`ps5upload`-style)** — 4 MB Resumable Chunked Upload, **Folder Upload**, Serialized Multi-File Progress, 3x Retry, Speed/ETA | ✅ | ✅ |
+| **Built-In NTFS R/W & Direct PKG Install** — Browse, Copy, Move & Install `.pkg` directly from `ntfs0:/` with zero extra payloads | ✅ | ✅ |
+| **Archive, Edit & Inspect** — Live `.zip` / `.7z` / `.rar` / `.tar` Progress & Cancel, Text/Config Editor, Hex Viewer & `chmod` | ✅ | ✅ |
+| **PS4 ↔ PS5 Console Bridge** — Auto-Scan LAN (`:9080`), Side-by-Side Internal/External Explorer, Batch Push/Pull, Peer PKG Install & Screen Peek | ✅ | ✅ |
+| **Storage & DB Tools** — Storage Analyzer, Orphan Cleaner, 16 MB Read/Write Disk Benchmark, USB Safe Eject & System `app.db` Backup/Restore | ✅ | ✅ |
+
+### 💾 Saves, Cloud, Media & Music
+
+| Feature | PS5 (`MaxHEN.elf`) | PS4 (`MaxHEN-PS4.bin`) |
+| --- | :---: | :---: |
+| **Save Data Manager & Auto Save Vault** — Auto-backup on exit, Auto-restore on reinstall, **PS4 → PS5 Save Importer**, Save `param.sfo` Re-Signer | ✅ | ✅ |
+| **Google Drive Cloud Save Backup** — Streaming `uploadType=resumable` for large PS5/PS4 saves & auto-sync | ✅ | ✅ |
+| **Remote Music Player + 8-Channel Focus Mode** — `:9081` HDMI MP3/FLAC/WAV streaming, 10-band EQ, Visualizer, Album Art & BGM mute | ✅ | ✅ |
+| **Media Capture Browser & Exporter** — `/user/av_contents` inline screenshot & `.webm`/`.mp4` preview, bulk `.zip` & delete | ✅ | ✅ |
+| **Trophy Manager** — Local Trophy Backup, Restore & Delete | ✅ | ✅ |
+
+### 🎮 Games, Cheats, Patches & Plugins
+
+| Feature | PS5 (`MaxHEN.elf`) | PS4 (`MaxHEN-PS4.bin`) |
+| --- | :---: | :---: |
+| **Live Memory Scanner & AOB** — Scalar (`u8`–`f64`) + Wildcard AOB (`??`), Freeze, 1-Click JSON Export & **Cross-Version Cheat Auto-Adopter** | ✅ | ✅ |
+| **Community Cheats & XML Patches** — JSON / SHN / MC4 / ShnExt + `PS-Game-Patch` XML (`mask` / `mask_jump32`), 1-Click GitHub/Mirror Repo Sync | ✅ | ✅ |
+| **Games, Dumper & PS4Mount** — Per-Game Auto Profiles, Offline Playtime Tracker, Built-In Game Dumper, Custom Cover Art (`DDS`) & **PS4Mount** integration | ✅ | ✅ (No PS4Mount) |
+| **PRX / SPRX Plugin Manager & Payload Loader** — Auto-execute permissions, on-console FSELF signing, Payload Store & `/data/pldmgr/payloads` | ✅ | ✅ |
+| **Forced 120Hz Output & HFR/VRR Unlock** — Game-profile & global 120Hz/HFR/VRR patching | ✅ | N/A |
+
+### 🌡️ Cooling, Streaming, Watchdog & System Control
+
+| Feature | PS5 (`MaxHEN.elf`) | PS4 (`MaxHEN-PS4.bin`) |
+| --- | :---: | :---: |
+| **Cooling Center & BAPM Telemetry** — Interactive Fan Curve SVG, Presets, Fan Guard, Night Mode, Self-Test & **PS4 28-byte Adaptive Syscon Servo** | ✅ | ✅ |
+| **Live Overlay & Theme Engine** — Live RGB Label/Value/BG, Opacity, °C/°F, Font Size, Edge/Align/Offsets, Hero Accent Sync & Multi-Language i18n | ✅ | ✅ |
+| **Live Screen Streaming (`PBS / Avcap2 :7520`)** — Embedded WebUI Stream, Quality Profiles (`1080p`), OBS `video.h264` URL & Screen Peek | ✅ | ✅ |
+| **Multi-Signal Crash & Freeze Watchdog** — VFS deadlock, GPU hang, ShellUI/game freeze & `ppr_pfs_unmount()` / `0x80020010` detection + Crash Blackbox | ✅ | ✅ |
+| **Live `klog` Terminal, Diagnostics & Metrics** — Severity filters, 1-click Diag ZIP, LAN DL/UL Speedtest & Prometheus `/metrics` | ✅ | ✅ |
+| **Home Screen, Account & Remote Play** — Folders, Title IDs, Top-Nav Profiles, PSN Tile Hiding, Account Activation (NP Fake Sign-In) & Remote Play Pairing | ✅ | ✅ |
+| **Services, Networking & QoL** — `ftpsrv`, `klogsrv`, `binsrv`, `shsrv`, `gdbsrv`, `rpcsrv`, Direct Ethernet (`10.55.0.2/30`), Brave-Style Ad-Blocking Browser, Auto-Updater, `99.99` Spoof, Hush Recording, Auto-Pause `kstuff`, Auto NTP, Disc QoL, Browser Fullscreen (`1920×1080`), USB-C/DP, Kill Game, Restart ShellUI, Emergency Poweroff/Reboot, Live `config.ini` Editor | ✅ | ✅ |
+| **LZMA-Compressed PS4 Flat-BIN (`MaxHEN-PS4.bin`) & Auto `kstuff-ng` Injector** | ✅ (`kstuff-ng`) | ✅ (`MaxHEN-PS4.bin`) |
 
 # Shortcuts & Controls
 
