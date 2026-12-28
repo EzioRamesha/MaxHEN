@@ -4762,8 +4762,23 @@ async function openBackportModal(dirPath){
   $("bpRunBtn").disabled=true;
   $("bpModal").classList.remove("hidden");
   loadBackportOverlays();
-  if(/\.(exfat|ffpkg|ffpfs|ffpfsc|pkg)$/i.test(bpCurrentDir)){
-    $("bpInspectBox").textContent="PS5 image / PKG selected — click ⚡ Create Micro-Overlay to extract & patch only eboot.bin/.prx/param.json.";
+  if(/\.(exfat|ffpkg|ffpfs|ffpfsc)$/i.test(bpCurrentDir)){
+    $("bpInspectBox").textContent="PS5 image selected — click ⚡ Create Micro-Overlay to extract & patch only eboot.bin/.prx/param.json.";
+    return;
+  }
+  if(/\.pkg$/i.test(bpCurrentDir)){
+    $("bpInspectBox").textContent="Inspecting .pkg metadata...";
+    try{
+      const pr=await fetch("/api/pkg/preview?path="+encodeURIComponent(bpCurrentDir));
+      const pd=await pr.json();
+      if(pr.ok&&pd.ok){
+        $("bpInspectBox").innerHTML=`<b>PKG Title ID:</b> ${escHtml(pd.title_id||"--")} • <b>Version:</b> ${escHtml(pd.version||"--")}<br><b>Req FW:</b> ${escHtml(pd.required_fw||"--")} • <b>SDK:</b> ${escHtml(pd.sdk_version||"--")}<br><span class="sub">Install &amp; launch this .pkg first, then click ⚡ Create Micro-Overlay to capture &amp; backport from sandbox (or select an extracted folder / .exfat / .ffpkg / .ffpfsc image).</span>`;
+      }else{
+        $("bpInspectBox").textContent="PS5 .pkg selected — install & launch the game first, then click ⚡ Create Micro-Overlay (or select an extracted folder / .exfat / .ffpkg / .ffpfsc image).";
+      }
+    }catch(_){
+      $("bpInspectBox").textContent="PS5 .pkg selected — install & launch the game first, then click ⚡ Create Micro-Overlay.";
+    }
     return;
   }
   try{
@@ -4801,7 +4816,7 @@ if($("bpRunBtn")){
       toast(d.message||"Backport complete");
       openBackportModal(bpCurrentDir);
     }catch(e){toast("Backport error: "+e.message,true);}
-    finally{btn.disabled=false;btn.textContent="🧬 Backport Now";}
+    finally{btn.disabled=false;btn.textContent="🚀 Backport In-Place";}
   };
 }
 if($("bpRestoreBtn")){

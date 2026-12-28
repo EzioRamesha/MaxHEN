@@ -7,6 +7,7 @@
 #include "atomic_fs.hpp"
 #include "max_cjson.hpp"
 #include "max_thread.hpp"
+#include "pkg_meta_reader.hpp"
 #include "ps5_backport_engine.hpp"
 #include "ps5_image_reader.hpp"
 
@@ -478,6 +479,27 @@ OverlayCreateResult create_backport_overlay(const OverlayCreateOptions &opts) {
     }
     copy_overlay_dir_recursive(opts.source_path, temp_stage, "", 0, total_bytes);
   } else {
+    const std::string low_src = to_lower_ascii(opts.source_path);
+    if (low_src.size() > 4 && low_src.compare(low_src.size() - 4, 4, ".pkg") == 0) {
+      const auto pkg_info = max::daemon::inspect_pkg_container(opts.source_path);
+      const std::string pkg_tid =
+          !tid.empty() ? tid : (pkg_info.valid ? pkg_info.title_id : std::string());
+      if (is_valid_tid(pkg_tid)) {
+        auto cap = capture_mounted_backport_overlay(pkg_tid, opts.target_fw,
+                                                    opts.host_fw_ver);
+        if (cap.ok) {
+          remove_dir_recursive(temp_stage);
+          return cap;
+        }
+        remove_dir_recursive(temp_stage);
+        res.error = "PKG (" + pkg_tid +
+                    ") is not mounted yet — install & launch the game first, then retry Create Micro-Overlay (or select an extracted folder / .exfat / .ffpkg / .ffpfs / .ffpfsc image)";
+        return res;
+      }
+      remove_dir_recursive(temp_stage);
+      res.error = "Retail/FPKG .pkg cannot be patched unmounted — install & launch the game first, or select an extracted folder / .exfat / .ffpkg / .ffpfsc image";
+      return res;
+    }
     std::string img_err;
     auto sess = max::daemon::ps5_pkg::open_ps5_image_session(opts.source_path,
                                                               img_err);
