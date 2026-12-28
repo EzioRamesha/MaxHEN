@@ -832,7 +832,7 @@ bool extract_zip_single(const std::string &zip_path, const std::string &dest_dir
     arch_mkdirs_for_parent(full);
     struct ZipExtractCtx {
       int fd = -1;
-      const TaskQueueAdapter *tq = nullptr;
+      const ArchiveProgAdapter *tq = nullptr;
       bool write_err = false;
       bool cancelled = false;
     };
