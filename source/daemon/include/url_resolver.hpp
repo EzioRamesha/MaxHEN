@@ -12,8 +12,8 @@ namespace max::daemon::http {
 bool rewrite_hoster_url(const std::string &url, std::string &out_url);
 
 /**
- * Resolves a hoster URL (including MediaFire HTML downloadButton /
- * data-scrambled-url extraction) into a direct binary download URL.
+ * Resolves a hoster URL (MediaFire, Gofile, AkiraBox, VikingFile, etc.) into
+ * a direct binary download URL.
  * Returns `url` unchanged if no rewrite applies or resolution fails.
  */
 std::string resolve_direct_download_url(const std::string &url);

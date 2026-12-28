@@ -258,6 +258,57 @@ static int test_url_resolver(void) {
   return 0;
 }
 
+static int test_dl_queue_state_persistence_and_speed_limit(void) {
+  const std::string state_file = "/tmp/maxhen_test_dlqueue_state.json";
+  (void)::unlink(state_file.c_str());
+
+  {
+    max::daemon::http::DlQueueHooks h;
+    h.state_path = state_file;
+    h.download_ex = [](const std::string &, const std::string &,
+                       const std::function<bool()> &should_stop,
+                       const std::function<void(uint64_t, uint64_t)> &,
+                       std::string &err) -> bool {
+      while (!should_stop()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+      err = "Stopped";
+      return false;
+    };
+    max::daemon::http::DlQueue q(h);
+    q.set_speed_limit_kbps(10240);
+    TEST_ASSERT_EQ_U64(10240, q.speed_limit_kbps());
+    const uint64_t id = q.enqueue("https://example.com/a.pkg", "a.pkg",
+                                  "/tmp/a.pkg", false, false, 8);
+    TEST_ASSERT_TRUE(id > 0);
+    q.pause(id);
+    const uint64_t id2 = q.enqueue("https://example.com/b.pkg", "b.pkg",
+                                   "/tmp/b.pkg", true, false, 16);
+    TEST_ASSERT_TRUE(id2 > id);
+  }
+
+  {
+    max::daemon::http::DlQueueHooks h;
+    h.state_path = state_file;
+    h.download_ex = [](const std::string &, const std::string &,
+                       const std::function<bool()> &,
+                       const std::function<void(uint64_t, uint64_t)> &,
+                       std::string &) -> bool { return true; };
+    h.install_pkg_ex = [](const std::string &, bool) { return true; };
+    max::daemon::http::DlQueue q2(h);
+    TEST_ASSERT_EQ_U64(10240, q2.speed_limit_kbps());
+    const auto items = q2.list();
+    TEST_ASSERT_EQ_U64(2, items.size());
+    TEST_ASSERT_TRUE(items[0].status == max::daemon::http::DlStatus::Paused);
+    TEST_ASSERT_STREQ("a.pkg", items[0].name.c_str());
+    TEST_ASSERT_STREQ("b.pkg", items[1].name.c_str());
+    TEST_ASSERT_EQ_U64(16, items[1].connections);
+  }
+
+  (void)::unlink(state_file.c_str());
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_web_studio_queues_suite(void) {
@@ -269,6 +320,8 @@ extern "C" int test_web_studio_queues_suite(void) {
   failures += max_test_run("pkg_stream_guard_range_and_transfer",
                            test_pkg_stream_guard_range_and_transfer);
   failures += max_test_run("dl_queue_lifecycle", test_dl_queue_lifecycle);
+  failures += max_test_run("dl_queue_state_persistence_and_speed_limit",
+                           test_dl_queue_state_persistence_and_speed_limit);
   failures += max_test_run("http_router_exact_prefix_and_headers",
                            test_http_router_exact_prefix_and_headers);
   failures += max_test_run("url_resolver", test_url_resolver);

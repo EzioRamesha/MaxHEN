@@ -1,8 +1,11 @@
 #include "dl_queue.hpp"
+#include "max_cjson.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
+#include <fcntl.h>
 #include <pthread.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -23,7 +26,10 @@ const char *dl_status_name(DlStatus st) {
   return "queued";
 }
 
-DlQueue::DlQueue(DlQueueHooks hooks) : hooks_(std::move(hooks)) {}
+DlQueue::DlQueue(DlQueueHooks hooks) : hooks_(std::move(hooks)) {
+  std::lock_guard<std::mutex> lock(mu_);
+  load_state_locked();
+}
 
 DlQueue::~DlQueue() {
   pthread_t th{};
@@ -68,12 +74,13 @@ uint64_t DlQueue::enqueue(const std::string &url, const std::string &name,
   item.connections = connections > 0 ? connections : 8;
   const uint64_t id = item.id;
   items_.push_back(std::move(item));
+  save_state_locked();
   ensure_worker_locked();
   return id;
 }
 
 bool DlQueue::pause(uint64_t id) {
-  return update_item(id, [](DlQueueItem &it) {
+  const bool ok = update_item(id, [](DlQueueItem &it) {
     if (it.status == DlStatus::Queued) {
       it.status = DlStatus::Paused;
       it.speed_bps = 0;
@@ -81,6 +88,11 @@ bool DlQueue::pause(uint64_t id) {
       it.pause_requested = true;
     }
   });
+  if (ok) {
+    std::lock_guard<std::mutex> lock(mu_);
+    save_state_locked();
+  }
+  return ok;
 }
 
 bool DlQueue::resume(uint64_t id) {
@@ -92,6 +104,7 @@ bool DlQueue::resume(uint64_t id) {
         it.cancel_requested = false;
         it.error.clear();
         it.status = DlStatus::Queued;
+        save_state_locked();
         ensure_worker_locked();
         return true;
       }
@@ -111,6 +124,7 @@ void DlQueue::pause_all() {
       it.pause_requested = true;
     }
   }
+  save_state_locked();
 }
 
 void DlQueue::resume_all() {
@@ -125,16 +139,23 @@ void DlQueue::resume_all() {
       any = true;
     }
   }
-  if (any)
+  if (any) {
+    save_state_locked();
     ensure_worker_locked();
+  }
 }
 
 bool DlQueue::cancel(uint64_t id) {
-  return update_item(id, [](DlQueueItem &it) {
+  const bool ok = update_item(id, [](DlQueueItem &it) {
     it.cancel_requested = true;
     if (it.status == DlStatus::Queued)
       it.status = DlStatus::Cancelled;
   });
+  if (ok) {
+    std::lock_guard<std::mutex> lock(mu_);
+    save_state_locked();
+  }
+  return ok;
 }
 
 bool DlQueue::remove(uint64_t id) {
@@ -147,6 +168,7 @@ bool DlQueue::remove(uint64_t id) {
       } else {
         items_.erase(it);
       }
+      save_state_locked();
       return true;
     }
   }
@@ -163,6 +185,121 @@ void DlQueue::clear_finished() {
                               it.status == DlStatus::Cancelled;
                      }),
       items_.end());
+  save_state_locked();
+}
+
+void DlQueue::set_speed_limit_kbps(uint32_t kbps) {
+  speed_limit_kbps_.store(kbps, std::memory_order_release);
+  std::lock_guard<std::mutex> lock(mu_);
+  save_state_locked();
+}
+
+uint32_t DlQueue::speed_limit_kbps() const {
+  return speed_limit_kbps_.load(std::memory_order_acquire);
+}
+
+void DlQueue::save_state_locked() const {
+  if (hooks_.state_path.empty())
+    return;
+  cJSON *root = cJSON_CreateObject();
+  if (!root)
+    return;
+  cJSON_AddNumberToObject(
+      root, "speed_limit_kbps",
+      static_cast<double>(speed_limit_kbps_.load(std::memory_order_acquire)));
+  cJSON *arr = cJSON_AddArrayToObject(root, "items");
+  if (arr) {
+    for (const auto &it : items_) {
+      if (it.status != DlStatus::Queued && it.status != DlStatus::Downloading &&
+          it.status != DlStatus::Paused) {
+        continue;
+      }
+      cJSON *obj = cJSON_CreateObject();
+      if (!obj)
+        continue;
+      cJSON_AddStringToObject(obj, "url", it.url.c_str());
+      cJSON_AddStringToObject(obj, "name", it.name.c_str());
+      cJSON_AddStringToObject(obj, "dest", it.dest.c_str());
+      cJSON_AddBoolToObject(obj, "auto_install", it.auto_install);
+      cJSON_AddBoolToObject(obj, "delete_after", it.delete_after);
+      cJSON_AddNumberToObject(obj, "connections", it.connections);
+      cJSON_AddBoolToObject(obj, "paused", it.status == DlStatus::Paused);
+      cJSON_AddItemToArray(arr, obj);
+    }
+  }
+  char *printed = cJSON_PrintUnformatted(root);
+  cJSON_Delete(root);
+  if (!printed)
+    return;
+  const std::string tmp = hooks_.state_path + ".tmp";
+  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd >= 0) {
+    const size_t len = std::strlen(printed);
+    const ssize_t w = ::write(fd, printed, len);
+    ::close(fd);
+    if (w == static_cast<ssize_t>(len))
+      (void)::rename(tmp.c_str(), hooks_.state_path.c_str());
+    else
+      (void)::unlink(tmp.c_str());
+  }
+  cJSON_free(printed);
+}
+
+void DlQueue::load_state_locked() {
+  if (hooks_.state_path.empty())
+    return;
+  const int fd = ::open(hooks_.state_path.c_str(), O_RDONLY);
+  if (fd < 0)
+    return;
+  std::string raw;
+  char buf[4096];
+  for (;;) {
+    const ssize_t n = ::read(fd, buf, sizeof(buf));
+    if (n <= 0)
+      break;
+    raw.append(buf, static_cast<size_t>(n));
+    if (raw.size() > 1024 * 1024)
+      break;
+  }
+  ::close(fd);
+  if (raw.empty())
+    return;
+  max_cjson::Root root(raw);
+  if (!root || !cJSON_IsObject(root.get()))
+    return;
+  const int kbps = max_cjson::int_item(root.get(), "speed_limit_kbps", 0);
+  if (kbps >= 0)
+    speed_limit_kbps_.store(static_cast<uint32_t>(kbps),
+                            std::memory_order_release);
+  cJSON *arr = cJSON_GetObjectItemCaseSensitive(root.get(), "items");
+  if (!cJSON_IsArray(arr))
+    return;
+  bool any_queued = false;
+  cJSON *el = nullptr;
+  cJSON_ArrayForEach(el, arr) {
+    const char *u = max_cjson::string_item(el, "url");
+    const char *n = max_cjson::string_item(el, "name");
+    const char *d = max_cjson::string_item(el, "dest");
+    if (!u || !*u || !d || !*d)
+      continue;
+    DlQueueItem item;
+    item.id = next_id_++;
+    item.url = u;
+    item.name = (n && *n) ? n : "download.bin";
+    item.dest = d;
+    item.auto_install = max_cjson::bool_item(el, "auto_install", true);
+    item.delete_after = max_cjson::bool_item(el, "delete_after", false);
+    const int conns = max_cjson::int_item(el, "connections", 8);
+    item.connections =
+        static_cast<uint8_t>(conns > 0 && conns <= 32 ? conns : 8);
+    const bool paused = max_cjson::bool_item(el, "paused", false);
+    item.status = paused ? DlStatus::Paused : DlStatus::Queued;
+    if (!paused)
+      any_queued = true;
+    items_.push_back(std::move(item));
+  }
+  if (any_queued)
+    ensure_worker_locked();
 }
 
 std::vector<DlQueueItem> DlQueue::list() const {
@@ -289,6 +426,10 @@ bool DlQueue::process_next_sync() {
     if (!installed_ok)
       it.error = "Package install failed";
   });
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    save_state_locked();
+  }
   return true;
 }
 

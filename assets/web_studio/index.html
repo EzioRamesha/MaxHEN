@@ -1282,6 +1282,13 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
               <option value="8" selected>8x Max</option>
               <option value="16">16x Turbo</option>
             </select>
+            <select id="brDlSpeedSel" title="Download Speed Limit" style="padding:4px 6px;border-radius:8px;font-size:11px">
+              <option value="0" selected>Speed: Max</option>
+              <option value="5120">Limit: 5 MB/s</option>
+              <option value="10240">Limit: 10 MB/s</option>
+              <option value="25600">Limit: 25 MB/s</option>
+              <option value="51200">Limit: 50 MB/s</option>
+            </select>
             <select id="brDlAfterPow" title="After Queue Completes" style="padding:4px 6px;border-radius:8px;font-size:11px">
               <option value="none">After: Stay On</option>
               <option value="rest">After: Rest Mode</option>
@@ -6810,6 +6817,7 @@ async function brNavigate(raw,pushHist=true){
 async function brDlRefresh(){
   try{
     const r=await fetch("/api/dlqueue/list");const d=await r.json();
+    if($("brDlSpeedSel")&&typeof d.speed_limit_kbps==="number"){$("brDlSpeedSel").value=String(d.speed_limit_kbps);}
     const items=d.items||[];
     const active=items.filter(i=>i.status==="downloading"||i.status==="queued"||i.status==="installing").length;
     $("brDlBadge").textContent=String(active);
@@ -6900,6 +6908,7 @@ $("brIdmStartBtn").onclick=async()=>{
 };
 $("brDlPauseAllBtn").onclick=async()=>{await fetch("/api/dlqueue/pause_all",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});brDlRefresh();};
 $("brDlResumeAllBtn").onclick=async()=>{await fetch("/api/dlqueue/resume_all",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});brDlRefresh();};
+$("brDlSpeedSel").onchange=async()=>{await fetch("/api/dlqueue/speed_limit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kbps:Number($("brDlSpeedSel").value)||0})});brDlRefresh();};
 $("brDlAfterPow").onchange=async()=>{await fetch("/api/system/after_task_power",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:$("brDlAfterPow").value})});toast("After-queue power: "+$("brDlAfterPow").value);};
 $("brShieldBtn").onclick=()=>{brCfg.shields=!brCfg.shields;brSaveCfg();toast("Brave Shields "+(brCfg.shields?"ON":"OFF"));brRender();};
 $("brBmAddBtn").onclick=()=>{const u=$("brUrlInput").value.trim();if(!u)return toast("Enter URL first");const nm=prompt("Bookmark name:",u.replace(/^https?:\/\//,"").split("/")[0]);if(!nm)return;brBookmarks.push({name:nm,url:u});brSaveBm();brRender();};

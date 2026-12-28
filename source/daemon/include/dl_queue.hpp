@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -41,6 +42,7 @@ struct DlQueueItem {
 
 struct DlQueueHooks {
   std::string stage_dir = "/data/pkg";
+  std::string state_path;
   std::function<bool(const std::string &url, const std::string &dest,
                      std::string &err_out)>
       download;
@@ -70,6 +72,8 @@ public:
   bool cancel(uint64_t id);
   bool remove(uint64_t id);
   void clear_finished();
+  void set_speed_limit_kbps(uint32_t kbps);
+  uint32_t speed_limit_kbps() const;
   std::vector<DlQueueItem> list() const;
 
   // Synchronous single-item step (used by worker thread and host tests).
@@ -77,6 +81,8 @@ public:
 
 private:
   template <typename Fn> bool update_item(uint64_t id, Fn &&fn);
+  void save_state_locked() const;
+  void load_state_locked();
   void ensure_worker_locked();
   static void *worker_trampoline(void *arg);
   void worker_loop();
@@ -85,6 +91,7 @@ private:
   mutable std::mutex mu_;
   std::vector<DlQueueItem> items_;
   uint64_t next_id_ = 1;
+  std::atomic<uint32_t> speed_limit_kbps_{0};
   bool worker_running_ = false;
   bool worker_joinable_ = false;
   bool stop_requested_ = false;

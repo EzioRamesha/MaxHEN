@@ -1187,7 +1187,9 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
   [[maybe_unused]] const int fd = rq.fd;
 
                              const auto items = dl_queue().list();
-                             std::string j = "{\"ok\":true,\"items\":[";
+                             std::string j = "{\"ok\":true,\"speed_limit_kbps\":" +
+                                             std::to_string(dl_queue().speed_limit_kbps()) +
+                                             ",\"items\":[";
                              for (size_t i = 0; i < items.size(); ++i) {
                                if (i > 0) j += ",";
                                const auto &it = items[i];
@@ -1221,6 +1223,19 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
 
                              dl_queue().clear_finished();
                              send_json(fd, 200, "{\"ok\":true}");
+                             });
+  (void)api.register_route("POST", "/api/dlqueue/speed_limit", [](const HttpRequest &rq) {
+  [[maybe_unused]] const int fd = rq.fd;
+                             int kbps = 0;
+                             (void)extract_json_int(rq.body, "kbps", kbps);
+                             if (kbps < 0)
+                               kbps = 0;
+                             dl_queue().set_speed_limit_kbps(static_cast<uint32_t>(kbps));
+                             max::daemon::gdrive::set_dlqueue_max_recv_speed_bps(
+                                 static_cast<uint64_t>(kbps) * 1024ull);
+                             send_json(fd, 200,
+                                       "{\"ok\":true,\"speed_limit_kbps\":" +
+                                           std::to_string(kbps) + "}");
                              });
   (void)api.register_route("GET", "/api/pkg/stream_next", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;

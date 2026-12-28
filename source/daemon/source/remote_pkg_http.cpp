@@ -1579,6 +1579,7 @@ DlQueue &dl_queue() {
   static DlQueue q([]() {
     DlQueueHooks h;
     h.stage_dir = kPkgStageDir;
+    h.state_path = "/data/MaxHEN/dlqueue_state.json";
     h.download = [](const std::string &u, const std::string &d,
                     std::string &e) { return download_http_pkg(u, d, e, false); };
     h.download_ex = [](const std::string &raw_u, const std::string &part_path,
@@ -1756,6 +1757,8 @@ DlQueue &dl_queue() {
     h.on_idle = []() { maybe_trigger_post_task_power(); };
     return h;
   }());
+  max::daemon::gdrive::set_dlqueue_max_recv_speed_bps(
+      static_cast<uint64_t>(q.speed_limit_kbps()) * 1024ull);
   return q;
 }
 

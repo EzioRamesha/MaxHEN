@@ -1,6 +1,7 @@
 #include "url_resolver.hpp"
 
 #include "daemon_gdrive.hpp"
+#include "max_cjson.hpp"
 
 #include <cctype>
 #include <cstring>
@@ -207,21 +208,24 @@ bool rewrite_hoster_url(const std::string &url, std::string &out_url) {
   return false;
 }
 
-std::string resolve_direct_download_url(const std::string &url) {
-  std::string rewritten;
-  if (rewrite_hoster_url(url, rewritten))
-    return rewritten;
-
-  std::string host;
-  std::string_view path;
-  if (!split_url(url, host, path) || host != "mediafire.com" ||
-      !path.starts_with("/file/")) {
-    return url;
+std::string url_encode_param(std::string_view s) {
+  static constexpr char kHex[] = "0123456789ABCDEF";
+  std::string out;
+  out.reserve(s.size() * 2);
+  for (unsigned char c : s) {
+    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      out.push_back(static_cast<char>(c));
+    } else {
+      out.push_back('%');
+      out.push_back(kHex[(c >> 4) & 0xF]);
+      out.push_back(kHex[c & 0xF]);
+    }
   }
+  return out;
+}
 
-  auto *hc = max::daemon::gdrive::default_curl_http_client();
-  if (!hc)
-    return url;
+std::string resolve_mediafire(const std::string &url,
+                              max::daemon::gdrive::HttpClient *hc) {
   max::daemon::gdrive::HttpResponse resp;
   if (!hc->request("GET", url, "", "", "", resp) || resp.status < 200 ||
       resp.status >= 400 || resp.body.empty()) {
@@ -235,7 +239,8 @@ std::string resolve_direct_download_url(const std::string &url) {
     return url;
 
   const size_t tag_start = html.rfind('<', btn);
-  const size_t search_from = tag_start == std::string_view::npos ? btn : tag_start;
+  const size_t search_from =
+      tag_start == std::string_view::npos ? btn : tag_start;
   const std::string scrambled =
       extract_attr(html, search_from, "data-scrambled-url=\"");
   if (!scrambled.empty()) {
@@ -246,6 +251,140 @@ std::string resolve_direct_download_url(const std::string &url) {
   const std::string href = extract_attr(html, search_from, "href=\"");
   if (href.rfind("http://", 0) == 0 || href.rfind("https://", 0) == 0)
     return href;
+  return url;
+}
+
+std::string resolve_gofile(const std::string &url, std::string_view path,
+                           max::daemon::gdrive::HttpClient *hc) {
+  if (!path.starts_with("/d/"))
+    return url;
+  const std::string content_id = take_id(path.substr(3));
+  if (content_id.empty())
+    return url;
+
+  max::daemon::gdrive::HttpResponse acc_resp;
+  if (!hc->request("POST", "https://api.gofile.io/accounts", "", "", "",
+                   acc_resp) ||
+      acc_resp.status < 200 || acc_resp.status >= 300 ||
+      acc_resp.body.empty()) {
+    return url;
+  }
+  max_cjson::Root acc_json(acc_resp.body);
+  cJSON *acc_data =
+      acc_json ? cJSON_GetObjectItemCaseSensitive(acc_json.get(), "data")
+               : nullptr;
+  const char *token_c =
+      acc_data ? max_cjson::string_item(acc_data, "token") : nullptr;
+  if (!token_c || !*token_c)
+    return url;
+
+  const std::string api_url = "https://api.gofile.io/contents/" + content_id +
+                              "?wt=4fd6sg89d7s6";
+  max::daemon::gdrive::HttpResponse c_resp;
+  if (!hc->request("GET", api_url, token_c, "", "", c_resp) ||
+      c_resp.status < 200 || c_resp.status >= 300 || c_resp.body.empty()) {
+    return url;
+  }
+  max_cjson::Root c_json(c_resp.body);
+  cJSON *c_data = c_json ? cJSON_GetObjectItemCaseSensitive(c_json.get(), "data")
+                         : nullptr;
+  cJSON *children =
+      c_data ? cJSON_GetObjectItemCaseSensitive(c_data, "children") : nullptr;
+  if (!cJSON_IsObject(children))
+    return url;
+
+  for (cJSON *child = children->child; child; child = child->next) {
+    const char *link = max_cjson::string_item(child, "link");
+    if (link &&
+        (std::strncmp(link, "http://", 7) == 0 ||
+         std::strncmp(link, "https://", 8) == 0)) {
+      return link;
+    }
+  }
+  return url;
+}
+
+std::string resolve_akirabox(const std::string &url,
+                             max::daemon::gdrive::HttpClient *hc) {
+  const std::string api =
+      "https://akirabox.com/api/files?url=" + url_encode_param(url);
+  max::daemon::gdrive::HttpResponse resp;
+  if (hc->request("GET", api, "", "", "", resp) && resp.status >= 200 &&
+      resp.status < 300 && !resp.body.empty()) {
+    max_cjson::Root json(resp.body);
+    cJSON *data =
+        json ? cJSON_GetObjectItemCaseSensitive(json.get(), "data") : nullptr;
+    cJSON *obj = cJSON_IsObject(data) ? data : json.get();
+    const char *link = obj ? max_cjson::string_item(obj, "link") : nullptr;
+    if (link &&
+        (std::strncmp(link, "http://", 7) == 0 ||
+         std::strncmp(link, "https://", 8) == 0)) {
+      return link;
+    }
+  }
+  return url;
+}
+
+std::string resolve_vikingfile(const std::string &url, std::string_view path,
+                               max::daemon::gdrive::HttpClient *hc) {
+  if (path.starts_with("/d/"))
+    return url;
+  max::daemon::gdrive::HttpResponse resp;
+  if (!hc->request("GET", url, "", "", "", resp) || resp.status < 200 ||
+      resp.status >= 400 || resp.body.empty()) {
+    return url;
+  }
+  const std::string_view html(resp.body);
+  size_t pos = 0;
+  while (pos < html.size()) {
+    const size_t h = html.find("href=", pos);
+    if (h == std::string_view::npos)
+      break;
+    const size_t q = h + 5;
+    if (q >= html.size() || (html[q] != '"' && html[q] != '\'')) {
+      pos = q;
+      continue;
+    }
+    const char quote = html[q];
+    const size_t end = html.find(quote, q + 1);
+    if (end == std::string_view::npos)
+      break;
+    const std::string_view link = html.substr(q + 1, end - (q + 1));
+    if (link.starts_with("/d/") && link.size() > 3) {
+      return "https://vikingfile.com" + std::string(link);
+    }
+    if ((link.starts_with("http://") || link.starts_with("https://")) &&
+        link.find("vikingfile.com/d/") != std::string_view::npos) {
+      return std::string(link);
+    }
+    pos = end + 1;
+  }
+  return url;
+}
+
+std::string resolve_direct_download_url(const std::string &url) {
+  std::string rewritten;
+  if (rewrite_hoster_url(url, rewritten))
+    return rewritten;
+
+  std::string host;
+  std::string_view path;
+  if (!split_url(url, host, path))
+    return url;
+
+  auto *hc = max::daemon::gdrive::default_curl_http_client();
+  if (!hc)
+    return url;
+
+  if (host == "mediafire.com" && path.starts_with("/file/"))
+    return resolve_mediafire(url, hc);
+  if (host == "gofile.io")
+    return resolve_gofile(url, path, hc);
+  if (host == "akirabox.com")
+    return resolve_akirabox(url, hc);
+  if (host == "vikingfile.com")
+    return resolve_vikingfile(url, path, hc);
+
   return url;
 }
 

@@ -428,6 +428,11 @@ public:
                       curl_easy_setopt(wcurl, CURLOPT_TCP_NODELAY, 1L);
                       curl_easy_setopt(wcurl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
                       curl_easy_setopt(wcurl, CURLOPT_LOW_SPEED_TIME, 30L);
+                      if (const uint64_t cap = dlqueue_max_recv_speed_bps(); cap > 0) {
+                        const uint64_t per_worker = std::max<uint64_t>(16384u, cap / 4u);
+                        curl_easy_setopt(wcurl, CURLOPT_MAX_RECV_SPEED_LARGE,
+                                         static_cast<curl_off_t>(per_worker));
+                      }
                       curl_easy_setopt(
                           wcurl, CURLOPT_WRITEFUNCTION,
                           +[](void *ptr, size_t sz, size_t nmemb,
@@ -562,6 +567,10 @@ public:
     curl_easy_setopt(curl, CURLOPT_TCP_NODELAY, 1L);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 60L);
+    if (const uint64_t cap = dlqueue_max_recv_speed_bps(); cap > 0) {
+      curl_easy_setopt(curl, CURLOPT_MAX_RECV_SPEED_LARGE,
+                       static_cast<curl_off_t>(cap));
+    }
     if (existing > 0)
       curl_easy_setopt(curl, CURLOPT_RESUME_FROM_LARGE,
                        static_cast<curl_off_t>(existing));

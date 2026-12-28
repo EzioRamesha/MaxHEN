@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -69,6 +70,18 @@ void set_data_root(const std::string &data_root);
 
 /** Overrides config/token root and temp archive root independently. */
 void set_roots(const std::string &data_root, const std::string &tmp_root);
+
+/** Global download speed limit in bytes/sec for dlqueue (0 = unlimited). */
+inline std::atomic<uint64_t> &dlqueue_max_recv_speed_bps_ref() noexcept {
+  static std::atomic<uint64_t> bps{0};
+  return bps;
+}
+inline void set_dlqueue_max_recv_speed_bps(uint64_t bps) noexcept {
+  dlqueue_max_recv_speed_bps_ref().store(bps, std::memory_order_release);
+}
+inline uint64_t dlqueue_max_recv_speed_bps() noexcept {
+  return dlqueue_max_recv_speed_bps_ref().load(std::memory_order_acquire);
+}
 
 /** Runs one delta-sync pass against `store`, returning the number of uploaded saves. */
 int run_delta_sync_pass(const SaveDataStore &store);
