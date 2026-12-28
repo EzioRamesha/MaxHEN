@@ -749,7 +749,25 @@ PkgInstallResult PkgInstaller::install(const PkgInstallRequest &req) const {
   std::string cid = req.content_id;
   uint64_t size = req.pkg_size;
 
-  if (!is_http_uri(req.path)) {
+  if (is_http_uri(req.path)) {
+    const size_t qm = target.find('?');
+    const std::string_view path_part =
+        (qm == std::string::npos) ? std::string_view(target)
+                                  : std::string_view(target).substr(0, qm);
+    const bool has_pkg_ext =
+        path_part.size() >= 4 &&
+        (path_part.substr(path_part.size() - 4) == ".pkg" ||
+         path_part.substr(path_part.size() - 4) == ".PKG");
+    if (!has_pkg_ext && target.find("?.pkg") == std::string::npos &&
+        target.find("&.pkg") == std::string::npos) {
+      target += (qm == std::string::npos) ? "?.pkg" : "&.pkg";
+    }
+    if (cid.size() >= 16) {
+      const std::string tid = cid.substr(7, 9);
+      if (is_valid_title_id(tid))
+        res.title_id = tid;
+    }
+  } else {
     if (!is_safe_local_path(req.path)) {
       res.status = PkgInstallStatus::InvalidPath;
       res.message = "Unsafe package path";
@@ -778,10 +796,6 @@ PkgInstallResult PkgInstaller::install(const PkgInstallRequest &req) const {
       res.title_id = hdr.title_id;
       res.is_patch_or_dlc = hdr.is_patch_or_dlc;
     }
-  } else if (cid.size() >= 16) {
-    const std::string tid = cid.substr(7, 9);
-    if (is_valid_title_id(tid))
-      res.title_id = tid;
   }
 
   res.normalized_path = target;

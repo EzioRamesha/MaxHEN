@@ -17,6 +17,7 @@
 
 #include <max/ipc_client.hpp>
 #include <max/notify.h>
+#include <max/system_tmp.h>
 
 #include <arpa/inet.h>
 #include <cstdint>
@@ -25,6 +26,7 @@
 #include <map>
 #include <memory>
 #include <netinet/in.h>
+#include <pthread.h>
 #include <string>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -626,25 +628,34 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
             : join_path(join_path(target.root.shellui_path, target.rel_path),
                         entry.name);
     const std::string pkg_name = entry.name;
-    // Dispatch off the SceShellUI Mono UI thread so large PKG installs never
-    // block Circle/Back navigation.
-    std::thread([system_file, sh_file, pkg_name]() {
+    // Dispatch off the SceShellUI Mono UI thread with an explicit 256 KiB stack
+    // and a dedicated IPC_Client so we never race the UI singleton or overflow
+    // the default PS5 pthread stack.
+    struct PkgWorkerArgs {
+      std::string system_file;
+      std::string sh_file;
+      std::string pkg_name;
+    };
+    auto *args = new PkgWorkerArgs{system_file, sh_file, pkg_name};
+    auto worker = [](void *raw) -> void * {
+      std::unique_ptr<PkgWorkerArgs> w(static_cast<PkgWorkerArgs *>(raw));
       std::string detail;
+      IPC_Client client(MAX_SYSTEM_TMP_CRIT_SOCKET, false);
       const IPC_Ret ipc_rc =
-          IPC_Client::get_instance(false).install_pkg(system_file, false, &detail);
+          client.install_pkg(w->system_file, false, &detail);
       if (ipc_rc == IPC_Ret::NO_ERROR) {
-        if (!pkg_name.empty())
-          notify("notify.pkg.install_started_fmt", pkg_name.c_str());
+        if (!w->pkg_name.empty())
+          notify("notify.pkg.install_started_fmt", w->pkg_name.c_str());
         else
           notify("notify.pkg.install_started");
-        return;
+        return nullptr;
       }
       if (detail.rfind("already_installed:", 0) == 0) {
-        max_notify(1, "Already installed: %s", pkg_name.c_str());
-        return;
+        max_notify(1, "Already installed: %s", w->pkg_name.c_str());
+        return nullptr;
       }
       const PkgInstallerResult result =
-          install_pkg_file(system_file, sh_file, pkg_name);
+          install_pkg_file(w->system_file, w->sh_file, w->pkg_name);
       if (result.started) {
         if (!result.name.empty())
           notify("notify.pkg.install_started_fmt", result.name.c_str());
@@ -653,7 +664,21 @@ void handle_file_action(const DirTarget &target, const BrowserEntry &entry,
       } else {
         notify("notify.pkg.install_failed", result.error_code);
       }
-    }).detach();
+      return nullptr;
+    };
+    pthread_t th{};
+    pthread_attr_t attr{};
+    bool launched = false;
+    if (pthread_attr_init(&attr) == 0) {
+      (void)pthread_attr_setstacksize(&attr, 256u * 1024u);
+      (void)pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+      launched = (pthread_create(&th, &attr, +worker, args) == 0);
+      (void)pthread_attr_destroy(&attr);
+    }
+    if (!launched) {
+      delete args;
+      notify("notify.pkg.install_failed", -ENOMEM);
+    }
     return;
   }
 
