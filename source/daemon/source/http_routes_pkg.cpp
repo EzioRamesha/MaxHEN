@@ -142,6 +142,27 @@ void register_pkg_routes(HttpRouter &api, HttpRouter &stream) {
     handle_pkg_preview(fd, query_param(query, "path"));
     return;
   });
+  (void)api.register_route("GET", "/api/pkg/sdk_info", [](const HttpRequest &rq) {
+    const std::string file_path = query_param(rq.query, "path");
+    if (!is_safe_abs_path(file_path)) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    const max::daemon::PkgContainerInfo m =
+        max::daemon::inspect_pkg_container(file_path);
+    if (!m.valid) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Not a valid PKG\"}");
+      return;
+    }
+    std::string json = "{\"ok\":true";
+    json += ",\"title\":\"" + json_escape(m.title) + "\"";
+    json += ",\"title_id\":\"" + json_escape(m.title_id) + "\"";
+    json += ",\"version\":\"" + json_escape(m.version) + "\"";
+    json += ",\"sdk_version\":\"" + json_escape(m.sdk_version) + "\"";
+    json += ",\"required_fw\":\"" + json_escape(m.required_fw) + "\"";
+    json += "}";
+    send_json(rq.fd, 200, json);
+  });
   (void)api.register_route("GET", "/api/pkg/icon", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string_view path = rq.path;

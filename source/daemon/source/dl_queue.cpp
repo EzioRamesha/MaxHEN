@@ -1,4 +1,5 @@
 #include "dl_queue.hpp"
+#include "atomic_fs.hpp"
 #include "max_cjson.hpp"
 
 #include <algorithm>
@@ -231,17 +232,8 @@ void DlQueue::save_state_locked() const {
   cJSON_Delete(root);
   if (!printed)
     return;
-  const std::string tmp = hooks_.state_path + ".tmp";
-  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-  if (fd >= 0) {
-    const size_t len = std::strlen(printed);
-    const ssize_t w = ::write(fd, printed, len);
-    ::close(fd);
-    if (w == static_cast<ssize_t>(len))
-      (void)::rename(tmp.c_str(), hooks_.state_path.c_str());
-    else
-      (void)::unlink(tmp.c_str());
-  }
+  (void)max::daemon::atomic_write_file(hooks_.state_path, printed,
+                                       std::strlen(printed), 0666);
   cJSON_free(printed);
 }
 

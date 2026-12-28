@@ -1386,6 +1386,8 @@ void handle_pkg_preview(int fd, const std::string &file_path) {
   json += ",\"content_id\":\"" + json_escape(m.content_id) + "\"";
   json += ",\"category\":\"" + json_escape(m.category) + "\"";
   json += ",\"version\":\"" + json_escape(m.version) + "\"";
+  json += ",\"sdk_version\":\"" + json_escape(m.sdk_version) + "\"";
+  json += ",\"required_fw\":\"" + json_escape(m.required_fw) + "\"";
   json += ",\"size\":" + std::to_string(m.file_size);
   json += ",\"has_icon\":" + std::string(m.has_icon ? "true" : "false");
   json += ",\"entries\":[";

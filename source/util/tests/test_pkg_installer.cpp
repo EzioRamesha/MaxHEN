@@ -256,6 +256,7 @@ int test_rejects_truncated_pkg_and_addon_filename(void) {
   static constexpr const char kParamJson[] =
       "{\"titleId\":\"PPSA01234\",\"contentId\":\"UP0001-PPSA01234_00-TESTGAME00000001\","
       "\"contentVersion\":\"01.000.000\",\"applicationCategoryType\":\"gd\","
+      "\"sdkVersion\":\"05.00.00.00\",\"requiredSystemSoftwareVersion\":\"0x04500000\","
       "\"localizedParameters\":{\"en-US\":{\"titleName\":\"Test Game\"}}}";
   const auto pmeta = max::daemon::parse_param_json_bytes(
       reinterpret_cast<const uint8_t *>(kParamJson), sizeof(kParamJson) - 1);
@@ -263,6 +264,8 @@ int test_rejects_truncated_pkg_and_addon_filename(void) {
   TEST_ASSERT_STREQ("PPSA01234", pmeta.title_id.c_str());
   TEST_ASSERT_STREQ("Test Game", pmeta.title.c_str());
   TEST_ASSERT_STREQ("01.000.000", pmeta.version.c_str());
+  TEST_ASSERT_STREQ("05.00.00.00", pmeta.sdk_version.c_str());
+  TEST_ASSERT_STREQ("4.50", pmeta.required_fw.c_str());
 
   const std::string game_dir = root + "/PPSA01234";
   const std::string sce_dir = game_dir + "/sce_sys";

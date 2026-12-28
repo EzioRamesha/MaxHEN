@@ -26,6 +26,10 @@ public:
     out.sections.clear();
     out.sections.reserve(eboot->sections.size());
     for (const auto &sec : eboot->sections) {
+      // FW 14.00-14.42 NPT execute-only pages fault/reboot if read via copyout.
+      if (sec.kind == max::rtld::SectionKind::XoText) {
+        continue;
+      }
       out.sections.push_back(
           {sec.start, sec.length, sec.is_text(), sec.is_data()});
     }

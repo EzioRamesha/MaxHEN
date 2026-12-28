@@ -5,6 +5,8 @@
 #include "pkg_meta_reader.hpp"
 #include "max_cjson.hpp"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <mutex>
@@ -24,6 +26,15 @@ uint32_t rd_le32(const uint8_t *p) {
   return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
          (static_cast<uint32_t>(p[2]) << 16) |
          (static_cast<uint32_t>(p[3]) << 24);
+}
+
+std::string format_ps_fw_hex(uint32_t ver) {
+  if (ver == 0)
+    return "";
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "%x.%02x", (ver >> 24) & 0xFFu,
+                (ver >> 16) & 0xFFu);
+  return std::string(buf);
 }
 
 } // namespace
@@ -78,6 +89,19 @@ SfoMetadata parse_sfo_bytes(const uint8_t *data, size_t len) {
         meta.version = val;
       else if (key == "CATEGORY")
         meta.category = val;
+      else if (key == "PUBTOOLINFO") {
+        const size_t pos = val.find("sdk_ver=");
+        if (pos != std::string::npos) {
+          const uint32_t sv = static_cast<uint32_t>(
+              std::strtoul(val.c_str() + pos + 8, nullptr, 16));
+          meta.sdk_version = format_ps_fw_hex(sv);
+        }
+      }
+    } else if (fmt == 0x0404) { // uint32
+      const size_t vpos = static_cast<size_t>(data_table_off) + val_off;
+      if (vpos + 4 <= len && val_len >= 4 && key == "SYSTEM_VER") {
+        meta.required_fw = format_ps_fw_hex(rd_le32(data + vpos));
+      }
     }
   }
   meta.valid = true;
@@ -227,6 +251,14 @@ SfoMetadata parse_param_json_bytes(const uint8_t *data, size_t len) {
   if (meta.version.empty())
     meta.version = get_str("masterVersion");
   meta.category = get_str("applicationCategoryType");
+  meta.sdk_version = get_str("sdkVersion");
+  meta.required_fw = get_str("requiredSystemSoftwareVersion");
+  if (meta.required_fw.rfind("0x", 0) == 0 || meta.required_fw.rfind("0X", 0) == 0) {
+    const std::string formatted = format_ps_fw_hex(
+        static_cast<uint32_t>(std::strtoul(meta.required_fw.c_str(), nullptr, 16)));
+    if (!formatted.empty())
+      meta.required_fw = formatted;
+  }
   cJSON *loc = cJSON_GetObjectItemCaseSensitive(root.get(), "localizedParameters");
   if (loc && cJSON_IsObject(loc)) {
     cJSON *en = cJSON_GetObjectItemCaseSensitive(loc, "en-US");
@@ -252,6 +284,8 @@ SfoMetadata read_pkg_metadata_any(const std::string &pkg_path) {
   out.content_id = info.content_id;
   out.version = info.version;
   out.category = info.category;
+  out.sdk_version = info.sdk_version;
+  out.required_fw = info.required_fw;
   out.valid = !out.title.empty() || !out.title_id.empty() ||
               !out.content_id.empty();
   return out;
@@ -289,6 +323,8 @@ PkgContainerInfo inspect_pkg_container(const std::string &pkg_path) {
               info.content_id = meta.content_id;
             info.version = meta.version;
             info.category = meta.category;
+            info.sdk_version = meta.sdk_version;
+            info.required_fw = meta.required_fw;
           }
         }
       }

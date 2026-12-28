@@ -17,6 +17,8 @@ struct SfoMetadata {
   std::string content_id;
   std::string version;
   std::string category;
+  std::string sdk_version;
+  std::string required_fw;
   bool valid = false;
 };
 
@@ -40,6 +42,8 @@ struct PkgContainerInfo {
   std::string content_id;
   std::string version;
   std::string category;
+  std::string sdk_version;
+  std::string required_fw;
   bool has_icon = false;
   uint64_t icon_off = 0;
   uint64_t icon_size = 0;
