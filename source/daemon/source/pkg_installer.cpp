@@ -241,6 +241,14 @@ bool daemon_ps5_bgft_install(const Ps5BgftInstallReq &req) {
   if (!req.is_http && req.is_patch && s_primary_slot && !req.title_id.empty()) {
     (void)s_primary_slot(req.title_id.c_str(), &pex.slot);
   }
+  if (req.is_http && !s_reg_remote) {
+    LOG_WARN("[daemon-pkg] BGFT remote register export unavailable; skipping HTTP BGFT");
+    return false;
+  }
+  if (!req.is_http && !s_reg_local) {
+    LOG_WARN("[daemon-pkg] BGFT local register export unavailable");
+    return false;
+  }
   const bool auth_ok = shellcore_auth_acquire();
   int task_id = -1;
   int rc = req.is_http ? s_reg_remote(&pex.param, &task_id)
