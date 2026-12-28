@@ -1,9 +1,36 @@
 if(MAXHEN_PLATFORM STREQUAL "PS4")
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(_ps4_shellui_elf "${MAXHEN_OUT_BIN}/shellui.elf")
   set(_ps4_daemon_elf "${MAXHEN_OUT_BIN}/daemon.elf")
+  set(_ps4_shellui_lzma "${_ps4_shellui_elf}.lzma")
+  set(_ps4_daemon_lzma "${_ps4_daemon_elf}.lzma")
+  set(_ps4_lzma_c "${MAXHEN_THIRD_PARTY_DIR}/7zip_sdk/C/LzmaDec.c")
+  set_source_files_properties("${_ps4_lzma_c}" PROPERTIES
+    LANGUAGE C
+    COMPILE_OPTIONS "-Wno-unused-parameter;-Wno-sign-compare;-Wno-pedantic"
+  )
+
+  add_custom_command(
+    OUTPUT "${_ps4_shellui_lzma}"
+    COMMAND "${Python3_EXECUTABLE}" "${MAXHEN_ROOT}/scripts/pack_bootstrapper.py"
+      --input "${_ps4_shellui_elf}"
+    DEPENDS shellui "${_ps4_shellui_elf}"
+    COMMENT "LZMA-compressing PS4 shellui.elf"
+    VERBATIM
+  )
+  add_custom_command(
+    OUTPUT "${_ps4_daemon_lzma}"
+    COMMAND "${Python3_EXECUTABLE}" "${MAXHEN_ROOT}/scripts/pack_bootstrapper.py"
+      --input "${_ps4_daemon_elf}"
+    DEPENDS daemon "${_ps4_daemon_elf}"
+    COMMENT "LZMA-compressing PS4 daemon.elf"
+    VERBATIM
+  )
+
   add_executable(MaxHEN-PS4
     "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_bin_entry.S"
     "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_bootstrapper.cpp"
+    "${_ps4_lzma_c}"
   )
   max_configure_executable(MaxHEN-PS4
     C_STANDARD 11
@@ -18,11 +45,14 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
   )
   set_source_files_properties(
     "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_bootstrapper.cpp"
-    PROPERTIES OBJECT_DEPENDS "${_ps4_shellui_elf};${_ps4_daemon_elf}"
+    PROPERTIES OBJECT_DEPENDS "${_ps4_shellui_lzma};${_ps4_daemon_lzma}"
+  )
+  target_include_directories(MaxHEN-PS4 PRIVATE
+    "${MAXHEN_THIRD_PARTY_DIR}/7zip_sdk/C"
   )
   target_compile_definitions(MaxHEN-PS4 PRIVATE
-    MAXHEN_PS4_SHELLUI_ELF="${_ps4_shellui_elf}"
-    MAXHEN_PS4_DAEMON_ELF="${_ps4_daemon_elf}"
+    MAXHEN_PS4_SHELLUI_LZMA="${_ps4_shellui_lzma}"
+    MAXHEN_PS4_DAEMON_LZMA="${_ps4_daemon_lzma}"
   )
   target_link_libraries(MaxHEN-PS4 PRIVATE
     max_proc

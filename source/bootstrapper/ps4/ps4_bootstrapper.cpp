@@ -22,9 +22,11 @@
 
 #include "../../platform/ps4/ps4_fw_offsets.hpp"
 
+#include <LzmaDec.h>
 #include <arpa/inet.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <elf.h>
 #include <fcntl.h>
@@ -39,34 +41,34 @@
 
 __asm__(
     ".section .rodata\n"
-    ".global ps4_shellui_elf_start\n"
-    ".type ps4_shellui_elf_start, @object\n"
+    ".global ps4_shellui_lzma_start\n"
+    ".type ps4_shellui_lzma_start, @object\n"
     ".align 16\n"
-    "ps4_shellui_elf_start:\n"
-    ".incbin \"" MAXHEN_PS4_SHELLUI_ELF "\"\n"
-    "ps4_shellui_elf_end:\n"
-    ".global ps4_shellui_elf_size\n"
-    ".type ps4_shellui_elf_size, @object\n"
+    "ps4_shellui_lzma_start:\n"
+    ".incbin \"" MAXHEN_PS4_SHELLUI_LZMA "\"\n"
+    "ps4_shellui_lzma_end:\n"
+    ".global ps4_shellui_lzma_size\n"
+    ".type ps4_shellui_lzma_size, @object\n"
     ".align 4\n"
-    "ps4_shellui_elf_size:\n"
-    ".int ps4_shellui_elf_end - ps4_shellui_elf_start\n"
-    ".global ps4_daemon_elf_start\n"
-    ".type ps4_daemon_elf_start, @object\n"
+    "ps4_shellui_lzma_size:\n"
+    ".int ps4_shellui_lzma_end - ps4_shellui_lzma_start\n"
+    ".global ps4_daemon_lzma_start\n"
+    ".type ps4_daemon_lzma_start, @object\n"
     ".align 16\n"
-    "ps4_daemon_elf_start:\n"
-    ".incbin \"" MAXHEN_PS4_DAEMON_ELF "\"\n"
-    "ps4_daemon_elf_end:\n"
-    ".global ps4_daemon_elf_size\n"
-    ".type ps4_daemon_elf_size, @object\n"
+    "ps4_daemon_lzma_start:\n"
+    ".incbin \"" MAXHEN_PS4_DAEMON_LZMA "\"\n"
+    "ps4_daemon_lzma_end:\n"
+    ".global ps4_daemon_lzma_size\n"
+    ".type ps4_daemon_lzma_size, @object\n"
     ".align 4\n"
-    "ps4_daemon_elf_size:\n"
-    ".int ps4_daemon_elf_end - ps4_daemon_elf_start\n");
+    "ps4_daemon_lzma_size:\n"
+    ".int ps4_daemon_lzma_end - ps4_daemon_lzma_start\n");
 
 extern "C" {
-extern const uint8_t ps4_shellui_elf_start[];
-extern const int ps4_shellui_elf_size;
-extern const uint8_t ps4_daemon_elf_start[];
-extern const int ps4_daemon_elf_size;
+extern const uint8_t ps4_shellui_lzma_start[];
+extern const int ps4_shellui_lzma_size;
+extern const uint8_t ps4_daemon_lzma_start[];
+extern const int ps4_daemon_lzma_size;
 }
 
 namespace {
@@ -217,12 +219,30 @@ bool stage_blob(const char *path, const uint8_t *data, int sz) {
   return true;
 }
 
-bool stage_shellui_elf() {
-  return stage_blob(kStageShellui, ps4_shellui_elf_start, ps4_shellui_elf_size);
-}
+void *lzma_alloc_fn(ISzAllocPtr, size_t size) { return std::malloc(size); }
+void lzma_free_fn(ISzAllocPtr, void *address) { std::free(address); }
 
-bool stage_daemon_elf() {
-  return stage_blob(kStageDaemon, ps4_daemon_elf_start, ps4_daemon_elf_size);
+bool decompress_lzma_blob(const uint8_t *src, int src_size_in,
+                          std::vector<uint8_t> &out) {
+  if (!src || src_size_in <= 13)
+    return false;
+  uint64_t uncomp_sz = 0;
+  for (int i = 0; i < 8; ++i)
+    uncomp_sz |= static_cast<uint64_t>(src[5 + i]) << (i * 8);
+  if (uncomp_sz == 0 || uncomp_sz > 64ULL * 1024 * 1024)
+    return false;
+  out.resize(static_cast<size_t>(uncomp_sz));
+  SizeT dest_len = out.size();
+  SizeT src_len = static_cast<SizeT>(src_size_in - 13);
+  ELzmaStatus status = LZMA_STATUS_NOT_SPECIFIED;
+  ISzAlloc alloc{lzma_alloc_fn, lzma_free_fn};
+  const SRes rc = LzmaDecode(out.data(), &dest_len, src + 13, &src_len, src, 5,
+                             LZMA_FINISH_END, &status, &alloc);
+  if (rc != SZ_OK || dest_len != out.size()) {
+    out.clear();
+    return false;
+  }
+  return true;
 }
 
 pid_t find_shellui_pid() {
@@ -500,15 +520,27 @@ int main(void) {
   LOG_INFO("[MaxHEN-PS4] Starting %s %s on FW 0x%04x (%s) — Made by Ezio/Ramesh",
            MAX_CONSOLE_NAME, MAXHEN_VERSION, fw, fw_label);
 
-  if (!stage_shellui_elf() || !stage_daemon_elf()) {
+  std::vector<uint8_t> shellui_elf;
+  std::vector<uint8_t> daemon_elf;
+  if (!decompress_lzma_blob(ps4_shellui_lzma_start, ps4_shellui_lzma_size,
+                            shellui_elf) ||
+      !decompress_lzma_blob(ps4_daemon_lzma_start, ps4_daemon_lzma_size,
+                            daemon_elf)) {
+    LOG_ERROR("[MaxHEN-PS4] failed to decompress embedded PS4 binaries");
+    return 1;
+  }
+
+  if (!stage_blob(kStageShellui, shellui_elf.data(),
+                  static_cast<int>(shellui_elf.size())) ||
+      !stage_blob(kStageDaemon, daemon_elf.data(),
+                  static_cast<int>(daemon_elf.size()))) {
     LOG_ERROR("[MaxHEN-PS4] failed to stage PS4 binaries");
     return 1;
   }
-  LOG_INFO("[MaxHEN-PS4] Staged shellui.elf (%d B) + daemon.elf (%d B)",
-           ps4_shellui_elf_size, ps4_daemon_elf_size);
+  LOG_INFO("[MaxHEN-PS4] Staged shellui.elf (%zu B) + daemon.elf (%zu B)",
+           shellui_elf.size(), daemon_elf.size());
 
-  if (elfldr_remote_send_bytes_to(9021, ps4_daemon_elf_start,
-                                  static_cast<size_t>(ps4_daemon_elf_size))) {
+  if (elfldr_remote_send_bytes_to(9021, daemon_elf.data(), daemon_elf.size())) {
     LOG_INFO("[MaxHEN-PS4] Launched daemon.elf (WebUI :9080, FTP, PKG, Fan, Music)");
     bool daemon_ready = false;
     for (int i = 0; i < 30; ++i) {
@@ -547,8 +579,7 @@ int main(void) {
 
   LOG_INFO("[MaxHEN-PS4] Injecting shellui.elf into SceShellUI pid=%d",
            static_cast<int>(ui_pid));
-  if (!inject_elf_into_shellui(ui_pid, ps4_shellui_elf_start,
-                               static_cast<size_t>(ps4_shellui_elf_size))) {
+  if (!inject_elf_into_shellui(ui_pid, shellui_elf.data(), shellui_elf.size())) {
     LOG_ERROR("[MaxHEN-PS4] Injection failed for pid=%d",
               static_cast<int>(ui_pid));
     return 1;
