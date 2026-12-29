@@ -164,9 +164,15 @@ void tune_socket(int s) {
 #ifdef SO_NOSIGPIPE
   (void)setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes));
 #endif
-  int buf_sz = static_cast<int>(kIoBufBytes);
-  (void)setsockopt(s, SOL_SOCKET, SO_RCVBUF, &buf_sz, sizeof(buf_sz));
-  (void)setsockopt(s, SOL_SOCKET, SO_SNDBUF, &buf_sz, sizeof(buf_sz));
+  // Conditional SO_RCVBUF bump only (never downgrade inherited/auto-tuned window);
+  // SO_SNDBUF is intentionally omitted so FreeBSD SB_AUTOSIZE stays active.
+  int cur_rcv = 0;
+  socklen_t rcv_len = sizeof(cur_rcv);
+  const int target_rcv = static_cast<int>(kIoBufBytes);
+  if (getsockopt(s, SOL_SOCKET, SO_RCVBUF, &cur_rcv, &rcv_len) != 0 ||
+      cur_rcv < target_rcv) {
+    (void)setsockopt(s, SOL_SOCKET, SO_RCVBUF, &target_rcv, sizeof(target_rcv));
+  }
   struct timeval tv {};
   tv.tv_sec = 30;
   tv.tv_usec = 0;
@@ -2058,6 +2064,9 @@ bool start() noexcept {
     return false;
   int yes = 1;
   (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+  // Pre-listen SO_RCVBUF so FreeBSD negotiates full TCP Window Scale in SYN-ACK.
+  const int listen_rcv = static_cast<int>(kIoBufBytes);
+  (void)setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &listen_rcv, sizeof(listen_rcv));
 
   struct sockaddr_in addr {};
   addr.sin_family = AF_INET;
