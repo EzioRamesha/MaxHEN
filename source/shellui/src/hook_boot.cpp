@@ -181,6 +181,13 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
     if (!shellui_hooks_are_ready())
       return orig ? orig(uri, opt, titleIdForBootAction) : false;
 
+    const std::string original_uri = Mono_to_String(uri);
+    const auto fu_pre = max::shellui::folders::handle_folder_uri(original_uri);
+    if (fu_pre == max::shellui::folders::FolderUri::OpenRename ||
+        fu_pre == max::shellui::folders::FolderUri::Done) {
+      return true;
+    }
+
     MonoDomain *dom = (mono_domain_get && mono_domain_get()) ? mono_domain_get() : Root_Domain;
     if(handle_uri_boot_common(uri, opt, titleIdForBootAction)) {
       MonoString *target = dom ? mono_string_new(dom, shellui_debug_settings_toolbox_uri()) : uri;
@@ -188,7 +195,6 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
     }
 
     // On 11.6+, appdb Debug Settings and other deeplinks must avoid the RN screen.
-    const std::string original_uri = Mono_to_String(uri);
     const std::string rewritten = shellui_rewrite_debug_settings_route(original_uri);
     if (rewritten != original_uri) {
       LOG_DEBUG("Boot: rewrite debug_settings → old: %s", rewritten.c_str());
@@ -206,6 +212,11 @@ bool handle_uri_boot_common(MonoString* uri, int opt, MonoString* titleIdForBoot
 
     const std::string original_uri = Mono_to_String(uri);
     LOG_DEBUG("uri_boot_hook_2: %s, opt: %i", original_uri.c_str(), opt);
+    const auto fu_pre = max::shellui::folders::handle_folder_uri(original_uri);
+    if (fu_pre == max::shellui::folders::FolderUri::OpenRename ||
+        fu_pre == max::shellui::folders::FolderUri::Done) {
+      return true;
+    }
 
     MonoDomain *dom = (mono_domain_get && mono_domain_get()) ? mono_domain_get() : Root_Domain;
     if(handle_uri_boot_common(uri, opt, nullptr)) {

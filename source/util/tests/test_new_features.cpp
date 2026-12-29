@@ -5,6 +5,7 @@
 #include "daemon_audiopass.hpp"
 #include "daemon_compressor.hpp"
 #include "daemon_crashsym.hpp"
+#include "daemon_folders.hpp"
 #include "daemon_netmount.hpp"
 #include "daemon_smb.hpp"
 #include "daemon_tabshifter.hpp"
@@ -129,6 +130,21 @@ int test_netmount_host(void) {
   return 0;
 }
 
+int test_folders_crud_host(void) {
+  const std::string fp = "/tmp/maxhen_folders_test.json";
+  ::unlink(fp.c_str());
+  std::string err;
+  TEST_ASSERT_TRUE(folders::create_folder("Action", {"PPSA01234", "CUSA00001"}, err, fp));
+  TEST_ASSERT_TRUE(folders::rename_folder("Action", "Favorites", err, fp));
+  auto list = folders::list_folders(fp);
+  TEST_ASSERT_EQ_INT(1, static_cast<int>(list.size()));
+  TEST_ASSERT_STREQ("Favorites", list[0].name.c_str());
+  TEST_ASSERT_TRUE(folders::delete_folder("Favorites", err, fp));
+  TEST_ASSERT_EQ_INT(0, static_cast<int>(folders::list_folders(fp).size()));
+  ::unlink(fp.c_str());
+  return 0;
+}
+
 } // namespace
 
 extern "C" int test_new_features_suite(void) {
@@ -143,6 +159,7 @@ extern "C" int test_new_features_suite(void) {
       {"crashsym_resolver", test_crashsym_resolver},
       {"audiopass_and_audiobridge_host", test_audiopass_and_audiobridge_host},
       {"netmount_host", test_netmount_host},
+      {"folders_crud_host", test_folders_crud_host},
   };
   for (const auto &c : cases) {
     if (c.fn() != 0) {

@@ -40,7 +40,7 @@ constexpr size_t kMaxTitles = 64;
 constexpr size_t kMaxNameBytes = 32;
 constexpr auto kOptionsWindow = std::chrono::seconds(3);
 constexpr auto kMenuBuildWindow = std::chrono::seconds(1);
-constexpr auto kRenameWindow = std::chrono::seconds(60);
+constexpr auto kRenameWindow = std::chrono::seconds(300);
 constexpr auto kSyncWindow = std::chrono::seconds(5);
 constexpr auto kPickWindow = std::chrono::minutes(5);
 constexpr int kPageCloseFrames = 30;
@@ -1009,6 +1009,17 @@ std::string home_folders_data(unsigned *version) {
 std::string home_folders_update(unsigned instance, unsigned seen,
                                 unsigned *version) {
   std::lock_guard<std::mutex> guard(folders_lock);
+  static time_t last_file_mtime = 0;
+  static off_t last_file_size = -1;
+  struct stat fst {};
+  if (::stat(kFoldersFile, &fst) == 0) {
+    if (last_file_size >= 0 &&
+        (fst.st_mtime != last_file_mtime || fst.st_size != last_file_size)) {
+      ++folders_version;
+    }
+    last_file_mtime = fst.st_mtime;
+    last_file_size = fst.st_size;
+  }
   *version = folders_version;
   std::string running;
   bool media = false;

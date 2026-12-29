@@ -770,6 +770,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     <button class="tab" data-tab="compressor">Compressor</button>
     <button class="tab" data-tab="crashsym">Crash Symbolicator</button>
     <button class="tab" data-tab="audiopass">HDMI Passthrough</button>
+    <button class="tab" data-tab="folders">Home Folders</button>
   </nav>
 
   <main id="mainContent" class="studio-main">
@@ -2323,6 +2324,23 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       </div>
     </div>
   </div>
+  <div id="tab-folders" class="grid two hidden">
+    <div class="card">
+      <h2>📁 Create Home Screen Folder</h2>
+      <div class="sub">Create, rename, and organize PS5 Home Screen folders from WebUI (auto-syncs live).</div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+        <input id="hfNewName" placeholder="Folder name (e.g. Action Games)" style="flex:1;min-width:160px">
+        <button class="btn" onclick="hfCreate()">+ Create Folder</button>
+      </div>
+      <div class="sub" style="margin-top:10px">Select games to include (or paste comma-separated Title IDs):</div>
+      <input id="hfCustomTids" placeholder="e.g. PPSA01234, CUSA00001" style="width:100%;margin-top:6px">
+      <div id="hfPickGames" class="list" style="margin-top:8px;max-height:260px;overflow:auto"></div>
+    </div>
+    <div class="card">
+      <h2>🗂️ Manage Folders</h2>
+      <div id="hfFoldersList" class="list" style="margin-top:10px;max-height:420px;overflow:auto"></div>
+    </div>
+  </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="imgModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.88);display:grid;place-items:center;z-index:80;padding:18px" onclick="if(event.target===this)closeMediaModal()">
   <div class="card" style="max-width:92vw;max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:12px">
@@ -2735,7 +2753,7 @@ $("screenRateSel").onchange=()=>{
 };
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
-  ["pkg","pkgmaker","fm","bridge","games","saves","media","music","cheats","tools","logs","cooling","cfg","ui","screen","browser","netmount","smb","audiobridge","tabshifter","compressor","crashsym","audiopass"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
+  ["pkg","pkgmaker","fm","bridge","games","saves","media","music","cheats","tools","logs","cooling","cfg","ui","screen","browser","netmount","smb","audiobridge","tabshifter","compressor","crashsym","audiopass","folders"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
   if(btn.dataset.tab==="pkgmaker")renderPbDriveBtns();
   if(btn.dataset.tab==="cooling"){refreshCoolingTelemetry();renderCoolingCurveSvg();updateCoolingCards();}
   if(btn.dataset.tab==="screen"){screenLoad();loadUsbcDpStatus();}
@@ -2759,6 +2777,7 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   if(btn.dataset.tab==="compressor")cmpScan();
   if(btn.dataset.tab==="crashsym")csLoad();
   if(btn.dataset.tab==="audiopass")apLoad();
+  if(btn.dataset.tab==="folders")hfLoad();
 });
 document.querySelectorAll(".theme-card[data-t]").forEach(s=>s.onclick=()=>{const t=s.dataset.t;localStorage.setItem("oh_theme",t);applyPrefs();});
 $("densitySel").onchange=()=>{localStorage.setItem("oh_density",$("densitySel").value);applyPrefs();};
@@ -6424,7 +6443,8 @@ function cmdRender(){
     {n:"🗂️ Go to Tab Shifter",fn:()=>document.querySelector('.tab[data-tab="tabshifter"]').click()},
     {n:"🗜️ Go to Game Compressor",fn:()=>document.querySelector('.tab[data-tab="compressor"]').click()},
     {n:"🩺 Go to Crash Symbolicator",fn:()=>document.querySelector('.tab[data-tab="crashsym"]').click()},
-    {n:"🔊 Go to HDMI Passthrough",fn:()=>document.querySelector('.tab[data-tab="audiopass"]').click()}
+    {n:"🔊 Go to HDMI Passthrough",fn:()=>document.querySelector('.tab[data-tab="audiopass"]').click()},
+    {n:"📁 Go to Home Folders",fn:()=>document.querySelector('.tab[data-tab="folders"]').click()}
   ];
   for(const c of cmds.filter(x=>!q||x.n.toLowerCase().includes(q))){
     const el=document.createElement("div");el.className="item";el.style.cursor="pointer";
@@ -8134,6 +8154,52 @@ async function apSet(mode){
   toast(d.ok?"HDMI mode updated":(d.error||"Failed"),!d.ok);apLoad();
 }
 async function apReset(){await api("/api/audiopass/reset",{method:"POST"});apLoad();}
+
+async function hfLoad(){
+  const [fd,gd]=await Promise.all([api("/api/folders/list"),api("/api/games/list").catch(()=>({games:[]}))]);
+  const pg=$("hfPickGames");pg.innerHTML="";
+  for(const g of (gd.games||[])){
+    const tid=g.tid||g.title_id||"";
+    if(!tid)continue;
+    const lbl=document.createElement("label");lbl.className="item";lbl.style.cursor="pointer";
+    lbl.innerHTML=`<span><input type="checkbox" class="hf-chk" value="${escHtml(tid)}"> <b>${escHtml(g.name||tid)}</b> <span class="sub">(${escHtml(tid)})</span></span>`;
+    pg.appendChild(lbl);
+  }
+  const fl=$("hfFoldersList");fl.innerHTML="";
+  const arr=fd.folders||[];
+  if(!arr.length){fl.innerHTML='<div class="sub">No Home Screen folders yet</div>';return;}
+  for(const f of arr){
+    const row=document.createElement("div");row.className="item";row.style.flexDirection="column";row.style.alignItems="stretch";row.style.gap="6px";
+    const tids=(f.titles||[]).join(", ");
+    row.innerHTML=`<div class="row" style="justify-content:space-between"><div><div class="name">📁 ${escHtml(f.name)}</div><div class="sub">${(f.titles||[]).length} games: ${escHtml(tids)}</div></div><div class="row"><button class="btn sec" onclick="hfRename('${escHtml(f.name)}')">Rename</button><button class="btn sec" onclick="hfEditTitles('${escHtml(f.name)}','${escHtml(tids)}')">Edit Games</button><button class="btn danger" onclick="hfDelete('${escHtml(f.name)}')">✕</button></div></div>`;
+    fl.appendChild(row);
+  }
+}
+async function hfCreate(){
+  const name=$("hfNewName").value.trim();
+  const checked=[...document.querySelectorAll(".hf-chk:checked")].map(x=>x.value);
+  const manual=($("hfCustomTids").value||"").split(",").map(s=>s.trim()).filter(Boolean);
+  const titles=[...new Set([...checked,...manual])].join(",");
+  const d=await api("/api/folders/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,titles})});
+  toast(d.ok?"Folder created":(d.error||"Failed"),!d.ok);
+  if(d.ok){$("hfNewName").value="";$("hfCustomTids").value="";hfLoad();}
+}
+async function hfRename(old_name){
+  const new_name=prompt("New name for folder:",old_name);
+  if(!new_name||new_name.trim()===old_name)return;
+  const d=await api("/api/folders/rename",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({old_name,new_name:new_name.trim()})});
+  toast(d.ok?"Folder renamed":(d.error||"Failed"),!d.ok);hfLoad();
+}
+async function hfEditTitles(name,curTids){
+  const next=prompt("Comma-separated Title IDs in "+name+":",curTids);
+  if(next===null)return;
+  const d=await api("/api/folders/set_titles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,titles:next})});
+  toast(d.ok?"Folder games updated":(d.error||"Failed"),!d.ok);hfLoad();
+}
+async function hfDelete(name){
+  const d=await api("/api/folders/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name})});
+  toast(d.ok?"Folder deleted":(d.error||"Failed"),!d.ok);hfLoad();
+}
 </script>
 <div id="fmCtxMenu" class="fm-ctx hidden"></div>
 <div id="deskTip" class="desk-tip hidden" role="tooltip"></div>

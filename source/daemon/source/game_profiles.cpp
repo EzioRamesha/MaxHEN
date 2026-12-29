@@ -24,6 +24,7 @@
 #include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <unistd.h>
 
 namespace max::daemon::game_profiles {
 namespace {
@@ -342,6 +343,24 @@ std::string get_save_vault_json() {
       while ((tde = ::readdir(td)) != nullptr) {
         if (tde->d_name[0] == '.') continue;
         const std::string tid = tde->d_name;
+        // Reclaim stale .stage.<pid>.<seq> / .old.<pid>.<seq> / .bak.<pid>.<seq>
+        // directories left behind by interrupted/crashed syncs from dead PIDs.
+        if (!SaveDataStore::is_valid_title_id(tid)) {
+          const size_t pos = tid.find(".stage.");
+          const size_t pos2 = tid.find(".old.");
+          const size_t pos3 = tid.find(".bak.");
+          const size_t marker = (pos != std::string::npos) ? pos + 7
+                              : (pos2 != std::string::npos) ? pos2 + 5
+                              : (pos3 != std::string::npos) ? pos3 + 5
+                                                            : std::string::npos;
+          if (marker != std::string::npos) {
+            const long long owner_pid = std::strtoll(tid.c_str() + marker, nullptr, 10);
+            if (owner_pid > 0 && owner_pid != static_cast<long long>(::getpid())) {
+              (void)SaveDataStore::rmtree((upath + "/" + tid).c_str());
+            }
+          }
+          continue;
+        }
         const std::string vsd_ps5 = upath + "/" + tid + "/savedata_prospero";
         const std::string vsd_ps4 = upath + "/" + tid + "/savedata";
         const std::string &vsd =

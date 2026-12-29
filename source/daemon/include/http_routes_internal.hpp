@@ -90,5 +90,6 @@ void register_tabshifter_routes(http::HttpRouter &api);
 void register_compressor_routes(http::HttpRouter &api);
 void register_crashsym_routes(http::HttpRouter &api);
 void register_audiopass_routes(http::HttpRouter &api);
+void register_folders_routes(http::HttpRouter &api);
 
 } // namespace max::daemon::remote_pkg_http::detail

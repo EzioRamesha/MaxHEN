@@ -1863,6 +1863,7 @@ const RouterBundle &routers() {
     register_compressor_routes(b.api);
     register_crashsym_routes(b.api);
     register_audiopass_routes(b.api);
+    register_folders_routes(b.api);
     return b;
   }();
   return bundle;
