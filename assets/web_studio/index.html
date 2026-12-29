@@ -4081,7 +4081,8 @@ for(const p of [0,1]){
       $("fmTaskCard").classList.remove("hidden");
       $("fmTaskInstallBtn").classList.add("hidden");
       bgTransferStart();
-      const CHUNK=64*1024*1024;
+      const CHUNK=16*1024*1024;
+      const PARALLEL=3;
       const totalBytes=list.reduce((s,f)=>s+(f.size||0),0);
       let doneBytes=0;
       const batchT0=Date.now();
@@ -4089,59 +4090,64 @@ for(const p of [0,1]){
         const f=list[idx];
         const rel=f.webkitRelativePath||f.name;
         if(f.size>CHUNK){
-          let off=0;
-          try{
-            const sr=await fetch("/api/fs/stat_size?dir="+encodeURIComponent(targetDir)+"&rel="+encodeURIComponent(rel));
-            const sd=await sr.json();
-            if(sd.ok&&sd.size>0&&sd.size<f.size)off=sd.size;
-          }catch{}
-          let failed=false;
-          while(off<f.size){
-            const end=Math.min(f.size,off+CHUNK);
-            const blob=f.slice(off,end);
-            let ok=false,errMsg="",fatal=false;
-            for(let att=0;att<3&&!ok&&!fatal;att++){
-              const res=await new Promise((resolve)=>{
-                const xhr=new XMLHttpRequest();fmActiveXhr=xhr;
-                xhr.open("POST","/api/fs/upload_chunk?dir="+encodeURIComponent(targetDir)+"&rel="+encodeURIComponent(rel)+"&offset="+off+"&total="+f.size);
-                xhr.upload.onprogress=e=>{
-                  if(!e.lengthComputable)return;
-                  const curTotal=doneBytes+off+e.loaded;
-                  const elapsed=Math.max(.1,(Date.now()-batchT0)/1000);
-                  const bps=curTotal/elapsed;
-                  const eta=bps>0?Math.max(0,Math.round((totalBytes-curTotal)/bps)):0;
-                  const pct=totalBytes>0?Math.min(100,curTotal*100/totalBytes).toFixed(1):"100.0";
-                  $("fmTaskTitle").textContent="UPLOAD ("+(idx+1)+"/"+list.length+")";
-                  $("fmTaskBar").style.width=pct+"%";
-                  $("fmTaskStat").textContent=`${pct}% • ${fmtBytes(curTotal)} / ${fmtBytes(totalBytes)} • ${fmtBytes(bps)}/s • ETA ${eta}s • ${rel}`;
-                };
-                xhr.onload=()=>{
-                  fmActiveXhr=null;
-                  try{
-                    const d=JSON.parse(xhr.responseText||"{}");
-                    if(xhr.status===400||xhr.status===507)resolve({ok:false,fatal:true,msg:d.message||"Insufficient space"});
-                    else resolve({ok:!!d.ok,fatal:false,msg:d.message||"Chunk failed"});
-                  }catch{resolve({ok:false,fatal:false,msg:"Invalid response"});}
-                };
-                xhr.onerror=()=>{fmActiveXhr=null;resolve({ok:false,fatal:false,msg:"Connection lost"});};
-                xhr.onabort=()=>{fmActiveXhr=null;resolve({ok:false,fatal:true,msg:"Cancelled"});};
-                xhr.send(blob);
-              });
-              ok=res.ok;fatal=res.fatal;errMsg=res.msg;
-              if(!ok&&!fatal&&att<2)await new Promise(r=>setTimeout(r,800));
-            }
-            if(!ok){toast(errMsg||"Upload failed");failed=true;break;}
-            off=end;
-            const curTotal=doneBytes+off;
+          const ir=await fetch("/api/fs/upload_init?dir="+encodeURIComponent(targetDir)+"&rel="+encodeURIComponent(rel)+"&total="+f.size,{method:"POST"});
+          const id=await ir.json();
+          if(!id.ok){toast(id.message||"Upload init failed");break;}
+          const chunks=[];
+          for(let off=0;off<f.size;off+=CHUNK)chunks.push({off,end:Math.min(f.size,off+CHUNK)});
+          const inFlight=new Array(chunks.length).fill(0);
+          let nextIdx=0,failed=false,fatalMsg="";
+          const updateProg=()=>{
+            const activeBytes=inFlight.reduce((a,b)=>a+b,0);
+            const curTotal=doneBytes+activeBytes;
             const elapsed=Math.max(.1,(Date.now()-batchT0)/1000);
             const bps=curTotal/elapsed;
             const eta=bps>0?Math.max(0,Math.round((totalBytes-curTotal)/bps)):0;
-            const pct=totalBytes>0?(curTotal*100/totalBytes).toFixed(1):"100.0";
-            $("fmTaskTitle").textContent="UPLOAD ("+(idx+1)+"/"+list.length+")";
+            const pct=totalBytes>0?Math.min(100,curTotal*100/totalBytes).toFixed(1):"100.0";
+            $("fmTaskTitle").textContent=`UPLOAD (${idx+1}/${list.length} • ${PARALLEL}x)`;
             $("fmTaskBar").style.width=pct+"%";
             $("fmTaskStat").textContent=`${pct}% • ${fmtBytes(curTotal)} / ${fmtBytes(totalBytes)} • ${fmtBytes(bps)}/s • ETA ${eta}s • ${rel}`;
-          }
-          if(failed)break;
+          };
+          const worker=async()=>{
+            while(!failed){
+              const ci=nextIdx++;
+              if(ci>=chunks.length)return;
+              const {off,end}=chunks[ci];
+              const blob=f.slice(off,end);
+              let ok=false,errMsg="",fatal=false;
+              for(let att=0;att<3&&!ok&&!fatal;att++){
+                const res=await new Promise((resolve)=>{
+                  const xhr=new XMLHttpRequest();
+                  xhr.open("POST","/api/fs/upload_chunk?dir="+encodeURIComponent(targetDir)+"&rel="+encodeURIComponent(rel)+"&offset="+off+"&total="+f.size+"&no_trunc=1&no_fin=1");
+                  xhr.upload.onprogress=e=>{
+                    if(!e.lengthComputable)return;
+                    inFlight[ci]=e.loaded;
+                    updateProg();
+                  };
+                  xhr.onload=()=>{
+                    try{
+                      const d=JSON.parse(xhr.responseText||"{}");
+                      if(xhr.status===400||xhr.status===507)resolve({ok:false,fatal:true,msg:d.message||"Insufficient space"});
+                      else resolve({ok:!!d.ok,fatal:false,msg:d.message||"Chunk failed"});
+                    }catch{resolve({ok:false,fatal:false,msg:"Invalid response"});}
+                  };
+                  xhr.onerror=()=>resolve({ok:false,fatal:false,msg:"Connection lost"});
+                  xhr.onabort=()=>resolve({ok:false,fatal:true,msg:"Cancelled"});
+                  xhr.send(blob);
+                });
+                ok=res.ok;fatal=res.fatal;errMsg=res.msg;
+                if(!ok&&!fatal&&att<2)await new Promise(r=>setTimeout(r,800));
+              }
+              if(!ok){failed=true;fatalMsg=errMsg||"Upload failed";return;}
+              inFlight[ci]=end-off;
+              updateProg();
+            }
+          };
+          await Promise.all(Array.from({length:Math.min(PARALLEL,chunks.length)},()=>worker()));
+          if(failed){toast(fatalMsg||"Upload failed");break;}
+          const fr=await fetch("/api/fs/upload_finish?dir="+encodeURIComponent(targetDir)+"&rel="+encodeURIComponent(rel)+"&total="+f.size,{method:"POST"});
+          const fd=await fr.json();
+          if(!fd.ok){toast(fd.message||"Finalize failed");break;}
           doneBytes+=f.size;
           continue;
         }

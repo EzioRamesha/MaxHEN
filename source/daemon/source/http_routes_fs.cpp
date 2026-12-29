@@ -232,6 +232,69 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     send_json(fd, 200, json);
     return;
   });
+  (void)api.register_route("POST", "/api/fs/upload_init", [](const HttpRequest &rq) {
+    std::string dir = query_param(rq.query, "dir");
+    const std::string rel = query_param(rq.query, "rel");
+    while (dir.size() > 1 && dir.back() == '/')
+      dir.pop_back();
+    if (!is_safe_abs_path(dir) || rel.empty() ||
+        rel.find("..") != std::string::npos || rel.front() == '/') {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    const uint64_t total =
+        std::strtoull(query_param(rq.query, "total").c_str(), nullptr, 10);
+    if (total > 0) {
+      struct statvfs sv {};
+      if (::statvfs(dir.c_str(), &sv) == 0) {
+        const uint64_t avail =
+            static_cast<uint64_t>(sv.f_bavail) * static_cast<uint64_t>(sv.f_frsize);
+        if (avail < total) {
+          send_json(rq.fd, 507,
+                    "{\"ok\":false,\"message\":\"Insufficient storage space on target drive\"}");
+          return;
+        }
+      }
+    }
+    const std::string dest = (dir == "/" ? "/" : dir + "/") + rel;
+    const std::string part = dest + ".part";
+    for (size_t i = dir.size() + 1; i < dest.size(); ++i) {
+      if (dest[i] == '/')
+        (void)::mkdir(dest.substr(0, i).c_str(), 0777);
+    }
+    const int ufd = ::open(part.c_str(), O_RDWR | O_CREAT | O_TRUNC, 0666);
+    if (ufd < 0) {
+      send_json(rq.fd, 500, "{\"ok\":false,\"message\":\"Failed to open staging file\"}");
+      return;
+    }
+    ::close(ufd);
+    send_json(rq.fd, 200, "{\"ok\":true}");
+  });
+
+  (void)api.register_route("POST", "/api/fs/upload_finish", [](const HttpRequest &rq) {
+    std::string dir = query_param(rq.query, "dir");
+    const std::string rel = query_param(rq.query, "rel");
+    while (dir.size() > 1 && dir.back() == '/')
+      dir.pop_back();
+    if (!is_safe_abs_path(dir) || rel.empty() ||
+        rel.find("..") != std::string::npos || rel.front() == '/') {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"Invalid path\"}");
+      return;
+    }
+    const std::string dest = (dir == "/" ? "/" : dir + "/") + rel;
+    const std::string part = dest + ".part";
+    const int ufd = ::open(part.c_str(), O_RDONLY);
+    if (ufd >= 0) {
+      (void)::fsync(ufd);
+      ::close(ufd);
+    }
+    if (::rename(part.c_str(), dest.c_str()) != 0) {
+      send_json(rq.fd, 500, "{\"ok\":false,\"message\":\"Finalize upload rename failed\"}");
+      return;
+    }
+    send_json(rq.fd, 200, "{\"ok\":true}");
+  });
+
   (void)stream.register_route("POST", "/api/fs/upload_chunk", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string_view path = rq.path;
@@ -275,7 +338,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Failed to open staging file\"}");
       return;
     }
-    if (offset == 0 && ::ftruncate(ufd, 0) != 0) {
+    const bool no_trunc = (query_param(query, "no_trunc") == "1");
+    if (offset == 0 && !no_trunc && ::ftruncate(ufd, 0) != 0) {
       ::close(ufd);
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Truncate failed\"}");
       return;
@@ -316,7 +380,8 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
       send_json(fd, 500, "{\"ok\":false,\"message\":\"Chunk stream failed\"}");
       return;
     }
-    const bool is_final_chunk = (total > 0 && offset + got >= total);
+    const bool no_fin = (query_param(query, "no_fin") == "1");
+    const bool is_final_chunk = (!no_fin && total > 0 && offset + got >= total);
     if (is_final_chunk)
       (void)::fsync(ufd);
     if (::close(ufd) != 0) {
