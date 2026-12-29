@@ -780,6 +780,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     <button class="tab" data-tab="crashsym">Crash Symbolicator</button>
     <button class="tab" data-tab="audiopass">HDMI Passthrough</button>
     <button class="tab" data-tab="folders">Home Folders</button>
+    <button class="tab" data-tab="storage">Storage</button>
   </nav>
 
   <main id="mainContent" class="studio-main">
@@ -2353,6 +2354,32 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div id="hfFoldersList" class="list" style="margin-top:10px;max-height:460px;overflow:auto"></div>
     </div>
   </div>
+
+  <div id="tab-storage" class="grid two hidden">
+    <div class="card">
+      <h2>💾 Storage Analyzer &amp; Benchmark</h2>
+      <div class="sub">Inspect mounted drives, capacity usage, and sequential NVMe/USB read &amp; write speed.</div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+        <button class="btn" onclick="storPageLoad()">Refresh Drives</button>
+        <button class="btn sec" onclick="storPageBench()">⚡ 16 MB Benchmark</button>
+      </div>
+      <div id="storPageBenchOut" class="sub deck-num" style="margin-top:8px">Click 16 MB Benchmark to test sequential write/read speed.</div>
+      <div id="storPageDrives" class="list" style="margin-top:10px;max-height:420px;overflow:auto"></div>
+    </div>
+    <div class="card">
+      <h2>🧹 Storage Management &amp; Cleanup</h2>
+      <div class="sub">Clean orphaned staging/temp files and find large files (&gt;100 MB) to reclaim space.</div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+        <button class="btn danger" onclick="storPageCleanOrphans()">🧹 Clean Orphans</button>
+        <select id="storBigRoot" style="min-width:120px"><option value="/data">/data</option><option value="/user">/user</option><option value="/mnt/usb0">/mnt/usb0</option><option value="/mnt/ext0">/mnt/ext0</option></select>
+        <button class="btn sec" onclick="storPageBigFiles()">🐘 Find &gt;100 MB</button>
+      </div>
+      <h3 style="margin:12px 0 6px;font-size:13px">Orphan &amp; Temp Files</h3>
+      <div id="storPageOrphans" class="list" style="max-height:180px;overflow:auto"></div>
+      <h3 style="margin:12px 0 6px;font-size:13px">Large Files (&gt;100 MB)</h3>
+      <div id="storPageBigList" class="list" style="max-height:200px;overflow:auto"></div>
+    </div>
+  </div>
   </main>
   </div>
 </div>
@@ -2768,7 +2795,7 @@ $("screenRateSel").onchange=()=>{
 };
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
-  ["pkg","pkgmaker","fm","bridge","games","saves","media","music","cheats","tools","logs","cooling","cfg","ui","screen","browser","netmount","smb","audiobridge","tabshifter","compressor","crashsym","audiopass","folders"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
+  ["pkg","pkgmaker","fm","bridge","games","saves","media","music","cheats","tools","logs","cooling","cfg","ui","screen","browser","netmount","smb","audiobridge","tabshifter","compressor","crashsym","audiopass","folders","storage"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
   if(btn.dataset.tab==="pkgmaker")renderPbDriveBtns();
   if(btn.dataset.tab==="cooling"){refreshCoolingTelemetry();renderCoolingCurveSvg();updateCoolingCards();}
   if(btn.dataset.tab==="screen"){screenLoad();loadUsbcDpStatus();}
@@ -2793,6 +2820,7 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   if(btn.dataset.tab==="crashsym")csLoad();
   if(btn.dataset.tab==="audiopass")apLoad();
   if(btn.dataset.tab==="folders")hfLoad();
+  if(btn.dataset.tab==="storage")storPageLoad();
 });
 document.querySelectorAll(".theme-card[data-t]").forEach(s=>s.onclick=()=>{const t=s.dataset.t;localStorage.setItem("oh_theme",t);applyPrefs();});
 $("densitySel").onchange=()=>{localStorage.setItem("oh_density",$("densitySel").value);applyPrefs();};
@@ -6486,7 +6514,8 @@ function cmdRender(){
     {n:"🗜️ Go to Game Compressor",fn:()=>document.querySelector('.tab[data-tab="compressor"]').click()},
     {n:"🩺 Go to Crash Symbolicator",fn:()=>document.querySelector('.tab[data-tab="crashsym"]').click()},
     {n:"🔊 Go to HDMI Passthrough",fn:()=>document.querySelector('.tab[data-tab="audiopass"]').click()},
-    {n:"📁 Go to Home Folders",fn:()=>document.querySelector('.tab[data-tab="folders"]').click()}
+    {n:"📁 Go to Home Folders",fn:()=>document.querySelector('.tab[data-tab="folders"]').click()},
+    {n:"💾 Go to Storage Analyzer & Management",fn:()=>document.querySelector('.tab[data-tab="storage"]').click()}
   ];
   for(const c of cmds.filter(x=>!q||x.n.toLowerCase().includes(q))){
     const el=document.createElement("div");el.className="item";el.style.cursor="pointer";
@@ -8311,6 +8340,60 @@ async function hfDelete(name){
   toast(d.ok?"Folder deleted":(d.error||"Failed"),!d.ok);
   if(d.ok&&$("hfTargetSel").value===name)$("hfTargetSel").value="";
   hfLoad();
+}
+
+async function storPageLoad(){
+  const d=await api("/api/storage/analyze").catch(()=>({ok:false}));
+  if(!d.ok){toast("Storage analyze failed",true);return;}
+  const dl=$("storPageDrives");dl.innerHTML="";
+  for(const m of (d.mounts||[])){
+    const total=Number(m.total_mb||0),free=Number(m.free_mb||0),used=Math.max(0,total-free);
+    const pct=total>0?Math.min(100,Math.round((used/total)*100)):0;
+    const isUsb=m.path.startsWith("/mnt/usb")||m.path.startsWith("/mnt/ext");
+    const row=document.createElement("div");row.className="item";row.style.flexDirection="column";row.style.alignItems="stretch";row.style.gap="6px";
+    row.innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><div><div class="name">💾 ${escHtml(m.path)}</div><div class="sub deck-num">${(free/1024).toFixed(2)} GB free / ${(total/1024).toFixed(2)} GB (${pct}% used)</div></div><div class="row"><button class="btn sec" onclick="document.querySelector('.tab[data-tab=fm]').click();fmLoad(0,'${escHtml(m.path)}')">Browse</button>${isUsb?`<button class="btn sec" onclick="usbEject('${escHtml(m.path)}')">⏏️ Eject</button>`:""}</div></div><div class="deck-bar-wrap" style="margin-top:2px"><div class="deck-bar" style="width:${pct}%"></div></div>`;
+    dl.appendChild(row);
+  }
+  const ol=$("storPageOrphans");ol.innerHTML="";
+  const orph=d.orphans||[];
+  if(!orph.length){ol.innerHTML='<div class="deck-empty">No orphan or leftover temp files found.</div>';}
+  else{
+    for(const o of orph){
+      const row=document.createElement("div");row.className="item";
+      row.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(o.path)}</div><div class="meta deck-num">${o.size_mb} MB</div></div><button class="btn danger" onclick="storPageDel('${escHtml(o.path)}',true)">Delete</button>`;
+      ol.appendChild(row);
+    }
+  }
+}
+async function storPageCleanOrphans(){
+  const d=await api("/api/storage/clean_orphans",{method:"POST"});
+  toast(d.ok?`Removed ${d.removed} file(s), freed ${d.freed_mb} MB`:"Clean failed",!d.ok);
+  storPageLoad();
+}
+async function storPageBench(){
+  $("storPageBenchOut").textContent="Benchmarking 16 MB sequential write/read...";
+  const d=await api("/api/storage/bench",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  $("storPageBenchOut").textContent=d.ok?`Write: ${d.write_mbps} MB/s • Read: ${d.read_mbps} MB/s`:(d.message||"Benchmark failed");
+}
+async function storPageBigFiles(){
+  const root=$("storBigRoot").value||"/data";
+  const bl=$("storPageBigList");bl.innerHTML='<div class="sub">Scanning '+escHtml(root)+'...</div>';
+  const d=await api("/api/fs/search?root="+encodeURIComponent(root)+"&q=&min_mb=100").catch(()=>({items:[]}));
+  bl.innerHTML="";
+  const arr=(d.items||[]).filter(x=>!x.dir).sort((a,b)=>(b.size||0)-(a.size||0));
+  if(!arr.length){bl.innerHTML='<div class="deck-empty">No files &gt;100 MB found in '+escHtml(root)+'.</div>';return;}
+  for(const it of arr){
+    const dir=it.path.slice(0,it.path.lastIndexOf("/"))||"/";
+    const row=document.createElement("div");row.className="item";
+    row.innerHTML=`<div style="min-width:0;flex:1"><div class="name">${escHtml(it.name)}</div><div class="meta deck-num">${escHtml(it.path)} • ${fmtBytes(it.size||0)}</div></div><div class="row"><button class="btn sec" onclick="document.querySelector('.tab[data-tab=fm]').click();fmLoad(0,'${escHtml(dir)}')">Open</button><button class="btn danger" onclick="storPageDel('${escHtml(it.path)}',false)">Delete</button></div>`;
+    bl.appendChild(row);
+  }
+}
+async function storPageDel(path,refreshOrphans){
+  if(!confirm("Delete "+path+"?"))return;
+  const d=await api("/api/fs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
+  toast(d.ok?"Deleted":(d.message||"Delete failed"),!d.ok);
+  if(refreshOrphans)storPageLoad();else storPageBigFiles();
 }
 </script>
 <div id="fmCtxMenu" class="fm-ctx hidden"></div>
