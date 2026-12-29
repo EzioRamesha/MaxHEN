@@ -8202,9 +8202,10 @@ async function hfLoad(){
     const gname=g.name||g.title||tid;
     hfGameNameMap[tid]=gname;
     const inFolder=tidToFolder[tid]||"";
+    const iconUrl="/api/fs/download?path="+encodeURIComponent("/user/appmeta/"+tid+"/icon0.png")+"&inline=1";
     const lbl=document.createElement("label");lbl.className="item";lbl.style.cursor="pointer";
     lbl.dataset.search=(gname+" "+tid+" "+inFolder).toLowerCase();
-    lbl.innerHTML=`<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0"><input type="checkbox" class="hf-chk" value="${escHtml(tid)}"> <b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(gname)}</b> <span class="sub">(${escHtml(tid)})</span></span>${inFolder?`<span class="badge">📁 ${escHtml(inFolder)}</span>`:""}`;
+    lbl.innerHTML=`<span style="display:flex;align-items:center;gap:10px;flex:1;min-width:0"><input type="checkbox" class="hf-chk" value="${escHtml(tid)}"><img loading="lazy" src="${iconUrl}" alt="" onerror="this.style.display='none'" style="width:36px;height:36px;border-radius:8px;object-fit:cover;flex-shrink:0;background:var(--panel2)"> <span style="min-width:0;display:flex;flex-direction:column"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(gname)}</b> <span class="sub deck-num" style="font-size:11px">${escHtml(tid)}</span></span></span>${inFolder?`<span class="badge">📁 ${escHtml(inFolder)}</span>`:""}`;
     pg.appendChild(lbl);
   }
   hfSelectTarget(sel.value);
@@ -8216,7 +8217,8 @@ async function hfLoad(){
     const row=document.createElement("div");row.className="item";row.style.flexDirection="column";row.style.alignItems="stretch";row.style.gap="8px";
     const chips=(f.titles||[]).map(t=>{
       const nm=hfGameNameMap[t]||t;
-      return `<span class="deck-chip"><span>${escHtml(nm)}</span> <span class="sub deck-num" style="font-size:10px">(${escHtml(t)})</span><button type="button" title="Remove from folder" onclick="hfRemoveOne('${escHtml(f.name)}','${escHtml(t)}')">×</button></span>`;
+      const iconUrl="/api/fs/download?path="+encodeURIComponent("/user/appmeta/"+t+"/icon0.png")+"&inline=1";
+      return `<span class="deck-chip"><img loading="lazy" src="${iconUrl}" alt="" onerror="this.style.display='none'" style="width:22px;height:22px;border-radius:5px;object-fit:cover;flex-shrink:0"><span>${escHtml(nm)}</span> <span class="sub deck-num" style="font-size:10px">(${escHtml(t)})</span><button type="button" title="Remove from folder" onclick="hfRemoveOne('${escHtml(f.name)}','${escHtml(t)}')">×</button></span>`;
     }).join(" ");
     const safeId="hfRen_"+btoa(unescape(encodeURIComponent(f.name))).replace(/[^a-zA-Z0-9]/g,"");
     row.innerHTML=`<div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div class="name">📁 ${escHtml(f.name)} <span class="sub deck-num">(${(f.titles||[]).length} games)</span></div><div class="row"><button class="btn sec" onclick="hfSelectTarget('${escHtml(f.name)}')">Edit games</button><button class="btn sec" onclick="$('${safeId}').classList.toggle('hidden')">Rename</button><button class="btn danger" onclick="hfDelete('${escHtml(f.name)}')">Delete</button></div></div><div id="${safeId}" class="row hidden" style="gap:6px"><input value="${escHtml(f.name)}" style="flex:1" onkeydown="if(event.key==='Enter')hfRenameInline('${escHtml(f.name)}',this.value)"><button class="btn" onclick="hfRenameInline('${escHtml(f.name)}',this.previousElementSibling.value)">Save</button></div><div class="row" style="gap:6px;flex-wrap:wrap">${chips}</div>`;
