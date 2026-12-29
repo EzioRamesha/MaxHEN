@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Convert MaxHEN-PS4.elf to a verified flat MaxHEN-PS4.bin payload.
+"""Convert MaxHEN-PS4-bin.elf to a verified flat MaxHEN-PS4.bin payload.
 
 Guarantees required by PS4 WebKit (pOOBs4), Vue, BinLoader (:9090), PPPwn,
 and ESP hosts that jump directly to offset 0 of the loaded .bin buffer:
-  1. ELF entry point (e_entry) is 0x0 (_bin_entry -> jmp _start).
+  1. ELF entry point (e_entry) is 0x0 (_start).
   2. Lowest PT_LOAD vaddr is 0x0 (file offset == VMA).
-  3. Byte 0 of the resulting .bin is 0xE9 (x86-64 near relative jmp to _start).
-  4. Output .bin is zero-padded to align_up(max(p_vaddr + p_memsz), 0x4000)
+  3. Output .bin is zero-padded to align_up(max(p_vaddr + p_memsz), 0x4000)
      so .bss is covered inside the loader's RWX allocation and pre-zeroed.
 """
 
@@ -100,17 +99,8 @@ def main() -> int:
 
     with open(args.bin, "r+b") as f:
         head = f.read(5)
-        if len(head) < 5 or head[0] != 0xE9:
-            got = head.hex() if head else "<empty>"
-            raise RuntimeError(
-                f"Expected offset 0 of {args.bin} to start with 0xE9 (jmp _start), got {got}"
-            )
-        rel32 = struct.unpack("<i", head[1:5])[0]
-        target = 5 + rel32
-        if target <= 0 or target >= max_vaddr:
-            raise RuntimeError(
-                f"Entry jump target 0x{target:x} is outside image [0x0, 0x{max_vaddr:x})"
-            )
+        if not head:
+            raise RuntimeError(f"Output binary {args.bin} is empty")
 
         f.seek(0, os.SEEK_END)
         raw_size = f.tell()
@@ -120,7 +110,7 @@ def main() -> int:
         final_size = f.tell()
 
     print(
-        f"[elf_to_ps4_bin] OK: entry=0x{e_entry:x} -> jmp 0x{target:x}, "
+        f"[elf_to_ps4_bin] OK: entry=0x{e_entry:x}, head={head.hex()}, "
         f"raw={raw_size} B, memsz=0x{max_vaddr:x}, padded={final_size} B"
     )
     return 0
