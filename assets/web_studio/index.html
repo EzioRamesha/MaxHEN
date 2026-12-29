@@ -2323,22 +2323,24 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   </div>
   <div id="tab-folders" class="grid two hidden">
     <div class="card">
-      <h2>📁 Create Home Screen Folder</h2>
-      <div class="sub">Create, rename, and organize PS5 Home Screen folders from WebUI (auto-syncs live).</div>
+      <h2>📁 Create / Edit Home Screen Folder</h2>
+      <div class="sub">Pick an existing folder to edit its games, or create a new folder (auto-syncs live).</div>
       <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
-        <input id="hfNewName" placeholder="Folder name (e.g. Action Games)" style="flex:1;min-width:160px">
-        <button class="btn" onclick="hfCreate()">+ Create Folder</button>
+        <select id="hfTargetSel" onchange="hfSelectTarget(this.value)" style="min-width:150px"><option value="">+ New Folder</option></select>
+        <input id="hfNewName" placeholder="Folder name (e.g. Action Games)" style="flex:1;min-width:150px">
+        <button class="btn" id="hfSaveBtn" onclick="hfSave()">+ Create Folder</button>
       </div>
-      <div class="sub" style="margin-top:10px">Select games to include (or paste comma-separated Title IDs):</div>
-      <div class="row" style="margin-top:6px;gap:8px;flex-wrap:wrap">
-        <input id="hfGameSearch" placeholder="Filter games..." oninput="hfFilterGames()" style="flex:1;min-width:140px">
-        <input id="hfCustomTids" placeholder="Optional Title IDs (e.g. PPSA01234, CUSA00001)" style="flex:1;min-width:180px">
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap;align-items:center">
+        <input id="hfGameSearch" placeholder="Filter games by name or ID..." oninput="hfFilterGames()" style="flex:1;min-width:150px">
+        <input id="hfCustomTids" placeholder="Extra Title IDs (optional)" style="width:180px">
+        <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="hfCheckAll(true)">All</button>
+        <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="hfCheckAll(false)">Clear</button>
       </div>
-      <div id="hfPickGames" class="list" style="margin-top:8px;max-height:280px;overflow:auto"></div>
+      <div id="hfPickGames" class="list" style="margin-top:8px;max-height:360px;overflow:auto"></div>
     </div>
     <div class="card">
-      <h2>🗂️ Manage Folders</h2>
-      <div id="hfFoldersList" class="list" style="margin-top:10px;max-height:420px;overflow:auto"></div>
+      <h2>🗂️ Existing Folders</h2>
+      <div id="hfFoldersList" class="list" style="margin-top:10px;max-height:460px;overflow:auto"></div>
     </div>
   </div>
   </main>
@@ -8162,27 +8164,69 @@ async function apSet(mode){
 }
 async function apReset(){await api("/api/audiopass/reset",{method:"POST"});apLoad();}
 
+let hfFoldersCache=[],hfGameNameMap={};
 async function hfLoad(){
   const [fd,gd]=await Promise.all([api("/api/folders/list"),api("/api/games/list").catch(()=>({games:[]}))]);
+  hfFoldersCache=fd.folders||[];
+  hfGameNameMap={};
+  const tidToFolder={};
+  for(const f of hfFoldersCache){
+    for(const t of (f.titles||[]))tidToFolder[t]=f.name;
+  }
+  const sel=$("hfTargetSel"),prevSel=sel.value;
+  sel.innerHTML='<option value="">+ New Folder</option>';
+  for(const f of hfFoldersCache){
+    const o=document.createElement("option");o.value=f.name;o.textContent="Edit: "+f.name;sel.appendChild(o);
+  }
+  if(prevSel&&hfFoldersCache.some(x=>x.name===prevSel))sel.value=prevSel;
+
   const pg=$("hfPickGames");pg.innerHTML="";
   for(const g of (gd.games||[])){
     const tid=g.tid||g.title_id||"";
     if(!tid)continue;
     const gname=g.name||g.title||tid;
+    hfGameNameMap[tid]=gname;
+    const inFolder=tidToFolder[tid]||"";
     const lbl=document.createElement("label");lbl.className="item";lbl.style.cursor="pointer";
-    lbl.dataset.search=(gname+" "+tid).toLowerCase();
-    lbl.innerHTML=`<span><input type="checkbox" class="hf-chk" value="${escHtml(tid)}"> <b>${escHtml(gname)}</b> <span class="sub">(${escHtml(tid)})</span></span>`;
+    lbl.dataset.search=(gname+" "+tid+" "+inFolder).toLowerCase();
+    lbl.innerHTML=`<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0"><input type="checkbox" class="hf-chk" value="${escHtml(tid)}"> <b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(gname)}</b> <span class="sub">(${escHtml(tid)})</span></span>${inFolder?`<span class="badge">📁 ${escHtml(inFolder)}</span>`:""}`;
     pg.appendChild(lbl);
   }
+  hfSelectTarget(sel.value);
   hfFilterGames();
+
   const fl=$("hfFoldersList");fl.innerHTML="";
-  const arr=fd.folders||[];
-  if(!arr.length){fl.innerHTML='<div class="sub">No Home Screen folders yet</div>';return;}
-  for(const f of arr){
-    const row=document.createElement("div");row.className="item";row.style.flexDirection="column";row.style.alignItems="stretch";row.style.gap="6px";
-    const tids=(f.titles||[]).join(", ");
-    row.innerHTML=`<div class="row" style="justify-content:space-between"><div><div class="name">📁 ${escHtml(f.name)}</div><div class="sub">${(f.titles||[]).length} games: ${escHtml(tids)}</div></div><div class="row"><button class="btn sec" onclick="hfRename('${escHtml(f.name)}')">Rename</button><button class="btn sec" onclick="hfEditTitles('${escHtml(f.name)}','${escHtml(tids)}')">Edit Games</button><button class="btn danger" onclick="hfDelete('${escHtml(f.name)}')">✕</button></div></div>`;
+  if(!hfFoldersCache.length){fl.innerHTML='<div class="sub">No Home Screen folders yet</div>';return;}
+  for(const f of hfFoldersCache){
+    const row=document.createElement("div");row.className="item";row.style.flexDirection="column";row.style.alignItems="stretch";row.style.gap="8px";
+    const chips=(f.titles||[]).map(t=>{
+      const nm=hfGameNameMap[t]||t;
+      return `<span class="badge" style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px">${escHtml(nm)} <span class="sub" style="font-size:10px">(${escHtml(t)})</span> <button type="button" style="background:none;border:0;color:inherit;cursor:pointer;padding:0 2px;font-weight:700" title="Remove from folder" onclick="hfRemoveOne('${escHtml(f.name)}','${escHtml(t)}')">×</button></span>`;
+    }).join(" ");
+    row.innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><div class="name">📁 ${escHtml(f.name)} <span class="sub">(${(f.titles||[]).length} games)</span></div><div class="row"><button class="btn sec" onclick="hfSelectTarget('${escHtml(f.name)}')">Edit Games</button><button class="btn sec" onclick="hfRename('${escHtml(f.name)}')">Rename</button><button class="btn danger" onclick="hfDelete('${escHtml(f.name)}')">✕</button></div></div><div class="row" style="gap:6px;flex-wrap:wrap">${chips}</div>`;
     fl.appendChild(row);
+  }
+}
+function hfSelectTarget(folderName){
+  const sel=$("hfTargetSel"),btn=$("hfSaveBtn"),inp=$("hfNewName");
+  if(sel.value!==folderName)sel.value=folderName;
+  const f=hfFoldersCache.find(x=>x.name===folderName);
+  if(f){
+    inp.value=f.name;inp.disabled=true;
+    btn.textContent="💾 Save Folder";
+    const set=new Set(f.titles||[]);
+    for(const cb of document.querySelectorAll(".hf-chk"))cb.checked=set.has(cb.value);
+  }else{
+    inp.disabled=false;
+    btn.textContent="+ Create Folder";
+    for(const cb of document.querySelectorAll(".hf-chk"))cb.checked=false;
+  }
+}
+function hfCheckAll(on){
+  for(const el of document.querySelectorAll("#hfPickGames .item")){
+    if(el.style.display==="none")continue;
+    const cb=el.querySelector(".hf-chk");
+    if(cb)cb.checked=on;
   }
 }
 function hfFilterGames(){
@@ -8191,30 +8235,37 @@ function hfFilterGames(){
     el.style.display=(!q||(el.dataset.search||"").includes(q))?"":"none";
   }
 }
-async function hfCreate(){
-  const name=$("hfNewName").value.trim();
+async function hfSave(){
+  const editing=$("hfTargetSel").value;
+  const name=editing||$("hfNewName").value.trim();
   const checked=[...document.querySelectorAll(".hf-chk:checked")].map(x=>x.value);
   const manual=($("hfCustomTids").value||"").split(",").map(s=>s.trim()).filter(Boolean);
   const titles=[...new Set([...checked,...manual])].join(",");
-  const d=await api("/api/folders/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,titles})});
-  toast(d.ok?"Folder created":(d.error||"Failed"),!d.ok);
-  if(d.ok){$("hfNewName").value="";$("hfCustomTids").value="";hfLoad();}
+  const ep=editing?"/api/folders/set_titles":"/api/folders/create";
+  const d=await api(ep,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,titles})});
+  toast(d.ok?(editing?"Folder updated":"Folder created"):(d.error||"Failed"),!d.ok);
+  if(d.ok){if(!editing)$("hfNewName").value="";$("hfCustomTids").value="";hfLoad();}
+}
+async function hfRemoveOne(folderName,tid){
+  const f=hfFoldersCache.find(x=>x.name===folderName);
+  if(!f)return;
+  const next=(f.titles||[]).filter(t=>t!==tid).join(",");
+  const d=await api("/api/folders/set_titles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:folderName,titles:next})});
+  toast(d.ok?"Removed game":(d.error||"Failed"),!d.ok);hfLoad();
 }
 async function hfRename(old_name){
   const new_name=prompt("New name for folder:",old_name);
   if(!new_name||new_name.trim()===old_name)return;
   const d=await api("/api/folders/rename",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({old_name,new_name:new_name.trim()})});
-  toast(d.ok?"Folder renamed":(d.error||"Failed"),!d.ok);hfLoad();
-}
-async function hfEditTitles(name,curTids){
-  const next=prompt("Comma-separated Title IDs in "+name+":",curTids);
-  if(next===null)return;
-  const d=await api("/api/folders/set_titles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,titles:next})});
-  toast(d.ok?"Folder games updated":(d.error||"Failed"),!d.ok);hfLoad();
+  toast(d.ok?"Folder renamed":(d.error||"Failed"),!d.ok);
+  if(d.ok&&$("hfTargetSel").value===old_name)$("hfTargetSel").value=new_name.trim();
+  hfLoad();
 }
 async function hfDelete(name){
   const d=await api("/api/folders/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name})});
-  toast(d.ok?"Folder deleted":(d.error||"Failed"),!d.ok);hfLoad();
+  toast(d.ok?"Folder deleted":(d.error||"Failed"),!d.ok);
+  if(d.ok&&$("hfTargetSel").value===name)$("hfTargetSel").value="";
+  hfLoad();
 }
 </script>
 <div id="fmCtxMenu" class="fm-ctx hidden"></div>
