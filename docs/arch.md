@@ -242,6 +242,7 @@ RAM 与 IP。采样实现参考 [PHU Games Tools](https://github.com/ArkSama)（
 | **game_profiles.cpp** | 按 Title ID 管理 `/data/MaxHEN/profiles/<TID>.cfg`（风扇目标温度、120Hz、Overlay 等游戏启动自动应用与退出恢复） |
 | **pkg_installer.cpp** | 守护侧 PKG 安装（CNT/FIH/LIH、`param.json`/`icon0.png`、PS5 `AppInstUtil`/`BGFT` + `AppInstUtilAppInstallTitleDir` 游戏目录安装、完成后异步清理暂存 PKG、`/api/pkgs/status` 与 `/api/pkgs/icon`） |
 | **fs_task_queue.cpp** | 单工作线程文件任务队列（30s 滑动速度/ETA、5 分钟完成态保留、`completion_id` 去重、支持 `Copy`/`Move`/`Delete`/`Zip`/`Unzip`/`UrlDl`/`Custom`） |
+| **storage_analyzer.cpp** | 存储空间分析与安全清理（同卷 `st_dev` 树扫描、按 Title ID 聚合游戏/补丁/DLC/存档/媒体/`mount.lnk` 占用、PKG 头识别、Sony 更新残留识别、越狱入口保护与 Dry-Run 清理；供 `/api/storage/{analyze,tree,games,scan_cleanup,clean_selected}` 使用） |
 | **daemon_resume.cpp** | 电源状态与休眠恢复协调器（支持 `power.skip_rest` 关机替代休眠与 `debug.no_rest` 唤醒退出） |
 | **payload_autostart.c** | 自启动 payload 管理；同次启动通过 `/system_tmp/maxhen/autoload_<key>.done` 避免一次性 payload 重复触发 |
 

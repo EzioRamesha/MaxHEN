@@ -758,11 +758,16 @@ bool install_hooks(const ShellImages& img) {
     }
   }
 
-  // --- GetManifestResourceStream (class name differs on 3.xx) ---
+  // --- GetManifestResourceStream (probe RuntimeAssembly first, fall back to Assembly) ---
   {
-    const char* klass = rt.is_3xx ? "Assembly" : "RuntimeAssembly";
-    const uint64_t method = Get_Address_of_Method(
+    const char* klass = "RuntimeAssembly";
+    uint64_t method = Get_Address_of_Method(
         img.mscorlib, "System.Reflection", klass, "GetManifestResourceStream", 1);
+    if (!method) {
+      klass = "Assembly";
+      method = Get_Address_of_Method(
+          img.mscorlib, "System.Reflection", klass, "GetManifestResourceStream", 1);
+    }
     if (!method) {
       notify("notify.hook.master");
       return false;

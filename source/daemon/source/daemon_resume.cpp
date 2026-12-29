@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <csignal>
+#include <thread>
 #include <unistd.h>
 
 #if !defined(__ORBIS__) && !defined(PS4)
@@ -82,6 +83,22 @@ void finish_listener_recovery(bool ready) {
   /* Re-assert fan threshold on resume and compensate toolbox if needed. */
   fan_maintenance_notify_config_changed();
   toolbox_on_resume();
+
+  /* Re-sync wall clock after rest mode; retry briefly while network reconnects. */
+  if (g_settings.snapshot().ntp_auto_sync) {
+    std::thread([]() {
+      for (int attempt = 0; attempt < 12; ++attempt) {
+        if (g_stack_shutting_down.load(std::memory_order_acquire))
+          return;
+        if (sync_system_clock_ntp(nullptr, nullptr)) {
+          LOG_INFO("rest: clock synced via NTP (attempt %d)", attempt + 1);
+          return;
+        }
+        ::sleep(5);
+      }
+      LOG_WARN("rest: clock sync via NTP timed out after 60s");
+    }).detach();
+  }
 }
 
 void on_resume_timer(uintptr_t, void *opaque) {

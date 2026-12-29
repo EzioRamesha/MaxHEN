@@ -462,11 +462,14 @@ private:
         auto playgo = std::make_unique<PlayGoInfo>();
         AppInstallPkgInfo pkg_info{};
         std::string icon_url;
+        std::string appinst_uri = uri;
         if (!PkgInstaller::is_http_uri(uri)) {
           icon_url = "http://127.0.0.1:9080/api/pkgs/icon?path=" +
                      url_encode_component(uri);
+          if (appinst_uri.rfind("/data/", 0) == 0)
+            appinst_uri = "/user" + appinst_uri;
         }
-        MetaInfo meta{uri.c_str(), "", "", content_id.c_str(), disp.c_str(),
+        MetaInfo meta{appinst_uri.c_str(), "", "", content_id.c_str(), disp.c_str(),
                       icon_url.c_str()};
         int rc = -1;
         {

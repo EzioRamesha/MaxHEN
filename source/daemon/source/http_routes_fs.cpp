@@ -26,6 +26,7 @@ extern "C" int unmount(const char *, int);
 #include "remote_pkg_http.hpp"
 #include "save_data_store.hpp"
 #include "sprx_plugin_manager_runtime.hpp"
+#include "storage_analyzer.hpp"
 #include "webui_qr.hpp"
 
 #include <max/fps_sample.h>
@@ -958,19 +959,11 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string_view path = rq.path;
     std::string j = "{\"ok\":true,\"mounts\":[";
-    const char *mpaths[] = {"/data", "/user", "/mnt/usb0", "/mnt/usb1"};
-    bool first_m = true;
-    for (const char *mp : mpaths) {
-      struct statvfs sv {};
-      if (::statvfs(mp, &sv) != 0 || sv.f_blocks == 0) continue;
-      if (!first_m) j += ",";
-      first_m = false;
-      const uint64_t total_mb =
-          (static_cast<uint64_t>(sv.f_blocks) * sv.f_frsize) / (1024ULL * 1024ULL);
-      const uint64_t free_mb =
-          (static_cast<uint64_t>(sv.f_bavail) * sv.f_frsize) / (1024ULL * 1024ULL);
-      j += "{\"path\":\"" + std::string(mp) + "\",\"total_mb\":" +
-           std::to_string(total_mb) + ",\"free_mb\":" + std::to_string(free_mb) + "}";
+    const auto mounts = storage_analyzer::collect_mounts();
+    for (size_t i = 0; i < mounts.size(); ++i) {
+      if (i > 0) j += ",";
+      j += "{\"path\":\"" + json_escape(mounts[i].path) + "\",\"total_mb\":" +
+           std::to_string(mounts[i].total_mb) + ",\"free_mb\":" + std::to_string(mounts[i].free_mb) + "}";
     }
     j += "],\"orphans\":[";
     bool first_o = true;
@@ -995,6 +988,124 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     }
     j += "]}";
     send_json(fd, 200, j);
+    return;
+  });
+  (void)api.register_route("GET", "/api/storage/tree", [](const HttpRequest &rq) {
+    std::string target = query_param(rq.path, "path");
+    if (target.empty()) target = "/user";
+    size_t limit = 60;
+    const std::string lim_s = query_param(rq.path, "limit");
+    if (!lim_s.empty()) {
+      const int v = std::atoi(lim_s.c_str());
+      if (v > 0 && v <= 250) limit = static_cast<size_t>(v);
+    }
+    const auto tr = storage_analyzer::analyze_tree(target, limit);
+    if (!tr.ok) {
+      send_json(rq.fd, 400, "{\"ok\":false,\"message\":\"" + json_escape(tr.error) + "\"}");
+      return;
+    }
+    std::string j = "{\"ok\":true,\"root\":\"" + json_escape(tr.root) +
+                    "\",\"total_bytes\":" + std::to_string(tr.total_bytes) +
+                    ",\"total_files\":" + std::to_string(tr.total_files) +
+                    ",\"total_dirs\":" + std::to_string(tr.total_dirs) +
+                    ",\"children\":[";
+    for (size_t i = 0; i < tr.children.size(); ++i) {
+      if (i > 0) j += ",";
+      const auto &c = tr.children[i];
+      j += "{\"name\":\"" + json_escape(c.name) +
+           "\",\"path\":\"" + json_escape(c.path) +
+           "\",\"is_dir\":" + std::string(c.is_dir ? "true" : "false") +
+           ",\"bytes\":" + std::to_string(c.bytes) +
+           ",\"files\":" + std::to_string(c.files) +
+           ",\"dirs\":" + std::to_string(c.dirs) + "}";
+    }
+    j += "]}";
+    send_json(rq.fd, 200, j);
+    return;
+  });
+  (void)api.register_route("GET", "/api/storage/games", [](const HttpRequest &rq) {
+    const auto games = storage_analyzer::analyze_games();
+    std::string j = "{\"ok\":true,\"games\":[";
+    for (size_t i = 0; i < games.size(); ++i) {
+      if (i > 0) j += ",";
+      const auto &g = games[i];
+      j += "{\"title_id\":\"" + json_escape(g.title_id) +
+           "\",\"name\":\"" + json_escape(g.name) +
+           "\",\"icon_path\":\"" + json_escape(g.icon_path) +
+           "\",\"total_bytes\":" + std::to_string(g.total_bytes) +
+           ",\"last_saved\":" + std::to_string(g.last_saved) +
+           ",\"parts\":[";
+      for (size_t p = 0; p < g.parts.size(); ++p) {
+        if (p > 0) j += ",";
+        const auto &pt = g.parts[p];
+        j += "{\"category\":\"" + json_escape(pt.category) +
+             "\",\"path\":\"" + json_escape(pt.path) +
+             "\",\"bytes\":" + std::to_string(pt.bytes) +
+             ",\"files\":" + std::to_string(pt.files) + "}";
+      }
+      j += "]}";
+    }
+    j += "]}";
+    send_json(rq.fd, 200, j);
+    return;
+  });
+  (void)api.register_route("GET", "/api/storage/scan_cleanup", [](const HttpRequest &rq) {
+    const auto items = storage_analyzer::scan_cleanup();
+    uint64_t safe_bytes = 0, review_bytes = 0;
+    std::string j = "{\"ok\":true,\"items\":[";
+    for (size_t i = 0; i < items.size(); ++i) {
+      if (i > 0) j += ",";
+      const auto &it = items[i];
+      if (it.tier == "safe") safe_bytes += it.bytes;
+      else review_bytes += it.bytes;
+      j += "{\"path\":\"" + json_escape(it.path) +
+           "\",\"category\":\"" + json_escape(it.category) +
+           "\",\"tier\":\"" + json_escape(it.tier) +
+           "\",\"reason\":\"" + json_escape(it.reason) +
+           "\",\"title_id\":\"" + json_escape(it.title_id) +
+           "\",\"bytes\":" + std::to_string(it.bytes) +
+           ",\"is_dir\":" + std::string(it.is_dir ? "true" : "false") +
+           ",\"protected\":" + std::string(it.protected_item ? "true" : "false") + "}";
+    }
+    j += "],\"safe_bytes\":" + std::to_string(safe_bytes) +
+         ",\"review_bytes\":" + std::to_string(review_bytes) + "}";
+    send_json(rq.fd, 200, j);
+    return;
+  });
+  (void)api.register_route("POST", "/api/storage/clean_selected", [](const HttpRequest &rq) {
+    std::vector<std::string> paths;
+    bool dry_run = true;
+    cJSON *root = cJSON_Parse(rq.body.c_str());
+    if (root) {
+      cJSON *dr = cJSON_GetObjectItem(root, "dry_run");
+      if (dr && cJSON_IsBool(dr)) dry_run = cJSON_IsTrue(dr);
+      cJSON *arr = cJSON_GetObjectItem(root, "paths");
+      if (arr && cJSON_IsArray(arr)) {
+        cJSON *el = nullptr;
+        cJSON_ArrayForEach(el, arr) {
+          if (cJSON_IsString(el) && el->valuestring) paths.emplace_back(el->valuestring);
+        }
+      }
+      cJSON_Delete(root);
+    }
+    const auto res = storage_analyzer::clean_selected(paths, dry_run);
+    std::string j = "{\"ok\":true,\"dry_run\":" + std::string(res.dry_run ? "true" : "false") +
+                    ",\"removed\":" + std::to_string(res.removed) +
+                    ",\"skipped\":" + std::to_string(res.skipped) +
+                    ",\"freed_bytes\":" + std::to_string(res.freed_bytes) +
+                    ",\"freed_mb\":" + std::to_string(res.freed_bytes / (1024ULL * 1024ULL)) +
+                    ",\"removed_paths\":[";
+    for (size_t i = 0; i < res.removed_paths.size(); ++i) {
+      if (i > 0) j += ",";
+      j += "\"" + json_escape(res.removed_paths[i]) + "\"";
+    }
+    j += "],\"skipped_paths\":[";
+    for (size_t i = 0; i < res.skipped_paths.size(); ++i) {
+      if (i > 0) j += ",";
+      j += "\"" + json_escape(res.skipped_paths[i]) + "\"";
+    }
+    j += "]}";
+    send_json(rq.fd, 200, j);
     return;
   });
   (void)api.register_route("POST", "/api/storage/clean_orphans", [](const HttpRequest &rq) {

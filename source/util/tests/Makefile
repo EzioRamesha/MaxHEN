@@ -234,7 +234,8 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/daemon_compressor.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_crashsym.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_audiopass.cpp \
-	$(REPO_ROOT)/source/daemon/source/daemon_folders.cpp
+	$(REPO_ROOT)/source/daemon/source/daemon_folders.cpp \
+	$(REPO_ROOT)/source/daemon/source/storage_analyzer.cpp
 
 TEST_C_SRCS := \
 	test_harness.c \
