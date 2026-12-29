@@ -62,6 +62,77 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
     max_elfldr_remote
   )
   add_dependencies(MaxHEN-PS4 max_version shellui daemon)
+
+  set(_ps4_bootstrapper_elf "${MAXHEN_OUT_BIN}/MaxHEN-PS4.elf")
+  set(_ps4_bootstrapper_lzma "${_ps4_bootstrapper_elf}.lzma")
+  add_custom_command(
+    OUTPUT "${_ps4_bootstrapper_lzma}"
+    COMMAND "${Python3_EXECUTABLE}" "${MAXHEN_ROOT}/scripts/pack_bootstrapper.py"
+      --input "${_ps4_bootstrapper_elf}"
+    DEPENDS MaxHEN-PS4 "${_ps4_bootstrapper_elf}"
+    COMMENT "LZMA-compressing PS4 MaxHEN-PS4.elf"
+    VERBATIM
+  )
+
+  set(_ps4_flat_blob_s "${CMAKE_CURRENT_BINARY_DIR}/generated/ps4_flat_bin_blob.S")
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  file(WRITE "${_ps4_flat_blob_s}"
+    ".section .rodata.maxhen_blob, \"a\", @progbits\n"
+    ".globl maxhen_elf_lzma_start\n"
+    ".hidden maxhen_elf_lzma_start\n"
+    ".align 16\n"
+    "maxhen_elf_lzma_start:\n"
+    ".incbin \"${_ps4_bootstrapper_lzma}\"\n"
+    ".globl maxhen_elf_lzma_end\n"
+    ".hidden maxhen_elf_lzma_end\n"
+    "maxhen_elf_lzma_end:\n"
+  )
+  set_source_files_properties("${_ps4_flat_blob_s}" PROPERTIES
+    OBJECT_DEPENDS "${_ps4_bootstrapper_lzma}"
+  )
+
+  add_executable(MaxHEN-PS4-bin
+    "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_flat_bin.c"
+    "${_ps4_flat_blob_s}"
+    "${_ps4_lzma_c}"
+  )
+  set_target_properties(MaxHEN-PS4-bin PROPERTIES
+    C_STANDARD 11
+    C_STANDARD_REQUIRED ON
+    OUTPUT_NAME "MaxHEN-PS4-bin.elf"
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_flat_bin.ld"
+  )
+  target_include_directories(MaxHEN-PS4-bin PRIVATE
+    "${MAXHEN_THIRD_PARTY_DIR}/7zip_sdk/C"
+  )
+  if(DEFINED PS4_PAYLOAD_SDK)
+    target_include_directories(MaxHEN-PS4-bin SYSTEM PRIVATE
+      "${PS4_PAYLOAD_SDK}/include"
+      "${PS4_PAYLOAD_SDK}/target/include"
+    )
+  endif()
+  target_compile_definitions(MaxHEN-PS4-bin PRIVATE
+    _7ZIP_ST
+  )
+  target_compile_options(MaxHEN-PS4-bin PRIVATE
+    --target=x86_64-scei-ps4
+    -march=btver2
+    -ffreestanding
+    -fno-builtin
+    -fno-stack-protector
+    -fPIC
+    -O2
+    -Wall
+    -Wextra
+    -Werror
+  )
+  target_link_options(MaxHEN-PS4-bin PRIVATE
+    --target=x86_64-scei-ps4
+    -nostdlib
+    -static
+    "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_flat_bin.ld"
+    -Wl,-e,_start
+  )
   return()
 endif()
 
