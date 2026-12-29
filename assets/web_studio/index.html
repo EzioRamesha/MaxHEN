@@ -4081,7 +4081,7 @@ for(const p of [0,1]){
       $("fmTaskCard").classList.remove("hidden");
       $("fmTaskInstallBtn").classList.add("hidden");
       bgTransferStart();
-      const CHUNK=4*1024*1024;
+      const CHUNK=64*1024*1024;
       const totalBytes=list.reduce((s,f)=>s+(f.size||0),0);
       let doneBytes=0;
       const batchT0=Date.now();
@@ -4099,15 +4099,36 @@ for(const p of [0,1]){
           while(off<f.size){
             const end=Math.min(f.size,off+CHUNK);
             const blob=f.slice(off,end);
-            let ok=false,errMsg="";
-            for(let att=0;att<3&&!ok;att++){
-              try{
-                const r=await fetch("/api/fs/upload_chunk?dir="+encodeURIComponent(targetDir)+"&rel="+encodeURIComponent(rel)+"&offset="+off+"&total="+f.size,{method:"POST",body:blob});
-                const d=await r.json();
-                if(r.status===400||r.status===507){errMsg=d.message||"Insufficient space";att=99;break;}
-                ok=!!d.ok;if(!ok)errMsg=d.message||"Chunk failed";
-              }catch{errMsg="Connection lost";}
-              if(!ok&&att<2)await new Promise(r=>setTimeout(r,800));
+            let ok=false,errMsg="",fatal=false;
+            for(let att=0;att<3&&!ok&&!fatal;att++){
+              const res=await new Promise((resolve)=>{
+                const xhr=new XMLHttpRequest();fmActiveXhr=xhr;
+                xhr.open("POST","/api/fs/upload_chunk?dir="+encodeURIComponent(targetDir)+"&rel="+encodeURIComponent(rel)+"&offset="+off+"&total="+f.size);
+                xhr.upload.onprogress=e=>{
+                  if(!e.lengthComputable)return;
+                  const curTotal=doneBytes+off+e.loaded;
+                  const elapsed=Math.max(.1,(Date.now()-batchT0)/1000);
+                  const bps=curTotal/elapsed;
+                  const eta=bps>0?Math.max(0,Math.round((totalBytes-curTotal)/bps)):0;
+                  const pct=totalBytes>0?Math.min(100,curTotal*100/totalBytes).toFixed(1):"100.0";
+                  $("fmTaskTitle").textContent="UPLOAD ("+(idx+1)+"/"+list.length+")";
+                  $("fmTaskBar").style.width=pct+"%";
+                  $("fmTaskStat").textContent=`${pct}% • ${fmtBytes(curTotal)} / ${fmtBytes(totalBytes)} • ${fmtBytes(bps)}/s • ETA ${eta}s • ${rel}`;
+                };
+                xhr.onload=()=>{
+                  fmActiveXhr=null;
+                  try{
+                    const d=JSON.parse(xhr.responseText||"{}");
+                    if(xhr.status===400||xhr.status===507)resolve({ok:false,fatal:true,msg:d.message||"Insufficient space"});
+                    else resolve({ok:!!d.ok,fatal:false,msg:d.message||"Chunk failed"});
+                  }catch{resolve({ok:false,fatal:false,msg:"Invalid response"});}
+                };
+                xhr.onerror=()=>{fmActiveXhr=null;resolve({ok:false,fatal:false,msg:"Connection lost"});};
+                xhr.onabort=()=>{fmActiveXhr=null;resolve({ok:false,fatal:true,msg:"Cancelled"});};
+                xhr.send(blob);
+              });
+              ok=res.ok;fatal=res.fatal;errMsg=res.msg;
+              if(!ok&&!fatal&&att<2)await new Promise(r=>setTimeout(r,800));
             }
             if(!ok){toast(errMsg||"Upload failed");failed=true;break;}
             off=end;

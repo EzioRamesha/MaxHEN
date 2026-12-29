@@ -21,7 +21,7 @@ extern const char max_web_studio_html_end[];
 namespace max::daemon::remote_pkg_http::detail {
 
 constexpr const char *kPkgStageDir = "/data/MaxHEN/pkgs";
-constexpr size_t kIoBufBytes = 2 * 1024 * 1024;
+constexpr size_t kIoBufBytes = 4 * 1024 * 1024;
 constexpr size_t kCopyBufBytes = 4 * 1024 * 1024;
 constexpr size_t kMaxTextEditBytes = 512 * 1024;
 
