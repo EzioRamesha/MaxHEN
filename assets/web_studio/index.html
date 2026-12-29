@@ -2172,9 +2172,6 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <div class="mgrid" id="mediaGrid"></div>
     </div>
   </div>
-  </main>
-  </div>
-</div>
 
   <div id="tab-netmount" class="grid two hidden">
     <div class="card">
@@ -2333,14 +2330,20 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <button class="btn" onclick="hfCreate()">+ Create Folder</button>
       </div>
       <div class="sub" style="margin-top:10px">Select games to include (or paste comma-separated Title IDs):</div>
-      <input id="hfCustomTids" placeholder="e.g. PPSA01234, CUSA00001" style="width:100%;margin-top:6px">
-      <div id="hfPickGames" class="list" style="margin-top:8px;max-height:260px;overflow:auto"></div>
+      <div class="row" style="margin-top:6px;gap:8px;flex-wrap:wrap">
+        <input id="hfGameSearch" placeholder="Filter games..." oninput="hfFilterGames()" style="flex:1;min-width:140px">
+        <input id="hfCustomTids" placeholder="Optional Title IDs (e.g. PPSA01234, CUSA00001)" style="flex:1;min-width:180px">
+      </div>
+      <div id="hfPickGames" class="list" style="margin-top:8px;max-height:280px;overflow:auto"></div>
     </div>
     <div class="card">
       <h2>🗂️ Manage Folders</h2>
       <div id="hfFoldersList" class="list" style="margin-top:10px;max-height:420px;overflow:auto"></div>
     </div>
   </div>
+  </main>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="imgModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.88);display:grid;place-items:center;z-index:80;padding:18px" onclick="if(event.target===this)closeMediaModal()">
   <div class="card" style="max-width:92vw;max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:12px">
@@ -7979,6 +7982,10 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
 })();
 
 /* ---- 7 Groundbreaking Feature Pages ---- */
+async function api(url,opts){
+  const r=await fetch(url,opts);
+  return await r.json();
+}
 async function nmLoad(){
   const d=await api("/api/netmount/status");
   if(!d.ok)return;
@@ -8161,10 +8168,13 @@ async function hfLoad(){
   for(const g of (gd.games||[])){
     const tid=g.tid||g.title_id||"";
     if(!tid)continue;
+    const gname=g.name||g.title||tid;
     const lbl=document.createElement("label");lbl.className="item";lbl.style.cursor="pointer";
-    lbl.innerHTML=`<span><input type="checkbox" class="hf-chk" value="${escHtml(tid)}"> <b>${escHtml(g.name||tid)}</b> <span class="sub">(${escHtml(tid)})</span></span>`;
+    lbl.dataset.search=(gname+" "+tid).toLowerCase();
+    lbl.innerHTML=`<span><input type="checkbox" class="hf-chk" value="${escHtml(tid)}"> <b>${escHtml(gname)}</b> <span class="sub">(${escHtml(tid)})</span></span>`;
     pg.appendChild(lbl);
   }
+  hfFilterGames();
   const fl=$("hfFoldersList");fl.innerHTML="";
   const arr=fd.folders||[];
   if(!arr.length){fl.innerHTML='<div class="sub">No Home Screen folders yet</div>';return;}
@@ -8173,6 +8183,12 @@ async function hfLoad(){
     const tids=(f.titles||[]).join(", ");
     row.innerHTML=`<div class="row" style="justify-content:space-between"><div><div class="name">📁 ${escHtml(f.name)}</div><div class="sub">${(f.titles||[]).length} games: ${escHtml(tids)}</div></div><div class="row"><button class="btn sec" onclick="hfRename('${escHtml(f.name)}')">Rename</button><button class="btn sec" onclick="hfEditTitles('${escHtml(f.name)}','${escHtml(tids)}')">Edit Games</button><button class="btn danger" onclick="hfDelete('${escHtml(f.name)}')">✕</button></div></div>`;
     fl.appendChild(row);
+  }
+}
+function hfFilterGames(){
+  const q=($("hfGameSearch")?.value||"").toLowerCase();
+  for(const el of document.querySelectorAll("#hfPickGames .item")){
+    el.style.display=(!q||(el.dataset.search||"").includes(q))?"":"none";
   }
 }
 async function hfCreate(){
