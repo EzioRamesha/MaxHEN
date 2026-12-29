@@ -183,11 +183,6 @@ static void *arena_alloc(ISzAllocPtr p, size_t size) {
   return ptr;
 }
 
-static void arena_free(ISzAllocPtr p, void *address) {
-  (void)p;
-  (void)address;
-}
-
 typedef struct {
   ISzAlloc vt;
   BumpArena arena;
