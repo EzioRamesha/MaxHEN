@@ -73,6 +73,7 @@ extern "C" int test_mem_scanner_suite(void);
 extern "C" int test_runtime_supervisor_suite(void);
 extern "C" int test_gdrive_sync_suite(void);
 extern "C" int test_web_studio_queues_suite(void);
+extern "C" int test_new_features_suite(void);
 
 int main() {
   int failures = 0;
@@ -148,6 +149,7 @@ int main() {
   failures += test_runtime_supervisor_suite();
   failures += test_gdrive_sync_suite();
   failures += test_web_studio_queues_suite();
+  failures += test_new_features_suite();
 
   if (failures == 0) {
     std::fprintf(stderr, "All util host tests passed.\n");

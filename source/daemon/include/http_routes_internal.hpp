@@ -82,5 +82,13 @@ void register_pkg_routes(http::HttpRouter &api, http::HttpRouter &stream);
 void register_system_routes(http::HttpRouter &api, http::HttpRouter &stream);
 void register_mem_routes(http::HttpRouter &api);
 void register_gdrive_routes(http::HttpRouter &api);
+void register_netmount_routes(http::HttpRouter &api);
+void register_smb_routes(http::HttpRouter &api);
+void register_audiobridge_routes(http::HttpRouter &api,
+                                 http::HttpRouter &stream);
+void register_tabshifter_routes(http::HttpRouter &api);
+void register_compressor_routes(http::HttpRouter &api);
+void register_crashsym_routes(http::HttpRouter &api);
+void register_audiopass_routes(http::HttpRouter &api);
 
 } // namespace max::daemon::remote_pkg_http::detail

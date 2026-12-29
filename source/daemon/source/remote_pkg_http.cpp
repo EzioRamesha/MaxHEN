@@ -1856,6 +1856,13 @@ const RouterBundle &routers() {
     register_system_routes(b.api, b.stream);
     register_mem_routes(b.api);
     register_gdrive_routes(b.api);
+    register_netmount_routes(b.api);
+    register_smb_routes(b.api);
+    register_audiobridge_routes(b.api, b.stream);
+    register_tabshifter_routes(b.api);
+    register_compressor_routes(b.api);
+    register_crashsym_routes(b.api);
+    register_audiopass_routes(b.api);
     return b;
   }();
   return bundle;

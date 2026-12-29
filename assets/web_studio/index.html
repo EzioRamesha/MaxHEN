@@ -763,6 +763,13 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
     <button class="tab" data-tab="ui">Themes &amp; UI</button>
     <button class="tab" data-tab="screen">Screen</button>
     <button class="tab" data-tab="browser">Browser</button>
+    <button class="tab" data-tab="netmount">Network Mount</button>
+    <button class="tab" data-tab="smb">SMB Drive</button>
+    <button class="tab" data-tab="audiobridge">Audio Bridge</button>
+    <button class="tab" data-tab="tabshifter">Tab Shifter</button>
+    <button class="tab" data-tab="compressor">Compressor</button>
+    <button class="tab" data-tab="crashsym">Crash Symbolicator</button>
+    <button class="tab" data-tab="audiopass">HDMI Passthrough</button>
   </nav>
 
   <main id="mainContent" class="studio-main">
@@ -2167,6 +2174,155 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
   </main>
   </div>
 </div>
+
+  <div id="tab-netmount" class="grid two hidden">
+    <div class="card">
+      <h2>🌐 LAN Game Shares (Network Mount)</h2>
+      <div class="sub">Add HTTP/LAN or local game directories and mount them without copying.</div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+        <input id="nmShareName" placeholder="Share name (e.g. PC-Games)" style="flex:1;min-width:140px">
+        <input id="nmShareUrl" placeholder="http://192.168.1.10:8080/games or /mnt/usb0/games" style="flex:2;min-width:220px">
+        <button class="btn" onclick="nmAddShare()">+ Add Share</button>
+      </div>
+      <div id="nmSharesList" class="list" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h2>🎮 Remote Games &amp; Active Mounts</h2>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input id="nmMountTid" placeholder="Title ID (e.g. PPSA01234)" style="width:150px">
+        <input id="nmMountLocal" placeholder="Optional local folder override" style="flex:1">
+        <button class="btn" onclick="nmMountManual()">Mount</button>
+      </div>
+      <div id="nmBrowseList" class="list" style="margin-top:10px"></div>
+      <h3 style="margin:14px 0 6px;font-size:13px">Active NullFS Mounts</h3>
+      <div id="nmMountsList" class="list"></div>
+    </div>
+  </div>
+
+  <div id="tab-smb" class="grid two hidden">
+    <div class="card">
+      <h2>🗄️ Native SMB2/3 LAN Server</h2>
+      <div class="sub">Mount console drives directly in Windows Explorer or macOS Finder.</div>
+      <div class="row" style="margin-top:12px;gap:10px;align-items:center;flex-wrap:wrap">
+        <span class="badge" id="smbStateBadge">Stopped</span>
+        <input id="smbPortIn" type="number" value="445" min="1" max="65535" style="width:90px">
+        <button class="btn" onclick="smbToggle(true)">Start SMB</button>
+        <button class="btn sec" onclick="smbToggle(false)">Stop</button>
+      </div>
+      <div class="sub" id="smbStatsText" style="margin-top:10px">--</div>
+    </div>
+    <div class="card">
+      <h2>📁 Per-Drive Network Shares</h2>
+      <div id="smbSharesList" class="list" style="margin-top:10px"></div>
+    </div>
+  </div>
+
+  <div id="tab-audiobridge" class="grid two hidden">
+    <div class="card">
+      <h2>🎧 Wireless Headphone Audio Bridge</h2>
+      <div class="sub">Stream live PS5 game + system audio (48 kHz stereo) to your phone or browser.</div>
+      <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+        <span class="badge" id="abStateBadge">Idle</span>
+        <button class="btn" onclick="abStart()">Start Capture</button>
+        <button class="btn sec" onclick="abStop()">Stop</button>
+        <button class="btn" onclick="abPlayBrowser()">▶ Listen in Browser</button>
+      </div>
+      <div class="row" style="margin-top:12px;gap:10px;align-items:center">
+        <span class="sub">Gain:</span>
+        <input id="abGainRange" type="range" min="0" max="200" value="100" oninput="$('abGainVal').textContent=this.value+'%'" onchange="abSetGain(this.value)" style="flex:1">
+        <span id="abGainVal" class="sub">100%</span>
+      </div>
+      <audio id="abPlayer" controls style="width:100%;margin-top:12px"></audio>
+    </div>
+    <div class="card">
+      <h2>📊 Bridge Telemetry</h2>
+      <div id="abStatsText" class="sub" style="margin-top:10px;line-height:1.7">--</div>
+    </div>
+  </div>
+
+  <div id="tab-tabshifter" class="grid two hidden">
+    <div class="card">
+      <h2>🗂️ Home Screen Tab Shifter &amp; Update Blocker</h2>
+      <div class="sub">Zero-SQLite-lock live B-tree editor for appinfo.db / app.db (Games 1162 ↔ Media 2236).</div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+        <input id="tsSearch" placeholder="Filter by Title ID..." oninput="tsRender()" style="flex:1">
+        <button class="btn" onclick="tsLoad()">Refresh Apps</button>
+        <button class="btn danger" onclick="tsRestoreBackup()">Restore DB Backup</button>
+      </div>
+      <div class="sub" id="tsNote" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h2>📱 Installed Titles</h2>
+      <div id="tsAppsList" class="list" style="margin-top:10px;max-height:460px;overflow:auto"></div>
+    </div>
+  </div>
+
+  <div id="tab-compressor" class="grid two hidden">
+    <div class="card">
+      <h2>🗜️ On-Console Background Game Compressor</h2>
+      <div class="sub">Pack game folders into .maxz archives (ZSTD on PS5, Deflate on PS4) or restore them.</div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+        <input id="cmpRootIn" value="/mnt/usb0" style="flex:1">
+        <button class="btn" onclick="cmpScan()">Scan Drive</button>
+        <button class="btn danger" onclick="cmpCancel()">Cancel Job</button>
+      </div>
+      <div class="row" style="margin-top:10px;gap:8px;align-items:center">
+        <span class="sub">Level:</span>
+        <select id="cmpLevelSel"><option value="1">Fast (1)</option><option value="3" selected>Balanced (3)</option><option value="9">Max (9)</option></select>
+      </div>
+      <div class="sub" id="cmpStatusText" style="margin-top:12px;line-height:1.6">Idle</div>
+    </div>
+    <div class="card">
+      <h2>📦 Scanned Folders &amp; .maxz Archives</h2>
+      <div id="cmpList" class="list" style="margin-top:10px;max-height:460px;overflow:auto"></div>
+    </div>
+  </div>
+
+  <div id="tab-crashsym" class="grid two hidden">
+    <div class="card">
+      <h2>🩺 Automatic Crash Symbolicator</h2>
+      <div class="sub">Resolve crash addresses &amp; backtraces against MaxHEN and payload ELFs on-console.</div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+        <select id="csModSel" style="flex:1"></select>
+        <input id="csBaseIn" placeholder="Base addr (e.g. 0x0)" value="0x0" style="width:160px">
+      </div>
+      <textarea id="csDumpIn" rows="8" placeholder="Paste crash addresses or backtrace (e.g. 0x12a40 0x18f10)..." style="width:100%;margin-top:10px"></textarea>
+      <div class="row" style="margin-top:8px;gap:8px">
+        <button class="btn" onclick="csSymbolicate()">Symbolicate</button>
+        <button class="btn sec" onclick="csLoad()">Refresh Modules</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>🔍 Resolved Symbols &amp; Crash Snapshots</h2>
+      <div id="csResultsList" class="list" style="margin-top:10px"></div>
+      <div id="csCrashesList" class="list" style="margin-top:12px"></div>
+    </div>
+  </div>
+
+  <div id="tab-audiopass" class="grid two hidden">
+    <div class="card">
+      <h2>🔊 True HDMI Bitstream Passthrough</h2>
+      <div class="sub">Configure direct HDMI audio output modes (AC-3, E-AC-3, Atmos, DTS-HD, TrueHD MAT).</div>
+      <div class="row" style="margin-top:12px;gap:8px;align-items:center">
+        <span class="badge" id="apModeBadge">Stock Auto (0xFF)</span>
+        <button class="btn danger" onclick="apReset()">Reset to Stock (0xFF)</button>
+      </div>
+      <div class="sub" id="apErrText" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h2>🎛️ Output Format Presets</h2>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="btn sec" onclick="apSet(0)">AC-3 (0)</button>
+        <button class="btn sec" onclick="apSet(1)">AAC / ADTS (1)</button>
+        <button class="btn sec" onclick="apSet(2)">DTS (2)</button>
+        <button class="btn sec" onclick="apSet(3)">E-AC-3 (3)</button>
+        <button class="btn sec" onclick="apSet(4)">DTS-HD Type IV (4)</button>
+        <button class="btn sec" onclick="apSet(5)">TrueHD MAT / LPCM 2ch (5)</button>
+        <button class="btn sec" onclick="apSet(6)">LPCM 5.1 (6)</button>
+        <button class="btn sec" onclick="apSet(10)">DD+ / JOC Atmos (10)</button>
+      </div>
+    </div>
+  </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div id="imgModal" role="dialog" aria-modal="true" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.88);display:grid;place-items:center;z-index:80;padding:18px" onclick="if(event.target===this)closeMediaModal()">
   <div class="card" style="max-width:92vw;max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:12px">
@@ -2579,7 +2735,7 @@ $("screenRateSel").onchange=()=>{
 };
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===btn));
-  ["pkg","pkgmaker","fm","bridge","games","saves","media","music","cheats","tools","logs","cooling","cfg","ui","screen","browser"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
+  ["pkg","pkgmaker","fm","bridge","games","saves","media","music","cheats","tools","logs","cooling","cfg","ui","screen","browser","netmount","smb","audiobridge","tabshifter","compressor","crashsym","audiopass"].forEach(k=>$("tab-"+k).classList.toggle("hidden",btn.dataset.tab!==k));
   if(btn.dataset.tab==="pkgmaker")renderPbDriveBtns();
   if(btn.dataset.tab==="cooling"){refreshCoolingTelemetry();renderCoolingCurveSvg();updateCoolingCards();}
   if(btn.dataset.tab==="screen"){screenLoad();loadUsbcDpStatus();}
@@ -2596,6 +2752,13 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   if(btn.dataset.tab==="tools")toolsLoad();
   if(btn.dataset.tab==="logs")logsLoadList();
   if(btn.dataset.tab==="cfg")rawCfgLoad();
+  if(btn.dataset.tab==="netmount")nmLoad();
+  if(btn.dataset.tab==="smb")smbLoad();
+  if(btn.dataset.tab==="audiobridge")abLoad();
+  if(btn.dataset.tab==="tabshifter")tsLoad();
+  if(btn.dataset.tab==="compressor")cmpScan();
+  if(btn.dataset.tab==="crashsym")csLoad();
+  if(btn.dataset.tab==="audiopass")apLoad();
 });
 document.querySelectorAll(".theme-card[data-t]").forEach(s=>s.onclick=()=>{const t=s.dataset.t;localStorage.setItem("oh_theme",t);applyPrefs();});
 $("densitySel").onchange=()=>{localStorage.setItem("oh_density",$("densitySel").value);applyPrefs();};
@@ -6254,7 +6417,14 @@ function cmdRender(){
     {n:"🐘 Find Files >100MB",fn:()=>{document.querySelector('.tab[data-tab="fm"]').click();$("fmBigFilesBtn").click();}},
     {n:"❄️ Fan Preset: Cool (62°C)",fn:()=>setFanPreset(62)},
     {n:"📦 Export Diagnostics .zip",fn:()=>location.href="/api/system/diag_zip"},
-    {n:"📱 Show Mobile QR Code",fn:()=>$("qrBtn").click()}
+    {n:"📱 Show Mobile QR Code",fn:()=>$("qrBtn").click()},
+    {n:"🌐 Go to Network Mount",fn:()=>document.querySelector('.tab[data-tab="netmount"]').click()},
+    {n:"🗄️ Go to SMB Drive",fn:()=>document.querySelector('.tab[data-tab="smb"]').click()},
+    {n:"🎧 Go to Audio Bridge",fn:()=>document.querySelector('.tab[data-tab="audiobridge"]').click()},
+    {n:"🗂️ Go to Tab Shifter",fn:()=>document.querySelector('.tab[data-tab="tabshifter"]').click()},
+    {n:"🗜️ Go to Game Compressor",fn:()=>document.querySelector('.tab[data-tab="compressor"]').click()},
+    {n:"🩺 Go to Crash Symbolicator",fn:()=>document.querySelector('.tab[data-tab="crashsym"]').click()},
+    {n:"🔊 Go to HDMI Passthrough",fn:()=>document.querySelector('.tab[data-tab="audiopass"]').click()}
   ];
   for(const c of cmds.filter(x=>!q||x.n.toLowerCase().includes(q))){
     const el=document.createElement("div");el.className="item";el.style.cursor="pointer";
@@ -7787,6 +7957,183 @@ $("langSel").onchange=()=>{localStorage.setItem("mh_lang",$("langSel").value);ap
     }
   });
 })();
+
+/* ---- 7 Groundbreaking Feature Pages ---- */
+async function nmLoad(){
+  const d=await api("/api/netmount/status");
+  if(!d.ok)return;
+  const sl=$("nmSharesList");sl.innerHTML="";
+  for(const s of d.shares||[]){
+    const el=document.createElement("div");el.className="item";
+    el.innerHTML=`<div><div class="name">${escHtml(s.name)} <span class="badge">${escHtml(s.kind)}</span></div><div class="sub">${escHtml(s.url)}</div></div><div class="row"><button class="btn sec" onclick="nmBrowse('${escHtml(s.name)}')">Browse</button><button class="btn danger" onclick="nmDelShare('${escHtml(s.name)}')">✕</button></div>`;
+    sl.appendChild(el);
+  }
+  const ml=$("nmMountsList");ml.innerHTML="";
+  for(const m of d.mounts||[]){
+    const el=document.createElement("div");el.className="item";
+    el.innerHTML=`<div><div class="name">${escHtml(m.tid)}</div><div class="sub">${escHtml(m.local_path)} → ${escHtml(m.mount_point)}</div></div><button class="btn danger" onclick="nmUnmount('${escHtml(m.tid)}')">Unmount</button>`;
+    ml.appendChild(el);
+  }
+}
+async function nmAddShare(){
+  const d=await api("/api/netmount/shares",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("nmShareName").value,url:$("nmShareUrl").value})});
+  toast(d.ok?"Share saved":(d.error||"Failed"),!d.ok);nmLoad();
+}
+async function nmDelShare(name){await api("/api/netmount/shares?name="+encodeURIComponent(name),{method:"DELETE"});nmLoad();}
+async function nmBrowse(share){
+  const d=await api("/api/netmount/browse?share="+encodeURIComponent(share));
+  const bl=$("nmBrowseList");bl.innerHTML="";
+  if(!d.ok){toast(d.error||"Browse failed",true);return;}
+  for(const e of d.entries||[]){
+    const el=document.createElement("div");el.className="item";
+    el.innerHTML=`<div><div class="name">${escHtml(e.tid)}</div><div class="sub">${escHtml(e.url)}</div></div><button class="btn" onclick="nmMount('${escHtml(share)}','${escHtml(e.tid)}')">Mount</button>`;
+    bl.appendChild(el);
+  }
+}
+async function nmMount(share,tid,local_path=""){
+  const d=await api("/api/netmount/mount",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({share,tid,local_path})});
+  toast(d.ok?"Mounted "+tid:(d.error||"Mount failed"),!d.ok);nmLoad();
+}
+async function nmMountManual(){await nmMount("",$("nmMountTid").value,$("nmMountLocal").value);}
+async function nmUnmount(tid){
+  const d=await api("/api/netmount/unmount",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid})});
+  toast(d.ok?"Unmounted "+tid:(d.error||"Unmount failed"),!d.ok);nmLoad();
+}
+
+async function smbLoad(){
+  const d=await api("/api/smb/status");
+  if(!d.ok)return;
+  $("smbStateBadge").textContent=d.running?`Running :${d.active_port}`:"Stopped";
+  $("smbStatsText").textContent=`Clients: ${d.active_clients} • Sent: ${fmtBytes(d.bytes_sent)} • Recv: ${fmtBytes(d.bytes_received)}${d.last_error?" • "+d.last_error:""}`;
+  const sl=$("smbSharesList");sl.innerHTML="";
+  const host=location.hostname;
+  for(const s of d.shares||[]){
+    const el=document.createElement("div");el.className="item";
+    el.innerHTML=`<div><div class="name">\\\\${host}\\${escHtml(s.name)}</div><div class="sub">${escHtml(s.path)} • Free ${fmtBytes(s.free_bytes)} / ${fmtBytes(s.total_bytes)}</div></div><div class="sub">smb://${host}/${escHtml(s.name)}</div>`;
+    sl.appendChild(el);
+  }
+}
+async function smbToggle(enable){
+  const port=Number($("smbPortIn").value)||445;
+  const d=await api("/api/smb/toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enable,port})});
+  toast(d.ok?(enable?"SMB started":"SMB stopped"):(d.error||"Failed"),!d.ok);smbLoad();
+}
+
+async function abLoad(){
+  const d=await api("/api/audiobridge/status");
+  if(!d.ok)return;
+  $("abStateBadge").textContent=d.supported?(d.running?"Capturing":"Idle"):"PS5 Only";
+  $("abGainRange").value=d.gain_pct||100;$("abGainVal").textContent=(d.gain_pct||100)+"%";
+  $("abStatsText").innerHTML=`Supported: ${d.supported}<br>Active Listeners: ${d.active_clients}<br>Frames Captured: ${d.frames_captured}<br>Session Reopens: ${d.session_reopens}${d.last_error?"<br>Note: "+escHtml(d.last_error):""}`;
+}
+async function abStart(){const d=await api("/api/audiobridge/start",{method:"POST"});toast(d.ok?"Audio capture started":(d.error||"Failed"),!d.ok);abLoad();}
+async function abStop(){await api("/api/audiobridge/stop",{method:"POST"});abLoad();}
+async function abSetGain(v){await api("/api/audiobridge/gain",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({gain_pct:Number(v)})});}
+function abPlayBrowser(){const a=$("abPlayer");a.src="/api/audiobridge/stream?t="+Date.now();a.play().catch(()=>{});}
+
+let tsAppsCache=[];
+async function tsLoad(){
+  const d=await api("/api/tabshifter/apps");
+  tsAppsCache=d.apps||[];
+  $("tsNote").textContent=d.note||`${tsAppsCache.length} titles scanned (zero-lock mode)`;
+  tsRender();
+}
+function tsRender(){
+  const q=($("tsSearch").value||"").toLowerCase(),el=$("tsAppsList");el.innerHTML="";
+  for(const a of tsAppsCache.filter(x=>!q||x.title_id.toLowerCase().includes(q))){
+    const row=document.createElement("div");row.className="item";
+    const nextTab=a.tab==="media"?"games":"media";
+    row.innerHTML=`<div><div class="name">${escHtml(a.title_id)} <span class="badge">${escHtml(a.tab)}</span></div><div class="sub">Updates: ${a.update_blocked?"Blocked":"Stock"}</div></div><div class="row"><button class="btn sec" onclick="tsMove('${escHtml(a.title_id)}','${nextTab}')">Move to ${nextTab}</button><button class="btn sec" onclick="tsBlock('${escHtml(a.title_id)}',${!a.update_blocked})">${a.update_blocked?"Unblock":"Block"} Updates</button></div>`;
+    el.appendChild(row);
+  }
+}
+async function tsMove(title_id,tab){
+  const d=await api("/api/tabshifter/move",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title_id,tab})});
+  toast(d.ok?`Moved ${title_id} to ${tab}`:(d.error||"Failed"),!d.ok);tsLoad();
+}
+async function tsBlock(title_id,block){
+  const d=await api("/api/tabshifter/block-update",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title_id,block})});
+  toast(d.ok?(block?"Blocked ":"Unblocked ")+title_id:(d.error||"Failed"),!d.ok);tsLoad();
+}
+async function tsRestoreBackup(){
+  const d=await api("/api/tabshifter/restore-backup",{method:"POST"});
+  toast(d.ok?"DB backup restored":(d.error||"Failed"),!d.ok);tsLoad();
+}
+
+let cmpTimer=null;
+async function cmpScan(){
+  const root=$("cmpRootIn").value||"/mnt/usb0";
+  const d=await api("/api/compressor/scan?root="+encodeURIComponent(root));
+  const cl=$("cmpList");cl.innerHTML="";
+  for(const it of d.items||[]){
+    const row=document.createElement("div");row.className="item";
+    const act=it.is_archive
+      ?`<button class="btn" onclick="cmpDecompress('${escHtml(it.path)}')">Decompress</button>`
+      :`<button class="btn" onclick="cmpCompress('${escHtml(it.path)}')">Compress .maxz</button>`;
+    row.innerHTML=`<div><div class="name">${escHtml(it.name)}</div><div class="sub">${escHtml(it.path)}${it.is_archive?" • "+fmtBytes(it.size_bytes):""}</div></div>${act}`;
+    cl.appendChild(row);
+  }
+  cmpPoll();
+}
+async function cmpCompress(src_dir){
+  const dest_file=src_dir+".maxz";
+  const level=Number($("cmpLevelSel").value)||3;
+  const d=await api("/api/compressor/compress",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({src_dir,dest_file,level})});
+  toast(d.ok?"Compression started":(d.error||"Failed"),!d.ok);cmpPoll();
+}
+async function cmpDecompress(src_file){
+  const dest_dir=src_file.replace(/\.maxz$/,"");
+  const d=await api("/api/compressor/decompress",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({src_file,dest_dir})});
+  toast(d.ok?"Decompression started":(d.error||"Failed"),!d.ok);cmpPoll();
+}
+async function cmpCancel(){await api("/api/compressor/cancel",{method:"POST"});cmpPoll();}
+async function cmpPoll(){
+  const d=await api("/api/compressor/status");
+  if(!d.ok)return;
+  $("cmpStatusText").textContent=d.active
+    ?`${d.mode}: ${d.current_file} (${d.files_done}/${d.files_total} files • ${fmtBytes(d.bytes_done)} / ${fmtBytes(d.bytes_total)})`
+    :`Idle${d.last_error?" • "+d.last_error:""}`;
+  if(d.active&&!cmpTimer){cmpTimer=setInterval(cmpPoll,1200);}
+  else if(!d.active&&cmpTimer){clearInterval(cmpTimer);cmpTimer=null;}
+}
+
+async function csLoad(){
+  const [m,c]=await Promise.all([api("/api/crashsym/modules"),api("/api/crashsym/crashes")]);
+  const sel=$("csModSel");sel.innerHTML="";
+  for(const mod of m.modules||[]){
+    const o=document.createElement("option");o.value=mod;o.textContent=mod;sel.appendChild(o);
+  }
+  const cl=$("csCrashesList");cl.innerHTML="";
+  for(const cf of c.crashes||[]){
+    const row=document.createElement("div");row.className="item";
+    row.innerHTML=`<div class="name">${escHtml(cf)}</div>`;
+    cl.appendChild(row);
+  }
+}
+async function csSymbolicate(){
+  const module_path=$("csModSel").value||"";
+  const base_addr=parseInt($("csBaseIn").value||"0",16)||0;
+  const dump_text=$("csDumpIn").value||"";
+  const d=await api("/api/crashsym/symbolicate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({module_path,base_addr,dump_text})});
+  const rl=$("csResultsList");rl.innerHTML="";
+  for(const r of d.results||[]){
+    const row=document.createElement("div");row.className="item";
+    row.innerHTML=`<div><div class="name">${escHtml(r.addr)} → ${r.matched?escHtml(r.module+"!"+r.symbol+"+"+r.offset):"unresolved"}</div></div>`;
+    rl.appendChild(row);
+  }
+}
+
+async function apLoad(){
+  const d=await api("/api/audiopass/status");
+  if(!d.ok)return;
+  $("apModeBadge").textContent=d.supported?(d.active_label||"Stock Auto (0xFF)"):"PS5 Only";
+  $("apErrText").textContent=d.last_error||"";
+}
+async function apSet(mode){
+  const d=await api("/api/audiopass/set",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode})});
+  toast(d.ok?"HDMI mode updated":(d.error||"Failed"),!d.ok);apLoad();
+}
+async function apReset(){await api("/api/audiopass/reset",{method:"POST"});apLoad();}
 </script>
 <div id="fmCtxMenu" class="fm-ctx hidden"></div>
 <div id="deskTip" class="desk-tip hidden" role="tooltip"></div>

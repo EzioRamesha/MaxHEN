@@ -226,7 +226,14 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/crash_detection_engine.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_pbs.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_ftp.cpp \
-	$(REPO_ROOT)/source/daemon/source/daemon_system_tweaks.cpp
+	$(REPO_ROOT)/source/daemon/source/daemon_system_tweaks.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_netmount.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_smb.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_audiobridge.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_tabshifter.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_compressor.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_crashsym.cpp \
+	$(REPO_ROOT)/source/daemon/source/daemon_audiopass.cpp
 
 TEST_C_SRCS := \
 	test_harness.c \
@@ -297,6 +304,7 @@ TEST_CXX_SRCS := \
 	test_runtime_supervisor.cpp \
 	test_gdrive_sync.cpp \
 	test_web_studio_queues.cpp \
+	test_new_features.cpp \
 	test_trampoline_arena.cpp \
 	test_hook_lifecycle.cpp \
 	test_startup_guard.cpp \
