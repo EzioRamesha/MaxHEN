@@ -138,6 +138,7 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
       MaxHEN-PS4-bin-objs
       "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_flat_bin.ld"
     COMMENT "Linking freestanding PS4 flat-BIN stub MaxHEN-PS4-bin.elf"
+    COMMAND_EXPAND_LISTS
     VERBATIM
   )
   add_custom_target(MaxHEN-PS4-bin ALL DEPENDS "${_ps4_bin_elf}")
