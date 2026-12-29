@@ -16,6 +16,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
@@ -326,6 +327,27 @@ int mirror_vault_to_usb() {
   return default_save_store().mirror_vault_to_usb("/mnt/usb0/MaxHEN/save_vault");
 }
 
+void rm_tree_local(const std::string &path) {
+  DIR *d = ::opendir(path.c_str());
+  if (d) {
+    struct dirent *e = nullptr;
+    while ((e = ::readdir(d)) != nullptr) {
+      if (std::strcmp(e->d_name, ".") == 0 || std::strcmp(e->d_name, "..") == 0)
+        continue;
+      const std::string child = path + "/" + e->d_name;
+      struct stat st {};
+      if (::lstat(child.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
+        rm_tree_local(child);
+      else
+        (void)::unlink(child.c_str());
+    }
+    ::closedir(d);
+    (void)::rmdir(path.c_str());
+  } else {
+    (void)::unlink(path.c_str());
+  }
+}
+
 std::string get_save_vault_json() {
   std::lock_guard<std::mutex> lk(g_vault_mu);
   std::string j = "{\"ok\":true,\"entries\":[";
@@ -356,7 +378,7 @@ std::string get_save_vault_json() {
           if (marker != std::string::npos) {
             const long long owner_pid = std::strtoll(tid.c_str() + marker, nullptr, 10);
             if (owner_pid > 0 && owner_pid != static_cast<long long>(::getpid())) {
-              (void)SaveDataStore::rmtree((upath + "/" + tid).c_str());
+              rm_tree_local(upath + "/" + tid);
             }
           }
           continue;
