@@ -4081,8 +4081,8 @@ for(const p of [0,1]){
       $("fmTaskCard").classList.remove("hidden");
       $("fmTaskInstallBtn").classList.add("hidden");
       bgTransferStart();
-      const CHUNK=16*1024*1024;
-      const PARALLEL=3;
+      const CHUNK=64*1024*1024;
+      const PARALLEL=1;
       const totalBytes=list.reduce((s,f)=>s+(f.size||0),0);
       let doneBytes=0;
       const batchT0=Date.now();
