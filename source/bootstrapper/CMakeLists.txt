@@ -91,30 +91,28 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
     OBJECT_DEPENDS "${_ps4_bootstrapper_lzma}"
   )
 
-  add_executable(MaxHEN-PS4-bin
+  add_library(MaxHEN-PS4-bin-objs OBJECT
     "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_flat_bin.c"
     "${_ps4_flat_blob_s}"
     "${_ps4_lzma_c}"
   )
-  set_target_properties(MaxHEN-PS4-bin PROPERTIES
+  set_target_properties(MaxHEN-PS4-bin-objs PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED ON
-    OUTPUT_NAME "MaxHEN-PS4-bin.elf"
-    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_flat_bin.ld"
   )
-  target_include_directories(MaxHEN-PS4-bin PRIVATE
+  target_include_directories(MaxHEN-PS4-bin-objs PRIVATE
     "${MAXHEN_THIRD_PARTY_DIR}/7zip_sdk/C"
   )
   if(DEFINED PS4_PAYLOAD_SDK)
-    target_include_directories(MaxHEN-PS4-bin SYSTEM PRIVATE
+    target_include_directories(MaxHEN-PS4-bin-objs SYSTEM PRIVATE
       "${PS4_PAYLOAD_SDK}/include"
       "${PS4_PAYLOAD_SDK}/target/include"
     )
   endif()
-  target_compile_definitions(MaxHEN-PS4-bin PRIVATE
+  target_compile_definitions(MaxHEN-PS4-bin-objs PRIVATE
     _7ZIP_ST
   )
-  target_compile_options(MaxHEN-PS4-bin PRIVATE
+  target_compile_options(MaxHEN-PS4-bin-objs PRIVATE
     --target=x86_64-scei-ps4
     -march=btver2
     -ffreestanding
@@ -126,13 +124,23 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
     -Wextra
     -Werror
   )
-  target_link_options(MaxHEN-PS4-bin PRIVATE
-    --target=x86_64-scei-ps4
-    -nostdlib
-    -static
-    "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_flat_bin.ld"
-    -Wl,-e,_start
+
+  find_program(PS4_LLD_EXECUTABLE NAMES ld.lld ld.lld-18 REQUIRED)
+  set(_ps4_bin_elf "${MAXHEN_OUT_BIN}/MaxHEN-PS4-bin.elf")
+  add_custom_command(
+    OUTPUT "${_ps4_bin_elf}"
+    COMMAND "${PS4_LLD_EXECUTABLE}"
+      -T "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_flat_bin.ld"
+      -e _start
+      -o "${_ps4_bin_elf}"
+      $<TARGET_OBJECTS:MaxHEN-PS4-bin-objs>
+    DEPENDS
+      MaxHEN-PS4-bin-objs
+      "${CMAKE_CURRENT_SOURCE_DIR}/ps4/ps4_flat_bin.ld"
+    COMMENT "Linking freestanding PS4 flat-BIN stub MaxHEN-PS4-bin.elf"
+    VERBATIM
   )
+  add_custom_target(MaxHEN-PS4-bin ALL DEPENDS "${_ps4_bin_elf}")
   return()
 endif()
 
