@@ -18,6 +18,7 @@
 #include "miniz.h"
 #include "daemon_pkg_installer.hpp"
 #include "elfldr_remote.h"
+#include "storage_analyzer.hpp"
 #include <max/proc_query.h>
 #include "game_profiles.hpp"
 #include "globalconf.hpp"
@@ -513,6 +514,53 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     (void)::unlink(zip_path.c_str());
     return;
   });
+  (void)api.register_route("GET", "/api/cheats/games", [](const HttpRequest &rq) {
+    std::string running_tid;
+    int running_appid = 0;
+    const bool has_running = get_running_app_tid(running_tid, running_appid);
+
+    std::vector<std::string> cheat_files;
+    if (DIR *d = ::opendir("/data/MaxHEN/cheats")) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] != '.') cheat_files.emplace_back(de->d_name);
+      }
+      ::closedir(d);
+    }
+    std::vector<std::string> patch_files;
+    if (DIR *d = ::opendir("/data/MaxHEN/patches/xml")) {
+      struct dirent *de = nullptr;
+      while ((de = ::readdir(d)) != nullptr) {
+        if (de->d_name[0] != '.') patch_files.emplace_back(de->d_name);
+      }
+      ::closedir(d);
+    }
+
+    auto games = storage_analyzer::analyze_games();
+    std::string j = "{\"ok\":true,\"running\":" + std::string(has_running ? "true" : "false") +
+                    ",\"running_tid\":\"" + json_escape(running_tid) + "\",\"games\":[";
+    bool first = true;
+    for (const auto &g : games) {
+      int ccount = 0, pcount = 0;
+      for (const auto &cf : cheat_files) {
+        if (cf.rfind(g.title_id, 0) == 0) ++ccount;
+      }
+      for (const auto &pf : patch_files) {
+        if (pf.find(g.title_id) != std::string::npos) ++pcount;
+      }
+      if (!first) j += ",";
+      first = false;
+      j += "{\"title_id\":\"" + json_escape(g.title_id) +
+           "\",\"name\":\"" + json_escape(g.name) +
+           "\",\"icon_path\":\"" + json_escape(g.icon_path) +
+           "\",\"running\":" + std::string(has_running && g.title_id == running_tid ? "true" : "false") +
+           ",\"cheat_files\":" + std::to_string(ccount) +
+           ",\"patch_files\":" + std::to_string(pcount) + "}";
+    }
+    j += "]}";
+    send_json(rq.fd, 200, j);
+    return;
+  });
   (void)api.register_route("GET", "/api/cheats/list", [](const HttpRequest &rq) {
   [[maybe_unused]] const int fd = rq.fd;
   [[maybe_unused]] const std::string_view path = rq.path;
@@ -544,39 +592,54 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     };
     const std::string files_json = scan_dir("/data/MaxHEN/cheats");
     const std::string patch_files_json = scan_dir("/data/MaxHEN/patches/xml");
-    std::string tid;
+    std::string running_tid;
     int app_id = 0;
-    if (!get_running_app_tid(tid, app_id)) {
+    const bool has_running = get_running_app_tid(running_tid, app_id);
+    std::string req_tid = query_param(path, "tid");
+    std::string tid = !req_tid.empty() ? req_tid : running_tid;
+    if (tid.empty()) {
       send_json(fd, 200,
                 "{\"ok\":true,\"running\":false,\"files\":" + files_json +
                     ",\"patch_files\":" + patch_files_json + "}");
       return;
     }
+    const bool is_runtime = has_running && (tid == running_tid);
     max_bigapp_process_t proc{};
-    const int rrc = max_resolve_running_bigapp(&proc);
-    int pid = (rrc == 0 || rrc == -2) && proc.pid > 0 ? proc.pid : get_game_pid();
-    if (proc.pid <= 0) proc.pid = pid;
-    if (proc.appid <= 0) proc.appid = app_id;
-    if (proc.session_generation == 0 && pid > 0) {
-      proc.session_generation = max_proc_generation(pid);
-      if (proc.session_generation == 0) proc.session_generation = 1;
+    int pid = 0;
+    std::string proc_name = "eboot.bin";
+    if (is_runtime) {
+      const int rrc = max_resolve_running_bigapp(&proc);
+      pid = (rrc == 0 || rrc == -2) && proc.pid > 0 ? proc.pid : get_game_pid();
+      if (proc.pid <= 0) proc.pid = pid;
+      if (proc.appid <= 0) proc.appid = app_id;
+      if (proc.session_generation == 0 && pid > 0) {
+        proc.session_generation = max_proc_generation(pid);
+        if (proc.session_generation == 0) proc.session_generation = 1;
+      }
+      if (proc.process_name[0] != '\0') proc_name = proc.process_name;
     }
-    const std::string proc_name =
-        proc.process_name[0] != '\0' ? std::string(proc.process_name) : "eboot.bin";
     std::string cheats_json = "{}", patches_json = "{}";
     auto &ipc = IPC_Client::get_instance(true);
-    (void)ipc.get_game_cheats(tid, cheats_json, "runtime", pid, proc.appid,
-                              proc_name, proc.session_generation);
-    (void)ipc.get_game_patches(tid, patches_json, "runtime", pid, proc.appid,
-                               proc_name, proc.session_generation);
+    if (is_runtime) {
+      (void)ipc.get_game_cheats(tid, cheats_json, "runtime", pid, proc.appid,
+                                proc_name, proc.session_generation);
+      (void)ipc.get_game_patches(tid, patches_json, "runtime", pid, proc.appid,
+                                 proc_name, proc.session_generation);
+    } else {
+      (void)ipc.get_game_cheats(tid, cheats_json, "browse", 0, 0);
+      (void)ipc.get_game_patches(tid, patches_json, "browse", 0, 0);
+    }
     if (cheats_json.empty())
       cheats_json = "{}";
     if (patches_json.empty())
       patches_json = "{}";
     send_json(fd, 200,
-              "{\"ok\":true,\"running\":true,\"tid\":\"" + json_escape(tid) +
+              "{\"ok\":true,\"running\":" + std::string(is_runtime ? "true" : "false") +
+                  ",\"any_running\":" + std::string(has_running ? "true" : "false") +
+                  ",\"running_tid\":\"" + json_escape(running_tid) +
+                  "\",\"tid\":\"" + json_escape(tid) +
                   "\",\"pid\":" + std::to_string(pid) + ",\"appid\":" +
-                  std::to_string(app_id) + ",\"cheats\":" + cheats_json +
+                  std::to_string(proc.appid) + ",\"cheats\":" + cheats_json +
                   ",\"patches\":" + patches_json + ",\"files\":" + files_json +
                   ",\"patch_files\":" + patch_files_json + "}");
     return;
