@@ -24,6 +24,8 @@
 #include "ps4_shellui_audio.hpp"
 #include "ps5_settings_ui.hpp"
 
+extern "C" int sceKernelGetAppInfo(pid_t pid, void *info);
+
 #include <arpa/inet.h>
 #include <atomic>
 #include <chrono>
