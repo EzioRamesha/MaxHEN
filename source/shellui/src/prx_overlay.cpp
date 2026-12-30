@@ -20,6 +20,7 @@
 #include <max/fps_sample.h>
 #include <max/freeze_hb.h>
 #include <max/net.h>
+#include <max/rtld_inspector.hpp>
 #include <max/settings.hpp>
 
 #include <atomic>
@@ -33,6 +34,7 @@
 #include <pthread.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
+#include <unistd.h>
 #include <unistd.h>
 
 namespace {
@@ -101,6 +103,9 @@ using max::overlay::kMaxProcThreads;
 using max::overlay::ThreadUsageBank;
 
 extern "C" {
+#if !defined(PS4) && !defined(MAX_HOST_TEST)
+#include <ps5/kernel.h>
+#endif
 int sceKernelGetSocSensorTemperature(int sensorId, int *soctime);
 int get_page_table_stats(int vm, int type, int *total, int *free);
 int sceKernelGetCpuUsage(ProcStats *out, int32_t *size);
@@ -717,9 +722,41 @@ void OnRender_Hook(MonoObject *instance) {
               "/system/common/lib/libSceRtc.sprx", 0, nullptr, 0, nullptr,
               nullptr);
           if (rtc_mod >= 0) {
-            (void)sceKernelDlsym(rtc_mod, "sceRtcGetCurrentClockLocalTime",
-                                 reinterpret_cast<void **>(&s_rtc_local));
+            void *addr = nullptr;
+            if (sceKernelDlsym(rtc_mod, "sceRtcGetCurrentClockLocalTime",
+                               &addr) == 0 &&
+                addr != nullptr) {
+              s_rtc_local = reinterpret_cast<FnRtcLocal>(addr);
+            }
+#if !defined(PS4) && !defined(MAX_HOST_TEST)
+            const pid_t pid = getpid();
+            const uint32_t handle = static_cast<uint32_t>(rtc_mod);
+            if (!s_rtc_local) {
+              const intptr_t r = kernel_dynlib_dlsym(
+                  pid, handle, "sceRtcGetCurrentClockLocalTime");
+              if (r > 0)
+                s_rtc_local = reinterpret_cast<FnRtcLocal>(r);
+            }
+            if (!s_rtc_local) {
+              const intptr_t r =
+                  kernel_dynlib_resolve(pid, handle, "ZPD1YOKI+Kw");
+              if (r > 0)
+                s_rtc_local = reinterpret_cast<FnRtcLocal>(r);
+            }
+            if (!s_rtc_local) {
+              auto loaded = max::rtld::find_module_by_handle(pid, handle);
+              if (!loaded)
+                loaded = max::rtld::find_module_by_name(pid, "libSceRtc.sprx");
+              if (loaded) {
+                if (const auto a =
+                        max::rtld::resolve_export_by_nid(*loaded, "ZPD1YOKI+Kw"))
+                  s_rtc_local = reinterpret_cast<FnRtcLocal>(*a);
+              }
+            }
+#endif
           }
+          LOG_INFO("[overlay] libSceRtc mod=%d local_clock_ok=%d", rtc_mod,
+                   s_rtc_local != nullptr ? 1 : 0);
         }
         int cur_hour = 0;
         int cur_min = 0;
