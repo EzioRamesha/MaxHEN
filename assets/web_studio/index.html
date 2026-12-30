@@ -1510,6 +1510,7 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
       <h2>
         <span>Game Cheats <span class="sub" id="cheatTidSub">--</span></span>
         <span class="row">
+          <button class="btn hidden" style="padding:5px 10px;font-size:12px" id="cheatLaunchBtn" onclick="cheatLaunchSelected()">▶️ Launch Game</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="cheatSyncBtn">Sync Cheats Repo</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="patchSyncBtn">Sync XML Patches</button>
           <button class="btn sec" style="padding:5px 10px;font-size:12px" id="patchOfficialBtn">🌐 Official Updates</button>
@@ -4451,12 +4452,19 @@ function cheatRenderGames(){
     const card=document.createElement("div");
     card.className="item";
     card.style.cssText=`cursor:pointer;gap:10px;padding:8px 10px;border:${active?"1px solid var(--accent)":"1px solid var(--border)"};background:${active?"rgba(59,130,246,.12)":""}`;
-    const img=g.icon_path?`<img src="/api/fs/raw?path=${encodeURIComponent(g.icon_path)}" alt="" style="width:40px;height:40px;border-radius:8px;object-fit:cover;background:#111;flex:none" onerror="this.style.display='none'">`:`<div style="width:40px;height:40px;border-radius:8px;background:rgba(255,255,255,.06);display:grid;place-items:center;flex:none">🎮</div>`;
+    const iconUrl=g.icon_path?("/api/fs/download?path="+encodeURIComponent(g.icon_path)+"&inline=1"):("/api/fs/download?path="+encodeURIComponent("/user/appmeta/"+g.title_id+"/icon0.png")+"&inline=1");
+    const img=`<img src="${iconUrl}" alt="" style="width:42px;height:42px;border-radius:8px;object-fit:cover;background:#111;flex:none" onerror="this.style.display='none'">`;
     const runBadge=g.running?`<span style="color:#10b981;font-weight:700;font-size:10px">● RUNNING</span>`:"";
     card.innerHTML=`${img}<div style="min-width:0;flex:1"><div class="name" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(g.name||g.title_id)}</div><div class="sub deck-num" style="font-size:11px">${escHtml(g.title_id)} ${runBadge}</div><div class="sub deck-num" style="font-size:10px">${g.cheat_files} cheat(s) • ${g.patch_files} patch(es)</div></div>`;
     card.onclick=()=>{cheatSelectedTid=g.title_id;cheatRenderGames();cheatsLoad(g.title_id);};
     grid.appendChild(card);
   }
+}
+async function cheatLaunchSelected(){
+  if(!cheatSelectedTid)return;
+  const r=await fetch("/api/games/launch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tid:cheatSelectedTid})});
+  const d=await r.json();toast(d.message||(d.ok?("Launching "+cheatSelectedTid):"Launch failed"));
+  if(d.ok)setTimeout(()=>{cheatLoadGames(true);cheatsLoad(cheatSelectedTid);},2500);
 }
 function cheatRenderEntries(cheats,sid,canToggle,tid){
   const cl=$("cheatList");cl.innerHTML="";
@@ -4522,7 +4530,7 @@ async function patchOnFilePick(){
   }catch{pl.innerHTML='<div class="sub">Failed to read XML patch file</div>';}
 }
 async function cheatsLoad(explicitTid){
-  cheatLoadGames(false);
+  await cheatLoadGames(false);
   const qTid=typeof explicitTid==="string"&&explicitTid?explicitTid:cheatSelectedTid;
   let d;
   try{d=await apiFetch("/api/cheats/list"+(qTid?"?tid="+encodeURIComponent(qTid):""));}catch{return;}
@@ -4530,18 +4538,26 @@ async function cheatsLoad(explicitTid){
   const cl=$("cheatList"),pl=$("patchList");cl.innerHTML="";pl.innerHTML="";
   if(!d.tid){
     $("cheatTidSub").textContent="Select a game above or launch a game";
+    $("cheatLaunchBtn").classList.add("hidden");
     cl.innerHTML='<div class="sub">Select a game from Available Games above</div>';
     pl.innerHTML='<div class="sub">Select a game from Available Games above</div>';
     return;
   }
   cheatSelectedTid=d.tid;
+  $("cheatLaunchBtn").classList.toggle("hidden",!!d.running);
   $("cheatTidSub").textContent=d.tid+(d.running?(" • RUNNING (PID "+d.pid+")"):" • Browse Only (launch game to toggle cheats)");
   const matchCheats=(d.files||[]).filter(f=>f.name.startsWith(d.tid));
   $("cheatFileSel").innerHTML='<option value="">Auto (Active / Matched Cheat File)</option>'+matchCheats.map(f=>`<option value="${escHtml(f.path)}">${escHtml(f.name)}</option>`).join("");
   const matchPatches=(d.patch_files||[]).filter(f=>f.name.includes(d.tid));
   $("patchFileSel").innerHTML='<option value="">All Matching XML Patches</option>'+matchPatches.map(f=>`<option value="${escHtml(f.path)}">${escHtml(f.name)}</option>`).join("");
   const cObj=d.cheats||{};const sid=cObj.sessionId||cObj.session_id||"";
-  cheatRenderEntries(cObj.cheats||cObj.entries||[],sid,!!d.running&&!!sid,d.tid);
+  const cEntries=cObj.cheats||cObj.entries||[];
+  if(!cEntries.length&&matchCheats.length){
+    $("cheatFileSel").value=matchCheats[0].path;
+    cheatOnFilePick();
+  }else{
+    cheatRenderEntries(cEntries,sid,!!d.running&&!!sid,d.tid);
+  }
   const pObj=d.patches||{};
   cheatRenderPatches(pObj.patches||pObj.entries||[],d.tid);
 }
@@ -8713,7 +8729,8 @@ function storRenderGames(){
   const catCol={Game:"#3b82f6",Update:"#10b981","Add-ons":"#f59e0b",Saves:"#ec4899",Media:"#8b5cf6","External Dump":"#06b6d4",Downloads:"#f97316",Metadata:"#64748b"};
   for(const g of arr){
     const row=document.createElement("div");row.className="item";row.style.flexDirection="column";row.style.alignItems="stretch";row.style.gap="8px";
-    const iconHtml=g.icon_path?`<img src="/api/fs/raw?path=${encodeURIComponent(g.icon_path)}" alt="" style="width:46px;height:46px;border-radius:8px;object-fit:cover;background:#111" onerror="this.style.display='none'">`:`<div style="width:46px;height:46px;border-radius:8px;background:rgba(255,255,255,.06);display:grid;place-items:center;font-size:18px">🎮</div>`;
+    const iconUrl=g.icon_path?("/api/fs/download?path="+encodeURIComponent(g.icon_path)+"&inline=1"):("/api/fs/download?path="+encodeURIComponent("/user/appmeta/"+g.title_id+"/icon0.png")+"&inline=1");
+    const iconHtml=`<img src="${iconUrl}" alt="" style="width:46px;height:46px;border-radius:8px;object-fit:cover;background:#111" onerror="this.style.display='none'">`;
     const savedStr=g.last_saved>0?("Last saved: "+new Date(g.last_saved*1000).toISOString().slice(0,10)):"No saves";
     const chips=(g.parts||[]).map(p=>`<span class="sub deck-num" style="padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.06);border-left:3px solid ${catCol[p.category]||"#64748b"}">${escHtml(p.category)}: ${fmtBytes(p.bytes)}</span>`).join(" ");
     const segBar=(g.parts||[]).map(p=>`<div title="${escHtml(p.category)}: ${fmtBytes(p.bytes)}" style="width:${g.total_bytes>0?(p.bytes/g.total_bytes*100).toFixed(2):0}%;background:${catCol[p.category]||"#64748b"}"></div>`).join("");
