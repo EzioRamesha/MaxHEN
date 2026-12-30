@@ -20,7 +20,6 @@
 #include <max/fps_sample.h>
 #include <max/freeze_hb.h>
 #include <max/net.h>
-#include <max/rtld_inspector.hpp>
 #include <max/settings.hpp>
 
 #include <atomic>
@@ -742,16 +741,6 @@ void OnRender_Hook(MonoObject *instance) {
                   kernel_dynlib_resolve(pid, handle, "ZPD1YOKI+Kw");
               if (r > 0)
                 s_rtc_local = reinterpret_cast<FnRtcLocal>(r);
-            }
-            if (!s_rtc_local) {
-              auto loaded = max::rtld::find_module_by_handle(pid, handle);
-              if (!loaded)
-                loaded = max::rtld::find_module_by_name(pid, "libSceRtc.sprx");
-              if (loaded) {
-                if (const auto a =
-                        max::rtld::resolve_export_by_nid(*loaded, "ZPD1YOKI+Kw"))
-                  s_rtc_local = reinterpret_cast<FnRtcLocal>(*a);
-              }
             }
 #endif
           }
