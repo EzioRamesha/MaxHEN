@@ -13,6 +13,7 @@
 #define SYS_connect 98
 #define SYS_sendto 133
 #define SYS_shutdown 134
+#define SYS_nanosleep 240
 #define SYS_mmap 477
 #define SYS_mdbg_service 601
 
@@ -104,6 +105,10 @@ typedef struct {
 
 extern const uint8_t maxhen_elf_lzma_start[] __attribute__((visibility("hidden")));
 extern const uint8_t maxhen_elf_lzma_end[] __attribute__((visibility("hidden")));
+#if defined(MAXHEN_HAS_EMBEDDED_ELFLDR) && MAXHEN_HAS_EMBEDDED_ELFLDR
+extern const uint8_t ps4_elfldr_lzma_start[] __attribute__((visibility("hidden")));
+extern const uint8_t ps4_elfldr_lzma_end[] __attribute__((visibility("hidden")));
+#endif
 
 __attribute__((visibility("hidden"))) void *memcpy(void *dst, const void *src,
                                                     size_t n) {
@@ -353,14 +358,12 @@ static int exec_elf_in_process(uint8_t *elf_buf, size_t elf_size,
   return rc;
 }
 
-__attribute__((section(".text._start"))) int _start(void *args) {
-  klog_puts("[MaxHEN] flat-bin stub starting\n");
-
-  const uint8_t *blob = maxhen_elf_lzma_start;
-  size_t blob_size = (size_t)(maxhen_elf_lzma_end - maxhen_elf_lzma_start);
-  if (blob_size <= 13) {
+static uint8_t *lzma_decompress_blob(const uint8_t *blob, size_t blob_size,
+                                     int prot, size_t *map_size_out,
+                                     uint64_t *unpacked_size_out) {
+  if (!blob || blob_size <= 13) {
     klog_puts("[MaxHEN] flat-bin: invalid compressed blob\n");
-    return -1;
+    return NULL;
   }
 
   uint64_t unpacked_size = 0;
@@ -369,15 +372,14 @@ __attribute__((section(".text._start"))) int _start(void *args) {
   }
   if (unpacked_size == 0 || unpacked_size > (64ULL * 1024ULL * 1024ULL)) {
     klog_puts("[MaxHEN] flat-bin: invalid unpacked size\n");
-    return -1;
+    return NULL;
   }
 
-  size_t elf_map_size = (size_t)ROUND_PG(unpacked_size);
-  uint8_t *elf_buf =
-      (uint8_t *)sys_mmap_anon(elf_map_size, PROT_READ | PROT_WRITE);
-  if (!elf_buf) {
-    klog_puts("[MaxHEN] flat-bin: mmap elf_buf failed\n");
-    return -1;
+  size_t map_size = (size_t)ROUND_PG(unpacked_size);
+  uint8_t *out_buf = (uint8_t *)sys_mmap_anon(map_size, prot);
+  if (!out_buf) {
+    klog_puts("[MaxHEN] flat-bin: mmap unpack buf failed\n");
+    return NULL;
   }
 
   const size_t arena_size = (size_t)ROUND_PG(256ULL * 1024ULL);
@@ -385,8 +387,8 @@ __attribute__((section(".text._start"))) int _start(void *args) {
       (uint8_t *)sys_mmap_anon(arena_size, PROT_READ | PROT_WRITE);
   if (!arena_mem) {
     klog_puts("[MaxHEN] flat-bin: mmap arena failed\n");
-    sys_munmap_anon(elf_buf, elf_map_size);
-    return -1;
+    sys_munmap_anon(out_buf, map_size);
+    return NULL;
   }
 
   LzmaArenaAlloc alloc;
@@ -399,13 +401,43 @@ __attribute__((section(".text._start"))) int _start(void *args) {
   SizeT dest_len = (SizeT)unpacked_size;
   SizeT src_len = (SizeT)(blob_size - 13);
   ELzmaStatus status = LZMA_STATUS_NOT_SPECIFIED;
-  SRes res = LzmaDecode(elf_buf, &dest_len, blob + 13, &src_len, blob, 5,
+  SRes res = LzmaDecode(out_buf, &dest_len, blob + 13, &src_len, blob, 5,
                         LZMA_FINISH_ANY, &status, &alloc.vt);
   sys_munmap_anon(arena_mem, arena_size);
 
   if (res != SZ_OK || dest_len != (SizeT)unpacked_size) {
     klog_puts("[MaxHEN] flat-bin: LzmaDecode failed\n");
-    sys_munmap_anon(elf_buf, elf_map_size);
+    sys_munmap_anon(out_buf, map_size);
+    return NULL;
+  }
+
+  *map_size_out = map_size;
+  *unpacked_size_out = unpacked_size;
+  return out_buf;
+}
+
+#if defined(MAXHEN_HAS_EMBEDDED_ELFLDR) && MAXHEN_HAS_EMBEDDED_ELFLDR
+static void sleep_ms(long ms) {
+  struct {
+    long tv_sec;
+    long tv_nsec;
+  } req;
+  req.tv_sec = ms / 1000;
+  req.tv_nsec = (ms % 1000) * 1000000L;
+  ps4_syscall(SYS_nanosleep, (long)&req, 0, 0, 0, 0, 0);
+}
+#endif
+
+__attribute__((section(".text._start"))) int _start(void *args) {
+  klog_puts("[MaxHEN] flat-bin stub starting\n");
+
+  size_t elf_map_size = 0;
+  uint64_t unpacked_size = 0;
+  uint8_t *elf_buf = lzma_decompress_blob(
+      maxhen_elf_lzma_start,
+      (size_t)(maxhen_elf_lzma_end - maxhen_elf_lzma_start),
+      PROT_READ | PROT_WRITE, &elf_map_size, &unpacked_size);
+  if (!elf_buf) {
     return -1;
   }
 
@@ -414,6 +446,29 @@ __attribute__((section(".text._start"))) int _start(void *args) {
     sys_munmap_anon(elf_buf, elf_map_size);
     return 0;
   }
+
+#if defined(MAXHEN_HAS_EMBEDDED_ELFLDR) && MAXHEN_HAS_EMBEDDED_ELFLDR
+  klog_puts("[MaxHEN] flat-bin: :9021 down, starting embedded elfldr\n");
+  size_t ldr_map_size = 0;
+  uint64_t ldr_size = 0;
+  uint8_t *ldr_buf = lzma_decompress_blob(
+      ps4_elfldr_lzma_start,
+      (size_t)(ps4_elfldr_lzma_end - ps4_elfldr_lzma_start),
+      PROT_READ | PROT_WRITE | PROT_EXEC, &ldr_map_size, &ldr_size);
+  if (ldr_buf) {
+    void (*ldr_entry)(void *) = (void (*)(void *))ldr_buf;
+    ldr_entry(args);
+    sys_munmap_anon(ldr_buf, ldr_map_size);
+    for (int attempt = 0; attempt < 50; attempt++) {
+      if (try_send_to_elfldr(elf_buf, (size_t)unpacked_size) == 0) {
+        klog_puts("[MaxHEN] flat-bin: sent MaxHEN-PS4.elf to embedded :9021\n");
+        sys_munmap_anon(elf_buf, elf_map_size);
+        return 0;
+      }
+      sleep_ms(100);
+    }
+  }
+#endif
 
   klog_puts("[MaxHEN] flat-bin: :9021 unavailable, executing ELF directly\n");
   return exec_elf_in_process(elf_buf, (size_t)unpacked_size, elf_map_size,

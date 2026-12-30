@@ -138,13 +138,19 @@ jobs:
 
       - name: Build MaxHEN-PS4 (Release)
         run: |
+          if [ ! -f "$HOME/ps4-toolchain/elfldr.bin" ]; then
+            curl -fsSL --retry 3 -o "$HOME/ps4-toolchain/elfldr.bin" \
+              "https://github.com/ps4-payload-dev/elfldr/releases/download/v0.7/elfldr.bin"
+          fi
+          echo "9525dc95393ab943758db69a1f49fea6e82f36f2821bf5f41bc00bfc4d6f75df  $HOME/ps4-toolchain/elfldr.bin" | sha256sum -c -
           export PATH="/usr/lib/llvm-$LLVM_VERSION/bin:$PS4_PAYLOAD_SDK/bin:$PATH"
           cmake -S source -B build-ps4 -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER=orbis-clang \
             -DCMAKE_CXX_COMPILER=orbis-clang++ \
             -DMAXHEN_PLATFORM=PS4 \
-            -DPS4_PAYLOAD_SDK="$PS4_PAYLOAD_SDK"
+            -DPS4_PAYLOAD_SDK="$PS4_PAYLOAD_SDK" \
+            -DPS4_ELFLDR_BIN="$HOME/ps4-toolchain/elfldr.bin"
           cmake --build build-ps4 -- -j"$(nproc)"
           python3 scripts/elf_to_ps4_bin.py build-ps4/bin/MaxHEN-PS4-bin.elf build-ps4/bin/MaxHEN-PS4.bin
           ls -lh build-ps4/bin/MaxHEN-PS4.elf build-ps4/bin/MaxHEN-PS4-bin.elf build-ps4/bin/MaxHEN-PS4.bin

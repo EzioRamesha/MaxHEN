@@ -76,6 +76,34 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
 
   set(_ps4_flat_blob_s "${CMAKE_CURRENT_BINARY_DIR}/generated/ps4_flat_bin_blob.S")
   file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+
+  set(_ps4_elfldr_lzma "")
+  set(_ps4_elfldr_asm "")
+  set(_ps4_elfldr_dep "")
+  set(_ps4_elfldr_def 0)
+  if(DEFINED PS4_ELFLDR_BIN AND EXISTS "${PS4_ELFLDR_BIN}")
+    set(_ps4_elfldr_lzma "${CMAKE_CURRENT_BINARY_DIR}/generated/elfldr.bin.lzma")
+    add_custom_command(
+      OUTPUT "${_ps4_elfldr_lzma}"
+      COMMAND "${XZ_EXECUTABLE}" --format=lzma -9 -c "${PS4_ELFLDR_BIN}" > "${_ps4_elfldr_lzma}"
+      DEPENDS "${PS4_ELFLDR_BIN}"
+      COMMENT "LZMA-compressing PS4 elfldr.bin"
+      VERBATIM
+    )
+    set(_ps4_elfldr_asm
+      ".globl ps4_elfldr_lzma_start\n"
+      ".hidden ps4_elfldr_lzma_start\n"
+      ".align 16\n"
+      "ps4_elfldr_lzma_start:\n"
+      ".incbin \"${_ps4_elfldr_lzma}\"\n"
+      ".globl ps4_elfldr_lzma_end\n"
+      ".hidden ps4_elfldr_lzma_end\n"
+      "ps4_elfldr_lzma_end:\n"
+    )
+    set(_ps4_elfldr_dep "${_ps4_elfldr_lzma}")
+    set(_ps4_elfldr_def 1)
+  endif()
+
   file(WRITE "${_ps4_flat_blob_s}"
     ".section .rodata.maxhen_blob, \"a\", @progbits\n"
     ".globl maxhen_elf_lzma_start\n"
@@ -86,9 +114,10 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
     ".globl maxhen_elf_lzma_end\n"
     ".hidden maxhen_elf_lzma_end\n"
     "maxhen_elf_lzma_end:\n"
+    ${_ps4_elfldr_asm}
   )
   set_source_files_properties("${_ps4_flat_blob_s}" PROPERTIES
-    OBJECT_DEPENDS "${_ps4_bootstrapper_lzma}"
+    OBJECT_DEPENDS "${_ps4_bootstrapper_lzma};${_ps4_elfldr_dep}"
   )
 
   add_library(MaxHEN-PS4-bin-objs OBJECT
@@ -111,6 +140,7 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
   endif()
   target_compile_definitions(MaxHEN-PS4-bin-objs PRIVATE
     _7ZIP_ST
+    MAXHEN_HAS_EMBEDDED_ELFLDR=${_ps4_elfldr_def}
   )
   target_compile_options(MaxHEN-PS4-bin-objs PRIVATE
     --target=x86_64-scei-ps4
