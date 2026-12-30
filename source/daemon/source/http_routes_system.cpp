@@ -595,7 +595,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     std::string running_tid;
     int app_id = 0;
     const bool has_running = get_running_app_tid(running_tid, app_id);
-    std::string req_tid = query_param(path, "tid");
+    std::string req_tid = query_param(rq.query, "tid");
     std::string tid = !req_tid.empty() ? req_tid : running_tid;
     if (tid.empty()) {
       send_json(fd, 200,

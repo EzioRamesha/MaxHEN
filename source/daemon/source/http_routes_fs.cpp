@@ -991,10 +991,10 @@ void register_fs_routes(HttpRouter &api, HttpRouter &stream) {
     return;
   });
   (void)api.register_route("GET", "/api/storage/tree", [](const HttpRequest &rq) {
-    std::string target = query_param(rq.path, "path");
+    std::string target = query_param(rq.query, "path");
     if (target.empty()) target = "/user";
     size_t limit = 60;
-    const std::string lim_s = query_param(rq.path, "limit");
+    const std::string lim_s = query_param(rq.query, "limit");
     if (!lim_s.empty()) {
       const int v = std::atoi(lim_s.c_str());
       if (v > 0 && v <= 250) limit = static_cast<size_t>(v);
