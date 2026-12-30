@@ -20,8 +20,11 @@ struct GameProfile {
   bool fan_curve_enabled = false;
   bool unlock_hfr_vrr = false;
   int fan_threshold = 70;
+  std::string payload_path;
+  bool payload_kill_on_exit = true;
 };
 
+void on_pre_game_launch(const std::string &title_id);
 void on_game_started(const std::string &title_id);
 void on_game_exited(const std::string &title_id);
 

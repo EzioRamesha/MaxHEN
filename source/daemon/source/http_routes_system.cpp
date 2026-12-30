@@ -1658,6 +1658,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     (void)extract_json_bool(body, "force_120hz", gp.force_120hz);
     (void)extract_json_bool(body, "enable_fan_speed", gp.enable_fan_speed);
     (void)extract_json_int(body, "fan_threshold", gp.fan_threshold);
+    (void)extract_json_string(body, "payload_path", gp.payload_path);
+    (void)extract_json_bool(body, "payload_kill_on_exit", gp.payload_kill_on_exit);
     const bool ok = max::daemon::game_profiles::save_profile(tid, gp);
     send_json(fd, ok ? 200 : 400,
               ok ? "{\"ok\":true,\"message\":\"Profile saved\"}"
@@ -1861,6 +1863,7 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
       return;
     }
     max::daemon::game_profiles::sync_save_vault_for_tid(tid, true);
+    max::daemon::game_profiles::on_pre_game_launch(tid);
     const int rc = launch_app_by_tid(tid.c_str());
     char rbuf[32]{};
     std::snprintf(rbuf, sizeof(rbuf), "0x%08x", static_cast<unsigned>(rc));

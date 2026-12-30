@@ -12,6 +12,10 @@
 #include <max/log.h>
 #include <max/notify.h>
 #include <max/settings.hpp>
+#if !defined(MAX_HOST_TEST)
+#include <elfldr_remote.h>
+#include <signal.h>
+#endif
 
 #include <cctype>
 #include <cstdio>
@@ -24,7 +28,6 @@
 #include <mutex>
 #include <pthread.h>
 #include <sys/stat.h>
-#include <unistd.h>
 #include <unistd.h>
 
 namespace max::daemon::game_profiles {
@@ -134,6 +137,40 @@ std::string profile_path(const std::string &tid) {
   return std::string(kProfilesDir) + "/" + tid + ".cfg";
 }
 
+bool is_safe_payload_path(const std::string &p) {
+  if (p.empty() || p[0] != '/' || p.size() > 512)
+    return false;
+  if (p.find("..") != std::string::npos || p.find('\n') != std::string::npos ||
+      p.find('\r') != std::string::npos)
+    return false;
+  return true;
+}
+
+std::string json_escape_str(const std::string &s) {
+  std::string out;
+  out.reserve(s.size() + 8);
+  for (unsigned char c : s) {
+    if (c == '\\')
+      out += "\\\\";
+    else if (c == '"')
+      out += "\\\"";
+    else if (c >= 0x20)
+      out.push_back(static_cast<char>(c));
+  }
+  return out;
+}
+
+std::string sanitize_payload_path(std::string p) {
+  while (!p.empty() &&
+         (p.back() == '\n' || p.back() == '\r' || p.back() == ' '))
+    p.pop_back();
+  return is_safe_payload_path(p) ? p : std::string();
+}
+
+int g_active_payload_pid = -1;
+std::string g_active_payload_tid;
+bool g_active_payload_kill = true;
+
 GameProfile read_profile_locked(const std::string &tid) {
   GameProfile p;
   if (!valid_tid(tid))
@@ -142,7 +179,7 @@ GameProfile read_profile_locked(const std::string &tid) {
   if (!fp)
     return p;
   p.exists = true;
-  char buf[128];
+  char buf[640];
   while (std::fgets(buf, sizeof(buf), fp)) {
     std::string line(buf);
     while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
@@ -168,6 +205,10 @@ GameProfile read_profile_locked(const std::string &tid) {
       p.unlock_hfr_vrr = (v == "1");
     else if (k == "fan_threshold")
       p.fan_threshold = clamp_profile_fan_target(std::atoi(v.c_str()));
+    else if (k == "payload_path")
+      p.payload_path = sanitize_payload_path(v);
+    else if (k == "payload_kill_on_exit")
+      p.payload_kill_on_exit = (v != "0");
   }
   std::fclose(fp);
   return p;
@@ -243,39 +284,99 @@ void sync_save_vault_tid_impl(const std::string &title_id, bool allow_restore) {
 
 } // namespace
 
-void on_game_started(const std::string &title_id) {
-  std::lock_guard<std::mutex> lk(g_mu);
-  if (!valid_tid(title_id))
+void launch_profile_payload_if_needed(const std::string &title_id,
+                                      const std::string &payload_path,
+                                      bool kill_on_exit) {
+  if (payload_path.empty() || !is_safe_payload_path(payload_path))
     return;
-  flush_active_playtime_locked();
-  load_playtime_locked();
   {
-    auto &e = g_playtime[title_id];
-    ++e.sessions;
-    e.last_played = static_cast<int64_t>(std::time(nullptr));
-    save_playtime_locked();
+    std::lock_guard<std::mutex> lk(g_mu);
+    if (g_active_payload_pid > 0 && g_active_payload_tid == title_id)
+      return;
   }
-  g_active_tid = title_id;
-  g_active_start = std::time(nullptr);
-  sync_save_vault_tid_impl(title_id, true);
-  max::daemon::tweaks::on_game_started_kstuff(title_id);
+#if !defined(MAX_HOST_TEST)
+  const pid_t pid =
+      elfldr_remote_max_launch_file_get_pid(payload_path.c_str(), nullptr);
+  if (pid > 0) {
+    {
+      std::lock_guard<std::mutex> lk(g_mu);
+      g_active_payload_pid = static_cast<int>(pid);
+      g_active_payload_tid = title_id;
+      g_active_payload_kill = kill_on_exit;
+    }
+    const size_t sl = payload_path.find_last_of('/');
+    const char *bname =
+        (sl == std::string::npos) ? payload_path.c_str()
+                                  : payload_path.c_str() + sl + 1;
+    LOG_INFO("[profiles] Launched per-game payload %s (pid=%d) for %s",
+             bname, static_cast<int>(pid), title_id.c_str());
+    max_notify(1, "Profile payload: %s (%s)", bname, title_id.c_str());
+  } else {
+    LOG_WARN("[profiles] Failed to launch per-game payload %s for %s",
+             payload_path.c_str(), title_id.c_str());
+  }
+#else
+  (void)kill_on_exit;
+#endif
+}
 
-  if (g_saved.active && g_saved.title_id != title_id)
-    restore_locked();
+void on_pre_game_launch(const std::string &title_id) {
+  std::string payload_path;
+  bool kill_on_exit = true;
+  {
+    std::lock_guard<std::mutex> lk(g_mu);
+    if (!valid_tid(title_id))
+      return;
+    const GameProfile p = read_profile_locked(title_id);
+    if (!p.exists || !p.enabled || p.payload_path.empty())
+      return;
+    payload_path = p.payload_path;
+    kill_on_exit = p.payload_kill_on_exit;
+  }
+  launch_profile_payload_if_needed(title_id, payload_path, kill_on_exit);
+}
 
-  const GameProfile p = read_profile_locked(title_id);
-  if (!p.exists || !p.enabled)
-    return;
+void on_game_started(const std::string &title_id) {
+  std::string payload_path;
+  bool kill_on_exit = true;
+  {
+    std::lock_guard<std::mutex> lk(g_mu);
+    if (!valid_tid(title_id))
+      return;
+    flush_active_playtime_locked();
+    load_playtime_locked();
+    {
+      auto &e = g_playtime[title_id];
+      ++e.sessions;
+      e.last_played = static_cast<int64_t>(std::time(nullptr));
+      save_playtime_locked();
+    }
+    g_active_tid = title_id;
+    g_active_start = std::time(nullptr);
+    sync_save_vault_tid_impl(title_id, true);
+    max::daemon::tweaks::on_game_started_kstuff(title_id);
 
-  apply_profile_to_settings_locked(title_id, p);
-  LOG_INFO("[profiles] Applied per-game profile for %s (fan=%s %dC)",
-           title_id.c_str(), p.enable_fan_speed ? "on" : "off",
-           p.fan_threshold);
-  max_notify(1, "Profile applied: %s", title_id.c_str());
+    if (g_saved.active && g_saved.title_id != title_id)
+      restore_locked();
+
+    const GameProfile p = read_profile_locked(title_id);
+    if (!p.exists || !p.enabled)
+      return;
+
+    apply_profile_to_settings_locked(title_id, p);
+    LOG_INFO("[profiles] Applied per-game profile for %s (fan=%s %dC)",
+             title_id.c_str(), p.enable_fan_speed ? "on" : "off",
+             p.fan_threshold);
+    max_notify(1, "Profile applied: %s", title_id.c_str());
+    payload_path = p.payload_path;
+    kill_on_exit = p.payload_kill_on_exit;
+  }
+  launch_profile_payload_if_needed(title_id, payload_path, kill_on_exit);
 }
 
 void on_game_exited(const std::string &title_id) {
   std::string tid;
+  int kill_pid = -1;
   {
     std::lock_guard<std::mutex> lk(g_mu);
     tid = title_id.empty() ? g_active_tid : title_id;
@@ -286,6 +387,20 @@ void on_game_exited(const std::string &title_id) {
         (title_id.empty() || g_saved.title_id == title_id)) {
       restore_locked();
     }
+    if (g_active_payload_pid > 0 &&
+        (title_id.empty() || g_active_payload_tid == title_id)) {
+      if (g_active_payload_kill)
+        kill_pid = g_active_payload_pid;
+      g_active_payload_pid = -1;
+      g_active_payload_tid.clear();
+    }
+  }
+  if (kill_pid > 1) {
+#if !defined(MAX_HOST_TEST)
+    (void)::kill(static_cast<pid_t>(kill_pid), SIGKILL);
+    LOG_INFO("[profiles] Stopped per-game payload pid=%d after %s exited",
+             kill_pid, tid.empty() ? "game" : tid.c_str());
+#endif
   }
   if (valid_tid(tid)) {
     std::string *arg = new std::string(tid);
@@ -434,13 +549,17 @@ std::string get_profile_json(const std::string &title_id) {
       buf, sizeof(buf),
       "{\"ok\":true,\"tid\":\"%s\",\"exists\":%s,\"enabled\":%s,"
       "\"overlay_enabled\":%s,\"overlay_fps\":%s,\"force_120hz\":%s,"
-      "\"enable_fan_speed\":%s,\"fan_threshold\":%d}",
+      "\"enable_fan_speed\":%s,\"fan_threshold\":%d,",
       valid_tid(title_id) ? title_id.c_str() : "",
       p.exists ? "true" : "false", p.enabled ? "true" : "false",
       p.overlay_enabled ? "true" : "false", p.overlay_fps ? "true" : "false",
       p.force_120hz ? "true" : "false", p.enable_fan_speed ? "true" : "false",
       p.fan_threshold);
-  return buf;
+  std::string out(buf);
+  out += "\"payload_path\":\"" + json_escape_str(p.payload_path) +
+         "\",\"payload_kill_on_exit\":" +
+         (p.payload_kill_on_exit ? "true" : "false") + "}";
+  return out;
 }
 
 std::string get_all_profiles_json() {
@@ -465,13 +584,16 @@ std::string get_all_profiles_json() {
           buf, sizeof(buf),
           "%s\"%s\":{\"enabled\":%s,\"overlay_enabled\":%s,"
           "\"overlay_fps\":%s,\"force_120hz\":%s,"
-          "\"enable_fan_speed\":%s,\"fan_threshold\":%d}",
+          "\"enable_fan_speed\":%s,\"fan_threshold\":%d,",
           first ? "" : ",", tid.c_str(), p.enabled ? "true" : "false",
           p.overlay_enabled ? "true" : "false",
           p.overlay_fps ? "true" : "false",
           p.force_120hz ? "true" : "false",
           p.enable_fan_speed ? "true" : "false", p.fan_threshold);
       j += buf;
+      j += "\"payload_path\":\"" + json_escape_str(p.payload_path) +
+           "\",\"payload_kill_on_exit\":" +
+           (p.payload_kill_on_exit ? "true" : "false") + "}";
       first = false;
     }
     ::closedir(d);
@@ -485,16 +607,19 @@ bool save_profile(const std::string &title_id, const GameProfile &profile) {
   if (!valid_tid(title_id))
     return false;
   const int clamped_temp = clamp_profile_fan_target(profile.fan_threshold);
+  const std::string clean_payload = sanitize_payload_path(profile.payload_path);
   (void)::mkdir("/data/MaxHEN", 0777);
   (void)::mkdir(kProfilesDir, 0777);
-  char buf[256];
+  char buf[1024];
   const int n = std::snprintf(
       buf, sizeof(buf),
       "enabled=%d\noverlay_enabled=%d\noverlay_fps=%d\n"
-      "force_120hz=%d\nenable_fan_speed=%d\nfan_threshold=%d\n",
+      "force_120hz=%d\nenable_fan_speed=%d\nfan_threshold=%d\n"
+      "payload_path=%s\npayload_kill_on_exit=%d\n",
       profile.enabled ? 1 : 0, profile.overlay_enabled ? 1 : 0,
       profile.overlay_fps ? 1 : 0, profile.force_120hz ? 1 : 0,
-      profile.enable_fan_speed ? 1 : 0, clamped_temp);
+      profile.enable_fan_speed ? 1 : 0, clamped_temp, clean_payload.c_str(),
+      profile.payload_kill_on_exit ? 1 : 0);
   if (n <= 0)
     return false;
   if (!write_file_atomic(profile_path(title_id).c_str(), buf,

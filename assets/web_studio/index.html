@@ -2559,6 +2559,16 @@ input[type=text]:focus-visible,input[type=url]:focus-visible,input[type=password
         <input type="checkbox" id="profHz">
       </label>
     </div>
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+      <label style="font-size:13px;font-weight:600">🚀 Game Payload (Launch before game starts)</label>
+      <select id="profPayload" style="background:#0b0f17;color:#eef2ff;border:1px solid var(--border);padding:7px 9px;border-radius:8px;font-size:12px;width:100%">
+        <option value="">None (disabled)</option>
+      </select>
+      <label class="row" style="justify-content:space-between;cursor:pointer">
+        <span class="sub">Stop payload when game exits</span>
+        <input type="checkbox" id="profPayloadKill" checked>
+      </label>
+    </div>
     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:4px">
       <button type="button" class="btn danger" id="profResetBtn" style="margin-right:auto">Reset to Global</button>
       <button type="button" class="btn sec" onclick="closeProfModal()">Cancel</button>
@@ -4998,7 +5008,32 @@ $("profFanTemp").oninput=()=>{
 async function openProfileModal(tid){
   profModalTid=tid;
   $("profTidLabel").textContent=tid;
-  const pr=await fetch("/api/profiles?tid="+encodeURIComponent(tid));const p=await pr.json();
+  const [pr,tr]=await Promise.all([
+    fetch("/api/profiles?tid="+encodeURIComponent(tid)),
+    fetch("/api/tools/status").catch(()=>null)
+  ]);
+  const p=await pr.json();
+  const sel=$("profPayload");
+  sel.innerHTML='<option value="">None (disabled)</option>';
+  try{
+    if(tr&&tr.ok){
+      const td=await tr.json();
+      for(const pl of (td.payloads||[])){
+        const opt=document.createElement("option");
+        opt.value=pl.path;
+        const src=pl.path.includes("/pldmgr/payloads/local/")?" [pldmgr/local]":pl.path.includes("/pldmgr/payloads/repo/")?" [pldmgr/repo]":pl.path.includes("/MaxHEN/payloads/")?" [MaxHEN]":"";
+        opt.textContent=pl.name+src;
+        sel.appendChild(opt);
+      }
+    }
+  }catch{}
+  if(p.payload_path&&!Array.from(sel.options).some(o=>o.value===p.payload_path)){
+    const opt=document.createElement("option");
+    opt.value=p.payload_path;opt.textContent=p.payload_path.split("/").pop()+" (custom)";
+    sel.appendChild(opt);
+  }
+  sel.value=p.payload_path||"";
+  $("profPayloadKill").checked=(p.payload_kill_on_exit!==false);
   $("profEnabled").checked=p.exists?!!p.enabled:true;
   $("profFanEn").checked=!!p.enable_fan_speed;
   const ft=Math.max(45,Math.min(85,Number(p.fan_threshold)||70));
@@ -5018,13 +5053,15 @@ $("profSaveBtn").onclick=async()=>{
     overlay_fps:$("profOv").checked,
     force_120hz:$("profHz").checked,
     enable_fan_speed:$("profFanEn").checked,
-    fan_threshold:temp
+    fan_threshold:temp,
+    payload_path:$("profPayload").value||"",
+    payload_kill_on_exit:$("profPayloadKill").checked
   };
   const sr=await fetch("/api/profiles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const sd=await sr.json();
   toast(sd.message||(sd.ok?"Profile saved":"Failed"));
   if(sd.ok){
-    profilesMap[tid]={enabled:body.enabled,overlay_enabled:body.overlay_enabled,overlay_fps:body.overlay_fps,force_120hz:body.force_120hz,enable_fan_speed:body.enable_fan_speed,fan_threshold:temp};
+    profilesMap[tid]={enabled:body.enabled,overlay_enabled:body.overlay_enabled,overlay_fps:body.overlay_fps,force_120hz:body.force_120hz,enable_fan_speed:body.enable_fan_speed,fan_threshold:temp,payload_path:body.payload_path,payload_kill_on_exit:body.payload_kill_on_exit};
     closeProfModal();gamesRender();
   }
 };
