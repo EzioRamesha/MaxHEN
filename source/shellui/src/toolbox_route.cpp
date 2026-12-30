@@ -55,7 +55,8 @@ RouteResult resolve_resource(const RouteInput &in) {
     out.flags.is_debug_settings = false;
     out.flags.is_patches = true;
     out.shortcut_forced_patches = true;
-  } else if (in.cheats_shortcut || in.cheats_shortcut_not_open) {
+  } else if (out.flags.is_debug_settings &&
+             (in.cheats_shortcut || in.cheats_shortcut_not_open)) {
     out.flags.is_debug_settings = false;
     out.flags.is_cheats = true;
     out.shortcut_forced_cheats = true;

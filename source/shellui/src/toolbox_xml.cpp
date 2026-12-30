@@ -533,6 +533,10 @@ void generate_cheats_xml(std::string& new_xml, std::string& not_open_tid,
                               runtime_request ? process.session_generation : 0)) {
     json_string.clear();
   }
+  LOG_INFO("[cheats] gen dbg=%d not_open=%d open=%d cur=%d tid='%s' mode='%s' pid=%d json=%zu",
+           running_as_debug_settings ? 1 : 0, show_while_not_open ? 1 : 0,
+           g_ui.is_game_open ? 1 : 0, g_ui.is_current_game_open ? 1 : 0,
+           target_tid.c_str(), mode.c_str(), cheat_pid, json_string.size());
 
   max_cjson::Root res_json(json_string);
   std::string display_ver = toolbox_i18n::tr("cheats.ver_unknown");
