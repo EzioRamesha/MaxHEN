@@ -574,7 +574,13 @@ std::string build_ps4_page_xml(const std::string &res_name) {
     std::string active_tid;
     if ((rrc == 0 || rrc == -2) && proc.pid > 0) {
       if (proc.session_generation == 0) proc.session_generation = 1;
-      OrbisAppInfo ainfo{};
+      struct {
+        uint32_t app_id;
+        uint64_t unk1;
+        uint32_t unk2;
+        char title_id[16];
+        uint8_t pad[96];
+      } ainfo{};
       if (sceKernelGetAppInfo(proc.pid, &ainfo) == 0 && ainfo.title_id[0] != '\0') {
         active_tid.assign(ainfo.title_id,
                           strnlen(ainfo.title_id, sizeof(ainfo.title_id)));
@@ -594,8 +600,8 @@ std::string build_ps4_page_xml(const std::string &res_name) {
           cJSON_ArrayForEach(item, arr) {
             const char *cname = max_cjson::string_item(item, "name", "Cheat");
             const bool en = max_cjson::bool_item(item, "enabled");
-            page.toggle("id_ps4_cht_" + std::to_string(idx++), cname,
-                        "Toggle in WebUI (:9080) or Toolbox", en);
+            page.toggle("id_ps4_cht_" + std::to_string(idx++), cname, en,
+                        std::nullopt, "Toggle in WebUI (:9080)");
           }
           return page.build();
         }
