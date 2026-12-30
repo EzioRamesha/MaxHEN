@@ -108,6 +108,9 @@ int sceKernelGetThreadName(uint32_t id, char *out);
 int sceKernelGetCpuTemperature(int *cputemp);
 int sceKernelClockGettime(int clockId, OrbisKernelTimespec *tp);
 int sceLncUtilKillAppWithReason(int appId, int reason);
+int sceKernelLoadStartModule(const char *path, size_t args, const void *argp,
+                             uint32_t flags, const void *opt, int *res);
+int sceKernelDlsym(int handle, const char *symbol, void **addr);
 }
 
 int KillAppWithReason_Hook(int appId, int reason) {
@@ -696,28 +699,73 @@ void OnRender_Hook(MonoObject *instance) {
         g_overlay.fps_str[0] = '\0';
 
       if (cfg.overlay_time) {
-        struct timeval tv {};
-        struct timezone tz {};
-        std::time_t now = 0;
-        if (::gettimeofday(&tv, &tz) == 0) {
-          now = tv.tv_sec;
-        } else {
-          now = std::time(nullptr);
+        struct SceRtcDateTime {
+          uint16_t year;
+          uint16_t month;
+          uint16_t day;
+          uint16_t hour;
+          uint16_t minute;
+          uint16_t second;
+          uint32_t microsecond;
+        };
+        using FnRtcLocal = int (*)(SceRtcDateTime *);
+        static FnRtcLocal s_rtc_local = nullptr;
+        static bool s_rtc_probed = false;
+        if (!s_rtc_probed) {
+          s_rtc_probed = true;
+          int rtc_mod = get_module_handle(getpid(), "libSceRtc.sprx");
+          if (rtc_mod < 0) {
+            rtc_mod = sceKernelLoadStartModule(
+                "/system/common/lib/libSceRtc.sprx", 0, nullptr, 0, nullptr,
+                nullptr);
+          }
+          if (rtc_mod >= 0) {
+            (void)sceKernelDlsym(rtc_mod, "sceRtcGetCurrentClockLocalTime",
+                                 reinterpret_cast<void **>(&s_rtc_local));
+          }
         }
-        struct tm tm_now {};
-        bool have_tm = (::localtime_r(&now, &tm_now) != nullptr);
-        if (have_tm && tm_now.tm_gmtoff == 0 && tz.tz_minuteswest != 0) {
-          const std::time_t local_sec =
-              now - static_cast<std::time_t>(tz.tz_minuteswest) * 60;
-          have_tm = (::gmtime_r(&local_sec, &tm_now) != nullptr);
+        int cur_hour = 0;
+        int cur_min = 0;
+        int cur_sec = 0;
+        bool have_time = false;
+        if (s_rtc_local) {
+          SceRtcDateTime dt{};
+          if (s_rtc_local(&dt) == 0 && dt.hour < 24 && dt.minute < 60 &&
+              dt.second < 60) {
+            cur_hour = dt.hour;
+            cur_min = dt.minute;
+            cur_sec = dt.second;
+            have_time = true;
+          }
         }
-        if (have_tm) {
-          const int h12 =
-              (tm_now.tm_hour % 12 == 0) ? 12 : (tm_now.tm_hour % 12);
-          const char *ampm = (tm_now.tm_hour >= 12) ? "PM" : "AM";
+        if (!have_time) {
+          struct timeval tv {};
+          struct timezone tz {};
+          std::time_t now = 0;
+          if (::gettimeofday(&tv, &tz) == 0) {
+            now = tv.tv_sec;
+          } else {
+            now = std::time(nullptr);
+          }
+          struct tm tm_now {};
+          bool have_tm = (::localtime_r(&now, &tm_now) != nullptr);
+          if (have_tm && tm_now.tm_gmtoff == 0 && tz.tz_minuteswest != 0) {
+            const std::time_t local_sec =
+                now - static_cast<std::time_t>(tz.tz_minuteswest) * 60;
+            have_tm = (::gmtime_r(&local_sec, &tm_now) != nullptr);
+          }
+          if (have_tm) {
+            cur_hour = tm_now.tm_hour;
+            cur_min = tm_now.tm_min;
+            cur_sec = tm_now.tm_sec;
+            have_time = true;
+          }
+        }
+        if (have_time) {
+          const int h12 = (cur_hour % 12 == 0) ? 12 : (cur_hour % 12);
+          const char *ampm = (cur_hour >= 12) ? "PM" : "AM";
           std::snprintf(g_overlay.time_str, sizeof(g_overlay.time_str),
-                        "%02d:%02d:%02d %s", h12, tm_now.tm_min,
-                        tm_now.tm_sec, ampm);
+                        "%02d:%02d:%02d %s", h12, cur_min, cur_sec, ampm);
         } else {
           std::snprintf(g_overlay.time_str, sizeof(g_overlay.time_str),
                         "--:--:--");

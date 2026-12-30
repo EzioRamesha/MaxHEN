@@ -100,8 +100,7 @@ typedef struct {
 typedef struct app_info {
   uint32_t app_id;
   uint64_t unknown1;
-  uint32_t app_type;
-  char title_id[10];
+  char title_id[14];
   char unknown2[0x3c];
 } app_info_t;
 
