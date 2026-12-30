@@ -244,7 +244,7 @@ static void apply_rela_entries(uint8_t *img, uint64_t min_vaddr,
 }
 
 static int exec_elf_in_process(uint8_t *elf_buf, size_t elf_size,
-                               size_t elf_map_size) {
+                               size_t elf_map_size, void *args) {
   if (elf_size < sizeof(Elf64_Ehdr_Flat)) {
     klog_puts("[MaxHEN] flat-bin: ELF too small\n");
     sys_munmap_anon(elf_buf, elf_map_size);
@@ -347,13 +347,13 @@ static int exec_elf_in_process(uint8_t *elf_buf, size_t elf_size,
   uint64_t entry_offset = ehdr->e_entry - min_vaddr;
   sys_munmap_anon(elf_buf, elf_map_size);
 
-  int (*entry)(void) = (int (*)(void))(img + entry_offset);
-  int rc = entry();
+  int (*entry)(void *) = (int (*)(void *))(img + entry_offset);
+  int rc = entry(args);
   sys_munmap_anon(img, img_size);
   return rc;
 }
 
-__attribute__((section(".text._start"))) int _start(void) {
+__attribute__((section(".text._start"))) int _start(void *args) {
   klog_puts("[MaxHEN] flat-bin stub starting\n");
 
   const uint8_t *blob = maxhen_elf_lzma_start;
@@ -416,5 +416,6 @@ __attribute__((section(".text._start"))) int _start(void) {
   }
 
   klog_puts("[MaxHEN] flat-bin: :9021 unavailable, executing ELF directly\n");
-  return exec_elf_in_process(elf_buf, (size_t)unpacked_size, elf_map_size);
+  return exec_elf_in_process(elf_buf, (size_t)unpacked_size, elf_map_size,
+                             args);
 }
