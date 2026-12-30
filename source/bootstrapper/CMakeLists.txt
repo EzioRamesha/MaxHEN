@@ -85,7 +85,9 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
     set(_ps4_elfldr_lzma "${CMAKE_CURRENT_BINARY_DIR}/generated/elfldr.bin.lzma")
     add_custom_command(
       OUTPUT "${_ps4_elfldr_lzma}"
-      COMMAND "${XZ_EXECUTABLE}" --format=lzma -9 -c "${PS4_ELFLDR_BIN}" > "${_ps4_elfldr_lzma}"
+      COMMAND "${Python3_EXECUTABLE}" -c
+        "import lzma,sys; open(sys.argv[2],'wb').write(lzma.compress(open(sys.argv[1],'rb').read(),format=lzma.FORMAT_ALONE,preset=9))"
+        "${PS4_ELFLDR_BIN}" "${_ps4_elfldr_lzma}"
       DEPENDS "${PS4_ELFLDR_BIN}"
       COMMENT "LZMA-compressing PS4 elfldr.bin"
       VERBATIM
