@@ -97,6 +97,20 @@ bool get_running_app_tid(std::string &title_id, int &BigAppid) {
     }
   }
 
+  if (!found && sceSystemServiceGetAppIdOfRunningBigApp &&
+      sceSystemServiceGetAppTitleId) {
+    const int appid = sceSystemServiceGetAppIdOfRunningBigApp();
+    if (appid > 0) {
+      char tid_buf[16] = {};
+      if (sceSystemServiceGetAppTitleId(appid, tid_buf) == 0 &&
+          tid_buf[0] != '\0' && std::strncmp(tid_buf, "NPXS", 4) != 0) {
+        found = true;
+        found_appid = appid;
+        found_tid = tid_buf;
+      }
+    }
+  }
+
   s_last = now;
   s_cached_ok = found;
   s_cached_appid = found_appid;
