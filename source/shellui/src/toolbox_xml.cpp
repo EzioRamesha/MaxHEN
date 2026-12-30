@@ -504,23 +504,26 @@ void generate_cheats_xml(std::string& new_xml, std::string& not_open_tid,
   int process_result = -1;
   if (g_ui.is_current_game_open) {
     process_result = max_resolve_running_bigapp(&process);
-    if (process_result == -2 && process.pid > 0) {
-      LOG_WARN("[cheats] runtime process identity is ambiguous result=%d; "
-               "using best match pid=%d process='%s'",
-               process_result, static_cast<int>(process.pid),
-               process.process_name);
-    } else if (process_result != 0) {
-      LOG_WARN("[cheats] runtime process identity unavailable result=%d; "
-               "falling back to read-only browse",
-               process_result);
+    if (process_result != 0 && process_result != -2) {
+      LOG_WARN("[cheats] runtime process identity fallback result=%d; "
+               "using appid=%d",
+               process_result, appid);
+    }
+    if (process.appid <= 0) process.appid = appid;
+    if (process.process_name[0] == '\0') {
+      std::snprintf(process.process_name, sizeof(process.process_name), "%s",
+                    "eboot.bin");
+    }
+    if (process.session_generation == 0 && process.pid > 0) {
+      process.session_generation = max_proc_generation(process.pid);
+      if (process.session_generation == 0) process.session_generation = 1;
     }
   }
   const bool have_process = process.pid > 0 &&
                             process.session_generation != 0 &&
                             process.process_name[0] != '\0';
   const bool runtime_request =
-      g_ui.is_game_open && g_ui.is_current_game_open && have_process &&
-      (process_result == 0 || process_result == -2);
+      g_ui.is_game_open && g_ui.is_current_game_open && have_process;
   const std::string mode = runtime_request ? "runtime" : "browse";
   const int cheat_pid = runtime_request ? process.pid : 0;
   std::string json_string;

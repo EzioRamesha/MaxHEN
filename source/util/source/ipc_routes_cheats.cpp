@@ -80,7 +80,7 @@ Reply handle_get_game_cheat(const RequestContext &ctx) {
   request.game = {title_id, resolved_version};
   if (request.mode == max::cheats::CheatViewMode::Runtime) {
     const auto proc =
-        resolve_runtime_process_identity(ctx.json, /*fallback_gen_one=*/false);
+        resolve_runtime_process_identity(ctx.json, /*fallback_gen_one=*/true);
     if (!proc)
       return Reply::invalid("invalid runtime process");
     request.process = *proc;

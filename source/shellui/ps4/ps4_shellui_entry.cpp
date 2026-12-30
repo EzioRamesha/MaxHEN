@@ -16,7 +16,10 @@
 #include <max/kernel_sdk.h>
 #include <max/log.h>
 #include <max/proc.h>
+#include <max/proc_query.h>
+#include <max/ipc_client.hpp>
 #include <max/settings.hpp>
+#include "max_cjson.hpp"
 
 #include "ps4_shellui_audio.hpp"
 #include "ps5_settings_ui.hpp"
@@ -566,9 +569,45 @@ std::string build_ps4_page_xml(const std::string &res_name) {
   }
   if (res_name.find("maxhen_cheats.xml") != std::string::npos) {
     ps5ui::Page page("id_maxhen_cheats", "Cheats (PS4)");
-    page.label("id_cht_info",
-               "GoldHEN / MaxHEN cheat database support",
-               ps5ui::Style::Center);
+    max_bigapp_process_t proc{};
+    const int rrc = max_resolve_running_bigapp(&proc);
+    std::string active_tid;
+    if ((rrc == 0 || rrc == -2) && proc.pid > 0) {
+      if (proc.session_generation == 0) proc.session_generation = 1;
+      OrbisAppInfo ainfo{};
+      if (sceKernelGetAppInfo(proc.pid, &ainfo) == 0 && ainfo.title_id[0] != '\0') {
+        active_tid.assign(ainfo.title_id,
+                          strnlen(ainfo.title_id, sizeof(ainfo.title_id)));
+      }
+    }
+    if (!active_tid.empty() && proc.pid > 0) {
+      std::string cheats_json;
+      if (IPC_Client::get_instance(true).get_game_cheats(
+              active_tid, cheats_json, "runtime", proc.pid, proc.appid,
+              proc.process_name[0] ? proc.process_name : "eboot.bin",
+              proc.session_generation)) {
+        max_cjson::Root root(cheats_json);
+        cJSON *arr = root ? cJSON_GetObjectItem(root.get(), "cheats") : nullptr;
+        if (arr && cJSON_IsArray(arr) && cJSON_GetArraySize(arr) > 0) {
+          cJSON *item = nullptr;
+          int idx = 0;
+          cJSON_ArrayForEach(item, arr) {
+            const char *cname = max_cjson::string_item(item, "name", "Cheat");
+            const bool en = max_cjson::bool_item(item, "enabled");
+            page.toggle("id_ps4_cht_" + std::to_string(idx++), cname,
+                        "Toggle in WebUI (:9080) or Toolbox", en);
+          }
+          return page.build();
+        }
+      }
+      page.label("id_cht_info",
+                 "No cheats found for " + active_tid + " — manage in WebUI (:9080)",
+                 ps5ui::Style::Center);
+    } else {
+      page.label("id_cht_info",
+                 "Launch a game first, then open Cheats (or WebUI :9080)",
+                 ps5ui::Style::Center);
+    }
     return page.build();
   }
   if (res_name.find("maxhen_overlay.xml") != std::string::npos) {

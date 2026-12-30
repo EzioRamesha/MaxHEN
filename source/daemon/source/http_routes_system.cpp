@@ -18,6 +18,7 @@
 #include "miniz.h"
 #include "daemon_pkg_installer.hpp"
 #include "elfldr_remote.h"
+#include <max/proc_query.h>
 #include "game_profiles.hpp"
 #include "globalconf.hpp"
 #include "http_codec.hpp"
@@ -551,11 +552,23 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
                     ",\"patch_files\":" + patch_files_json + "}");
       return;
     }
-    const int pid = get_game_pid();
+    max_bigapp_process_t proc{};
+    const int rrc = max_resolve_running_bigapp(&proc);
+    int pid = (rrc == 0 || rrc == -2) && proc.pid > 0 ? proc.pid : get_game_pid();
+    if (proc.pid <= 0) proc.pid = pid;
+    if (proc.appid <= 0) proc.appid = app_id;
+    if (proc.session_generation == 0 && pid > 0) {
+      proc.session_generation = max_proc_generation(pid);
+      if (proc.session_generation == 0) proc.session_generation = 1;
+    }
+    const std::string proc_name =
+        proc.process_name[0] != '\0' ? std::string(proc.process_name) : "eboot.bin";
     std::string cheats_json = "{}", patches_json = "{}";
     auto &ipc = IPC_Client::get_instance(true);
-    (void)ipc.get_game_cheats(tid, cheats_json, "runtime", pid, app_id);
-    (void)ipc.get_game_patches(tid, patches_json, "runtime", pid, app_id);
+    (void)ipc.get_game_cheats(tid, cheats_json, "runtime", pid, proc.appid,
+                              proc_name, proc.session_generation);
+    (void)ipc.get_game_patches(tid, patches_json, "runtime", pid, proc.appid,
+                               proc_name, proc.session_generation);
     if (cheats_json.empty())
       cheats_json = "{}";
     if (patches_json.empty())
