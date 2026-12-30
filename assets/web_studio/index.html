@@ -4599,8 +4599,10 @@ async function cheatsLoad(explicitTid){
   await cheatLoadGames(false);
   const qTid=typeof explicitTid==="string"&&explicitTid?explicitTid:cheatSelectedTid;
   if(!qTid){cheatCloseTrainer();return;}
+  cheatSelectedTid=qTid;
+  cheatRenderHero({tid:qTid,running:false,files:[],patch_files:[]});
   let d;
-  try{d=await apiFetch("/api/cheats/list?tid="+encodeURIComponent(qTid));}catch{return;}
+  try{d=await apiFetch("/api/cheats/list?tid="+encodeURIComponent(qTid));}catch(e){toast("Failed to load cheats: "+(e.message||"error"),true);return;}
   cheatLastResp=d;
   cheatSelectedTid=d.tid||qTid;
   cheatRenderHero(d);

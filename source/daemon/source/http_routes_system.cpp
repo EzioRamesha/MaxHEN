@@ -620,18 +620,19 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     }
     std::string cheats_json = "{}", patches_json = "{}";
     auto &ipc = IPC_Client::get_instance(true);
+    bool cok = false, pok = false;
     if (is_runtime) {
-      (void)ipc.get_game_cheats(tid, cheats_json, "runtime", pid, proc.appid,
+      cok = ipc.get_game_cheats(tid, cheats_json, "runtime", pid, proc.appid,
                                 proc_name, proc.session_generation);
-      (void)ipc.get_game_patches(tid, patches_json, "runtime", pid, proc.appid,
+      pok = ipc.get_game_patches(tid, patches_json, "runtime", pid, proc.appid,
                                  proc_name, proc.session_generation);
     } else {
-      (void)ipc.get_game_cheats(tid, cheats_json, "browse", 0, 0);
-      (void)ipc.get_game_patches(tid, patches_json, "browse", 0, 0);
+      cok = ipc.get_game_cheats(tid, cheats_json, "browse", 0, 0);
+      pok = ipc.get_game_patches(tid, patches_json, "browse", 0, 0);
     }
-    if (cheats_json.empty())
+    if (!cok || cheats_json.empty() || cheats_json[0] != '{')
       cheats_json = "{}";
-    if (patches_json.empty())
+    if (!pok || patches_json.empty() || patches_json[0] != '{')
       patches_json = "{}";
     send_json(fd, 200,
               "{\"ok\":true,\"running\":" + std::string(is_runtime ? "true" : "false") +
