@@ -713,12 +713,9 @@ void OnRender_Hook(MonoObject *instance) {
         static bool s_rtc_probed = false;
         if (!s_rtc_probed) {
           s_rtc_probed = true;
-          int rtc_mod = get_module_handle(getpid(), "libSceRtc.sprx");
-          if (rtc_mod < 0) {
-            rtc_mod = sceKernelLoadStartModule(
-                "/system/common/lib/libSceRtc.sprx", 0, nullptr, 0, nullptr,
-                nullptr);
-          }
+          const int rtc_mod = sceKernelLoadStartModule(
+              "/system/common/lib/libSceRtc.sprx", 0, nullptr, 0, nullptr,
+              nullptr);
           if (rtc_mod >= 0) {
             (void)sceKernelDlsym(rtc_mod, "sceRtcGetCurrentClockLocalTime",
                                  reinterpret_cast<void **>(&s_rtc_local));
