@@ -344,11 +344,87 @@ bool sample_cpu_usage(const max::Settings &cfg, char *cpu_usage,
   return false;
 }
 
+struct FgngSample {
+  float native_fps = 0.0f;
+  float shown_fps = 0.0f;
+};
+
+class FgngStatusTracker {
+  static constexpr long long kMaxAgeSec = 5;
+  int app_ = -1;
+  long long flips_ = 0;
+  long long sampled_sec_ = 0;
+  long long advanced_sec_ = 0;
+
+public:
+  FgngSample sample(int app_id, long long now_sec, const char *status) {
+    if (app_id <= 0 || !status || !std::strstr(status, "\nstate=running\n")) {
+      *this = {};
+      return {};
+    }
+    const char *count = std::strstr(status, "\nflips_seen=");
+    const char *rates = std::strstr(status, "\ngame_fps=");
+    long long current = 0;
+    FgngSample fps{};
+    char end = '\0';
+    if (!count || !rates ||
+        std::sscanf(count, "\nflips_seen=%18lld%c", &current, &end) != 2 ||
+        end != '\n' || current <= 0 ||
+        std::sscanf(rates, "\ngame_fps=%6f shown_fps=%6f%c", &fps.native_fps,
+                    &fps.shown_fps, &end) != 3 ||
+        end != '\n' ||
+        !(fps.native_fps > 0.0f && fps.shown_fps > fps.native_fps &&
+          fps.shown_fps <= 245.0f)) {
+      *this = {};
+      return {};
+    }
+    if (app_id != app_ || current < flips_ || now_sec < sampled_sec_ ||
+        now_sec - sampled_sec_ > kMaxAgeSec) {
+      advanced_sec_ = 0;
+    } else if (current > flips_) {
+      advanced_sec_ = now_sec;
+    }
+    app_ = app_id;
+    flips_ = current;
+    sampled_sec_ = now_sec;
+    return (advanced_sec_ > 0 && now_sec - advanced_sec_ <= kMaxAgeSec)
+               ? fps
+               : FgngSample{};
+  }
+};
+
 void format_fps_text(char *buf, size_t buf_sz) {
   if (!buf || buf_sz == 0)
     return;
   MaxFpsSample sample{};
-  if (max_fps_read(&sample) == 0 && sample.valid && sample.fps >= 1.0f) {
+  const bool have_sample = (max_fps_read(&sample) == 0 && sample.valid);
+  OrbisKernelTimespec ts{};
+  const long long now_sec =
+      (&sceKernelClockGettime &&
+       sceKernelClockGettime(4 /* CLOCK_MONOTONIC */, &ts) == 0)
+          ? static_cast<long long>(ts.tv_sec)
+          : static_cast<long long>(std::time(nullptr));
+  static FgngStatusTracker s_fgng;
+  char fgng_buf[1024]{};
+  const int app_id = have_sample ? sample.pid : 0;
+  if (app_id > 0) {
+    FILE *fp = std::fopen("/user/data/ps5-fg-ng/status.txt", "r");
+    if (!fp)
+      fp = std::fopen("/data/ps5-fg-ng/status.txt", "r");
+    if (fp) {
+      const size_t n = std::fread(fgng_buf, 1, sizeof(fgng_buf) - 1, fp);
+      fgng_buf[n] = '\0';
+      std::fclose(fp);
+    }
+  }
+  const FgngSample fgng = s_fgng.sample(app_id, now_sec, fgng_buf);
+  if (fgng.shown_fps >= 1.0f && fgng.native_fps >= 1.0f) {
+    std::snprintf(buf, buf_sz, "%d (%d)",
+                  static_cast<int>(fgng.shown_fps + 0.5f),
+                  static_cast<int>(fgng.native_fps + 0.5f));
+    return;
+  }
+  if (have_sample && sample.fps >= 1.0f) {
     max::shellui::format_fps_value(sample.fps, true, buf, buf_sz);
     return;
   }
