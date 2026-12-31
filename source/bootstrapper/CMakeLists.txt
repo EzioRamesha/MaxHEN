@@ -86,7 +86,7 @@ if(MAXHEN_PLATFORM STREQUAL "PS4")
     add_custom_command(
       OUTPUT "${_ps4_elfldr_lzma}"
       COMMAND "${Python3_EXECUTABLE}" -c
-        "import lzma,sys; open(sys.argv[2],'wb').write(lzma.compress(open(sys.argv[1],'rb').read(),format=lzma.FORMAT_ALONE,preset=9))"
+        "import lzma,sys; open(sys.argv[2],'wb').write(lzma.compress(open(sys.argv[1],'rb').read(),format=lzma.FORMAT_ALONE,preset=9|lzma.PRESET_EXTREME))"
         "${PS4_ELFLDR_BIN}" "${_ps4_elfldr_lzma}"
       DEPENDS "${PS4_ELFLDR_BIN}"
       COMMENT "LZMA-compressing PS4 elfldr.bin"

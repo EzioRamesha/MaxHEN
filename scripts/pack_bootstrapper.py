@@ -17,7 +17,9 @@ def compress_lzma_alone(raw: bytes, input_path: Path) -> bytes:
     try:
         import lzma
 
-        return lzma.compress(raw, format=lzma.FORMAT_ALONE, preset=9)
+        return lzma.compress(
+            raw, format=lzma.FORMAT_ALONE, preset=9 | lzma.PRESET_EXTREME
+        )
     except ImportError:
         pass
 

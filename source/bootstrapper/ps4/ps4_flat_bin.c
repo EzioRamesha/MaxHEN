@@ -417,6 +417,23 @@ static uint8_t *lzma_decompress_blob(const uint8_t *blob, size_t blob_size,
 }
 
 #if defined(MAXHEN_HAS_EMBEDDED_ELFLDR) && MAXHEN_HAS_EMBEDDED_ELFLDR
+static int is_elfldr_listening(void) {
+  long fd = ps4_syscall(SYS_socket, AF_INET, SOCK_STREAM, 0, 0, 0, 0);
+  if (fd < 0) {
+    return 0;
+  }
+  SockAddrInBsd addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_len = sizeof(addr);
+  addr.sin_family = AF_INET;
+  addr.sin_port = (uint16_t)((ELFLDR_PORT << 8) | (ELFLDR_PORT >> 8));
+  addr.sin_addr = 0x0100007fU;
+  long rc =
+      ps4_syscall(SYS_connect, fd, (long)&addr, (long)sizeof(addr), 0, 0, 0);
+  ps4_syscall(SYS_close, fd, 0, 0, 0, 0, 0);
+  return rc == 0;
+}
+
 static void sleep_ms(long ms) {
   struct {
     long tv_sec;
@@ -429,7 +446,24 @@ static void sleep_ms(long ms) {
 #endif
 
 __attribute__((section(".text._start"))) int _start(void *args) {
-  klog_puts("[MaxHEN] flat-bin stub starting\n");
+#if defined(MAXHEN_HAS_EMBEDDED_ELFLDR) && MAXHEN_HAS_EMBEDDED_ELFLDR
+  if (!is_elfldr_listening()) {
+    size_t ldr_map_size = 0;
+    uint64_t ldr_size = 0;
+    uint8_t *ldr_buf = lzma_decompress_blob(
+        ps4_elfldr_lzma_start,
+        (size_t)(ps4_elfldr_lzma_end - ps4_elfldr_lzma_start),
+        PROT_READ | PROT_WRITE | PROT_EXEC, &ldr_map_size, &ldr_size);
+    if (ldr_buf) {
+      void (*ldr_entry)(void *) = (void (*)(void *))ldr_buf;
+      ldr_entry(args);
+      sys_munmap_anon(ldr_buf, ldr_map_size);
+      for (int attempt = 0; attempt < 50 && !is_elfldr_listening(); attempt++) {
+        sleep_ms(100);
+      }
+    }
+  }
+#endif
 
   size_t elf_map_size = 0;
   uint64_t unpacked_size = 0;
@@ -446,29 +480,6 @@ __attribute__((section(".text._start"))) int _start(void *args) {
     sys_munmap_anon(elf_buf, elf_map_size);
     return 0;
   }
-
-#if defined(MAXHEN_HAS_EMBEDDED_ELFLDR) && MAXHEN_HAS_EMBEDDED_ELFLDR
-  klog_puts("[MaxHEN] flat-bin: :9021 down, starting embedded elfldr\n");
-  size_t ldr_map_size = 0;
-  uint64_t ldr_size = 0;
-  uint8_t *ldr_buf = lzma_decompress_blob(
-      ps4_elfldr_lzma_start,
-      (size_t)(ps4_elfldr_lzma_end - ps4_elfldr_lzma_start),
-      PROT_READ | PROT_WRITE | PROT_EXEC, &ldr_map_size, &ldr_size);
-  if (ldr_buf) {
-    void (*ldr_entry)(void *) = (void (*)(void *))ldr_buf;
-    ldr_entry(args);
-    sys_munmap_anon(ldr_buf, ldr_map_size);
-    for (int attempt = 0; attempt < 50; attempt++) {
-      if (try_send_to_elfldr(elf_buf, (size_t)unpacked_size) == 0) {
-        klog_puts("[MaxHEN] flat-bin: sent MaxHEN-PS4.elf to embedded :9021\n");
-        sys_munmap_anon(elf_buf, elf_map_size);
-        return 0;
-      }
-      sleep_ms(100);
-    }
-  }
-#endif
 
   klog_puts("[MaxHEN] flat-bin: :9021 unavailable, executing ELF directly\n");
   return exec_elf_in_process(elf_buf, (size_t)unpacked_size, elf_map_size,
