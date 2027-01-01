@@ -329,8 +329,8 @@ void register_system_routes(HttpRouter &api, HttpRouter &stream) {
     read_console_temps(cpu, soc);
     send_json(rq.fd, 200,
               max::daemon::telemetry::telemetry_json(
-                  cpu, soc, 0, fan_guard_active(), fan_night_active(),
-                  fan_selftest_active()));
+                  cpu, soc, read_console_fan_pct(), fan_guard_active(),
+                  fan_night_active(), fan_selftest_active()));
     return;
   });
   (void)api.register_route("POST", "/api/fan/selftest", [](const HttpRequest &rq) {

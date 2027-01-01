@@ -51,6 +51,7 @@ int get_game_pid();
 void force_kill_proc(int pid);
 bool set_fan_threshold(int temp);
 void read_console_temps(int &cpu_c, int &soc_c) noexcept;
+int read_console_fan_pct() noexcept;
 void start_fan_selftest() noexcept;
 bool fan_guard_active() noexcept;
 bool fan_night_active() noexcept;
