@@ -48,7 +48,11 @@ enum class FanWriteResult {
 FanWriteResult write_icc_fan_threshold(int temp) {
   temp = max::clamp_fan_threshold(temp);
 
+#if defined(__ORBIS__) || defined(PS4)
   const int fd = open("/dev/icc_fan", O_RDONLY, 0);
+#else
+  const int fd = open("/dev/icc_fan", O_RDWR | O_CLOEXEC, 0);
+#endif
   if (fd < 0)
     return FanWriteResult::OpenFailed;
 
@@ -303,8 +307,8 @@ int compute_target_threshold(const max::Settings &cfg, FanMaintainer *self) {
   if (st_until != 0)
     g_selftest_until_ms.store(0, std::memory_order_release);
 
-  // Over-temperature safety guard with 3-tick (6s) debounce and 75C hysteresis.
-  if (live_temp >= 82) {
+  // Over-temperature safety guard with 3-tick (6s) debounce and 78C hysteresis.
+  if (live_temp >= 85) {
     if (++g_hot_streak >= 3 &&
         !g_guard_active.exchange(true, std::memory_order_acq_rel)) {
       LOG_WARN("[fan-guard] high temp %d C sustained; forcing emergency cooling",
@@ -312,7 +316,7 @@ int compute_target_threshold(const max::Settings &cfg, FanMaintainer *self) {
     }
   } else {
     g_hot_streak = 0;
-    if (live_temp > 0 && live_temp < 75 &&
+    if (live_temp > 0 && live_temp < 78 &&
         g_guard_active.exchange(false, std::memory_order_acq_rel)) {
       LOG_INFO("[fan-guard] temp recovered (%d C); resuming configured curve",
                live_temp);
@@ -350,15 +354,6 @@ int compute_target_threshold(const max::Settings &cfg, FanMaintainer *self) {
       }
     }
   }
-
-#if !defined(__ORBIS__) && !defined(PS4)
-  // PS5 /dev/icc_fan regulates against SoC temp while CPU die runs hotter.
-  // Compensate SoC target downward when CPU climbs past (chosen + 8C).
-  if (cpu_c > 0 && cpu_c > chosen + 8) {
-    const int over = cpu_c - (chosen + 8);
-    chosen = max::clamp_fan_threshold(chosen - over);
-  }
-#endif
 
   const bool night_ok =
       cfg.fan_night_mode && is_night_hours() && live_temp > 0 && live_temp < 76;
@@ -519,7 +514,11 @@ int read_console_fan_pct() noexcept {
 #if defined(__ORBIS__) || defined(PS4) || defined(MAX_HOST_TEST)
   return 0;
 #else
+#if defined(__ORBIS__) || defined(PS4)
   const int fd = open("/dev/icc_fan", O_RDONLY, 0);
+#else
+  const int fd = open("/dev/icc_fan", O_RDWR | O_CLOEXEC, 0);
+#endif
   if (fd < 0)
     return 0;
   uint8_t ext[20] = {};
