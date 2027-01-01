@@ -8,6 +8,7 @@
 #include "daemon_housekeeping.hpp"
 #include "daemon_ops.hpp"
 #include "daemon_sys_telemetry.hpp"
+#include "fan_safety.hpp"
 #include "globalconf.hpp"
 
 #include <max/log.h>
@@ -35,15 +36,28 @@ extern "C" int sceKernelGetSocSensorTemperature(int sensorId, int *soctime);
 
 namespace {
 
-constexpr unsigned long kFanSetIoctl = 0xC01C8F07UL;
-constexpr unsigned long kFanGetIoctl = 0xC01C8F08UL;
 constexpr uint32_t kFanRewriteIntervalMs = 2000;
+constexpr int kMaxSocSensors = 16;
+
+std::atomic<uint32_t> g_learned_stock_c256{0};
 
 enum class FanWriteResult {
   Ok,
   OpenFailed,
   IoctlFailed,
 };
+
+int read_max_soc_temp() noexcept {
+  int max_soc = 0;
+  for (int id = 0; id < kMaxSocSensors; ++id) {
+    int t = 0;
+    if (sceKernelGetSocSensorTemperature(id, &t) != 0)
+      break;
+    if (t > 0 && t < 150 && t > max_soc)
+      max_soc = t;
+  }
+  return max_soc;
+}
 
 FanWriteResult write_icc_fan_threshold(int temp) {
   temp = max::clamp_fan_threshold(temp);
@@ -56,47 +70,39 @@ FanWriteResult write_icc_fan_threshold(int temp) {
   if (fd < 0)
     return FanWriteResult::OpenFailed;
 
-  // Syscon expects a 28-byte GET-modify-SET so internal PID/ramp bytes are
-  // preserved. On PS5, fall back to the 10-byte write if GET fails.
-  uint8_t data[28] = {};
-  if (ioctl(fd, kFanGetIoctl, data) == 0 && data[0] == 0 && data[1] == 0) {
-    const uint32_t cur_c256 =
-        static_cast<uint32_t>(data[4]) |
-        (static_cast<uint32_t>(data[5]) << 8) |
-        (static_cast<uint32_t>(data[6]) << 16) |
-        (static_cast<uint32_t>(data[7]) << 24);
-    const uint32_t target_c256 = static_cast<uint32_t>(temp) * 256u;
-    if (cur_c256 == target_c256) {
-      close(fd);
-      return FanWriteResult::Ok;
-    }
-    data[4] = 0;
-    data[5] = static_cast<uint8_t>(temp);
-    data[6] = 0;
-    data[7] = 0;
-    const int rc = ioctl(fd, kFanSetIoctl, data);
-    const int ioctl_err = errno;
-    if (rc < 0 || data[0] != 0 || data[1] != 0) {
-      close(fd);
-      errno = (rc < 0) ? ioctl_err : EIO;
-      return FanWriteResult::IoctlFailed;
-    }
-    uint8_t verify[28] = {};
-    if (ioctl(fd, kFanGetIoctl, verify) == 0 && verify[0] == 0 &&
-        verify[1] == 0) {
-      const uint32_t ver_c256 =
-          static_cast<uint32_t>(verify[4]) |
-          (static_cast<uint32_t>(verify[5]) << 8) |
-          (static_cast<uint32_t>(verify[6]) << 16) |
-          (static_cast<uint32_t>(verify[7]) << 24);
-      if (ver_c256 != target_c256) {
-        LOG_WARN("fan: readback mismatch (wrote=%d got=%.2f)", temp,
-                 static_cast<double>(ver_c256) / 256.0);
-      }
-    }
+  const max::daemon::fan::IccTransport transport{
+      [](int dev_fd, unsigned long req, void *arg) -> int {
+        return ioctl(dev_fd, req, arg);
+      }};
+  uint32_t stock_c256 = g_learned_stock_c256.load(std::memory_order_acquire);
+  uint32_t readback_c256 = 0;
+  const auto status = max::daemon::fan::write_autoservo_target(
+      fd, temp, transport, &stock_c256, &readback_c256);
+  if (stock_c256 != 0)
+    g_learned_stock_c256.store(stock_c256, std::memory_order_release);
+
+  switch (status) {
+  case max::daemon::fan::AutoServoWriteStatus::Ok:
+  case max::daemon::fan::AutoServoWriteStatus::NoopAlreadySet:
     close(fd);
     return FanWriteResult::Ok;
+  case max::daemon::fan::AutoServoWriteStatus::ReadbackMismatch:
+    LOG_WARN("fan: readback mismatch (wrote=%d got=%.2f)", temp,
+             static_cast<double>(readback_c256) / 256.0);
+    close(fd);
+    errno = EIO;
+    return FanWriteResult::IoctlFailed;
+  case max::daemon::fan::AutoServoWriteStatus::SetFailed:
+  case max::daemon::fan::AutoServoWriteStatus::ReadbackFailed: {
+    const int saved_err = errno;
+    close(fd);
+    errno = saved_err;
+    return FanWriteResult::IoctlFailed;
   }
+  case max::daemon::fan::AutoServoWriteStatus::GetFailed:
+    break;
+  }
+
 #if defined(__ORBIS__) || defined(PS4)
   const int ioctl_err = errno;
   close(fd);
@@ -105,7 +111,7 @@ FanWriteResult write_icc_fan_threshold(int temp) {
 #else
   char data10[10] = {};
   data10[5] = static_cast<char>(temp);
-  const int rc = ioctl(fd, kFanSetIoctl, data10);
+  const int rc = ioctl(fd, max::daemon::fan::kIoctlSetAutoServo, data10);
   const int ioctl_err = errno;
   close(fd);
   if (rc < 0 || data10[0] != 0 || data10[1] != 0) {
@@ -142,6 +148,7 @@ struct FanMaintainer {
   int held_threshold = -1;
   uint32_t failsafe_sweep_ticks = 0;
   pid_t last_termed_fan_pid = -1;
+  max::daemon::fan::IoFailureBreaker io_breaker{};
 #if defined(__ORBIS__) || defined(PS4)
   Ps4AdaptiveFanState ps4_adaptive{};
 #endif
@@ -274,7 +281,7 @@ int compute_ps4_adaptive_threshold(const max::Settings &cfg,
 std::atomic<uint64_t> g_selftest_until_ms{0};
 std::atomic<bool> g_guard_active{false};
 std::atomic<bool> g_night_active{false};
-int g_hot_streak = 0;
+max::daemon::fan::ThermalGuardState g_guard_state{};
 
 uint64_t fan_mono_ms() noexcept {
   const auto now = std::chrono::steady_clock::now().time_since_epoch();
@@ -292,9 +299,8 @@ bool is_night_hours() noexcept {
 
 int compute_target_threshold(const max::Settings &cfg, FanMaintainer *self) {
   int cpu_c = 0;
-  int soc_c = 0;
   (void)sceKernelGetCpuTemperature(&cpu_c);
-  (void)sceKernelGetSocSensorTemperature(0, &soc_c);
+  const int soc_c = read_max_soc_temp();
   const int live_temp = std::max(cpu_c, soc_c);
   max::daemon::telemetry::record_thermal_sample("", cpu_c, soc_c);
 
@@ -302,29 +308,28 @@ int compute_target_threshold(const max::Settings &cfg, FanMaintainer *self) {
   const uint64_t st_until = g_selftest_until_ms.load(std::memory_order_acquire);
   if (st_until > now_ms) {
     g_night_active.store(false, std::memory_order_release);
-    return max::clamp_fan_threshold(45);
+    return max::clamp_fan_threshold(max::daemon::fan::kEmergencyTargetCelsius);
   }
   if (st_until != 0)
     g_selftest_until_ms.store(0, std::memory_order_release);
 
-  // Over-temperature safety guard with 3-tick (6s) debounce and 78C hysteresis.
-  if (live_temp >= 85) {
-    if (++g_hot_streak >= 3 &&
-        !g_guard_active.exchange(true, std::memory_order_acq_rel)) {
-      LOG_WARN("[fan-guard] high temp %d C sustained; forcing emergency cooling",
-               live_temp);
-    }
-  } else {
-    g_hot_streak = 0;
-    if (live_temp > 0 && live_temp < 78 &&
-        g_guard_active.exchange(false, std::memory_order_acq_rel)) {
-      LOG_INFO("[fan-guard] temp recovered (%d C); resuming configured curve",
-               live_temp);
-    }
+  // Over-temperature safety guard:
+  //  - >= 88 C triggers emergency cooling immediately (0-tick delay)
+  //  - >= 85 C triggers after 3 consecutive ticks (6 s)
+  //  - < 78 C clears emergency cooling
+  const bool was_guard = g_guard_state.active;
+  const bool is_guard = g_guard_state.update(live_temp);
+  g_guard_active.store(is_guard, std::memory_order_release);
+  if (!was_guard && is_guard) {
+    LOG_WARN("[fan-guard] high temp %d C; forcing emergency cooling (%d C)",
+             live_temp, max::daemon::fan::kEmergencyTargetCelsius);
+  } else if (was_guard && !is_guard) {
+    LOG_INFO("[fan-guard] temp recovered (%d C); resuming configured curve",
+             live_temp);
   }
-  if (g_guard_active.load(std::memory_order_acquire)) {
+  if (is_guard) {
     g_night_active.store(false, std::memory_order_release);
-    return max::clamp_fan_threshold(45);
+    return max::clamp_fan_threshold(max::daemon::fan::kEmergencyTargetCelsius);
   }
 
   const int prev_threshold = self ? self->held_threshold : -1;
@@ -395,12 +400,14 @@ void sync_fan_state(FanMaintainer *self) {
   const max::Settings cfg = g_settings.snapshot();
   if (!cfg.enable_fan_speed) {
     if (self->holding) {
-      LOG_DEBUG("fan maintenance: idle (automatic; timer disarmed)");
+      LOG_DEBUG("fan maintenance: idle (automatic; restoring stock target)");
+      (void)restore_automatic_fan();
       self->holding = false;
       self->held_threshold = -1;
       self->logged_write_error = false;
       self->failsafe_sweep_ticks = 0;
       self->last_termed_fan_pid = -1;
+      self->io_breaker.reset();
 #if defined(__ORBIS__) || defined(PS4)
       self->ps4_adaptive.reset();
 #endif
@@ -410,6 +417,10 @@ void sync_fan_state(FanMaintainer *self) {
           max::daemon::housekeeping::kTimerFanMaintenance);
       self->timer_armed = false;
     }
+    return;
+  }
+
+  if (self->io_breaker.tripped) {
     return;
   }
 
@@ -435,9 +446,23 @@ void sync_fan_state(FanMaintainer *self) {
 
   if (write_icc_fan_threshold(target_threshold) == FanWriteResult::Ok) {
     self->logged_write_error = false;
-  } else if (!self->logged_write_error) {
-    LOG_ERROR("fan maintenance: rewrite failed: %s", strerror(errno));
-    self->logged_write_error = true;
+    self->io_breaker.record_success();
+  } else {
+    if (!self->logged_write_error) {
+      LOG_ERROR("fan maintenance: rewrite failed: %s", strerror(errno));
+      self->logged_write_error = true;
+    }
+    if (self->io_breaker.record_failure()) {
+      LOG_ERROR("fan maintenance: %d consecutive I/O failures; handing fan "
+                "back to stock controller",
+                max::daemon::fan::kMaxConsecutiveIoFailures);
+      if (self->timer_armed) {
+        self->reactor->cancel_timer(
+            max::daemon::housekeeping::kTimerFanMaintenance);
+        self->timer_armed = false;
+      }
+      return;
+    }
   }
 
   if (!self->timer_armed) {
@@ -454,7 +479,10 @@ void on_fan_timer(uintptr_t, void *opaque) {
 }
 
 void on_fan_config_changed_task(void *opaque) {
-  sync_fan_state(static_cast<FanMaintainer *>(opaque));
+  auto *self = static_cast<FanMaintainer *>(opaque);
+  if (self)
+    self->io_breaker.reset();
+  sync_fan_state(self);
 }
 
 } // namespace
@@ -476,7 +504,13 @@ bool set_fan_threshold(int temp) {
 }
 
 bool restore_automatic_fan() {
-  return set_fan_threshold(max::kFanAutomaticThresholdCelsius);
+  const uint32_t learned =
+      g_learned_stock_c256.load(std::memory_order_acquire);
+  const int stock_c =
+      max::daemon::fan::is_valid_stock_c256(learned)
+          ? static_cast<int>(learned / 256u)
+          : max::kFanAutomaticThresholdCelsius;
+  return set_fan_threshold(stock_c);
 }
 
 void fan_maintenance_attach(max::lifecycle::KqueueReactor &reactor) noexcept {
@@ -505,9 +539,8 @@ void fan_maintenance_notify_config_changed() noexcept {
 
 void read_console_temps(int &cpu_c, int &soc_c) noexcept {
   cpu_c = 0;
-  soc_c = 0;
   (void)sceKernelGetCpuTemperature(&cpu_c);
-  (void)sceKernelGetSocSensorTemperature(0, &soc_c);
+  soc_c = read_max_soc_temp();
 }
 
 int read_console_fan_pct() noexcept {
@@ -521,16 +554,10 @@ int read_console_fan_pct() noexcept {
 #endif
   if (fd < 0)
     return 0;
-  uint8_t ext[20] = {};
+  uint8_t ext[max::daemon::fan::kExtStateBufSize] = {};
   int pct = 0;
-  if (ioctl(fd, 0xC0148F09UL /* ICC_FAN_EXT */, ext) == 0 && ext[0] == 0 &&
-      ext[1] == 0) {
-    const uint32_t duty_q10 =
-        static_cast<uint32_t>(ext[12]) |
-        (static_cast<uint32_t>(ext[13]) << 8) |
-        (static_cast<uint32_t>(ext[14]) << 16) |
-        (static_cast<uint32_t>(ext[15]) << 24);
-    pct = std::clamp(static_cast<int>((duty_q10 * 100u + 512u) / 1024u), 0, 100);
+  if (ioctl(fd, max::daemon::fan::kIoctlGetExtState, ext) == 0) {
+    pct = max::daemon::fan::decode_ext_fan_pct(ext);
   }
   close(fd);
   return pct;

@@ -235,6 +235,7 @@ PROD_CXX_SRCS := \
 	$(REPO_ROOT)/source/daemon/source/daemon_crashsym.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_audiopass.cpp \
 	$(REPO_ROOT)/source/daemon/source/daemon_folders.cpp \
+	$(REPO_ROOT)/source/daemon/source/fan_safety.cpp \
 	$(REPO_ROOT)/source/daemon/source/storage_analyzer.cpp
 
 TEST_C_SRCS := \
@@ -299,6 +300,7 @@ TEST_CXX_SRCS := \
 	test_pkg_installer.cpp \
 	test_save_data_store.cpp \
 	test_http_web_studio.cpp \
+	test_fan_safety.cpp \
 	test_overlay_telemetry.cpp \
 	test_klog_ring_analyzer.cpp \
 	test_force_120hz_planner.cpp \
