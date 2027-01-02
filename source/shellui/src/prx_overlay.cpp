@@ -11,6 +11,7 @@
 #include "overlay_runtime.hpp"
 #include "overlay_telemetry.hpp"
 #include "overlay_text_metrics.hpp"
+#include "pkg_installer.hpp"
 #include "plugin_progress.hpp"
 #include "shellui_runtime.hpp"
 #include "shellui_state.hpp"
@@ -27,14 +28,16 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <memory>
 #include <mutex>
 #include <pthread.h>
+#include <string>
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <unistd.h>
-#include <unistd.h>
+#include <vector>
 
 namespace {
 std::atomic<bool> g_vr_active_flag{false};
@@ -793,35 +796,57 @@ void OnRender_Hook(MonoObject *instance) {
         static bool s_rtc_probed = false;
         if (!s_rtc_probed) {
           s_rtc_probed = true;
-          const int rtc_mod = sceKernelLoadStartModule(
-              "/system/common/lib/libSceRtc.sprx", 0, nullptr, 0, nullptr,
-              nullptr);
-          if (rtc_mod >= 0) {
-            void *addr = nullptr;
-            if (sceKernelDlsym(rtc_mod, "sceRtcGetCurrentClockLocalTime",
-                               &addr) == 0 &&
-                addr != nullptr) {
-              s_rtc_local = reinterpret_cast<FnRtcLocal>(addr);
-            }
-#if !defined(PS4) && !defined(MAX_HOST_TEST)
-            const pid_t pid = getpid();
-            const uint32_t handle = static_cast<uint32_t>(rtc_mod);
-            if (!s_rtc_local) {
-              const intptr_t r = kernel_dynlib_dlsym(
-                  pid, handle, "sceRtcGetCurrentClockLocalTime");
-              if (r > 0)
-                s_rtc_local = reinterpret_cast<FnRtcLocal>(r);
-            }
-            if (!s_rtc_local) {
-              const intptr_t r =
-                  kernel_dynlib_resolve(pid, handle, "ZPD1YOKI+Kw");
-              if (r > 0)
-                s_rtc_local = reinterpret_cast<FnRtcLocal>(r);
-            }
-#endif
+          int rtc_mod = -1;
+          uint32_t dyn_h = 0;
+          if (void *sym = ::dlsym(RTLD_DEFAULT, "sceRtcGetCurrentClockLocalTime")) {
+            s_rtc_local = reinterpret_cast<FnRtcLocal>(sym);
           }
-          LOG_INFO("[overlay] libSceRtc mod=%d local_clock_ok=%d", rtc_mod,
-                   s_rtc_local != nullptr ? 1 : 0);
+#if !defined(PS4) && !defined(MAX_HOST_TEST)
+          const pid_t pid = getpid();
+          auto try_resolve_handle = [&](uint32_t h) -> FnRtcLocal {
+            if (h == 0)
+              return nullptr;
+            intptr_t r = kernel_dynlib_dlsym(pid, h, "sceRtcGetCurrentClockLocalTime");
+            if (r > 0)
+              return reinterpret_cast<FnRtcLocal>(r);
+            r = kernel_dynlib_resolve(pid, h, "ZPD1YOKI+Kw");
+            if (r > 0)
+              return reinterpret_cast<FnRtcLocal>(r);
+            return nullptr;
+          };
+          if (!s_rtc_local &&
+              kernel_dynlib_handle(pid, "libSceRtc.sprx", &dyn_h) == 0 &&
+              dyn_h != 0) {
+            s_rtc_local = try_resolve_handle(dyn_h);
+          }
+#endif
+          if (!s_rtc_local) {
+            // SceShellUI runs inside a sandbox with a randomized system mount
+            // (/<rand>/common/lib/libSceRtc.sprx); scan / before falling back.
+            const std::vector<std::string> candidates =
+                find_sandbox_sprx_candidates("common/lib/libSceRtc.sprx");
+            for (const std::string &p : candidates) {
+              rtc_mod = sceKernelLoadStartModule(p.c_str(), 0, nullptr, 0,
+                                                 nullptr, nullptr);
+              if (rtc_mod >= 0)
+                break;
+            }
+            if (rtc_mod >= 0) {
+              void *addr = nullptr;
+              if (sceKernelDlsym(rtc_mod, "sceRtcGetCurrentClockLocalTime",
+                                 &addr) == 0 &&
+                  addr != nullptr) {
+                s_rtc_local = reinterpret_cast<FnRtcLocal>(addr);
+              }
+#if !defined(PS4) && !defined(MAX_HOST_TEST)
+              if (!s_rtc_local) {
+                s_rtc_local = try_resolve_handle(static_cast<uint32_t>(rtc_mod));
+              }
+#endif
+            }
+          }
+          LOG_INFO("[overlay] libSceRtc mod=%d dyn_h=%u local_clock_ok=%d",
+                   rtc_mod, dyn_h, s_rtc_local != nullptr ? 1 : 0);
         }
         int cur_hour = 0;
         int cur_min = 0;

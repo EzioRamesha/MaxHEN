@@ -122,23 +122,8 @@ int resolve_appinst_api() {
 #endif
   if (!initialize || !install) {
     if (g_appinst.module_id < 0) {
-      std::vector<std::string> candidates = {
-          "/system/common/lib/libSceAppInstUtil.sprx",
-          "/common/lib/libSceAppInstUtil.sprx",
-      };
-      if (DIR *root = ::opendir("/")) {
-        struct dirent *de = nullptr;
-        while ((de = ::readdir(root)) != nullptr) {
-          if (de->d_name[0] == '.')
-            continue;
-          const std::string p =
-              std::string("/") + de->d_name + "/common/lib/libSceAppInstUtil.sprx";
-          struct stat st {};
-          if (::stat(p.c_str(), &st) == 0)
-            candidates.insert(candidates.begin(), p);
-        }
-        ::closedir(root);
-      }
+      const std::vector<std::string> candidates =
+          find_sandbox_sprx_candidates("common/lib/libSceAppInstUtil.sprx");
       int last_err = -ENOENT;
       for (const std::string &p : candidates) {
         const int id =
@@ -399,6 +384,29 @@ PkgInstallerResult install_pkg_file(const std::string &system_path,
     g_appinst.initialized = false;
   }
   return {rc == 0, rc, display_name};
+}
+
+std::vector<std::string> find_sandbox_sprx_candidates(const char *rel_path) {
+  const std::string rel = rel_path ? rel_path : "";
+  std::vector<std::string> candidates = {
+      std::string("/system/") + rel,
+      std::string("/") + rel,
+  };
+#ifndef MAX_HOST_TEST
+  if (DIR *root = ::opendir("/")) {
+    struct dirent *de = nullptr;
+    while ((de = ::readdir(root)) != nullptr) {
+      if (de->d_name[0] == '.')
+        continue;
+      const std::string p = std::string("/") + de->d_name + "/" + rel;
+      struct stat st {};
+      if (::stat(p.c_str(), &st) == 0)
+        candidates.insert(candidates.begin(), p);
+    }
+    ::closedir(root);
+  }
+#endif
+  return candidates;
 }
 
 void pkg_installer_teardown() {

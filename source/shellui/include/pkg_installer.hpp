@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 struct PkgInstallerResult {
   bool started = false;
@@ -19,3 +20,4 @@ PkgInstallerResult install_pkg_file(const std::string &system_path,
                                     const std::string &shellui_path,
                                     const std::string &name);
 void pkg_installer_teardown();
+std::vector<std::string> find_sandbox_sprx_candidates(const char *rel_path);
